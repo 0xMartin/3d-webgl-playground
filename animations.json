@@ -159,6 +159,24 @@
             ],
             "controls": "Start Outbreak • Click to Infect/Vaccinate • Toggle Masks, Lockdown & Cure Lab",
             "featured": true
+        },
+        {
+            "id": "orbit-sandbox",
+            "title": "3D Orbit Sandbox",
+            "category": "Simulation",
+            "description": "A 3D space gravity playground featuring a glowing Sun and four orbiting planets. Click and drag like a slingshot to launch comets, asteroids, and moonlets with live gravity-curved trajectory previews, glowing orbital trails, meteor showers, and permanent impact craters on spinning planets.",
+            "htmlPath": "animation/orbit-sandbox.html",
+            "imagePath": "image/orbit-sandbox.png",
+            "emoji": "🪐",
+            "accentColor": "#818cf8",
+            "tags": [
+                "Three.js",
+                "Gravity",
+                "N-Body",
+                "Physics"
+            ],
+            "controls": "Drag to Slingshot • Right-Drag Orbit • Scroll Zoom",
+            "featured": true
         }
     ]
 }

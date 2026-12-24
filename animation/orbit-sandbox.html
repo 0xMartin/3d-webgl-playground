@@ -1,0 +1,1272 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D Orbit Sandbox — Gravity Playground</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+
+    <!-- Three.js ES Modules via CDN Importmap -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            font-family: 'Inter', sans-serif;
+            background-color: #030612;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: none;
+        }
+
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+            cursor: crosshair;
+        }
+
+        .font-mono-num {
+            font-family: 'JetBrains Mono', monospace;
+            font-variant-numeric: tabular-nums;
+        }
+
+        /* Deep space glassmorphism HUD */
+        .glass-panel {
+            background: rgba(8, 12, 26, 0.78);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            box-shadow: 0 12px 36px rgba(0, 0, 0, 0.55);
+        }
+
+        /* 3D projected planet labels */
+        .planet-label {
+            position: absolute;
+            transform: translate(-50%, -100%);
+            background: rgba(8, 12, 26, 0.8);
+            border: 1px solid rgba(255, 255, 255, 0.18);
+            color: #e2e8f0;
+            padding: 2px 8px;
+            border-radius: 9999px;
+            font-size: 10px;
+            font-weight: 700;
+            white-space: nowrap;
+            pointer-events: none;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+        }
+
+        /* Custom sleek range slider */
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            background: rgba(255, 255, 255, 0.18);
+            height: 6px;
+            border-radius: 9999px;
+            outline: none;
+        }
+
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 14px;
+            height: 14px;
+            border-radius: 50%;
+            background: #818cf8;
+            cursor: pointer;
+            border: 2px solid #080c1a;
+            box-shadow: 0 0 8px rgba(129, 140, 248, 0.8);
+            transition: transform 0.12s ease;
+        }
+
+        input[type="range"]::-webkit-slider-thumb:hover {
+            transform: scale(1.16);
+        }
+
+        /* Floating impact / launch feedback */
+        .float-msg {
+            position: fixed;
+            transform: translate(-50%, -50%);
+            font-size: 12px;
+            font-weight: 800;
+            pointer-events: none;
+            text-shadow: 0 2px 10px rgba(0, 0, 0, 0.9);
+            animation: floatUpMsg 1.2s ease-out forwards;
+            z-index: 16;
+            white-space: nowrap;
+        }
+
+        @keyframes floatUpMsg {
+            0%   { opacity: 0; transform: translate(-50%, -15%) scale(0.8); }
+            20%  { opacity: 1; transform: translate(-50%, -65%) scale(1.08); }
+            100% { opacity: 0; transform: translate(-50%, -195%) scale(0.95); }
+        }
+    </style>
+</head>
+<body class="text-slate-100">
+
+    <!-- 3D WebGL Canvas -->
+    <div id="canvas-container"></div>
+
+    <!-- Floating World Labels & Impact Popups -->
+    <div id="labels-layer" class="fixed inset-0 pointer-events-none z-10 overflow-hidden"></div>
+    <div id="messages-layer" class="fixed inset-0 pointer-events-none z-15 overflow-hidden"></div>
+
+    <!-- Main HUD Overlay -->
+    <div class="fixed inset-0 pointer-events-none z-20 p-3 sm:p-4 flex flex-col justify-between gap-2.5">
+
+        <!-- Top Row: Live Telemetry (Left) & Sandbox Controls (Right) -->
+        <div class="flex flex-col lg:flex-row justify-between items-start gap-2.5">
+
+            <!-- Top-Left: Title & Counters -->
+            <div class="pointer-events-auto glass-panel rounded-2xl p-3.5 w-full lg:w-76 sm:w-72 flex flex-col gap-2.5">
+                <div class="flex items-center justify-between gap-2">
+                    <div class="flex items-center gap-2.5">
+                        <div class="w-9 h-9 rounded-xl bg-indigo-500/20 border border-indigo-400/40 flex items-center justify-center text-lg shadow-inner">
+                            🪐
+                        </div>
+                        <div>
+                            <h1 class="text-sm sm:text-base font-extrabold text-white leading-tight tracking-tight">Orbit Sandbox 3D</h1>
+                            <p class="text-[11px] text-indigo-300/90 font-medium">Drag to slingshot comets &amp; asteroids</p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Counters Grid -->
+                <div class="grid grid-cols-3 gap-1.5 text-center">
+                    <div class="bg-white/5 rounded-xl p-2 border border-white/10">
+                        <div class="text-[9px] uppercase tracking-wider text-sky-300 font-bold">Orbiting</div>
+                        <div id="stat-active" class="font-mono-num text-base font-extrabold text-white">0</div>
+                    </div>
+                    <div class="bg-white/5 rounded-xl p-2 border border-white/10">
+                        <div class="text-[9px] uppercase tracking-wider text-orange-300 font-bold">Impacts</div>
+                        <div id="stat-impacts" class="font-mono-num text-base font-extrabold text-orange-400">0</div>
+                    </div>
+                    <div class="bg-white/5 rounded-xl p-2 border border-white/10">
+                        <div class="text-[9px] uppercase tracking-wider text-amber-300 font-bold">Craters</div>
+                        <div id="stat-craters" class="font-mono-num text-base font-extrabold text-amber-300">0</div>
+                    </div>
+                </div>
+
+                <!-- Slingshot Velocity Readout (Active while dragging) -->
+                <div id="slingshot-readout" class="hidden bg-indigo-500/15 rounded-xl px-3 py-1.5 border border-indigo-400/35 flex items-center justify-between text-[11px]">
+                    <span class="text-indigo-200 font-semibold">Launch Speed</span>
+                    <span id="val-launch-speed" class="font-mono-num font-bold text-white">0.0 km/s</span>
+                </div>
+            </div>
+
+            <!-- Top-Right: Collapsible Controls Panel -->
+            <div class="pointer-events-auto glass-panel rounded-2xl p-3.5 w-full lg:w-76 sm:w-72">
+                <div class="flex items-center justify-between gap-2">
+                    <span class="text-xs font-extrabold uppercase tracking-wider text-white flex items-center gap-1.5">
+                        <span>☄️</span>
+                        <span>Launcher &amp; Physics</span>
+                    </span>
+                    <button id="btn-toggle-panel" class="text-[11px] px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-slate-200 transition cursor-pointer">
+                        Hide
+                    </button>
+                </div>
+
+                <div id="controls-body" class="mt-3 pt-3 border-t border-white/10 space-y-3 text-xs">
+
+                    <!-- Mode Switcher: Slingshot vs Orbit Camera -->
+                    <div>
+                        <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold mb-1">Left-Drag Action</div>
+                        <div class="grid grid-cols-2 gap-1 bg-black/35 p-1 rounded-xl border border-white/10 text-[11px]">
+                            <button data-mode="slingshot" class="mode-btn py-1.5 rounded-lg font-bold transition cursor-pointer bg-indigo-500 text-white shadow">🎯 Slingshot</button>
+                            <button data-mode="orbit" class="mode-btn py-1.5 rounded-lg font-semibold transition cursor-pointer text-slate-300 hover:bg-white/10">🔄 Orbit Cam</button>
+                        </div>
+                        <div class="text-[9px] text-slate-400 mt-1 text-center">Right-drag always orbits • Scroll zooms</div>
+                    </div>
+
+                    <!-- Projectile Type -->
+                    <div>
+                        <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold mb-1">Projectile Type</div>
+                        <div class="grid grid-cols-3 gap-1 bg-black/30 p-1 rounded-xl border border-white/10 text-[11px]">
+                            <button data-proj="comet" class="proj-btn py-1.5 rounded-lg font-bold transition cursor-pointer bg-cyan-400 text-slate-950 shadow">☄️ Comet</button>
+                            <button data-proj="asteroid" class="proj-btn py-1.5 rounded-lg font-semibold transition cursor-pointer text-slate-300 hover:bg-white/10">🪨 Rock</button>
+                            <button data-proj="moonlet" class="proj-btn py-1.5 rounded-lg font-semibold transition cursor-pointer text-slate-300 hover:bg-white/10">🌕 Moon</button>
+                        </div>
+                    </div>
+
+                    <!-- Physics Sliders -->
+                    <div class="space-y-2.5">
+                        <div>
+                            <div class="flex justify-between text-[11px] mb-1">
+                                <span class="text-slate-300">Gravity Strength</span>
+                                <span id="val-gravity" class="font-mono-num font-bold text-indigo-300">1.00x</span>
+                            </div>
+                            <input type="range" id="slider-gravity" min="0.4" max="2.4" step="0.1" value="1.0" class="w-full">
+                        </div>
+                        <div>
+                            <div class="flex justify-between text-[11px] mb-1">
+                                <span class="text-slate-300">Time Speed</span>
+                                <span id="val-speed" class="font-mono-num font-bold text-sky-300">1.00x</span>
+                            </div>
+                            <input type="range" id="slider-speed" min="0.25" max="2.5" step="0.25" value="1.0" class="w-full">
+                        </div>
+                    </div>
+
+                    <!-- Quick Toggles -->
+                    <div class="grid grid-cols-2 gap-1.5">
+                        <label class="flex items-center justify-between px-2.5 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 cursor-pointer transition">
+                            <span class="text-[11px] font-semibold">Trails</span>
+                            <input type="checkbox" id="toggle-trails" class="accent-cyan-400 w-3.5 h-3.5 cursor-pointer" checked>
+                        </label>
+                        <label class="flex items-center justify-between px-2.5 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 cursor-pointer transition">
+                            <span class="text-[11px] font-semibold">Labels</span>
+                            <input type="checkbox" id="toggle-labels" class="accent-indigo-400 w-3.5 h-3.5 cursor-pointer" checked>
+                        </label>
+                    </div>
+
+                    <!-- Meteor Shower & Clear Actions -->
+                    <div class="grid grid-cols-2 gap-1.5">
+                        <button id="btn-shower" class="py-2 px-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/40 text-amber-200 font-bold text-[11px] transition cursor-pointer flex items-center justify-center gap-1">
+                            <span>🌠</span><span>Shower (6)</span>
+                        </button>
+                        <button id="btn-clear" class="py-2 px-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/10 text-slate-200 font-semibold text-[11px] transition cursor-pointer flex items-center justify-center gap-1">
+                            <span>🧹</span><span>Clear</span>
+                        </button>
+                    </div>
+
+                    <!-- Utility Row: Audio, Pause, Reset -->
+                    <div class="grid grid-cols-3 gap-1.5 text-[11px]">
+                        <button id="btn-audio" class="py-1.5 px-2 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 font-semibold transition border border-white/10 flex items-center justify-center gap-1 cursor-pointer">
+                            <span id="audio-icon">🔇</span>
+                            <span id="audio-text">Off</span>
+                        </button>
+                        <button id="btn-pause" class="py-1.5 px-2 rounded-xl bg-white/10 hover:bg-white/20 text-white font-semibold transition border border-white/10 flex items-center justify-center gap-1 cursor-pointer">
+                            <span id="pause-icon">⏸</span>
+                        </button>
+                        <button id="btn-reset" class="py-1.5 px-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/35 text-rose-200 font-semibold transition border border-rose-400/35 flex items-center justify-center gap-1 cursor-pointer">
+                            <span>↺</span><span>Reset</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Bottom Hint Pill -->
+        <div class="flex justify-center mt-auto">
+            <div class="glass-panel rounded-full px-4 py-1.5 text-[11px] text-slate-200 flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
+                <span>🎯 <strong class="text-indigo-300">Click &amp; Drag</strong> anywhere to slingshot</span>
+                <span class="hidden sm:inline text-white/25">|</span>
+                <span>🔄 <strong class="text-sky-300">Right-Drag</strong> to orbit • Scroll to zoom</span>
+                <span class="hidden sm:inline text-white/25">|</span>
+                <span>💥 Hit planets to carve <strong class="text-amber-300">impact craters</strong>!</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Main 3D Orbit Sandbox Script -->
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+        /**
+         * ============================================================================
+         * 3D ORBIT SANDBOX — SPACE GRAVITY PLAYGROUND
+         * ============================================================================
+         * Features:
+         * - Glowing Sun + 4 procedurally textured orbiting planets (one with rings).
+         * - Interactive 3D slingshot mechanic on the orbital plane (y = 0) with live
+         *   RK/Euler gravity-curved trajectory preview line!
+         * - Full N-body gravitational pull from the Sun AND all orbiting planets.
+         * - Glowing colored orbital trails per projectile (cyan/violet/amber/emerald).
+         * - Planet impacts spawn permanent 3D scorched craters on the spinning planet
+         *   surface, fiery explosions, expanding shockwave rings & Web Audio booms.
+         */
+
+        const BASE_G = 1.0;
+        const SUN_MASS = 520.0;
+        const SUN_RADIUS = 3.2;
+        const MAX_PROJECTILES = 45;
+        const TRAIL_LENGTH = 115;
+        const MAX_DIST_FROM_SUN = 95.0;
+
+        // Planet definitions
+        const PLANET_SPECS = [
+            { name: 'Vulcan',   orbitR: 11.5, radius: 1.05, mass: 26, speed: 0.48, color: 0xf97316, crColor: 0x7c2d12, hasRing: false, angle: 0.6 },
+            { name: 'Terra',    orbitR: 18.5, radius: 1.55, mass: 52, speed: 0.31, color: 0x2563eb, crColor: 0x1e293b, hasRing: false, angle: 2.3 },
+            { name: 'Aurelia',  orbitR: 26.8, radius: 2.15, mass: 90, speed: 0.21, color: 0xeab308, crColor: 0x713f12, hasRing: true,  angle: 4.1 },
+            { name: 'Glacies',  orbitR: 35.5, radius: 1.45, mass: 46, speed: 0.14, color: 0x38bdf8, crColor: 0x0c4a6e, hasRing: false, angle: 5.5 }
+        ];
+
+        const PROJ_SPECS = {
+            comet:    { label: 'Comet',    radius: 0.34, color: 0x22d3ee, trailHex: 0x22d3ee, glow: 1.2 },
+            asteroid: { label: 'Asteroid', radius: 0.46, color: 0x94a3b8, trailHex: 0xf97316, glow: 0.2 },
+            moonlet:  { label: 'Moonlet',  radius: 0.68, color: 0xc084fc, trailHex: 0xc084fc, glow: 0.5 }
+        };
+
+        // Core Three.js Variables
+        let scene, camera, renderer, controls, clock;
+        let sunMesh, sunCorona, starField;
+        let planets = [];
+        let projectiles = [];
+        let craters = [];
+        let shockwaves = [];
+        let labelEntries = [];
+        let explosionPool, glowTexture;
+
+        // Slingshot interaction state
+        const orbitalPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+        const raycaster = new THREE.Raycaster();
+        const pointer = new THREE.Vector2();
+        let isDraggingSlingshot = false;
+        let slingshotStart = new THREE.Vector3();
+        let slingshotCurrent = new THREE.Vector3();
+        let slingshotMarker, slingshotBand, previewLine;
+
+        // Simulation state
+        const simState = {
+            mode: 'slingshot',   // 'slingshot' | 'orbit'
+            projType: 'comet',   // 'comet' | 'asteroid' | 'moonlet'
+            gravityMult: 1.0,
+            timeScale: 1.0,
+            showTrails: true,
+            showLabels: true,
+            isPaused: false,
+            audioEnabled: false,
+            impacts: 0,
+            cratersCount: 0,
+            elapsedTime: 0
+        };
+
+        // Reusable temp vectors
+        const tmpV1 = new THREE.Vector3();
+        const tmpV2 = new THREE.Vector3();
+        const tmpProj = new THREE.Vector3();
+
+        // ============================================================================
+        // WEB AUDIO API: LAUNCH WHOOSH & PLANET IMPACT BOOM
+        // ============================================================================
+        let audioCtx = null;
+
+        function ensureAudio() {
+            if (!simState.audioEnabled) return null;
+            if (!audioCtx) {
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                if (AudioCtx) audioCtx = new AudioCtx();
+            }
+            if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+            return audioCtx;
+        }
+
+        function playLaunchSound(speedNorm) {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(220 + speedNorm * 240, now);
+            osc.frequency.exponentialRampToValueAtTime(90, now + 0.22);
+            gain.gain.setValueAtTime(0.08, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(now);
+            osc.stop(now + 0.26);
+        }
+
+        function playImpactSound(isSun = false) {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+
+            // Low impact thump
+            const osc = ctx.createOscillator();
+            const oGain = ctx.createGain();
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(isSun ? 95 : 150, now);
+            osc.frequency.exponentialRampToValueAtTime(28, now + (isSun ? 0.55 : 0.35));
+            oGain.gain.setValueAtTime(0.22, now);
+            oGain.gain.exponentialRampToValueAtTime(0.001, now + (isSun ? 0.58 : 0.38));
+            osc.connect(oGain);
+            oGain.connect(ctx.destination);
+            osc.start(now);
+            osc.stop(now + 0.6);
+
+            // Soft debris crackle
+            const bufLen = Math.floor(ctx.sampleRate * 0.35);
+            const buf = ctx.createBuffer(1, bufLen, ctx.sampleRate);
+            const data = buf.getChannelData(0);
+            for (let i = 0; i < bufLen; i++) {
+                data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufLen * 0.25));
+            }
+            const noise = ctx.createBufferSource();
+            noise.buffer = buf;
+            const filter = ctx.createBiquadFilter();
+            filter.type = 'lowpass';
+            filter.frequency.value = 850;
+            const nGain = ctx.createGain();
+            nGain.gain.value = 0.16;
+            noise.connect(filter);
+            filter.connect(nGain);
+            nGain.connect(ctx.destination);
+            noise.start(now);
+        }
+
+        // ============================================================================
+        // PROCEDURAL TEXTURES & SINGLE-DRAW-CALL EXPLOSION POOL
+        // ============================================================================
+        function createRadialGlowTexture() {
+            const c = document.createElement('canvas');
+            c.width = 64;
+            c.height = 64;
+            const ctx = c.getContext('2d');
+            const g = ctx.createRadialGradient(32, 32, 2, 32, 32, 32);
+            g.addColorStop(0.0, 'rgba(255,255,255,1.0)');
+            g.addColorStop(0.32, 'rgba(255,255,255,0.78)');
+            g.addColorStop(0.7, 'rgba(255,255,255,0.2)');
+            g.addColorStop(1.0, 'rgba(255,255,255,0.0)');
+            ctx.fillStyle = g;
+            ctx.fillRect(0, 0, 64, 64);
+            return new THREE.CanvasTexture(c);
+        }
+
+        function createPlanetTexture(baseHex, isTerra = false) {
+            const c = document.createElement('canvas');
+            c.width = 256;
+            c.height = 128;
+            const ctx = c.getContext('2d');
+            const base = new THREE.Color(baseHex);
+            ctx.fillStyle = `#${base.getHexString()}`;
+            ctx.fillRect(0, 0, 256, 128);
+
+            // Soft atmospheric bands / continents
+            for (let i = 0; i < 40; i++) {
+                ctx.fillStyle = isTerra
+                    ? (i % 3 === 0 ? 'rgba(34, 197, 94, 0.55)' : 'rgba(255, 255, 255, 0.16)')
+                    : (i % 2 === 0 ? 'rgba(255, 255, 255, 0.12)' : 'rgba(0, 0, 0, 0.14)');
+                ctx.beginPath();
+                ctx.ellipse(
+                    Math.random() * 256,
+                    Math.random() * 128,
+                    12 + Math.random() * 38,
+                    5 + Math.random() * 16,
+                    0, 0, Math.PI * 2
+                );
+                ctx.fill();
+            }
+            const tex = new THREE.CanvasTexture(c);
+            tex.colorSpace = THREE.SRGBColorSpace;
+            return tex;
+        }
+
+        class ExplosionPool {
+            constructor(maxCount) {
+                this.maxCount = maxCount;
+                this.cursor = 0;
+                this.pos = new Float32Array(maxCount * 3);
+                this.col = new Float32Array(maxCount * 3);
+                this.vx = new Float32Array(maxCount);
+                this.vy = new Float32Array(maxCount);
+                this.vz = new Float32Array(maxCount);
+                this.life = new Float32Array(maxCount);
+                this.maxLife = new Float32Array(maxCount);
+
+                for (let i = 0; i < maxCount; i++) {
+                    this.pos[i * 3 + 1] = -999;
+                }
+
+                this.geo = new THREE.BufferGeometry();
+                this.geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
+                this.geo.setAttribute('color', new THREE.BufferAttribute(this.col, 3));
+
+                const mat = new THREE.PointsMaterial({
+                    size: 1.4,
+                    map: glowTexture,
+                    vertexColors: true,
+                    transparent: true,
+                    opacity: 0.95,
+                    depthWrite: false,
+                    blending: THREE.AdditiveBlending,
+                    sizeAttenuation: true
+                });
+
+                this.points = new THREE.Points(this.geo, mat);
+                this.points.frustumCulled = false;
+                scene.add(this.points);
+            }
+
+            burst(origin, count, colorHex, speed = 5.5) {
+                const c = new THREE.Color(colorHex);
+                for (let k = 0; k < count; k++) {
+                    const i = this.cursor;
+                    this.cursor = (this.cursor + 1) % this.maxCount;
+                    this.pos[i * 3] = origin.x;
+                    this.pos[i * 3 + 1] = origin.y;
+                    this.pos[i * 3 + 2] = origin.z;
+
+                    this.col[i * 3] = c.r;
+                    this.col[i * 3 + 1] = c.g;
+                    this.col[i * 3 + 2] = c.b;
+
+                    const theta = Math.random() * Math.PI * 2;
+                    const phi = Math.acos(2 * Math.random() - 1);
+                    const spd = speed * (0.35 + Math.random() * 0.9);
+                    this.vx[i] = Math.sin(phi) * Math.cos(theta) * spd;
+                    this.vy[i] = Math.cos(phi) * spd;
+                    this.vz[i] = Math.sin(phi) * Math.sin(theta) * spd;
+                    this.life[i] = 0.55 + Math.random() * 0.65;
+                    this.maxLife[i] = this.life[i];
+                }
+            }
+
+            update(dt) {
+                for (let i = 0; i < this.maxCount; i++) {
+                    if (this.life[i] <= 0) continue;
+                    this.life[i] -= dt;
+                    if (this.life[i] <= 0) {
+                        this.pos[i * 3 + 1] = -999;
+                        continue;
+                    }
+                    this.pos[i * 3] += this.vx[i] * dt;
+                    this.pos[i * 3 + 1] += this.vy[i] * dt;
+                    this.pos[i * 3 + 2] += this.vz[i] * dt;
+                    this.col[i * 3] *= Math.pow(0.88, dt * 10);
+                    this.col[i * 3 + 1] *= Math.pow(0.86, dt * 10);
+                    this.col[i * 3 + 2] *= Math.pow(0.84, dt * 10);
+                }
+                this.geo.attributes.position.needsUpdate = true;
+                this.geo.attributes.color.needsUpdate = true;
+            }
+        }
+
+        function spawnShockwave(pos, normal, colorHex, maxScale = 4.5) {
+            const mesh = new THREE.Mesh(
+                new THREE.RingGeometry(0.45, 0.75, 28),
+                new THREE.MeshBasicMaterial({
+                    color: colorHex,
+                    transparent: true,
+                    opacity: 0.9,
+                    side: THREE.DoubleSide,
+                    depthWrite: false
+                })
+            );
+            mesh.position.copy(pos);
+            mesh.lookAt(pos.clone().add(normal));
+            scene.add(mesh);
+            shockwaves.push({ mesh, age: 0, dur: 0.75, maxScale });
+        }
+
+        function spawnFloatMsg(worldPos, text, colorHex = '#fde047') {
+            tmpProj.copy(worldPos).project(camera);
+            if (tmpProj.z > 1) return;
+            const sx = (tmpProj.x * 0.5 + 0.5) * window.innerWidth;
+            const sy = (-tmpProj.y * 0.5 + 0.5) * window.innerHeight;
+            const el = document.createElement('div');
+            el.className = 'float-msg';
+            el.textContent = text;
+            el.style.color = colorHex;
+            el.style.left = `${sx}px`;
+            el.style.top = `${sy}px`;
+            document.getElementById('messages-layer').appendChild(el);
+            setTimeout(() => el.remove(), 1200);
+        }
+
+        // ============================================================================
+        // SPACE ENVIRONMENT: STARFIELD, SUN, ORBIT RINGS & PLANETS
+        // ============================================================================
+        function createSpaceSystem() {
+            scene.background = new THREE.Color(0x030612);
+
+            const hemi = new THREE.HemisphereLight(0x93c5fd, 0x1e1b4b, 0.42);
+            scene.add(hemi);
+
+            // Warm central sunlight
+            const sunLight = new THREE.PointLight(0xfffbeb, 5.5, 160, 0.65);
+            sunLight.position.set(0, 0, 0);
+            scene.add(sunLight);
+
+            // Starfield
+            const starCount = 1600;
+            const starPos = new Float32Array(starCount * 3);
+            for (let i = 0; i < starCount; i++) {
+                const r = 85 + Math.random() * 95;
+                const theta = Math.random() * Math.PI * 2;
+                const phi = Math.acos(2 * Math.random() - 1);
+                starPos[i * 3] = r * Math.sin(phi) * Math.cos(theta);
+                starPos[i * 3 + 1] = r * Math.cos(phi);
+                starPos[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
+            }
+            const starGeo = new THREE.BufferGeometry();
+            starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+            starField = new THREE.Points(
+                starGeo,
+                new THREE.PointsMaterial({ color: 0xe2e8f0, size: 0.55, transparent: true, opacity: 0.85 })
+            );
+            scene.add(starField);
+
+            // Subtle orbital grid plane reference (very faint)
+            const gridHelper = new THREE.PolarGridHelper(44, 8, 5, 64, 0x1e293b, 0x111827);
+            gridHelper.position.y = -0.15;
+            scene.add(gridHelper);
+
+            // Glowing Sun
+            sunMesh = new THREE.Mesh(
+                new THREE.SphereGeometry(SUN_RADIUS, 32, 24),
+                new THREE.MeshBasicMaterial({ color: 0xfde047 })
+            );
+            scene.add(sunMesh);
+
+            sunCorona = new THREE.Sprite(new THREE.SpriteMaterial({
+                map: glowTexture,
+                color: 0xf97316,
+                transparent: true,
+                opacity: 0.78,
+                blending: THREE.AdditiveBlending
+            }));
+            sunCorona.scale.setScalar(SUN_RADIUS * 5.2);
+            scene.add(sunCorona);
+
+            // Create Orbiting Planets
+            PLANET_SPECS.forEach((spec, idx) => {
+                // Orbit guide ring
+                const orbitRing = new THREE.Mesh(
+                    new THREE.RingGeometry(spec.orbitR - 0.06, spec.orbitR + 0.06, 96),
+                    new THREE.MeshBasicMaterial({ color: 0x334155, side: THREE.DoubleSide, transparent: true, opacity: 0.45 })
+                );
+                orbitRing.rotation.x = -Math.PI / 2;
+                scene.add(orbitRing);
+
+                const group = new THREE.Group();
+                const tex = createPlanetTexture(spec.color, spec.name === 'Terra');
+                const mesh = new THREE.Mesh(
+                    new THREE.SphereGeometry(spec.radius, 24, 18),
+                    new THREE.MeshStandardMaterial({ map: tex, roughness: 0.65, metalness: 0.1 })
+                );
+                group.add(mesh);
+
+                if (spec.hasRing) {
+                    const pRing = new THREE.Mesh(
+                        new THREE.RingGeometry(spec.radius * 1.38, spec.radius * 2.05, 48),
+                        new THREE.MeshStandardMaterial({
+                            color: 0xfde68a,
+                            side: THREE.DoubleSide,
+                            transparent: true,
+                            opacity: 0.65,
+                            roughness: 0.7
+                        })
+                    );
+                    pRing.rotation.x = Math.PI * 0.42;
+                    group.add(pRing);
+                }
+
+                scene.add(group);
+
+                const planetObj = {
+                    idx,
+                    spec,
+                    angle: spec.angle,
+                    group,
+                    mesh,
+                    pos: new THREE.Vector3()
+                };
+                updatePlanetPosition(planetObj);
+                planets.push(planetObj);
+
+                // Floating Planet Name Label
+                const el = document.createElement('div');
+                el.className = 'planet-label';
+                el.textContent = spec.name;
+                document.getElementById('labels-layer').appendChild(el);
+                labelEntries.push({ el, planet: planetObj });
+            });
+
+            // Slingshot visual helpers
+            slingshotMarker = new THREE.Mesh(
+                new THREE.SphereGeometry(0.45, 14, 12),
+                new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.85 })
+            );
+            slingshotMarker.visible = false;
+            scene.add(slingshotMarker);
+
+            const bandGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
+            slingshotBand = new THREE.Line(bandGeo, new THREE.LineBasicMaterial({ color: 0x818cf8 }));
+            slingshotBand.visible = false;
+            scene.add(slingshotBand);
+
+            const prevGeo = new THREE.BufferGeometry();
+            prevGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(70 * 3), 3));
+            previewLine = new THREE.Line(prevGeo, new THREE.LineDashedMaterial({
+                color: 0x38bdf8,
+                dashSize: 0.8,
+                gapSize: 0.5,
+                transparent: true,
+                opacity: 0.85
+            }));
+            previewLine.visible = false;
+            scene.add(previewLine);
+        }
+
+        function updatePlanetPosition(p) {
+            p.pos.set(Math.cos(p.angle) * p.spec.orbitR, 0, Math.sin(p.angle) * p.spec.orbitR);
+            p.group.position.copy(p.pos);
+        }
+
+        // Add a permanent scorched crater directly onto the spinning planet mesh!
+        function addCraterOnPlanet(planet, worldImpactPos, projRadius) {
+            const localPos = planet.mesh.worldToLocal(worldImpactPos.clone());
+            const normal = localPos.clone().normalize();
+            const craterR = Math.min(planet.spec.radius * 0.42, Math.max(0.18, projRadius * 0.65));
+
+            const craterGroup = new THREE.Group();
+            craterGroup.position.copy(normal.clone().multiplyScalar(planet.spec.radius * 0.99));
+            craterGroup.lookAt(normal.clone().multiplyScalar(planet.spec.radius * 2));
+
+            // Glowing molten scorched inner pit
+            const pit = new THREE.Mesh(
+                new THREE.CircleGeometry(craterR * 0.82, 16),
+                new THREE.MeshBasicMaterial({ color: 0x0f0c0c, side: THREE.DoubleSide })
+            );
+            craterGroup.add(pit);
+
+            // Fiery cooling rim ring
+            const rim = new THREE.Mesh(
+                new THREE.RingGeometry(craterR * 0.72, craterR * 1.15, 16),
+                new THREE.MeshBasicMaterial({ color: 0xf97316, side: THREE.DoubleSide, transparent: true, opacity: 0.9 })
+            );
+            rim.position.z = 0.01;
+            craterGroup.add(rim);
+
+            planet.mesh.add(craterGroup);
+            craters.push({ group: craterGroup, rimMat: rim.material, heat: 1.0 });
+            simState.cratersCount++;
+        }
+
+        // ============================================================================
+        // GRAVITY PHYSICS & PROJECTILES (Comets, Asteroids, Moonlets)
+        // ============================================================================
+        function computeGravityAccel(pos, outAccel) {
+            outAccel.set(0, 0, 0);
+            const gMult = BASE_G * simState.gravityMult;
+
+            // Pull toward the Sun
+            const dxS = -pos.x;
+            const dyS = -pos.y;
+            const dzS = -pos.z;
+            const dSqS = dxS * dxS + dyS * dyS + dzS * dzS + 2.2; // Softening avoids NaN slingshot spikes
+            const invDS = 1.0 / Math.sqrt(dSqS);
+            const fS = (gMult * SUN_MASS) / dSqS;
+            outAccel.x += dxS * invDS * fS;
+            outAccel.y += dyS * invDS * fS;
+            outAccel.z += dzS * invDS * fS;
+
+            // Pull toward each orbiting planet
+            for (let i = 0; i < planets.length; i++) {
+                const p = planets[i];
+                const dx = p.pos.x - pos.x;
+                const dy = p.pos.y - pos.y;
+                const dz = p.pos.z - pos.z;
+                const dSq = dx * dx + dy * dy + dz * dz + 0.85;
+                const invD = 1.0 / Math.sqrt(dSq);
+                const f = (gMult * p.spec.mass) / dSq;
+                outAccel.x += dx * invD * f;
+                outAccel.y += dy * invD * f;
+                outAccel.z += dz * invD * f;
+            }
+            return outAccel;
+        }
+
+        function spawnProjectile(startPos, velocity, typeKey = simState.projType) {
+            const spec = PROJ_SPECS[typeKey] || PROJ_SPECS.comet;
+
+            // Keep projectile count capped for silky 60 FPS
+            if (projectiles.length >= MAX_PROJECTILES) {
+                const oldest = projectiles.shift();
+                oldest.dispose();
+            }
+
+            const mat = new THREE.MeshStandardMaterial({
+                color: spec.color,
+                emissive: spec.color,
+                emissiveIntensity: spec.glow,
+                roughness: typeKey === 'asteroid' ? 0.9 : 0.35
+            });
+            const geo = typeKey === 'asteroid'
+                ? new THREE.DodecahedronGeometry(spec.radius, 0)
+                : new THREE.SphereGeometry(spec.radius, 12, 10);
+
+            const mesh = new THREE.Mesh(geo, mat);
+            mesh.position.copy(startPos);
+            scene.add(mesh);
+
+            // Colored orbital trail line
+            const trailPositions = new Float32Array(TRAIL_LENGTH * 3);
+            for (let i = 0; i < TRAIL_LENGTH; i++) {
+                trailPositions[i * 3] = startPos.x;
+                trailPositions[i * 3 + 1] = startPos.y;
+                trailPositions[i * 3 + 2] = startPos.z;
+            }
+            const trailGeo = new THREE.BufferGeometry();
+            trailGeo.setAttribute('position', new THREE.BufferAttribute(trailPositions, 3));
+            const trailLine = new THREE.Line(trailGeo, new THREE.LineBasicMaterial({
+                color: spec.trailHex,
+                transparent: true,
+                opacity: 0.78
+            }));
+            trailLine.visible = simState.showTrails;
+            scene.add(trailLine);
+
+            const proj = {
+                typeKey,
+                radius: spec.radius,
+                color: spec.trailHex,
+                mesh,
+                pos: startPos.clone(),
+                vel: velocity.clone(),
+                trailLine,
+                trailPositions,
+                trailCount: 1,
+                trailTimer: 0,
+                alive: true,
+                dispose() {
+                    scene.remove(this.mesh);
+                    this.mesh.geometry.dispose();
+                    this.mesh.material.dispose();
+                    scene.remove(this.trailLine);
+                    this.trailLine.geometry.dispose();
+                    this.trailLine.material.dispose();
+                }
+            };
+            projectiles.push(proj);
+            updateHUD();
+        }
+
+        function updateSlingshotPreview() {
+            const vel = tmpV1.subVectors(slingshotStart, slingshotCurrent).multiplyScalar(1.45);
+            const speed = vel.length();
+            document.getElementById('val-launch-speed').textContent = `${speed.toFixed(1)} km/s`;
+
+            // Rubber band visual
+            const bAttr = slingshotBand.geometry.attributes.position;
+            bAttr.setXYZ(0, slingshotStart.x, slingshotStart.y, slingshotStart.z);
+            bAttr.setXYZ(1, slingshotCurrent.x, slingshotCurrent.y, slingshotCurrent.z);
+            bAttr.needsUpdate = true;
+
+            // Simulate future trajectory points using the same gravity solver
+            const pAttr = previewLine.geometry.attributes.position;
+            const simPos = slingshotStart.clone();
+            const simVel = vel.clone();
+            const simDt = 0.08;
+            let hit = false;
+
+            for (let i = 0; i < 70; i++) {
+                pAttr.setXYZ(i, simPos.x, simPos.y, simPos.z);
+                if (!hit) {
+                    computeGravityAccel(simPos, tmpV2);
+                    simVel.addScaledVector(tmpV2, simDt);
+                    simPos.addScaledVector(simVel, simDt);
+                    if (simPos.length() < SUN_RADIUS + 0.2) hit = true;
+                    for (const pl of planets) {
+                        if (simPos.distanceTo(pl.pos) < pl.spec.radius + 0.2) hit = true;
+                    }
+                }
+            }
+            pAttr.needsUpdate = true;
+            previewLine.computeLineDistances();
+        }
+
+        function stepProjectiles(dt) {
+            for (let i = projectiles.length - 1; i >= 0; i--) {
+                const pr = projectiles[i];
+                if (!pr.alive) continue;
+
+                // Gravity acceleration (sub-stepped for crisp curves)
+                const subSteps = 2;
+                const sDt = dt / subSteps;
+                for (let s = 0; s < subSteps; s++) {
+                    computeGravityAccel(pr.pos, tmpV1);
+                    pr.vel.addScaledVector(tmpV1, sDt);
+                    pr.pos.addScaledVector(pr.vel, sDt);
+                }
+
+                pr.mesh.position.copy(pr.pos);
+                pr.mesh.rotation.x += dt * 1.8;
+                pr.mesh.rotation.y += dt * 2.4;
+
+                // Update trail buffer
+                pr.trailTimer += dt;
+                if (pr.trailTimer >= 0.03) {
+                    pr.trailTimer = 0;
+                    const arr = pr.trailPositions;
+                    for (let k = TRAIL_LENGTH - 1; k > 0; k--) {
+                        arr[k * 3] = arr[(k - 1) * 3];
+                        arr[k * 3 + 1] = arr[(k - 1) * 3 + 1];
+                        arr[k * 3 + 2] = arr[(k - 1) * 3 + 2];
+                    }
+                    arr[0] = pr.pos.x;
+                    arr[1] = pr.pos.y;
+                    arr[2] = pr.pos.z;
+                    pr.trailLine.geometry.attributes.position.needsUpdate = true;
+                }
+                pr.trailLine.visible = simState.showTrails;
+
+                // Check collision with Sun
+                if (pr.pos.length() <= SUN_RADIUS + pr.radius) {
+                    const normal = pr.pos.clone().normalize();
+                    explosionPool.burst(pr.pos, 32, 0xfde047, 8.0);
+                    spawnShockwave(pr.pos, normal, 0xf97316, 6.2);
+                    spawnFloatMsg(pr.pos.clone().add(new THREE.Vector3(0, 1.5, 0)), '☀️ Vaporized!', '#fde047');
+                    playImpactSound(true);
+                    simState.impacts++;
+                    pr.alive = false;
+                    pr.dispose();
+                    projectiles.splice(i, 1);
+                    updateHUD();
+                    continue;
+                }
+
+                // Check collision with orbiting Planets
+                let collided = false;
+                for (const pl of planets) {
+                    if (pr.pos.distanceTo(pl.pos) <= pl.spec.radius + pr.radius) {
+                        const normal = new THREE.Vector3().subVectors(pr.pos, pl.pos).normalize();
+                        const surfacePt = pl.pos.clone().addScaledVector(normal, pl.spec.radius);
+
+                        addCraterOnPlanet(pl, surfacePt, pr.radius);
+                        explosionPool.burst(surfacePt, 38, pr.color, 6.5);
+                        explosionPool.burst(surfacePt, 24, 0xf97316, 4.8);
+                        spawnShockwave(surfacePt, normal, 0xfbbf24, 4.4);
+                        spawnFloatMsg(surfacePt.clone().add(new THREE.Vector3(0, 1.2, 0)), `💥 ${pl.spec.name} Impact!`, '#fb923c');
+                        playImpactSound(false);
+                        simState.impacts++;
+                        collided = true;
+                        break;
+                    }
+                }
+                if (collided) {
+                    pr.alive = false;
+                    pr.dispose();
+                    projectiles.splice(i, 1);
+                    updateHUD();
+                    continue;
+                }
+
+                // Clean up projectiles escaped far into deep space
+                if (pr.pos.length() > MAX_DIST_FROM_SUN) {
+                    pr.alive = false;
+                    pr.dispose();
+                    projectiles.splice(i, 1);
+                    updateHUD();
+                }
+            }
+        }
+
+        // ============================================================================
+        // HUD, LABELS & UI CONTROLS
+        // ============================================================================
+        function updateHUD() {
+            document.getElementById('stat-active').textContent = projectiles.length;
+            document.getElementById('stat-impacts').textContent = simState.impacts;
+            document.getElementById('stat-craters').textContent = simState.cratersCount;
+        }
+
+        function updateLabels() {
+            labelEntries.forEach(entry => {
+                if (!simState.showLabels) {
+                    entry.el.style.display = 'none';
+                    return;
+                }
+                tmpProj.copy(entry.planet.pos);
+                tmpProj.y += entry.planet.spec.radius + 0.9;
+                tmpProj.project(camera);
+                if (tmpProj.z > 1) {
+                    entry.el.style.display = 'none';
+                    return;
+                }
+                const sx = (tmpProj.x * 0.5 + 0.5) * window.innerWidth;
+                const sy = (-tmpProj.y * 0.5 + 0.5) * window.innerHeight;
+                entry.el.style.display = 'block';
+                entry.el.style.left = `${sx}px`;
+                entry.el.style.top = `${sy}px`;
+            });
+        }
+
+        function launchMeteorShower() {
+            const types = ['comet', 'asteroid', 'moonlet'];
+            for (let k = 0; k < 6; k++) {
+                const angle = Math.random() * Math.PI * 2;
+                const r = 38 + Math.random() * 6;
+                const start = new THREE.Vector3(Math.cos(angle) * r, (Math.random() - 0.5) * 3, Math.sin(angle) * r);
+                // Aim roughly tangentially so several enter dramatic curved orbits!
+                const tangent = new THREE.Vector3(-Math.sin(angle), 0, Math.cos(angle)).multiplyScalar(10 + Math.random() * 5);
+                const inward = start.clone().normalize().multiplyScalar(-4.5 - Math.random() * 3.5);
+                const vel = tangent.add(inward);
+                spawnProjectile(start, vel, types[k % types.length]);
+            }
+            playLaunchSound(0.7);
+        }
+
+        function clearProjectiles() {
+            projectiles.forEach(p => p.dispose());
+            projectiles = [];
+            updateHUD();
+        }
+
+        function resetSandbox() {
+            clearProjectiles();
+            craters.forEach(c => {
+                if (c.group.parent) c.group.parent.remove(c.group);
+            });
+            craters = [];
+            simState.impacts = 0;
+            simState.cratersCount = 0;
+            planets.forEach((p, idx) => {
+                p.angle = PLANET_SPECS[idx].angle;
+                updatePlanetPosition(p);
+            });
+            updateHUD();
+        }
+
+        function getPointOnOrbitalPlane(clientX, clientY, outVec) {
+            pointer.x = (clientX / window.innerWidth) * 2 - 1;
+            pointer.y = -(clientY / window.innerHeight) * 2 + 1;
+            raycaster.setFromCamera(pointer, camera);
+            return raycaster.ray.intersectPlane(orbitalPlane, outVec);
+        }
+
+        function applyControlMode(mode) {
+            simState.mode = mode;
+            if (mode === 'slingshot') {
+                controls.mouseButtons.LEFT = null;
+                controls.mouseButtons.RIGHT = THREE.MOUSE.ROTATE;
+                renderer.domElement.style.cursor = 'crosshair';
+            } else {
+                controls.mouseButtons.LEFT = THREE.MOUSE.ROTATE;
+                controls.mouseButtons.RIGHT = THREE.MOUSE.PAN;
+                renderer.domElement.style.cursor = 'grab';
+            }
+            document.querySelectorAll('.mode-btn').forEach(b => {
+                const active = b.dataset.mode === mode;
+                b.className = active
+                    ? 'mode-btn py-1.5 rounded-lg font-bold transition cursor-pointer bg-indigo-500 text-white shadow'
+                    : 'mode-btn py-1.5 rounded-lg font-semibold transition cursor-pointer text-slate-300 hover:bg-white/10';
+            });
+        }
+
+        function setupUI() {
+            const btnToggle = document.getElementById('btn-toggle-panel');
+            const body = document.getElementById('controls-body');
+            let open = window.innerWidth >= 1024;
+            const syncPanel = () => {
+                body.classList.toggle('hidden', !open);
+                btnToggle.textContent = open ? 'Hide' : 'Show';
+            };
+            syncPanel();
+            btnToggle.addEventListener('click', () => { open = !open; syncPanel(); });
+
+            document.querySelectorAll('.mode-btn').forEach(btn => {
+                btn.addEventListener('click', () => applyControlMode(btn.dataset.mode));
+            });
+
+            document.querySelectorAll('.proj-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    simState.projType = btn.dataset.proj;
+                    document.querySelectorAll('.proj-btn').forEach(b => {
+                        const active = b.dataset.proj === simState.projType;
+                        b.className = active
+                            ? 'proj-btn py-1.5 rounded-lg font-bold transition cursor-pointer bg-cyan-400 text-slate-950 shadow'
+                            : 'proj-btn py-1.5 rounded-lg font-semibold transition cursor-pointer text-slate-300 hover:bg-white/10';
+                    });
+                });
+            });
+
+            document.getElementById('slider-gravity').addEventListener('input', (e) => {
+                simState.gravityMult = parseFloat(e.target.value);
+                document.getElementById('val-gravity').textContent = `${simState.gravityMult.toFixed(2)}x`;
+            });
+            document.getElementById('slider-speed').addEventListener('input', (e) => {
+                simState.timeScale = parseFloat(e.target.value);
+                document.getElementById('val-speed').textContent = `${simState.timeScale.toFixed(2)}x`;
+            });
+
+            document.getElementById('toggle-trails').addEventListener('change', (e) => {
+                simState.showTrails = e.target.checked;
+                projectiles.forEach(p => { p.trailLine.visible = simState.showTrails; });
+            });
+            document.getElementById('toggle-labels').addEventListener('change', (e) => {
+                simState.showLabels = e.target.checked;
+            });
+
+            document.getElementById('btn-shower').addEventListener('click', launchMeteorShower);
+            document.getElementById('btn-clear').addEventListener('click', clearProjectiles);
+            document.getElementById('btn-reset').addEventListener('click', resetSandbox);
+
+            document.getElementById('btn-audio').addEventListener('click', () => {
+                simState.audioEnabled = !simState.audioEnabled;
+                if (simState.audioEnabled) ensureAudio();
+                document.getElementById('audio-icon').textContent = simState.audioEnabled ? '🔊' : '🔇';
+                document.getElementById('audio-text').textContent = simState.audioEnabled ? 'On' : 'Off';
+            });
+
+            document.getElementById('btn-pause').addEventListener('click', () => {
+                simState.isPaused = !simState.isPaused;
+                document.getElementById('pause-icon').textContent = simState.isPaused ? '▶' : '⏸';
+            });
+
+            // Slingshot Drag Events on Canvas
+            const dom = renderer.domElement;
+            dom.addEventListener('pointerdown', (e) => {
+                if (simState.mode !== 'slingshot' || e.button !== 0) return;
+                const hit = getPointOnOrbitalPlane(e.clientX, e.clientY, slingshotStart);
+                if (!hit) return;
+                isDraggingSlingshot = true;
+                slingshotCurrent.copy(slingshotStart);
+                slingshotMarker.position.copy(slingshotStart);
+                slingshotMarker.material.color.setHex(PROJ_SPECS[simState.projType].color);
+                slingshotMarker.visible = true;
+                slingshotBand.visible = true;
+                previewLine.visible = true;
+                document.getElementById('slingshot-readout').classList.remove('hidden');
+                updateSlingshotPreview();
+            });
+
+            window.addEventListener('pointermove', (e) => {
+                if (!isDraggingSlingshot) return;
+                const hit = getPointOnOrbitalPlane(e.clientX, e.clientY, slingshotCurrent);
+                if (!hit) return;
+                updateSlingshotPreview();
+            });
+
+            window.addEventListener('pointerup', () => {
+                if (!isDraggingSlingshot) return;
+                isDraggingSlingshot = false;
+                slingshotMarker.visible = false;
+                slingshotBand.visible = false;
+                previewLine.visible = false;
+                document.getElementById('slingshot-readout').classList.add('hidden');
+
+                const launchVel = tmpV1.subVectors(slingshotStart, slingshotCurrent).multiplyScalar(1.45);
+                if (launchVel.length() < 0.8) {
+                    // Quick tap gives a gentle orbital velocity around the Sun
+                    const dist = Math.max(5.5, slingshotStart.length());
+                    const vOrb = Math.sqrt((BASE_G * simState.gravityMult * SUN_MASS) / dist);
+                    launchVel.set(-slingshotStart.z, 0, slingshotStart.x).normalize().multiplyScalar(vOrb);
+                }
+                spawnProjectile(slingshotStart, launchVel, simState.projType);
+                playLaunchSound(Math.min(1, launchVel.length() / 22));
+            });
+
+            dom.addEventListener('contextmenu', (e) => e.preventDefault());
+        }
+
+        // ============================================================================
+        // INITIALIZATION & MAIN ANIMATION LOOP
+        // ============================================================================
+        function init() {
+            try {
+                const container = document.getElementById('canvas-container');
+                scene = new THREE.Scene();
+
+                camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.1, 450);
+                camera.position.set(0, 44, 52);
+
+                renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+                renderer.setSize(window.innerWidth, window.innerHeight);
+                renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+                container.appendChild(renderer.domElement);
+
+                controls = new OrbitControls(camera, renderer.domElement);
+                controls.enableDamping = true;
+                controls.dampingFactor = 0.06;
+                controls.minDistance = 12;
+                controls.maxDistance = 135;
+                controls.target.set(0, 0, 0);
+
+                clock = new THREE.Clock();
+                glowTexture = createRadialGlowTexture();
+                explosionPool = new ExplosionPool(500);
+
+                createSpaceSystem();
+                setupUI();
+                applyControlMode('slingshot');
+
+                // Start with 2 graceful demo comets orbiting the Sun
+                spawnProjectile(new THREE.Vector3(22, 0, 0), new THREE.Vector3(0, 0, 4.9), 'comet');
+                spawnProjectile(new THREE.Vector3(-15, 0, 12), new THREE.Vector3(-3.8, 0, -4.6), 'moonlet');
+
+                window.addEventListener('resize', () => {
+                    camera.aspect = window.innerWidth / window.innerHeight;
+                    camera.updateProjectionMatrix();
+                    renderer.setSize(window.innerWidth, window.innerHeight);
+                });
+
+                animate();
+            } catch (err) {
+                console.error('Error initializing 3D Orbit Sandbox:', err);
+            }
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const rawDt = Math.min(clock.getDelta(), 0.05);
+            const dt = simState.isPaused ? 0 : rawDt * simState.timeScale;
+
+            if (!simState.isPaused) {
+                simState.elapsedTime += dt;
+
+                // Subtle Sun corona shimmer
+                const pulse = 1.0 + Math.sin(simState.elapsedTime * 2.5) * 0.04;
+                sunCorona.scale.setScalar(SUN_RADIUS * 5.2 * pulse);
+
+                // Orbit & spin planets
+                planets.forEach(p => {
+                    p.angle += p.spec.speed * dt;
+                    updatePlanetPosition(p);
+                    p.mesh.rotation.y += dt * 0.55;
+                });
+
+                // Step comets, asteroids & moonlets
+                stepProjectiles(dt);
+                explosionPool.update(rawDt);
+
+                // Gradually cool fiery crater rims into dark scars
+                craters.forEach(c => {
+                    if (c.heat > 0) {
+                        c.heat = Math.max(0, c.heat - dt * 0.14);
+                        c.rimMat.opacity = 0.25 + c.heat * 0.7;
+                    }
+                });
+
+                // Expand shockwaves
+                for (let i = shockwaves.length - 1; i >= 0; i--) {
+                    const sw = shockwaves[i];
+                    sw.age += rawDt;
+                    const t = sw.age / sw.dur;
+                    sw.mesh.scale.setScalar(1 + t * sw.maxScale);
+                    sw.mesh.material.opacity = Math.max(0, (1 - t) * 0.9);
+                    if (t >= 1) {
+                        scene.remove(sw.mesh);
+                        sw.mesh.geometry.dispose();
+                        sw.mesh.material.dispose();
+                        shockwaves.splice(i, 1);
+                    }
+                }
+            }
+
+            controls.update();
+            updateLabels();
+            renderer.render(scene, camera);
+        }
+
+        window.addEventListener('load', init);
+    </script>
+</body>
+</html>
