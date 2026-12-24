@@ -1,0 +1,1573 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D Bird Ecosystem Simulation</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+
+    <!-- Three.js ES Modules via CDN Importmap -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            font-family: 'Inter', sans-serif;
+            background-color: #0f172a;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+        }
+
+        .font-mono-num {
+            font-family: 'JetBrains Mono', monospace;
+            font-variant-numeric: tabular-nums;
+        }
+
+        /* Dark nature glassmorphism HUD */
+        .glass-panel {
+            background: rgba(15, 23, 42, 0.76);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            box-shadow: 0 10px 32px rgba(0, 0, 0, 0.36);
+        }
+
+        /* Custom sleek scrollbar for the Bird Registry */
+        .bird-scroll::-webkit-scrollbar {
+            width: 5px;
+        }
+        .bird-scroll::-webkit-scrollbar-track {
+            background: rgba(255, 255, 255, 0.04);
+            border-radius: 9999px;
+        }
+        .bird-scroll::-webkit-scrollbar-thumb {
+            background: rgba(148, 163, 184, 0.35);
+            border-radius: 9999px;
+        }
+        .bird-scroll::-webkit-scrollbar-thumb:hover {
+            background: rgba(148, 163, 184, 0.6);
+        }
+
+        /* Floating 3D-projected life event icons (hearts, hatching, feathers/death) */
+        .event-float {
+            position: absolute;
+            transform: translate(-50%, -50%);
+            font-size: 20px;
+            font-weight: 800;
+            pointer-events: none;
+            text-shadow: 0 2px 10px rgba(0, 0, 0, 0.65);
+            animation: floatEvent 1.8s ease-out forwards;
+            white-space: nowrap;
+        }
+
+        @keyframes floatEvent {
+            0%   { opacity: 0; transform: translate(-50%, -30%) scale(0.6); }
+            18%  { opacity: 1; transform: translate(-50%, -70%) scale(1.15); }
+            100% { opacity: 0; transform: translate(-50%, -220%) scale(0.95); }
+        }
+
+        /* Custom range slider */
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            background: rgba(255, 255, 255, 0.2);
+            height: 6px;
+            border-radius: 9999px;
+            outline: none;
+        }
+
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 15px;
+            height: 15px;
+            border-radius: 50%;
+            background: #38bdf8;
+            cursor: pointer;
+            border: 2px solid #0f172a;
+            box-shadow: 0 0 8px rgba(56, 189, 248, 0.6);
+        }
+    </style>
+</head>
+<body class="text-slate-100">
+
+    <!-- 3D WebGL Canvas -->
+    <div id="canvas-container"></div>
+
+    <!-- Floating Event Effects Layer (Hearts, Hatching, Death) -->
+    <div id="events-layer" class="fixed inset-0 pointer-events-none z-10 overflow-hidden"></div>
+
+    <!-- Main HUD Overlay -->
+    <div class="fixed inset-0 pointer-events-none z-20 p-3 sm:p-4 flex flex-col lg:flex-row justify-between items-start gap-3">
+        
+        <!-- Left Column: Ecosystem Stats & Controls -->
+        <div class="pointer-events-auto glass-panel rounded-2xl p-3.5 w-full lg:w-80 flex flex-col gap-3">
+            <!-- Header -->
+            <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2.5">
+                    <div class="w-9 h-9 rounded-xl bg-sky-500/20 border border-sky-400/35 flex items-center justify-center text-lg">
+                        🐦
+                    </div>
+                    <div>
+                        <h1 class="text-sm sm:text-base font-extrabold text-white leading-tight tracking-tight">Bird Ecosystem 3D</h1>
+                        <p class="text-[11px] text-sky-300/90 font-medium">Foraging, nesting &amp; lifecycle</p>
+                    </div>
+                </div>
+                <button id="btn-toggle-controls" class="text-[11px] px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-slate-200 transition cursor-pointer">
+                    Hide
+                </button>
+            </div>
+
+            <!-- Live Overview Counters -->
+            <div class="grid grid-cols-4 gap-1.5 text-center">
+                <div class="bg-white/5 rounded-xl p-2 border border-white/10">
+                    <div class="text-[9px] uppercase tracking-wider text-slate-400 font-bold">Birds</div>
+                    <div id="stat-birds" class="font-mono-num text-base font-extrabold text-white">0</div>
+                </div>
+                <div class="bg-white/5 rounded-xl p-2 border border-white/10">
+                    <div class="text-[9px] uppercase tracking-wider text-slate-400 font-bold">Nests</div>
+                    <div id="stat-nests" class="font-mono-num text-base font-extrabold text-amber-300">0</div>
+                </div>
+                <div class="bg-white/5 rounded-xl p-2 border border-white/10">
+                    <div class="text-[9px] uppercase tracking-wider text-slate-400 font-bold">Worms</div>
+                    <div id="stat-worms" class="font-mono-num text-base font-extrabold text-pink-300">0</div>
+                </div>
+                <div class="bg-white/5 rounded-xl p-2 border border-white/10">
+                    <div class="text-[9px] uppercase tracking-wider text-slate-400 font-bold">Born</div>
+                    <div id="stat-born" class="font-mono-num text-base font-extrabold text-emerald-300">0</div>
+                </div>
+            </div>
+
+            <!-- Collapsible Controls Body -->
+            <div id="controls-body" class="space-y-3 text-xs pt-1 border-t border-white/10">
+                <!-- Primary Spawn Actions -->
+                <div class="grid grid-cols-2 gap-2">
+                    <button id="btn-add-bird" class="py-2.5 px-3 rounded-xl bg-gradient-to-r from-sky-400 to-blue-500 hover:from-sky-300 hover:to-blue-400 text-slate-950 font-extrabold transition shadow-lg flex items-center justify-center gap-1.5 cursor-pointer">
+                        <span>🐦</span>
+                        <span>+ Add Bird</span>
+                    </button>
+                    <button id="btn-add-worms" class="py-2.5 px-3 rounded-xl bg-gradient-to-r from-pink-400 to-rose-400 hover:from-pink-300 hover:to-rose-300 text-slate-950 font-extrabold transition shadow-lg flex items-center justify-center gap-1.5 cursor-pointer">
+                        <span>🪱</span>
+                        <span>+ Drop Worms</span>
+                    </button>
+                </div>
+                <div class="text-[10px] text-slate-400 text-center -mt-1">
+                    Tip: <kbd class="px-1 py-0.5 rounded bg-white/15 text-slate-200 font-mono">Shift + Click</kbd> on grass to drop worms there
+                </div>
+
+                <!-- Auto-Spawn Worms Toggle -->
+                <label class="flex items-center justify-between px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 cursor-pointer transition">
+                    <div>
+                        <div class="text-[11px] font-bold text-white">Natural Worm Regen</div>
+                        <div class="text-[10px] text-slate-400">Turn off to test starvation</div>
+                    </div>
+                    <input type="checkbox" id="toggle-auto-worms" class="accent-pink-400 w-4 h-4 cursor-pointer" checked>
+                </label>
+
+                <!-- Camera Modes -->
+                <div>
+                    <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold mb-1.5">Camera Mode</div>
+                    <div class="grid grid-cols-3 gap-1 bg-black/30 p-1 rounded-xl border border-white/10 text-[11px]">
+                        <button data-cam="free" class="cam-btn py-1.5 rounded-lg font-semibold transition cursor-pointer bg-sky-400 text-slate-950 shadow">Free Orbit</button>
+                        <button data-cam="follow" class="cam-btn py-1.5 rounded-lg font-medium transition cursor-pointer text-slate-300 hover:bg-white/10">Follow Bird</button>
+                        <button data-cam="canopy" class="cam-btn py-1.5 rounded-lg font-medium transition cursor-pointer text-slate-300 hover:bg-white/10">Canopy</button>
+                    </div>
+                </div>
+
+                <!-- Simulation Speed -->
+                <div>
+                    <div class="flex justify-between text-[11px] mb-1">
+                        <span class="text-slate-300">Simulation Speed</span>
+                        <span id="val-speed" class="font-bold text-sky-300 font-mono-num">1.00x</span>
+                    </div>
+                    <input type="range" id="slider-speed" min="0.25" max="3.0" step="0.25" value="1.0" class="w-full">
+                </div>
+
+                <!-- Pause & Reset -->
+                <div class="grid grid-cols-2 gap-2">
+                    <button id="btn-pause" class="py-2 px-3 rounded-xl bg-white/10 hover:bg-white/20 text-white font-semibold transition border border-white/10 flex items-center justify-center gap-1.5 cursor-pointer">
+                        <span id="pause-icon">⏸</span>
+                        <span id="pause-text">Pause</span>
+                    </button>
+                    <button id="btn-reset" class="py-2 px-3 rounded-xl bg-white/10 hover:bg-white/20 text-white font-semibold transition border border-white/10 flex items-center justify-center gap-1.5 cursor-pointer">
+                        <span>↺</span>
+                        <span>Reset</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Right Column: Scrollable Bird Statistics Window -->
+        <div class="pointer-events-auto glass-panel rounded-2xl p-3.5 w-full lg:w-84 sm:w-80 flex flex-col max-h-[42vh] lg:max-h-[82vh]">
+            <div class="flex items-center justify-between gap-2 pb-2.5 border-b border-white/10">
+                <div>
+                    <h2 class="text-xs font-extrabold uppercase tracking-wider text-white flex items-center gap-1.5">
+                        <span>📋</span>
+                        <span>Flock Registry</span>
+                    </h2>
+                    <p class="text-[10px] text-slate-400">Click any bird to follow • Lifespan is hidden</p>
+                </div>
+                <span id="registry-deaths" class="text-[10px] font-mono-num px-2 py-0.5 rounded-full bg-white/5 border border-white/10 text-slate-300">
+                    💀 0
+                </span>
+            </div>
+
+            <!-- Scrollable List of All Living Birds -->
+            <div id="bird-list" class="bird-scroll overflow-y-auto mt-2.5 pr-1 space-y-2 flex-1">
+                <!-- Dynamically rendered bird stat cards -->
+            </div>
+        </div>
+    </div>
+
+    <!-- Main 3D Ecosystem Script -->
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+        /**
+         * ============================================================================
+         * 3D BIRD ECOSYSTEM SIMULATION (Three.js)
+         * ============================================================================
+         * - 4 Fixed branching trees with pre-generated branch nest slots.
+         * - Adult birds fly, forage worms on the ground, pair up (hearts), fly to a
+         *   branch slot to build a visible 3D nest, lay eggs, hatch chicks, feed
+         *   chicks worms until they grow up & fledge.
+         * - Hidden random maxAge per bird -> natural death by old age; starvation
+         *   at 100% hunger -> death by hunger.
+         * - Scrollable live Flock Registry with Age, Hunger, Mate, and Nest status.
+         */
+
+        const WORLD_RADIUS = 22.0;
+
+        // 4 Fixed Tree Coordinates
+        const TREE_POSITIONS = [
+            { x: -10.5, z: -8.5, seed: 1.1 },
+            { x:  10.5, z: -8.5, seed: 2.3 },
+            { x: -10.5, z:  8.5, seed: 3.7 },
+            { x:  10.5, z:  8.5, seed: 5.1 }
+        ];
+
+        // Core Three.js objects
+        let scene, camera, renderer, controls, clock;
+        let terrainMesh;
+        let nestSlots = []; // Pre-generated branch positions across the 4 trees
+        let birds = [];
+        let worms = [];
+        let nests = [];
+        let particles = [];
+
+        let nextBirdId = 1;
+        let uiRefreshTimer = 0;
+
+        // Raycaster for Shift + Click worm spawning
+        const raycaster = new THREE.Raycaster();
+        const pointer = new THREE.Vector2();
+
+        // Simulation State
+        const simState = {
+            isPaused: false,
+            speed: 1.0,
+            autoWorms: true,
+            wormRegenTimer: 2.0,
+            cameraMode: 'free', // 'free' | 'follow' | 'canopy'
+            followedBirdId: null,
+            elapsedTime: 0,
+            totalBorn: 0,
+            totalDeaths: 0
+        };
+
+        // Distinct vibrant plumage palettes for birds
+        const MALE_COLORS = [0x38bdf8, 0xef4444, 0xf59e0b, 0x22c55e, 0x6366f1, 0xec4899];
+        const FEMALE_COLORS = [0x7dd3fc, 0xfda4af, 0xfcd34d, 0x86efac, 0xc4b5fd, 0xf9a8d4];
+
+        // Shared geometries & materials
+        const sharedGeo = {
+            wormSeg: new THREE.SphereGeometry(0.065, 6, 6),
+            particle: new THREE.SphereGeometry(0.08, 6, 6),
+            egg: new THREE.SphereGeometry(0.11, 8, 8)
+        };
+        sharedGeo.egg.scale(0.8, 1.25, 0.8);
+
+        const sharedMat = {
+            worm: new THREE.MeshStandardMaterial({ color: 0xf472b6, roughness: 0.45 }),
+            beak: new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.4 }),
+            eye: new THREE.MeshBasicMaterial({ color: 0x0f172a }),
+            twig: new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.92 }),
+            egg: new THREE.MeshStandardMaterial({ color: 0xe0f2fe, roughness: 0.35 }),
+            chickDown: new THREE.MeshStandardMaterial({ color: 0xfef08a, roughness: 0.85 })
+        };
+
+        // Gentle rolling meadow terrain height
+        function getTerrainHeight(x, z) {
+            return Math.sin(x * 0.11) * Math.cos(z * 0.11) * 0.42 + Math.sin(x * 0.06 + z * 0.07) * 0.22;
+        }
+
+        // ============================================================================
+        // VISUAL EFFECTS: FLOATING EMOJI EVENTS & 3D PARTICLE BURSTS
+        // ============================================================================
+        const tempProj = new THREE.Vector3();
+
+        function spawnFloatingEvent(worldPos, text, colorHex = '#ffffff') {
+            tempProj.copy(worldPos).project(camera);
+            if (tempProj.z > 1) return;
+            const sx = (tempProj.x * 0.5 + 0.5) * window.innerWidth;
+            const sy = (-tempProj.y * 0.5 + 0.5) * window.innerHeight;
+            if (sx < -40 || sx > window.innerWidth + 40 || sy < -40 || sy > window.innerHeight + 40) return;
+
+            const el = document.createElement('div');
+            el.className = 'event-float';
+            el.textContent = text;
+            el.style.color = colorHex;
+            el.style.left = `${sx}px`;
+            el.style.top = `${sy}px`;
+            document.getElementById('events-layer').appendChild(el);
+            setTimeout(() => el.remove(), 1800);
+        }
+
+        function spawnParticles(origin, count, colorHex, speed = 2.2, gravity = 4.5) {
+            const mat = new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.95 });
+            for (let i = 0; i < count; i++) {
+                const mesh = new THREE.Mesh(sharedGeo.particle, mat.clone());
+                mesh.position.copy(origin);
+                mesh.scale.setScalar(0.6 + Math.random() * 0.8);
+                scene.add(mesh);
+
+                const a = Math.random() * Math.PI * 2;
+                const spd = (0.4 + Math.random() * 1.1) * speed;
+                particles.push({
+                    mesh,
+                    vel: new THREE.Vector3(Math.cos(a) * spd, (0.6 + Math.random() * 1.2) * speed, Math.sin(a) * spd),
+                    gravity,
+                    life: 0.8 + Math.random() * 0.6,
+                    maxLife: 1.4
+                });
+            }
+        }
+
+        function updateParticles(dt) {
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.life -= dt;
+                p.vel.y -= p.gravity * dt;
+                p.mesh.position.addScaledVector(p.vel, dt);
+                p.mesh.material.opacity = Math.max(0, p.life / p.maxLife);
+                if (p.life <= 0) {
+                    scene.remove(p.mesh);
+                    p.mesh.material.dispose();
+                    particles.splice(i, 1);
+                }
+            }
+        }
+
+        // ============================================================================
+        // ENVIRONMENT: SUNLIT MEADOW & 4 FIXED BRANCHING TREES WITH NEST SLOTS
+        // ============================================================================
+        function createTree(tx, tz, seed, treeIndex) {
+            const ty = getTerrainHeight(tx, tz);
+            const treeGroup = new THREE.Group();
+            treeGroup.position.set(tx, ty, tz);
+
+            const barkMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.92 });
+            const leafColors = [0x15803d, 0x16a34a, 0x22c55e, 0x166534];
+
+            // Sturdy Trunk
+            const trunkH = 5.4;
+            const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.72, trunkH, 10), barkMat);
+            trunk.position.y = trunkH * 0.5;
+            trunk.castShadow = true;
+            trunk.receiveShadow = true;
+            treeGroup.add(trunk);
+
+            // 3 Main Sturdy Branches radiating outward (each holds a pre-generated Nest Slot!)
+            for (let b = 0; b < 3; b++) {
+                const angle = (b / 3) * Math.PI * 2 + seed;
+                const branchLen = 3.1;
+                const branchStartY = 3.5 + (b % 2) * 0.65;
+                const tilt = 0.72; // Angle outward
+
+                const branchGroup = new THREE.Group();
+                branchGroup.position.set(0, branchStartY, 0);
+                branchGroup.rotation.y = angle;
+
+                const limb = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.26, branchLen, 7), barkMat);
+                limb.position.set(Math.sin(tilt) * branchLen * 0.5, Math.cos(tilt) * branchLen * 0.5, 0);
+                limb.rotation.z = -tilt;
+                limb.castShadow = true;
+                branchGroup.add(limb);
+                treeGroup.add(branchGroup);
+
+                // Compute exact World Position for this branch's Nest Slot (~68% along limb)
+                const distOut = Math.sin(tilt) * branchLen * 0.68;
+                const slotY = ty + branchStartY + Math.cos(tilt) * branchLen * 0.68 + 0.14;
+                const slotWorldPos = new THREE.Vector3(
+                    tx + Math.cos(-angle) * distOut,
+                    slotY,
+                    tz + Math.sin(-angle) * distOut
+                );
+                nestSlots.push({
+                    pos: slotWorldPos,
+                    treeIndex,
+                    occupied: false
+                });
+
+                // Foliage cluster around outer tip of each branch (semi-transparent so nests are clearly visible)
+                const tipDist = Math.sin(tilt) * branchLen * 1.05;
+                const tipY = branchStartY + Math.cos(tilt) * branchLen * 1.05 + 0.85;
+                const foliage = new THREE.Mesh(
+                    new THREE.DodecahedronGeometry(2.05, 1),
+                    new THREE.MeshStandardMaterial({
+                        color: leafColors[(b + treeIndex) % leafColors.length],
+                        roughness: 0.82,
+                        transparent: true,
+                        opacity: 0.42,
+                        depthWrite: false
+                    })
+                );
+                foliage.position.set(Math.cos(-angle) * tipDist, tipY, Math.sin(-angle) * tipDist);
+                foliage.scale.set(1.15, 0.82, 1.15);
+                foliage.castShadow = true;
+                foliage.receiveShadow = true;
+                treeGroup.add(foliage);
+            }
+
+            // Crown Canopy at top of trunk (semi-transparent)
+            const crown = new THREE.Mesh(
+                new THREE.DodecahedronGeometry(2.55, 1),
+                new THREE.MeshStandardMaterial({
+                    color: leafColors[treeIndex % leafColors.length],
+                    roughness: 0.8,
+                    transparent: true,
+                    opacity: 0.42,
+                    depthWrite: false
+                })
+            );
+            crown.position.set(0, trunkH + 1.8, 0);
+            crown.scale.set(1.25, 0.9, 1.25);
+            crown.castShadow = true;
+            crown.receiveShadow = true;
+            treeGroup.add(crown);
+
+            scene.add(treeGroup);
+        }
+
+        function createEnvironment() {
+            // 1. Bright Spring Sky Dome
+            const skyGeo = new THREE.SphereGeometry(125, 32, 24);
+            const skyMat = new THREE.ShaderMaterial({
+                side: THREE.BackSide,
+                uniforms: {
+                    topColor: { value: new THREE.Color(0x2563eb) },
+                    horizonColor: { value: new THREE.Color(0xdbeafe) },
+                    bottomColor: { value: new THREE.Color(0x4d7c0f) }
+                },
+                vertexShader: `
+                    varying vec3 vWorldPos;
+                    void main() {
+                        vec4 wp = modelMatrix * vec4(position, 1.0);
+                        vWorldPos = wp.xyz;
+                        gl_Position = projectionMatrix * viewMatrix * wp;
+                    }
+                `,
+                fragmentShader: `
+                    uniform vec3 topColor;
+                    uniform vec3 horizonColor;
+                    uniform vec3 bottomColor;
+                    varying vec3 vWorldPos;
+                    void main() {
+                        float h = normalize(vWorldPos).y;
+                        vec3 col = mix(horizonColor, topColor, pow(max(h, 0.0), 0.6));
+                        col = mix(col, bottomColor, smoothstep(0.0, -0.15, h));
+                        gl_FragColor = vec4(col, 1.0);
+                    }
+                `
+            });
+            scene.add(new THREE.Mesh(skyGeo, skyMat));
+            scene.fog = new THREE.FogExp2(0xdbeafe, 0.01);
+
+            // 2. Warm Sunlit Lighting
+            const hemi = new THREE.HemisphereLight(0xf0f9ff, 0x3f6212, 0.78);
+            scene.add(hemi);
+
+            const sun = new THREE.DirectionalLight(0xfffbeb, 1.3);
+            sun.position.set(20, 30, 16);
+            sun.castShadow = true;
+            sun.shadow.mapSize.width = 2048;
+            sun.shadow.mapSize.height = 2048;
+            sun.shadow.camera.near = 2;
+            sun.shadow.camera.far = 85;
+            const d = 26;
+            sun.shadow.camera.left = -d;
+            sun.shadow.camera.right = d;
+            sun.shadow.camera.top = d;
+            sun.shadow.camera.bottom = -d;
+            sun.shadow.bias = -0.0005;
+            scene.add(sun);
+
+            // 3. Rolling Meadow Terrain
+            const terrainGeo = new THREE.PlaneGeometry(84, 84, 64, 64);
+            terrainGeo.rotateX(-Math.PI / 2);
+            const pos = terrainGeo.attributes.position;
+            const colors = new Float32Array(pos.count * 3);
+            const grassA = new THREE.Color(0x4d8b31);
+            const grassB = new THREE.Color(0x65a30d);
+            const soil = new THREE.Color(0x785a3c);
+            const tmp = new THREE.Color();
+
+            for (let i = 0; i < pos.count; i++) {
+                const x = pos.getX(i);
+                const z = pos.getZ(i);
+                pos.setY(i, getTerrainHeight(x, z));
+
+                const blend = (Math.sin(x * 0.18) * Math.cos(z * 0.18) + 1) * 0.5;
+                tmp.copy(grassA).lerp(grassB, blend);
+                // Soft earthy soil ring under each of the 4 trees
+                for (const tp of TREE_POSITIONS) {
+                    const dist = Math.hypot(x - tp.x, z - tp.z);
+                    if (dist < 3.2) {
+                        tmp.lerp(soil, (1 - dist / 3.2) * 0.55);
+                    }
+                }
+                colors[i * 3] = tmp.r;
+                colors[i * 3 + 1] = tmp.g;
+                colors[i * 3 + 2] = tmp.b;
+            }
+            terrainGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+            terrainGeo.computeVertexNormals();
+
+            terrainMesh = new THREE.Mesh(
+                terrainGeo,
+                new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92 })
+            );
+            terrainMesh.receiveShadow = true;
+            scene.add(terrainMesh);
+
+            // 4. Instanced Grass Blades & Small Wildflowers
+            const grassCount = 1200;
+            const bladeGeo = new THREE.ConeGeometry(0.04, 0.55, 3);
+            bladeGeo.translate(0, 0.275, 0);
+            const grassMesh = new THREE.InstancedMesh(
+                bladeGeo,
+                new THREE.MeshStandardMaterial({ color: 0x65a30d, roughness: 0.85 }),
+                grassCount
+            );
+            const dummy = new THREE.Object3D();
+            for (let i = 0; i < grassCount; i++) {
+                const a = Math.random() * Math.PI * 2;
+                const r = Math.sqrt(Math.random()) * 24;
+                const gx = Math.cos(a) * r;
+                const gz = Math.sin(a) * r;
+                dummy.position.set(gx, getTerrainHeight(gx, gz) - 0.03, gz);
+                dummy.rotation.set((Math.random() - 0.5) * 0.3, Math.random() * Math.PI * 2, (Math.random() - 0.5) * 0.3);
+                dummy.scale.setScalar(0.7 + Math.random() * 0.8);
+                dummy.updateMatrix();
+                grassMesh.setMatrixAt(i, dummy.matrix);
+            }
+            grassMesh.instanceMatrix.needsUpdate = true;
+            scene.add(grassMesh);
+
+            // 5. Build the 4 Fixed Trees & Pre-Generated Nest Slots
+            TREE_POSITIONS.forEach((tp, idx) => createTree(tp.x, tp.z, tp.seed, idx));
+        }
+
+        // ============================================================================
+        // WRIGGLING GROUND WORM CLASS
+        // ============================================================================
+        class Worm {
+            constructor(x, z) {
+                this.x = x;
+                this.z = z;
+                this.y = getTerrainHeight(x, z) + 0.06;
+                this.position = new THREE.Vector3(x, this.y, z);
+                this.alive = true;
+                this.claimedBy = null;
+                this.phase = Math.random() * Math.PI * 2;
+                this.heading = Math.random() * Math.PI * 2;
+
+                this.group = new THREE.Group();
+                this.group.position.copy(this.position);
+                this.segments = [];
+
+                for (let i = 0; i < 4; i++) {
+                    const seg = new THREE.Mesh(sharedGeo.wormSeg, sharedMat.worm);
+                    seg.position.set(0, 0, (i - 1.5) * 0.11);
+                    seg.castShadow = true;
+                    this.group.add(seg);
+                    this.segments.push(seg);
+                }
+                this.group.rotation.y = this.heading;
+                scene.add(this.group);
+            }
+
+            update(dt) {
+                if (!this.alive) return;
+                this.phase += dt * 7.0;
+                // Gentle wiggle & tiny crawl on the grass
+                this.x += Math.sin(this.heading) * 0.14 * dt;
+                this.z += Math.cos(this.heading) * 0.14 * dt;
+                this.heading += (Math.random() - 0.5) * 1.2 * dt;
+                this.y = getTerrainHeight(this.x, this.z) + 0.06;
+                this.position.set(this.x, this.y, this.z);
+                this.group.position.copy(this.position);
+                this.group.rotation.y = this.heading;
+
+                for (let i = 0; i < this.segments.length; i++) {
+                    this.segments[i].position.x = Math.sin(this.phase + i * 1.1) * 0.045;
+                }
+            }
+
+            destroy() {
+                if (!this.alive) return;
+                this.alive = false;
+                scene.remove(this.group);
+            }
+        }
+
+        function spawnWormsCluster(cx, cz, count = 6) {
+            for (let i = 0; i < count; i++) {
+                const a = Math.random() * Math.PI * 2;
+                const r = Math.random() * 3.2;
+                const wx = THREE.MathUtils.clamp(cx + Math.cos(a) * r, -WORLD_RADIUS + 2, WORLD_RADIUS - 2);
+                const wz = THREE.MathUtils.clamp(cz + Math.sin(a) * r, -WORLD_RADIUS + 2, WORLD_RADIUS - 2);
+                worms.push(new Worm(wx, wz));
+            }
+            spawnParticles(new THREE.Vector3(cx, getTerrainHeight(cx, cz) + 0.4, cz), 10, 0xf472b6, 1.5, 4.0);
+        }
+
+        // ============================================================================
+        // BIRD NEST CLASS (Built on Pre-Generated Branch Slot -> Eggs -> Chicks -> Fledge)
+        // ============================================================================
+        class Nest {
+            constructor(slot, parentA, parentB) {
+                this.slot = slot;
+                this.slot.occupied = true;
+                this.position = slot.pos.clone();
+                this.parents = [parentA, parentB];
+
+                // Lifecycle states: 'BUILDING' -> 'EMPTY_READY' -> 'EGGS' -> 'CHICKS' -> 'COOLDOWN'
+                this.state = 'BUILDING';
+                this.buildProgress = 0;
+                this.stageTimer = 0;
+                this.eggCount = 0;
+                this.chicks = []; // { mesh, growth: 0..1, hunger: 0..100 }
+                this.alive = true;
+
+                this.group = new THREE.Group();
+                this.group.position.copy(this.position);
+                this.nestBowlGroup = new THREE.Group();
+                this.nestBowlGroup.visible = false; // Appears once both parents arrive to build!
+                this.group.add(this.nestBowlGroup);
+
+                this.eggsGroup = new THREE.Group();
+                this.nestBowlGroup.add(this.eggsGroup);
+
+                this.buildNestMesh();
+                scene.add(this.group);
+            }
+
+            buildNestMesh() {
+                // Woven twig bowl
+                const outer = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.14, 7, 14), sharedMat.twig);
+                outer.rotation.x = Math.PI / 2;
+                outer.position.y = 0.08;
+                outer.castShadow = true;
+                this.nestBowlGroup.add(outer);
+
+                const bottom = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.25, 0.16, 10), sharedMat.twig);
+                bottom.position.y = 0.02;
+                bottom.castShadow = true;
+                this.nestBowlGroup.add(bottom);
+            }
+
+            completeBuilding() {
+                this.nestBowlGroup.visible = true;
+                this.state = 'LAYING';
+                this.stageTimer = 8.0 + Math.random() * 4.0; // Time before laying eggs
+                spawnParticles(this.position, 14, 0xd97706, 1.6, 3.0);
+                spawnFloatingEvent(this.position.clone().add(new THREE.Vector3(0, 0.7, 0)), '🪹 Nest Built!', '#fcd34d');
+            }
+
+            layEggs() {
+                this.state = 'EGGS';
+                this.eggCount = 1 + Math.floor(Math.random() * 2); // 1 or 2 eggs
+                this.stageTimer = 11.0 + Math.random() * 5.0; // Incubation duration
+
+                this.eggsGroup.clear();
+                for (let i = 0; i < this.eggCount; i++) {
+                    const egg = new THREE.Mesh(sharedGeo.egg, sharedMat.egg);
+                    const angle = (i / Math.max(1, this.eggCount)) * Math.PI * 2;
+                    const r = this.eggCount === 1 ? 0 : 0.13;
+                    egg.position.set(Math.cos(angle) * r, 0.14, Math.sin(angle) * r);
+                    this.eggsGroup.add(egg);
+                }
+                spawnFloatingEvent(this.position.clone().add(new THREE.Vector3(0, 0.7, 0)), '🥚 Eggs Laid', '#e0f2fe');
+            }
+
+            hatchChicks() {
+                this.state = 'CHICKS';
+                this.eggsGroup.clear();
+                this.chicks = [];
+
+                for (let i = 0; i < this.eggCount; i++) {
+                    const chickGroup = new THREE.Group();
+                    const body = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 8), sharedMat.chickDown);
+                    body.position.y = 0.12;
+                    chickGroup.add(body);
+
+                    const beak = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.14, 5), sharedMat.beak);
+                    beak.rotation.x = -Math.PI * 0.25; // Open beak pointing up for worms
+                    beak.position.set(0, 0.24, 0.08);
+                    chickGroup.add(beak);
+
+                    const angle = (i / Math.max(1, this.eggCount)) * Math.PI * 2;
+                    const r = this.eggCount === 1 ? 0 : 0.14;
+                    chickGroup.position.set(Math.cos(angle) * r, 0.08, Math.sin(angle) * r);
+                    chickGroup.scale.setScalar(0.65);
+                    this.eggsGroup.add(chickGroup);
+
+                    this.chicks.push({
+                        mesh: chickGroup,
+                        growth: 0.0,   // Reaches 1.0 -> fledges into adult flying bird!
+                        hunger: 25.0   // Needs worms from parents
+                    });
+                    simState.totalBorn++;
+                }
+
+                spawnParticles(this.position, 20, 0xfde047, 2.0, 2.5);
+                spawnFloatingEvent(this.position.clone().add(new THREE.Vector3(0, 0.85, 0)), '🐣 Hatched!', '#fde047');
+            }
+
+            feedChick() {
+                if (this.state !== 'CHICKS' || this.chicks.length === 0) return;
+                // Feed the hungriest chick
+                const hungriest = this.chicks.reduce((a, b) => (a.hunger > b.hunger ? a : b));
+                hungriest.hunger = Math.max(0, hungriest.hunger - 58);
+                hungriest.growth = Math.min(1.0, hungriest.growth + 0.36);
+                spawnParticles(this.position.clone().add(new THREE.Vector3(0, 0.3, 0)), 8, 0x4ade80, 1.3, 2.0);
+            }
+
+            needsFood() {
+                return this.state === 'CHICKS' && this.chicks.some(c => c.hunger > 30);
+            }
+
+            update(dt) {
+                if (!this.alive) return;
+
+                // Remove dead parents from reference
+                this.parents = this.parents.filter(p => p && p.alive);
+
+                // Has eggs or chicks currently in the nest?
+                const hasOffspring = (this.state === 'EGGS' && this.eggCount > 0) ||
+                                     (this.state === 'CHICKS' && this.chicks.length > 0);
+
+                // If both parents have died AND there are no eggs or chicks left, remove the nest
+                if (this.parents.length === 0 && !hasOffspring) {
+                    if (this.nestBowlGroup.visible) {
+                        spawnParticles(this.position, 10, 0x785a3c, 1.2, 3.0);
+                    }
+                    this.destroy();
+                    return;
+                }
+
+                if (this.state === 'BUILDING') {
+                    // Wait until both parents fly close to the branch slot
+                    const bothNear = this.parents.length === 2 &&
+                        this.parents.every(p => p.position.distanceTo(this.position) < 1.35);
+                    if (bothNear) {
+                        this.buildProgress += dt * 0.45;
+                        if (this.buildProgress >= 1.0) {
+                            this.completeBuilding();
+                        }
+                    } else if (this.parents.length < 2) {
+                        // Unbuilt nest slot abandoned if a partner dies mid-flight
+                        this.destroy();
+                    }
+                } else if (this.state === 'LAYING') {
+                    // Only lay eggs if both parents are still alive; otherwise nest waits until both die
+                    if (this.parents.length === 2) {
+                        this.stageTimer -= dt;
+                        if (this.stageTimer <= 0) {
+                            this.layEggs();
+                        }
+                    }
+                } else if (this.state === 'EGGS') {
+                    this.stageTimer -= dt;
+                    if (this.stageTimer <= 0) {
+                        this.hatchChicks();
+                    }
+                } else if (this.state === 'CHICKS') {
+                    const hasLivingParent = this.parents.length > 0;
+                    for (let i = this.chicks.length - 1; i >= 0; i--) {
+                        const c = this.chicks[i];
+                        // Orphaned chicks without parents get hungry faster and cannot grow without being fed
+                        c.hunger += dt * (hasLivingParent ? 2.15 : 3.2);
+                        if (hasLivingParent && c.hunger < 55) {
+                            c.growth += dt * 0.018;
+                        }
+                        // Visually scale chick & bob eagerly when hungry
+                        const s = 0.65 + c.growth * 0.75;
+                        c.mesh.scale.setScalar(s);
+                        c.mesh.position.y = 0.08 + (c.hunger > 35 ? Math.abs(Math.sin(simState.elapsedTime * 9 + i)) * 0.08 : 0);
+
+                        if (c.hunger >= 100) {
+                            // Chick starved because it wasn't fed
+                            this.eggsGroup.remove(c.mesh);
+                            this.chicks.splice(i, 1);
+                            simState.totalDeaths++;
+                            spawnFloatingEvent(this.position.clone().add(new THREE.Vector3(0, 0.7, 0)), '💀 Chick Starved', '#fca5a5');
+                        } else if (c.growth >= 1.0) {
+                            // Chick grew up & fledges into a new flying bird!
+                            this.eggsGroup.remove(c.mesh);
+                            this.chicks.splice(i, 1);
+                            const newBird = spawnBird(this.position.clone().add(new THREE.Vector3(0, 0.5, 0)), null, 0);
+                            spawnParticles(newBird.position, 16, 0x34d399, 2.2, 2.0);
+                            spawnFloatingEvent(newBird.position.clone().add(new THREE.Vector3(0, 0.6, 0)), '✨ Grew Up!', '#6ee7b7');
+                        }
+                    }
+
+                    if (this.chicks.length === 0) {
+                        if (this.parents.length === 2) {
+                            this.state = 'COOLDOWN';
+                            this.stageTimer = 14.0; // Rest before laying another clutch
+                        } else if (this.parents.length === 0) {
+                            // Both parents are dead and no chicks remain -> nest disappears
+                            spawnParticles(this.position, 10, 0x785a3c, 1.2, 3.0);
+                            this.destroy();
+                        } else {
+                            this.state = 'COOLDOWN';
+                        }
+                    }
+                } else if (this.state === 'COOLDOWN') {
+                    if (this.parents.length === 2) {
+                        this.stageTimer -= dt;
+                        if (this.stageTimer <= 0) {
+                            this.state = 'LAYING';
+                            this.stageTimer = 6.0;
+                        }
+                    }
+                }
+            }
+
+            destroy() {
+                if (!this.alive) return;
+                this.alive = false;
+                this.slot.occupied = false;
+                this.parents.forEach(p => { if (p && p.nest === this) p.nest = null; });
+                scene.remove(this.group);
+            }
+        }
+
+        // ============================================================================
+        // 3D BIRD CLASS (Flying, Foraging, Mating, Nesting, Aging & Starvation)
+        // ============================================================================
+        class Bird {
+            constructor(id, startPos, gender, initialAge = 0) {
+                this.id = id;
+                this.gender = gender; // 'M' | 'F'
+                this.name = `Bird #${id}`;
+                this.colorHex = gender === 'M'
+                    ? MALE_COLORS[id % MALE_COLORS.length]
+                    : FEMALE_COLORS[id % FEMALE_COLORS.length];
+
+                // Lifecycle stats
+                this.alive = true;
+                this.age = initialAge;
+                // HIDDEN random max lifespan (not displayed in UI!)
+                this.hiddenMaxAge = 95 + Math.random() * 95; // 95 to 190 simulated days/seconds
+                this.hunger = 12 + Math.random() * 20;       // 0 = full, 100 = dies of starvation
+
+                // Relationships
+                this.mate = null;
+                this.nest = null;
+
+                // AI State: 'FLYING' | 'HUNTING' | 'CARRYING_TO_NEST' | 'BUILDING_NEST' | 'PERCHED'
+                this.state = 'FLYING';
+                this.targetPos = new THREE.Vector3();
+                this.targetWorm = null;
+                this.carryingWorm = false;
+                this.stateTimer = 0;
+
+                // Movement & Animation
+                this.position = startPos.clone();
+                this.velocity = new THREE.Vector3(1, 0, 0);
+                this.speed = 5.4 + Math.random() * 1.0;
+                this.wingPhase = Math.random() * Math.PI * 2;
+
+                this.group = new THREE.Group();
+                this.group.position.copy(this.position);
+                this.buildGeometry();
+                scene.add(this.group);
+
+                this.pickCruiseTarget();
+            }
+
+            buildGeometry() {
+                const bodyMat = new THREE.MeshStandardMaterial({ color: this.colorHex, roughness: 0.45 });
+                const bellyMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.65 });
+
+                // Streamlined Body
+                const torso = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8), bodyMat);
+                torso.scale.set(0.85, 0.85, 1.45);
+                torso.castShadow = true;
+                this.group.add(torso);
+
+                const belly = new THREE.Mesh(new THREE.SphereGeometry(0.19, 8, 8), bellyMat);
+                belly.position.set(0, -0.06, 0.04);
+                belly.scale.set(0.85, 0.7, 1.25);
+                this.group.add(belly);
+
+                // Head
+                const head = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), bodyMat);
+                head.position.set(0, 0.14, 0.28);
+                head.castShadow = true;
+                this.group.add(head);
+
+                // Male Crest
+                if (this.gender === 'M') {
+                    const crest = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.16, 5), bodyMat);
+                    crest.position.set(0, 0.28, 0.25);
+                    crest.rotation.x = -0.35;
+                    this.group.add(crest);
+                }
+
+                // Eyes
+                [-0.1, 0.1].forEach(ex => {
+                    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.032, 6, 6), sharedMat.eye);
+                    eye.position.set(ex, 0.17, 0.39);
+                    this.group.add(eye);
+                });
+
+                // Beak
+                const beak = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.2, 6), sharedMat.beak);
+                beak.rotation.x = Math.PI / 2;
+                beak.position.set(0, 0.12, 0.48);
+                this.group.add(beak);
+
+                // Carried Worm in Beak (visible when bringing food to chicks)
+                this.beakWorm = new THREE.Mesh(new THREE.CapsuleGeometry(0.035, 0.22, 4, 6), sharedMat.worm);
+                this.beakWorm.rotation.z = Math.PI / 2;
+                this.beakWorm.position.set(0, 0.11, 0.56);
+                this.beakWorm.visible = false;
+                this.group.add(this.beakWorm);
+
+                // Tail
+                const tail = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.04, 0.36), bodyMat);
+                tail.position.set(0, 0.04, -0.42);
+                tail.rotation.x = 0.18;
+                this.group.add(tail);
+
+                // Articulated Flapping Wings
+                const wingGeo = new THREE.BoxGeometry(0.56, 0.04, 0.26);
+                this.leftWingPivot = new THREE.Group();
+                this.leftWingPivot.position.set(-0.16, 0.06, 0.04);
+                const lWing = new THREE.Mesh(wingGeo, bodyMat);
+                lWing.position.set(-0.26, 0, 0);
+                lWing.castShadow = true;
+                this.leftWingPivot.add(lWing);
+                this.group.add(this.leftWingPivot);
+
+                this.rightWingPivot = new THREE.Group();
+                this.rightWingPivot.position.set(0.16, 0.06, 0.04);
+                const rWing = new THREE.Mesh(wingGeo, bodyMat);
+                rWing.position.set(0.26, 0, 0);
+                rWing.castShadow = true;
+                this.rightWingPivot.add(rWing);
+                this.group.add(this.rightWingPivot);
+            }
+
+            pickCruiseTarget() {
+                const a = Math.random() * Math.PI * 2;
+                const r = 4.0 + Math.random() * (WORLD_RADIUS - 5.0);
+                const h = 4.2 + Math.random() * 5.2;
+                this.targetPos.set(Math.cos(a) * r, h, Math.sin(a) * r);
+            }
+
+            findNearestAvailableWorm() {
+                let best = null;
+                let minD = Infinity;
+                for (const w of worms) {
+                    if (!w.alive) continue;
+                    if (w.claimedBy && w.claimedBy !== this && w.claimedBy.alive) continue;
+                    const d = this.position.distanceTo(w.position);
+                    if (d < minD) {
+                        minD = d;
+                        best = w;
+                    }
+                }
+                return best;
+            }
+
+            tryFindMate() {
+                if (this.mate || this.age < 8 || this.hunger > 55) return;
+                // Find an available opposite-gender single bird nearby
+                for (const other of birds) {
+                    if (!other.alive || other === this || other.mate) continue;
+                    if (other.gender === this.gender) continue;
+                    if (other.age < 8 || other.hunger > 55) continue;
+
+                    const freeSlot = nestSlots.find(s => !s.occupied);
+                    if (!freeSlot) return;
+
+                    // Pair up!
+                    this.mate = other;
+                    other.mate = this;
+
+                    const nest = new Nest(freeSlot, this, other);
+                    nests.push(nest);
+                    this.nest = nest;
+                    other.nest = nest;
+
+                    this.state = 'BUILDING_NEST';
+                    other.state = 'BUILDING_NEST';
+                    this.targetPos.copy(nest.position).add(new THREE.Vector3(0.45, 0.35, 0));
+                    other.targetPos.copy(nest.position).add(new THREE.Vector3(-0.45, 0.35, 0));
+
+                    // Heart celebration effect!
+                    const mid = new THREE.Vector3().addVectors(this.position, other.position).multiplyScalar(0.5);
+                    spawnParticles(mid, 18, 0xf43f5e, 2.0, 1.2);
+                    spawnFloatingEvent(mid.clone().add(new THREE.Vector3(0, 0.6, 0)), '❤️ Paired!', '#fb7185');
+                    return;
+                }
+            }
+
+            die(reason) {
+                if (!this.alive) return;
+                this.alive = false;
+                simState.totalDeaths++;
+
+                // Release worm claim
+                if (this.targetWorm && this.targetWorm.claimedBy === this) {
+                    this.targetWorm.claimedBy = null;
+                }
+
+                // Clear mate link
+                if (this.mate && this.mate.alive) {
+                    this.mate.mate = null;
+                    if (this.mate.state === 'BUILDING_NEST') {
+                        this.mate.state = 'FLYING';
+                        this.mate.pickCruiseTarget();
+                    }
+                }
+
+                // Feather / Spirit effect
+                const isStarve = reason === 'starved';
+                spawnParticles(this.position, 16, isStarve ? 0x94a3b8 : this.colorHex, 1.8, 2.2);
+                spawnFloatingEvent(
+                    this.position.clone().add(new THREE.Vector3(0, 0.5, 0)),
+                    isStarve ? '💀 Starved' : '🕊️ Old Age',
+                    isStarve ? '#fca5a5' : '#cbd5e1'
+                );
+
+                scene.remove(this.group);
+            }
+
+            moveToward(target, dt, speedMult = 1.0) {
+                const toTarget = new THREE.Vector3().subVectors(target, this.position);
+                const dist = toTarget.length();
+                if (dist < 0.05) return 0;
+
+                const desiredDir = toTarget.normalize();
+                const currentDir = this.velocity.lengthSq() > 0.01 ? this.velocity.clone().normalize() : desiredDir;
+                currentDir.lerp(desiredDir, Math.min(1, dt * 4.5)).normalize();
+
+                const step = Math.min(dist, this.speed * speedMult * dt);
+                this.velocity.copy(currentDir).multiplyScalar(this.speed * speedMult);
+                this.position.addScaledVector(currentDir, step);
+                this.group.position.copy(this.position);
+
+                // Face flight direction
+                const lookPt = this.position.clone().add(currentDir);
+                this.group.lookAt(lookPt);
+                return dist;
+            }
+
+            update(dt) {
+                if (!this.alive) return;
+
+                // 1. Aging & Hunger progression
+                this.age += dt;
+                this.hunger += dt * 1.45;
+
+                if (this.hunger >= 100) {
+                    this.die('starved');
+                    return;
+                }
+                if (this.age >= this.hiddenMaxAge) {
+                    this.die('old_age');
+                    return;
+                }
+
+                // Clean up dead nest reference
+                if (this.nest && !this.nest.alive) this.nest = null;
+
+                // 2. AI State Machine
+                let isFlapping = true;
+
+                // Urgent self-foraging takes priority if very hungry
+                if (this.hunger > 55 && this.state !== 'HUNTING' && !this.carryingWorm) {
+                    const w = this.findNearestAvailableWorm();
+                    if (w) {
+                        this.targetWorm = w;
+                        w.claimedBy = this;
+                        this.state = 'HUNTING';
+                    }
+                }
+
+                if (this.state === 'BUILDING_NEST') {
+                    if (!this.nest || this.nest.state !== 'BUILDING') {
+                        this.state = 'FLYING';
+                        this.pickCruiseTarget();
+                    } else {
+                        const d = this.moveToward(this.targetPos, dt, 1.15);
+                        if (d < 0.45) {
+                            isFlapping = false;
+                            this.group.lookAt(this.nest.position);
+                        }
+                    }
+                } else if (this.state === 'HUNTING') {
+                    if (!this.targetWorm || !this.targetWorm.alive) {
+                        this.targetWorm = null;
+                        this.state = 'FLYING';
+                        this.pickCruiseTarget();
+                    } else {
+                        const d = this.moveToward(this.targetWorm.position, dt, 1.25);
+                        if (d < 0.45) {
+                            // Caught worm!
+                            this.targetWorm.destroy();
+                            this.targetWorm = null;
+
+                            // Decide whether to eat it or bring it to hungry chicks
+                            if (this.nest && this.nest.needsFood() && this.hunger < 65) {
+                                this.carryingWorm = true;
+                                this.beakWorm.visible = true;
+                                this.state = 'CARRYING_TO_NEST';
+                            } else {
+                                this.hunger = Math.max(0, this.hunger - 52);
+                                spawnParticles(this.position, 6, 0x4ade80, 1.2, 3.0);
+                                this.state = 'FLYING';
+                                this.pickCruiseTarget();
+                            }
+                        }
+                    }
+                } else if (this.state === 'CARRYING_TO_NEST') {
+                    if (!this.nest || !this.nest.alive || this.nest.state !== 'CHICKS') {
+                        // Eat worm ourselves if chicks are no longer waiting
+                        this.carryingWorm = false;
+                        this.beakWorm.visible = false;
+                        this.hunger = Math.max(0, this.hunger - 45);
+                        this.state = 'FLYING';
+                        this.pickCruiseTarget();
+                    } else {
+                        const dropPos = this.nest.position.clone().add(new THREE.Vector3(0, 0.42, 0));
+                        const d = this.moveToward(dropPos, dt, 1.15);
+                        if (d < 0.55) {
+                            this.carryingWorm = false;
+                            this.beakWorm.visible = false;
+                            this.nest.feedChick();
+                            this.state = 'FLYING';
+                            this.pickCruiseTarget();
+                        }
+                    }
+                } else if (this.state === 'PERCHED') {
+                    isFlapping = false;
+                    this.stateTimer -= dt;
+                    if (this.stateTimer <= 0 || this.hunger > 45 || (this.nest && this.nest.needsFood())) {
+                        this.state = 'FLYING';
+                        this.pickCruiseTarget();
+                    }
+                } else {
+                    // FLYING (cruising, looking for mates, chicks to feed, or worms)
+                    const d = this.moveToward(this.targetPos, dt, 1.0);
+                    if (d < 1.2) {
+                        // Check if we should hunt for hungry chicks or ourselves
+                        const needHunt = this.hunger > 38 || (this.nest && this.nest.needsFood());
+                        if (needHunt) {
+                            const w = this.findNearestAvailableWorm();
+                            if (w) {
+                                this.targetWorm = w;
+                                w.claimedBy = this;
+                                this.state = 'HUNTING';
+                            } else {
+                                this.pickCruiseTarget();
+                            }
+                        } else if (!this.mate && Math.random() < 0.65) {
+                            this.tryFindMate();
+                            if (this.state === 'FLYING') this.pickCruiseTarget();
+                        } else if (this.nest && this.nest.state === 'EGGS' && Math.random() < 0.45) {
+                            // Briefly perch near eggs to incubate
+                            this.targetPos.copy(this.nest.position).add(new THREE.Vector3(0, 0.3, 0));
+                            if (this.position.distanceTo(this.targetPos) < 1.5) {
+                                this.state = 'PERCHED';
+                                this.stateTimer = 3.5;
+                            }
+                        } else {
+                            this.pickCruiseTarget();
+                        }
+                    }
+                }
+
+                // 3. Wing Flapping Animation
+                if (isFlapping) {
+                    this.wingPhase += dt * 22.0;
+                    const flap = Math.sin(this.wingPhase) * 0.75;
+                    this.leftWingPivot.rotation.z = flap;
+                    this.rightWingPivot.rotation.z = -flap;
+                } else {
+                    this.leftWingPivot.rotation.z = THREE.MathUtils.lerp(this.leftWingPivot.rotation.z, -0.35, dt * 8);
+                    this.rightWingPivot.rotation.z = THREE.MathUtils.lerp(this.rightWingPivot.rotation.z, 0.35, dt * 8);
+                }
+            }
+        }
+
+        function spawnBird(pos = null, forcedGender = null, initialAge = 10) {
+            const males = birds.filter(b => b.alive && b.gender === 'M').length;
+            const females = birds.filter(b => b.alive && b.gender === 'F').length;
+            const gender = forcedGender || (males <= females ? 'M' : 'F');
+
+            const startPos = pos || new THREE.Vector3(
+                (Math.random() - 0.5) * 18,
+                5.5 + Math.random() * 3.5,
+                (Math.random() - 0.5) * 18
+            );
+            const bird = new Bird(nextBirdId++, startPos, gender, initialAge);
+            birds.push(bird);
+            return bird;
+        }
+
+        // ============================================================================
+        // SCROLLABLE FLOCK REGISTRY & OVERVIEW HUD
+        // ============================================================================
+        function getNestStatusLabel(bird) {
+            if (!bird.nest || !bird.nest.alive) return { text: 'No Nest', cls: 'text-slate-400' };
+            const s = bird.nest.state;
+            if (s === 'BUILDING') return { text: 'Building Nest', cls: 'text-amber-300' };
+            if (s === 'LAYING')   return { text: 'Nest Ready', cls: 'text-amber-200' };
+            if (s === 'EGGS')     return { text: `Nest (${bird.nest.eggCount} Eggs)`, cls: 'text-sky-300' };
+            if (s === 'CHICKS')   return { text: `Nest (${bird.nest.chicks.length} Chicks)`, cls: 'text-emerald-300 font-bold' };
+            return { text: 'Nest (Resting)', cls: 'text-slate-300' };
+        }
+
+        function updateHUD() {
+            const living = birds.filter(b => b.alive);
+            const activeNests = nests.filter(n => n.alive && n.nestBowlGroup.visible).length;
+            const activeWorms = worms.filter(w => w.alive).length;
+
+            document.getElementById('stat-birds').textContent = living.length;
+            document.getElementById('stat-nests').textContent = activeNests;
+            document.getElementById('stat-worms').textContent = activeWorms;
+            document.getElementById('stat-born').textContent = simState.totalBorn;
+            document.getElementById('registry-deaths').textContent = `💀 ${simState.totalDeaths}`;
+
+            // Rebuild scrollable Flock Registry list
+            const listEl = document.getElementById('bird-list');
+            const scrollTop = listEl.scrollTop;
+            listEl.innerHTML = '';
+
+            if (living.length === 0) {
+                listEl.innerHTML = `<div class="text-center py-6 text-xs text-slate-400">No birds in the sky. Click <strong>+ Add Bird</strong>!</div>`;
+                return;
+            }
+
+            living.forEach(b => {
+                const hungerPct = Math.min(100, Math.round(b.hunger));
+                const hungerBarColor = hungerPct > 75 ? 'bg-rose-500' : (hungerPct > 45 ? 'bg-amber-400' : 'bg-emerald-400');
+                const nestInfo = getNestStatusLabel(b);
+                const mateText = b.mate && b.mate.alive ? `❤️ #${b.mate.id}` : 'Single';
+                const isFollowed = simState.followedBirdId === b.id && simState.cameraMode === 'follow';
+
+                const card = document.createElement('div');
+                card.className = `rounded-xl p-2.5 border transition cursor-pointer ${
+                    isFollowed
+                        ? 'bg-sky-500/20 border-sky-400/60'
+                        : 'bg-white/5 hover:bg-white/10 border-white/10'
+                }`;
+                card.innerHTML = `
+                    <div class="flex items-center justify-between gap-2 mb-1.5">
+                        <div class="flex items-center gap-1.5">
+                            <span class="w-2.5 h-2.5 rounded-full flex-shrink-0" style="background-color: #${b.colorHex.toString(16).padStart(6, '0')}"></span>
+                            <span class="text-xs font-bold text-white">${b.name}</span>
+                            <span class="text-[11px] font-bold ${b.gender === 'M' ? 'text-sky-300' : 'text-pink-300'}">${b.gender === 'M' ? '♂' : '♀'}</span>
+                        </div>
+                        <span class="font-mono-num text-[10px] text-slate-300">Age: <strong class="text-white">${Math.floor(b.age)}d</strong></span>
+                    </div>
+                    <!-- Hunger Progress Bar -->
+                    <div class="flex items-center gap-2 mb-1.5">
+                        <span class="text-[10px] text-slate-400 w-12">Hunger</span>
+                        <div class="flex-1 h-1.5 rounded-full bg-black/45 overflow-hidden">
+                            <div class="h-full rounded-full ${hungerBarColor}" style="width: ${hungerPct}%"></div>
+                        </div>
+                        <span class="font-mono-num text-[10px] text-slate-200 w-8 text-right">${hungerPct}%</span>
+                    </div>
+                    <!-- Mate & Nest Badges -->
+                    <div class="flex items-center justify-between text-[10px] pt-1 border-t border-white/5">
+                        <span class="${b.mate ? 'text-rose-300 font-semibold' : 'text-slate-400'}">${mateText}</span>
+                        <span class="${nestInfo.cls}">${nestInfo.text}</span>
+                    </div>
+                `;
+                card.addEventListener('click', () => {
+                    simState.followedBirdId = b.id;
+                    setCameraMode('follow');
+                });
+                listEl.appendChild(card);
+            });
+
+            listEl.scrollTop = scrollTop;
+        }
+
+        // ============================================================================
+        // CAMERA, RESET & UI BINDINGS
+        // ============================================================================
+        const camPosLerp = new THREE.Vector3();
+        const camTargetLerp = new THREE.Vector3();
+
+        function setCameraMode(mode) {
+            simState.cameraMode = mode;
+            document.querySelectorAll('.cam-btn').forEach(b => {
+                const active = b.dataset.cam === mode;
+                b.className = active
+                    ? 'cam-btn py-1.5 rounded-lg font-semibold transition cursor-pointer bg-sky-400 text-slate-950 shadow'
+                    : 'cam-btn py-1.5 rounded-lg font-medium transition cursor-pointer text-slate-300 hover:bg-white/10';
+            });
+        }
+
+        function updateCamera(dt) {
+            if (simState.cameraMode === 'free') {
+                controls.enabled = true;
+                controls.update();
+            } else if (simState.cameraMode === 'follow') {
+                controls.enabled = false;
+                let targetBird = birds.find(b => b.alive && b.id === simState.followedBirdId);
+                if (!targetBird) {
+                    targetBird = birds.find(b => b.alive);
+                    simState.followedBirdId = targetBird ? targetBird.id : null;
+                }
+                if (targetBird) {
+                    const dir = targetBird.velocity.lengthSq() > 0.1
+                        ? targetBird.velocity.clone().normalize()
+                        : new THREE.Vector3(0, 0, 1);
+                    camPosLerp.copy(targetBird.position).addScaledVector(dir, -4.5).add(new THREE.Vector3(0, 2.2, 0));
+                    camTargetLerp.copy(targetBird.position);
+                    camera.position.lerp(camPosLerp, Math.min(1, dt * 4.5));
+                    controls.target.lerp(camTargetLerp, Math.min(1, dt * 6.5));
+                    camera.lookAt(controls.target);
+                }
+            } else if (simState.cameraMode === 'canopy') {
+                controls.enabled = false;
+                const a = simState.elapsedTime * 0.16;
+                camPosLerp.set(Math.cos(a) * 23, 12.5, Math.sin(a) * 23);
+                camTargetLerp.set(0, 4.5, 0);
+                camera.position.lerp(camPosLerp, Math.min(1, dt * 3.0));
+                controls.target.lerp(camTargetLerp, Math.min(1, dt * 4.0));
+                camera.lookAt(controls.target);
+            }
+        }
+
+        function resetSimulation() {
+            birds.forEach(b => scene.remove(b.group));
+            worms.forEach(w => scene.remove(w.group));
+            nests.forEach(n => n.destroy());
+
+            birds = [];
+            worms = [];
+            nests = [];
+            nestSlots.forEach(s => { s.occupied = false; });
+
+            nextBirdId = 1;
+            simState.totalBorn = 0;
+            simState.totalDeaths = 0;
+            simState.followedBirdId = null;
+
+            // Spawn initial balanced flock (6 birds: 3M, 3F) & initial worms
+            spawnWormsCluster(0, 0, 8);
+            spawnWormsCluster(-6, 5, 5);
+            spawnWormsCluster(6, -5, 5);
+
+            updateHUD();
+        }
+
+        function setupUI() {
+            // Collapsible left controls
+            const btnToggle = document.getElementById('btn-toggle-controls');
+            const body = document.getElementById('controls-body');
+            let open = window.innerWidth >= 1024;
+            const syncPanel = () => {
+                body.classList.toggle('hidden', !open);
+                btnToggle.textContent = open ? 'Hide' : 'Show';
+            };
+            syncPanel();
+            btnToggle.addEventListener('click', () => { open = !open; syncPanel(); });
+
+            // Add Bird button
+            document.getElementById('btn-add-bird').addEventListener('click', () => {
+                const b = spawnBird(null, null, 10);
+                spawnParticles(b.position, 10, b.colorHex, 1.6, 2.0);
+                updateHUD();
+            });
+
+            // Drop Worms button
+            document.getElementById('btn-add-worms').addEventListener('click', () => {
+                const a = Math.random() * Math.PI * 2;
+                const r = Math.random() * 12;
+                spawnWormsCluster(Math.cos(a) * r, Math.sin(a) * r, 6);
+                updateHUD();
+            });
+
+            // Natural Worm Regen toggle
+            document.getElementById('toggle-auto-worms').addEventListener('change', (e) => {
+                simState.autoWorms = e.target.checked;
+            });
+
+            // Camera Mode buttons
+            document.querySelectorAll('.cam-btn').forEach(btn => {
+                btn.addEventListener('click', () => setCameraMode(btn.dataset.cam));
+            });
+
+            // Speed slider
+            document.getElementById('slider-speed').addEventListener('input', (e) => {
+                simState.speed = parseFloat(e.target.value);
+                document.getElementById('val-speed').textContent = `${simState.speed.toFixed(2)}x`;
+            });
+
+            // Pause / Play
+            document.getElementById('btn-pause').addEventListener('click', () => {
+                simState.isPaused = !simState.isPaused;
+                document.getElementById('pause-icon').textContent = simState.isPaused ? '▶' : '⏸';
+                document.getElementById('pause-text').textContent = simState.isPaused ? 'Resume' : 'Pause';
+            });
+
+            // Reset
+            document.getElementById('btn-reset').addEventListener('click', resetSimulation);
+
+            // Shift + Click on grass to drop worms directly
+            renderer.domElement.addEventListener('pointerdown', (e) => {
+                if (!e.shiftKey) return;
+                pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
+                pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
+                raycaster.setFromCamera(pointer, camera);
+                const hits = raycaster.intersectObject(terrainMesh);
+                if (hits.length > 0) {
+                    const pt = hits[0].point;
+                    spawnWormsCluster(pt.x, pt.z, 5);
+                    updateHUD();
+                }
+            });
+        }
+
+        // ============================================================================
+        // INITIALIZATION & MAIN ANIMATION LOOP
+        // ============================================================================
+        function init() {
+            try {
+                const container = document.getElementById('canvas-container');
+                scene = new THREE.Scene();
+
+                camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.1, 240);
+                camera.position.set(0, 16, 28);
+
+                renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+                renderer.setSize(window.innerWidth, window.innerHeight);
+                renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+                renderer.shadowMap.enabled = true;
+                renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+                container.appendChild(renderer.domElement);
+
+                controls = new OrbitControls(camera, renderer.domElement);
+                controls.enableDamping = true;
+                controls.dampingFactor = 0.06;
+                controls.maxPolarAngle = Math.PI * 0.47;
+                controls.minDistance = 6;
+                controls.maxDistance = 55;
+                controls.target.set(0, 3.5, 0);
+
+                clock = new THREE.Clock();
+
+                createEnvironment();
+                setupUI();
+                resetSimulation();
+
+                window.addEventListener('resize', () => {
+                    camera.aspect = window.innerWidth / window.innerHeight;
+                    camera.updateProjectionMatrix();
+                    renderer.setSize(window.innerWidth, window.innerHeight);
+                });
+
+                animate();
+            } catch (err) {
+                console.error('Error initializing 3D Bird Ecosystem:', err);
+            }
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const rawDt = Math.min(clock.getDelta(), 0.05);
+            const dt = simState.isPaused ? 0 : rawDt * simState.speed;
+
+            if (!simState.isPaused) {
+                simState.elapsedTime += dt;
+
+                // Gentle natural worm respawn if enabled
+                if (simState.autoWorms) {
+                    simState.wormRegenTimer -= dt;
+                    if (simState.wormRegenTimer <= 0 && worms.length < 28) {
+                        const a = Math.random() * Math.PI * 2;
+                        const r = Math.random() * 14;
+                        spawnWormsCluster(Math.cos(a) * r, Math.sin(a) * r, 3);
+                        simState.wormRegenTimer = 5.5;
+                    }
+                }
+
+                // Update worms
+                for (let i = worms.length - 1; i >= 0; i--) {
+                    worms[i].update(dt);
+                    if (!worms[i].alive) worms.splice(i, 1);
+                }
+
+                // Update birds
+                for (let i = birds.length - 1; i >= 0; i--) {
+                    birds[i].update(dt);
+                    if (!birds[i].alive) birds.splice(i, 1);
+                }
+
+                // Update nests
+                for (let i = nests.length - 1; i >= 0; i--) {
+                    nests[i].update(dt);
+                    if (!nests[i].alive) nests.splice(i, 1);
+                }
+
+                updateParticles(dt);
+
+                // Refresh Flock Registry UI smoothly ~4x per second
+                uiRefreshTimer += rawDt;
+                if (uiRefreshTimer >= 0.25) {
+                    uiRefreshTimer = 0;
+                    updateHUD();
+                }
+            }
+
+            updateCamera(rawDt);
+            renderer.render(scene, camera);
+        }
+
+        window.addEventListener('load', init);
+    </script>
+</body>
+</html>

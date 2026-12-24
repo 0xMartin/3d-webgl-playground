@@ -105,6 +105,24 @@
             ],
             "controls": "Click Signals & Switches • Orbit / Follow Train",
             "featured": true
+        },
+        {
+            "id": "bird",
+            "title": "3D Bird Ecosystem Simulation",
+            "category": "Simulation",
+            "description": "Observe an interactive 3D meadow with four fixed trees, foraging birds, and wriggling worms. Birds find mates to build nests in semi-transparent canopies, lay eggs, hatch and feed chicks, age naturally, or starve without food—tracked in a live Flock Registry.",
+            "htmlPath": "animation/bird.html",
+            "imagePath": "image/bird.png",
+            "emoji": "🐦",
+            "accentColor": "#38bdf8",
+            "tags": [
+                "Three.js",
+                "Ecosystem",
+                "Lifecycle",
+                "AI"
+            ],
+            "controls": "Add Birds • Shift+Click Drop Worms • Click Registry to Follow",
+            "featured": true
         }
     ]
 }
