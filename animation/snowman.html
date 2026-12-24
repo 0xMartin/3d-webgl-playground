@@ -99,11 +99,11 @@
                 <div class="flex items-center gap-3">
                     <div class="w-3.5 h-3.5 rounded-full bg-rose-500 shadow-[0_0_10px_#f43f5e]"></div>
                     <div class="text-left">
-                        <div class="text-[11px] uppercase tracking-wider text-rose-300 font-bold">Červený tým</div>
+                        <div class="text-[11px] uppercase tracking-wider text-rose-300 font-bold">Red Team</div>
                         <div class="flex items-baseline gap-2">
                             <span id="score-red-alive" class="text-xl sm:text-2xl font-extrabold text-white">6</span>
-                            <span class="text-[11px] text-slate-300">živých</span>
-                            <span class="text-xs text-rose-300/90 font-medium ml-1">• <span id="score-red-hits">0</span> zásahů</span>
+                            <span class="text-[11px] text-slate-300">alive</span>
+                            <span class="text-xs text-rose-300/90 font-medium ml-1">• <span id="score-red-hits">0</span> hits</span>
                         </div>
                     </div>
                 </div>
@@ -113,10 +113,10 @@
                 <!-- Modrý tým -->
                 <div class="flex items-center gap-3">
                     <div class="text-right">
-                        <div class="text-[11px] uppercase tracking-wider text-sky-300 font-bold">Modrý tým</div>
+                        <div class="text-[11px] uppercase tracking-wider text-sky-300 font-bold">Blue Team</div>
                         <div class="flex items-baseline justify-end gap-2">
-                            <span class="text-xs text-sky-300/90 font-medium mr-1"><span id="score-blue-hits">0</span> zásahů •</span>
-                            <span class="text-[11px] text-slate-300">živých</span>
+                            <span class="text-xs text-sky-300/90 font-medium mr-1"><span id="score-blue-hits">0</span> hits •</span>
+                            <span class="text-[11px] text-slate-300">alive</span>
                             <span id="score-blue-alive" class="text-xl sm:text-2xl font-extrabold text-white">6</span>
                         </div>
                     </div>
@@ -133,10 +133,10 @@
                 <div class="flex items-center justify-between gap-2">
                     <div class="flex items-center gap-2">
                         <span class="text-lg" aria-hidden="true">⛄</span>
-                        <h1 class="text-sm font-bold text-white tracking-tight">Ovládání bitvy</h1>
+                        <h1 class="text-sm font-bold text-white tracking-tight">Battle Controls</h1>
                     </div>
                     <button id="btn-toggle-panel" class="text-xs px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-slate-200 transition flex items-center gap-1 cursor-pointer">
-                        <span id="panel-toggle-text">Skrýt</span>
+                        <span id="panel-toggle-text">Hide</span>
                         <svg id="panel-chevron" class="w-3.5 h-3.5 transition-transform duration-200" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path>
                         </svg>
@@ -148,11 +148,11 @@
                     
                     <!-- Režimy kamery -->
                     <div>
-                        <div class="text-[11px] text-slate-300 font-medium mb-1.5">Režim kamery</div>
+                        <div class="text-[11px] text-slate-300 font-medium mb-1.5">Camera Mode</div>
                         <div class="grid grid-cols-3 gap-1 bg-black/25 p-1 rounded-xl border border-white/10">
-                            <button data-cam="free" class="cam-btn py-1.5 px-2 rounded-lg font-medium transition cursor-pointer bg-sky-400 text-slate-950 shadow">Volný pohled</button>
-                            <button data-cam="follow" class="cam-btn py-1.5 px-2 rounded-lg font-medium transition cursor-pointer text-slate-200 hover:bg-white/10">Sledovat</button>
-                            <button data-cam="cinematic" class="cam-btn py-1.5 px-2 rounded-lg font-medium transition cursor-pointer text-slate-200 hover:bg-white/10">Filmová</button>
+                            <button data-cam="free" class="cam-btn py-1.5 px-2 rounded-lg font-medium transition cursor-pointer bg-sky-400 text-slate-950 shadow">Free View</button>
+                            <button data-cam="follow" class="cam-btn py-1.5 px-2 rounded-lg font-medium transition cursor-pointer text-slate-200 hover:bg-white/10">Follow</button>
+                            <button data-cam="cinematic" class="cam-btn py-1.5 px-2 rounded-lg font-medium transition cursor-pointer text-slate-200 hover:bg-white/10">Cinematic</button>
                         </div>
                     </div>
 
@@ -160,14 +160,14 @@
                     <div class="grid grid-cols-2 gap-3">
                         <div>
                             <div class="flex justify-between text-[11px] mb-1">
-                                <span class="text-slate-300">Počet v týmu</span>
+                                <span class="text-slate-300">Team Size</span>
                                 <span id="val-team-size" class="font-bold text-sky-300">6</span>
                             </div>
                             <input type="range" id="slider-team-size" min="3" max="20" step="1" value="6" class="w-full">
                         </div>
                         <div>
                             <div class="flex justify-between text-[11px] mb-1">
-                                <span class="text-slate-300">Rychlost</span>
+                                <span class="text-slate-300">Speed</span>
                                 <span id="val-speed" class="font-bold text-sky-300">1.00x</span>
                             </div>
                             <input type="range" id="slider-speed" min="0.25" max="2.5" step="0.25" value="1" class="w-full">
@@ -176,11 +176,11 @@
 
                     <!-- Intenzita sněžení -->
                     <div>
-                        <div class="text-[11px] text-slate-300 font-medium mb-1.5">Intenzita sněžení</div>
+                        <div class="text-[11px] text-slate-300 font-medium mb-1.5">Snow Intensity</div>
                         <div class="grid grid-cols-3 gap-1 bg-black/25 p-1 rounded-xl border border-white/10">
-                            <button data-snow="off" class="snow-btn py-1.5 px-2 rounded-lg font-medium transition cursor-pointer text-slate-200 hover:bg-white/10">Vypnuto</button>
-                            <button data-snow="light" class="snow-btn py-1.5 px-2 rounded-lg font-medium transition cursor-pointer bg-sky-400 text-slate-950 shadow">Lehké</button>
-                            <button data-snow="storm" class="snow-btn py-1.5 px-2 rounded-lg font-medium transition cursor-pointer text-slate-200 hover:bg-white/10">Bouře</button>
+                            <button data-snow="off" class="snow-btn py-1.5 px-2 rounded-lg font-medium transition cursor-pointer text-slate-200 hover:bg-white/10">Off</button>
+                            <button data-snow="light" class="snow-btn py-1.5 px-2 rounded-lg font-medium transition cursor-pointer bg-sky-400 text-slate-950 shadow">Light</button>
+                            <button data-snow="storm" class="snow-btn py-1.5 px-2 rounded-lg font-medium transition cursor-pointer text-slate-200 hover:bg-white/10">Storm</button>
                         </div>
                     </div>
 
@@ -188,21 +188,21 @@
                     <div class="grid grid-cols-2 gap-2 pt-0.5">
                         <button id="btn-pause" class="py-2 px-3 rounded-xl bg-white/15 hover:bg-white/25 text-white font-semibold transition border border-white/15 flex items-center justify-center gap-1.5 cursor-pointer">
                             <span id="pause-icon">⏸</span>
-                            <span id="pause-text">Pauza</span>
+                            <span id="pause-text">Pause</span>
                         </button>
                         <button id="btn-restart" class="py-2 px-3 rounded-xl bg-white/15 hover:bg-white/25 text-white font-semibold transition border border-white/15 flex items-center justify-center gap-1.5 cursor-pointer">
                             <span>↺</span>
-                            <span>Nová bitva</span>
+                            <span>New Battle</span>
                         </button>
                     </div>
 
                     <!-- Interaktivní akce: Obří sněhová koule -->
                     <button id="btn-giant-ball" class="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-sky-400 to-indigo-400 hover:from-sky-300 hover:to-indigo-300 text-slate-950 font-bold transition shadow-lg flex items-center justify-center gap-2 cursor-pointer">
                         <span>☄️</span>
-                        <span>Shodit obří sněhovou kouli</span>
+                        <span>Drop Giant Snowball</span>
                     </button>
                     <div class="text-[10px] text-slate-300/80 text-center">
-                        Tip: Podržte <kbd class="px-1 py-0.5 rounded bg-white/15 text-white font-mono">Shift</kbd> a klikněte kamkoliv na bojiště pro přesný shoz.
+                        Tip: Hold <kbd class="px-1 py-0.5 rounded bg-white/15 text-white font-mono">Shift</kbd> and click anywhere on the battlefield for precise drop.
                     </div>
                 </div>
             </div>
@@ -213,10 +213,10 @@
     <div id="winner-overlay" class="fixed inset-0 z-30 hidden items-center justify-center pointer-events-none p-4">
         <div class="pointer-events-auto frosted-panel rounded-3xl p-6 sm:p-8 max-w-md w-full text-center animate-pop border-2 border-white/25">
             <div id="winner-emoji" class="text-5xl mb-3">🏆</div>
-            <h2 id="winner-title" class="text-2xl sm:text-3xl font-extrabold text-white tracking-tight mb-2">Vítězí Červený tým!</h2>
-            <p id="winner-subtitle" class="text-sm text-slate-200 mb-6">Přeživší sněhuláci slaví vítězství v zimní aréně.</p>
+            <h2 id="winner-title" class="text-2xl sm:text-3xl font-extrabold text-white tracking-tight mb-2">Red Team Wins!</h2>
+            <p id="winner-subtitle" class="text-sm text-slate-200 mb-6">Surviving snowmen celebrate victory in the winter arena.</p>
             <button id="btn-winner-restart" class="w-full py-3 px-6 rounded-2xl bg-sky-400 hover:bg-sky-300 text-slate-950 font-bold text-sm transition shadow-lg cursor-pointer">
-                Spustit novou bitvu
+                Start New Battle
             </button>
         </div>
     </div>
@@ -1222,17 +1222,17 @@
                 const sub = document.getElementById('winner-subtitle');
 
                 if (simState.winner === 'red') {
-                    title.textContent = 'Vítězí Červený tým!';
+                    title.textContent = 'Red Team Wins!';
                     title.className = 'text-2xl sm:text-3xl font-extrabold text-rose-400 tracking-tight mb-2';
-                    sub.textContent = `Červení sněhuláci ovládli arénu s ${simState.redHits} přesnými zásahy!`;
+                    sub.textContent = `Red snowmen dominated the arena with ${simState.redHits} accurate hits!`;
                 } else if (simState.winner === 'blue') {
-                    title.textContent = 'Vítězí Modrý tým!';
+                    title.textContent = 'Blue Team Wins!';
                     title.className = 'text-2xl sm:text-3xl font-extrabold text-sky-400 tracking-tight mb-2';
-                    sub.textContent = `Modří sněhuláci ovládli arénu s ${simState.blueHits} přesnými zásahy!`;
+                    sub.textContent = `Blue snowmen dominated the arena with ${simState.blueHits} accurate hits!`;
                 } else {
-                    title.textContent = 'Nerozhodná bitva!';
+                    title.textContent = 'Draw Battle!';
                     title.className = 'text-2xl sm:text-3xl font-extrabold text-white tracking-tight mb-2';
-                    sub.textContent = 'Oba týmy padly v posledním výbuchu sněhu.';
+                    sub.textContent = 'Both teams fell in the final snow explosion.';
                 }
 
                 overlay.classList.remove('hidden');
@@ -1346,7 +1346,7 @@
             btnPause.addEventListener('click', () => {
                 simState.isPaused = !simState.isPaused;
                 document.getElementById('pause-icon').textContent = simState.isPaused ? '▶' : '⏸';
-                document.getElementById('pause-text').textContent = simState.isPaused ? 'Pokračovat' : 'Pauza';
+                document.getElementById('pause-text').textContent = simState.isPaused ? 'Resume' : 'Pause';
             });
 
             // Nová bitva
@@ -1412,7 +1412,7 @@
 
                 animate();
             } catch (err) {
-                console.error('Chyba při inicializaci 3D sněhulákové bitvy:', err);
+                console.error('Error initializing 3D snowman battle:', err);
             }
         }
 
