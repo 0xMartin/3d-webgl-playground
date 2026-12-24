@@ -1,0 +1,1282 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D Domino Builder &amp; Chain Reaction</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+
+    <!-- Cannon.js 3D Rigid-Body Physics Engine -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/cannon.js/0.6.2/cannon.min.js"></script>
+
+    <!-- Three.js ES Modules via CDN Importmap -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            font-family: 'Inter', sans-serif;
+            background-color: #14110f;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: none;
+        }
+
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+        }
+
+        .font-mono-num {
+            font-family: 'JetBrains Mono', monospace;
+            font-variant-numeric: tabular-nums;
+        }
+
+        /* Warm studio glassmorphism HUD */
+        .glass-panel {
+            background: rgba(18, 15, 13, 0.78);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            box-shadow: 0 12px 34px rgba(0, 0, 0, 0.45);
+        }
+
+        /* Custom sleek range slider */
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            background: rgba(255, 255, 255, 0.2);
+            height: 6px;
+            border-radius: 9999px;
+            outline: none;
+        }
+
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 15px;
+            height: 15px;
+            border-radius: 50%;
+            background: #f59e0b;
+            cursor: pointer;
+            border: 2px solid #14110f;
+            box-shadow: 0 0 8px rgba(245, 158, 11, 0.7);
+            transition: transform 0.12s ease;
+        }
+
+        input[type="range"]::-webkit-slider-thumb:hover {
+            transform: scale(1.16);
+        }
+
+        /* Floating feedback toast */
+        .float-msg {
+            position: fixed;
+            transform: translate(-50%, -50%);
+            font-size: 12px;
+            font-weight: 800;
+            pointer-events: none;
+            text-shadow: 0 2px 10px rgba(0, 0, 0, 0.85);
+            animation: floatUpMsg 1.0s ease-out forwards;
+            z-index: 18;
+            white-space: nowrap;
+        }
+
+        @keyframes floatUpMsg {
+            0%   { opacity: 0; transform: translate(-50%, -20%) scale(0.8); }
+            20%  { opacity: 1; transform: translate(-50%, -70%) scale(1.06); }
+            100% { opacity: 0; transform: translate(-50%, -180%) scale(0.95); }
+        }
+    </style>
+</head>
+<body class="text-slate-100">
+
+    <!-- 3D WebGL Canvas -->
+    <div id="canvas-container"></div>
+
+    <!-- Floating Feedback Layer -->
+    <div id="messages-layer" class="fixed inset-0 pointer-events-none z-18 overflow-hidden"></div>
+
+    <!-- Main HUD Overlay -->
+    <div class="fixed inset-0 pointer-events-none z-20 p-3 sm:p-4 flex flex-col justify-between gap-2.5">
+
+        <!-- Top Row: Live Telemetry (Left) & Builder Controls (Right) -->
+        <div class="flex flex-col lg:flex-row justify-between items-start gap-2.5">
+
+            <!-- Top-Left: Title & Counters -->
+            <div class="pointer-events-auto glass-panel rounded-2xl p-3.5 w-full lg:w-76 sm:w-72 flex flex-col gap-2.5">
+                <div class="flex items-center gap-2.5">
+                    <div class="w-9 h-9 rounded-xl bg-amber-500/20 border border-amber-400/40 flex items-center justify-center text-lg shadow-inner">
+                        🁢
+                    </div>
+                    <div>
+                        <h1 class="text-sm sm:text-base font-extrabold text-white leading-tight tracking-tight">Domino Builder 3D</h1>
+                        <p class="text-[11px] text-amber-300/90 font-medium">Draw tracks &amp; trigger realistic physics</p>
+                    </div>
+                </div>
+
+                <!-- Live Counters Grid -->
+                <div class="grid grid-cols-3 gap-1.5 text-center">
+                    <div class="bg-white/5 rounded-xl p-2 border border-white/10">
+                        <div class="text-[9px] uppercase tracking-wider text-slate-300 font-bold">Placed</div>
+                        <div id="stat-placed" class="font-mono-num text-base font-extrabold text-white">0</div>
+                    </div>
+                    <div class="bg-white/5 rounded-xl p-2 border border-white/10">
+                        <div class="text-[9px] uppercase tracking-wider text-amber-300 font-bold">Fallen</div>
+                        <div id="stat-fallen" class="font-mono-num text-base font-extrabold text-amber-400">0</div>
+                    </div>
+                    <div class="bg-white/5 rounded-xl p-2 border border-white/10">
+                        <div class="text-[9px] uppercase tracking-wider text-emerald-300 font-bold">Chain</div>
+                        <div id="stat-chain" class="font-mono-num text-base font-extrabold text-emerald-300">0%</div>
+                    </div>
+                </div>
+
+                <!-- Chain Progress Bar -->
+                <div class="h-2 w-full bg-black/50 rounded-full overflow-hidden border border-white/10 p-0.5">
+                    <div id="chain-bar" class="h-full rounded-full bg-gradient-to-r from-amber-400 to-emerald-400 transition-all duration-150" style="width: 0%;"></div>
+                </div>
+            </div>
+
+            <!-- Top-Right: Collapsible Domino Controls -->
+            <div class="pointer-events-auto glass-panel rounded-2xl p-3.5 w-full lg:w-76 sm:w-72">
+                <div class="flex items-center justify-between gap-2">
+                    <span class="text-xs font-extrabold uppercase tracking-wider text-white flex items-center gap-1.5">
+                        <span>🛠️</span>
+                        <span>Builder Controls</span>
+                    </span>
+                    <button id="btn-toggle-panel" class="text-[11px] px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-slate-200 transition cursor-pointer">
+                        Hide
+                    </button>
+                </div>
+
+                <div id="controls-body" class="mt-3 pt-3 border-t border-white/10 space-y-3 text-xs">
+
+                    <!-- Interaction Mode -->
+                    <div>
+                        <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold mb-1">Left-Click Tool</div>
+                        <div class="grid grid-cols-3 gap-1 bg-black/35 p-1 rounded-xl border border-white/10 text-[11px]">
+                            <button data-mode="draw" class="mode-btn py-1.5 rounded-lg font-bold transition cursor-pointer bg-amber-400 text-slate-950 shadow">✏️ Draw</button>
+                            <button data-mode="flick" class="mode-btn py-1.5 rounded-lg font-semibold transition cursor-pointer text-slate-300 hover:bg-white/10">👆 Flick</button>
+                            <button data-mode="orbit" class="mode-btn py-1.5 rounded-lg font-semibold transition cursor-pointer text-slate-300 hover:bg-white/10">🔄 Orbit</button>
+                        </div>
+                    </div>
+
+                    <!-- Primary Action: Topple First Domino -->
+                    <button id="btn-topple" class="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 hover:from-amber-300 hover:to-orange-400 text-slate-950 font-extrabold text-xs tracking-wide transition shadow-lg flex items-center justify-center gap-2 cursor-pointer">
+                        <span>▶</span>
+                        <span>Topple First Domino</span>
+                    </button>
+
+                    <!-- Spacing Slider -->
+                    <div>
+                        <div class="flex justify-between text-[11px] mb-1">
+                            <span class="text-slate-300 font-medium">Tile Spacing</span>
+                            <span id="val-spacing" class="font-mono-num font-bold text-amber-300">0.72</span>
+                        </div>
+                        <input type="range" id="slider-spacing" min="0.56" max="0.96" step="0.02" value="0.72" class="w-full">
+                    </div>
+
+                    <!-- Quick Demo Presets -->
+                    <div>
+                        <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold mb-1">Load Track Preset</div>
+                        <div class="grid grid-cols-3 gap-1.5 text-[11px]">
+                            <button data-preset="fork" class="preset-btn py-1.5 px-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/10 text-slate-100 font-semibold transition cursor-pointer">Fork Split</button>
+                            <button data-preset="scurve" class="preset-btn py-1.5 px-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/10 text-slate-100 font-semibold transition cursor-pointer">S-Curve</button>
+                            <button data-preset="spiral" class="preset-btn py-1.5 px-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/10 text-slate-100 font-semibold transition cursor-pointer">Spiral</button>
+                        </div>
+                    </div>
+
+                    <!-- Undo / Redo Placement -->
+                    <div class="grid grid-cols-2 gap-1.5 text-[11px]">
+                        <button id="btn-undo" class="py-1.5 px-2 rounded-xl bg-white/10 hover:bg-white/20 disabled:opacity-35 disabled:pointer-events-none border border-white/10 text-slate-100 font-semibold transition flex items-center justify-center gap-1.5 cursor-pointer" title="Undo placement (Ctrl+Z)" disabled>
+                            <span>↩</span><span>Undo</span>
+                        </button>
+                        <button id="btn-redo" class="py-1.5 px-2 rounded-xl bg-white/10 hover:bg-white/20 disabled:opacity-35 disabled:pointer-events-none border border-white/10 text-slate-100 font-semibold transition flex items-center justify-center gap-1.5 cursor-pointer" title="Redo placement (Ctrl+Y)" disabled>
+                            <span>↪</span><span>Redo</span>
+                        </button>
+                    </div>
+
+                    <!-- Stand Up / Audio / Clear -->
+                    <div class="grid grid-cols-3 gap-1.5 pt-0.5 text-[11px]">
+                        <button id="btn-standup" class="py-2 px-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/40 text-emerald-200 font-bold transition flex items-center justify-center gap-1 cursor-pointer" title="Reset all placed dominoes upright">
+                            <span>↺</span><span>Stand Up</span>
+                        </button>
+                        <button id="btn-audio" class="py-2 px-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/10 text-slate-200 font-semibold transition flex items-center justify-center gap-1 cursor-pointer" title="Toggle Clack Sound">
+                            <span id="audio-icon">🔊</span><span id="audio-text">On</span>
+                        </button>
+                        <button id="btn-clear" class="py-2 px-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/35 text-rose-200 font-bold transition flex items-center justify-center gap-1 cursor-pointer" title="Clear Table">
+                            <span>🗑️</span><span>Clear</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Bottom Hint Pill -->
+        <div class="flex justify-center mt-auto">
+            <div class="glass-panel rounded-full px-4 py-1.5 text-[11px] text-slate-200 flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
+                <span>✏️ <strong class="text-amber-300">Drag</strong> on table to draw</span>
+                <span class="hidden sm:inline text-white/25">|</span>
+                <span>👆 <strong class="text-emerald-300">Click</strong> domino to flick</span>
+                <span class="hidden sm:inline text-white/25">|</span>
+                <span>🔄 <strong class="text-sky-300">Right-Drag</strong> orbit • <strong class="text-sky-300">WASD / Arrows / Q·E</strong> fly camera</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Main 3D Domino Builder & Physics Script -->
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+        /**
+         * ============================================================================
+         * 3D DOMINO BUILDER & CHAIN REACTION (Three.js + Cannon.js)
+         * ============================================================================
+         * - Realistic rigid-body physics via Cannon.js (gravity, inertia, friction,
+         *   restitution, sleep stabilization so standing tiles stay rock solid).
+         * - Authentic classic ivory-white domino tiles with procedural high-res
+         *   black center dividing line, brass spinner dot, and 0..6 black pips.
+         * - Draw straight paths, smooth curves, and forks directly on the wooden table.
+         * - Synthesized crisp wooden/acrylic clack sound on every domino impact.
+         */
+
+        // Table & Domino Dimensions (calibrated for realistic Cannon.js stability)
+        const TABLE_WIDTH = 68;
+        const TABLE_DEPTH = 48;
+        const TABLE_TOP_Y = 0.0;
+        const TABLE_MARGIN = 1.6;
+
+        const DOMINO_W = 0.70;  // Width across face
+        const DOMINO_H = 1.42;  // Standing height (classic 2:1 proportion)
+        const DOMINO_T = 0.16;  // Visual thickness
+        const DOMINO_PHYS_T = 0.11; // Slimmer physics base so tiles are delicate & tip eagerly without balancing
+        const MAX_DOMINOES = 650;
+
+        // Free-fly camera keyboard state
+        const keysPressed = new Set();
+        const camForward = new THREE.Vector3();
+        const camRight = new THREE.Vector3();
+        const camMoveVec = new THREE.Vector3();
+
+        // Core Three.js & Cannon.js Variables
+        let scene, camera, renderer, controls, clock;
+        let world, dominoPhysMat, tablePhysMat;
+        let tabletopMesh, drawGuideLine;
+        let dominoes = [];       // { mesh, body, initPos, initAngle, forwardDir, fallen }
+        let dominoMeshes = [];   // For fast raycasting when clicking to flick
+
+        // Shared Domino Geometries & Cached Face Textures
+        const dominoGeo = new THREE.BoxGeometry(DOMINO_W, DOMINO_H, DOMINO_T);
+        const sideMat = new THREE.MeshStandardMaterial({ color: 0xf7f3e8, roughness: 0.28, metalness: 0.05 });
+        const backMat = new THREE.MeshStandardMaterial({ color: 0xf2ede0, roughness: 0.30, metalness: 0.05 });
+        const faceMatCache = new Map();
+
+        // Drawing & Raycasting State
+        const raycaster = new THREE.Raycaster();
+        const pointer = new THREE.Vector2();
+        const tablePlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+        let isDrawing = false;
+        let pointerDownScreen = { x: 0, y: 0 };
+        let lastDrawPoint = null;
+        let lastPlacedPoint = null;
+        let strokePoints = [];
+        let hoveredDomino = null;
+
+        // Undo / Redo Placement History State
+        const MAX_HISTORY = 40;
+        let undoStack = [];
+        let redoStack = [];
+        let preStrokeSnapshot = null;
+        let strokePlacedCount = 0;
+
+        // Simulation State
+        const simState = {
+            mode: 'draw',       // 'draw' | 'flick' | 'orbit'
+            spacing: 0.72,
+            audioEnabled: true,
+            lastClackTime: 0,
+            uiTimer: 0
+        };
+
+        // ============================================================================
+        // WEB AUDIO API: AUTHENTIC DOMINO CLACK SYNTHESIZER
+        // ============================================================================
+        let audioCtx = null;
+
+        function ensureAudio() {
+            if (!simState.audioEnabled) return null;
+            if (!audioCtx) {
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                if (AudioCtx) audioCtx = new AudioCtx();
+            }
+            if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+            return audioCtx;
+        }
+
+        function playClackSound(impactStrength = 1.0) {
+            if (!simState.audioEnabled) return;
+            const nowMs = performance.now();
+            // Throttle slightly so dense cascades sound crisp without clipping
+            if (nowMs - simState.lastClackTime < 22) return;
+            simState.lastClackTime = nowMs;
+
+            const ctx = ensureAudio();
+            if (!ctx) return;
+
+            const now = ctx.currentTime;
+            const vol = Math.min(0.24, Math.max(0.03, impactStrength * 0.045));
+
+            // Short woody/ivory resonant click (bandpass noise + high percussive ping)
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'triangle';
+            const baseFreq = 1050 + Math.random() * 480;
+            osc.frequency.setValueAtTime(baseFreq, now);
+            osc.frequency.exponentialRampToValueAtTime(340, now + 0.032);
+
+            gain.gain.setValueAtTime(vol, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.038);
+
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(now);
+            osc.stop(now + 0.04);
+        }
+
+        // ============================================================================
+        // AUTHENTIC DOMINO FACE TEXTURE GENERATOR (Ivory White, Black Divider, 0-6 Pips)
+        // ============================================================================
+        const PIP_LAYOUTS = {
+            0: [],
+            1: [[0.5, 0.5]],
+            2: [[0.26, 0.26], [0.74, 0.74]],
+            3: [[0.25, 0.25], [0.5, 0.5], [0.75, 0.75]],
+            4: [[0.26, 0.26], [0.74, 0.26], [0.26, 0.74], [0.74, 0.74]],
+            5: [[0.25, 0.25], [0.75, 0.25], [0.5, 0.5], [0.25, 0.75], [0.75, 0.75]],
+            6: [[0.26, 0.22], [0.74, 0.22], [0.26, 0.5], [0.74, 0.5], [0.26, 0.78], [0.74, 0.78]]
+        };
+
+        function getDominoFaceMaterial(topVal, botVal) {
+            const key = `${topVal}-${botVal}`;
+            if (faceMatCache.has(key)) return faceMatCache.get(key);
+
+            const w = 256;
+            const h = 512;
+            const canvas = document.createElement('canvas');
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext('2d');
+
+            // 1. Glossy ivory-white tile body
+            const grad = ctx.createLinearGradient(0, 0, w, h);
+            grad.addColorStop(0, '#ffffff');
+            grad.addColorStop(1, '#f3efe2');
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, w, h);
+
+            // Subtle inner bevel frame
+            ctx.strokeStyle = 'rgba(0, 0, 0, 0.14)';
+            ctx.lineWidth = 8;
+            ctx.strokeRect(6, 6, w - 12, h - 12);
+
+            // 2. Crisp Black Center Dividing Line
+            ctx.fillStyle = '#111827';
+            ctx.fillRect(20, h / 2 - 6, w - 40, 12);
+
+            // Small classic metallic spinner pin in the exact center
+            ctx.beginPath();
+            ctx.arc(w / 2, h / 2, 7, 0, Math.PI * 2);
+            ctx.fillStyle = '#d4af37';
+            ctx.fill();
+            ctx.lineWidth = 2;
+            ctx.strokeStyle = '#111827';
+            ctx.stroke();
+
+            // 3. Draw Black Recessed Pips (Top Half & Bottom Half)
+            const drawHalfPips = (val, offsetY) => {
+                const pips = PIP_LAYOUTS[val] || [];
+                const padX = 28;
+                const padY = 26;
+                const areaW = w - padX * 2;
+                const areaH = (h / 2) - padY * 2;
+                const pipRadius = 21;
+
+                for (const [nx, ny] of pips) {
+                    const px = padX + nx * areaW;
+                    const py = offsetY + padY + ny * areaH;
+
+                    // Subtle recessed rim shadow
+                    ctx.beginPath();
+                    ctx.arc(px, py + 2, pipRadius + 1.5, 0, Math.PI * 2);
+                    ctx.fillStyle = 'rgba(0, 0, 0, 0.16)';
+                    ctx.fill();
+
+                    // Solid jet-black pip
+                    ctx.beginPath();
+                    ctx.arc(px, py, pipRadius, 0, Math.PI * 2);
+                    ctx.fillStyle = '#0f172a';
+                    ctx.fill();
+
+                    // Tiny specular highlight inside pip
+                    ctx.beginPath();
+                    ctx.arc(px - 5, py - 5, 4.5, 0, Math.PI * 2);
+                    ctx.fillStyle = 'rgba(255, 255, 255, 0.18)';
+                    ctx.fill();
+                }
+            };
+
+            drawHalfPips(topVal, 0);
+            drawHalfPips(botVal, h / 2);
+
+            const tex = new THREE.CanvasTexture(canvas);
+            tex.colorSpace = THREE.SRGBColorSpace;
+            tex.anisotropy = 4;
+
+            const mat = new THREE.MeshStandardMaterial({
+                map: tex,
+                roughness: 0.24,
+                metalness: 0.06
+            });
+            faceMatCache.set(key, mat);
+            return mat;
+        }
+
+        // ============================================================================
+        // PROCEDURAL WOOD-GRAIN TABLETOP ENVIRONMENT
+        // ============================================================================
+        function createWoodTexture() {
+            const c = document.createElement('canvas');
+            c.width = 512;
+            c.height = 512;
+            const ctx = c.getContext('2d');
+
+            // Warm oak wood base
+            ctx.fillStyle = '#7c5032';
+            ctx.fillRect(0, 0, 512, 512);
+
+            // Subtle plank seams
+            for (let p = 0; p < 6; p++) {
+                const y = (p / 6) * 512;
+                ctx.fillStyle = p % 2 === 0 ? 'rgba(92, 56, 32, 0.22)' : 'rgba(145, 96, 58, 0.15)';
+                ctx.fillRect(0, y, 512, 512 / 6);
+                ctx.fillStyle = 'rgba(42, 24, 12, 0.35)';
+                ctx.fillRect(0, y, 512, 2);
+            }
+
+            // Organic wood grain streaks
+            for (let i = 0; i < 220; i++) {
+                ctx.strokeStyle = i % 2 === 0 ? 'rgba(56, 32, 16, 0.22)' : 'rgba(176, 124, 80, 0.16)';
+                ctx.lineWidth = 1 + Math.random() * 3.5;
+                const y = Math.random() * 512;
+                ctx.beginPath();
+                ctx.moveTo(0, y);
+                ctx.bezierCurveTo(170, y + (Math.random() - 0.5) * 14, 340, y + (Math.random() - 0.5) * 14, 512, y);
+                ctx.stroke();
+            }
+
+            const tex = new THREE.CanvasTexture(c);
+            tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+            tex.repeat.set(6, 4);
+            tex.colorSpace = THREE.SRGBColorSpace;
+            return tex;
+        }
+
+        function createEnvironment() {
+            scene.background = new THREE.Color(0x181412);
+            scene.fog = new THREE.FogExp2(0x181412, 0.0055);
+
+            // Warm Tabletop Studio Lighting
+            const hemi = new THREE.HemisphereLight(0xfffbeb, 0x3f2e21, 0.78);
+            scene.add(hemi);
+
+            const keyLight = new THREE.DirectionalLight(0xfff7ed, 1.35);
+            keyLight.position.set(22, 42, 26);
+            keyLight.castShadow = true;
+            keyLight.shadow.mapSize.width = 2048;
+            keyLight.shadow.mapSize.height = 2048;
+            keyLight.shadow.camera.near = 4;
+            keyLight.shadow.camera.far = 115;
+            keyLight.shadow.camera.left = -40;
+            keyLight.shadow.camera.right = 40;
+            keyLight.shadow.camera.top = 32;
+            keyLight.shadow.camera.bottom = -32;
+            keyLight.shadow.bias = -0.0006;
+            scene.add(keyLight);
+
+            const fillLight = new THREE.DirectionalLight(0xbae6fd, 0.35);
+            fillLight.position.set(-18, 14, -14);
+            scene.add(fillLight);
+
+            // Large Wooden Tabletop Slab
+            const woodTex = createWoodTexture();
+            const tableMat = new THREE.MeshStandardMaterial({
+                map: woodTex,
+                roughness: 0.62,
+                metalness: 0.04
+            });
+            tabletopMesh = new THREE.Mesh(
+                new THREE.BoxGeometry(TABLE_WIDTH, 1.2, TABLE_DEPTH),
+                tableMat
+            );
+            tabletopMesh.position.set(0, TABLE_TOP_Y - 0.6, 0);
+            tabletopMesh.receiveShadow = true;
+            scene.add(tabletopMesh);
+
+            // Dark Walnut Outer Trim Border around the Table
+            const rimMat = new THREE.MeshStandardMaterial({ color: 0x3b2314, roughness: 0.55 });
+            const rimH = 1.38;
+            const rimT = 0.65;
+            const northRim = new THREE.Mesh(new THREE.BoxGeometry(TABLE_WIDTH + rimT * 2, rimH, rimT), rimMat);
+            northRim.position.set(0, -0.58, -TABLE_DEPTH * 0.5 - rimT * 0.5);
+            scene.add(northRim);
+
+            const southRim = northRim.clone();
+            southRim.position.z = TABLE_DEPTH * 0.5 + rimT * 0.5;
+            scene.add(southRim);
+
+            const westRim = new THREE.Mesh(new THREE.BoxGeometry(rimT, rimH, TABLE_DEPTH), rimMat);
+            westRim.position.set(-TABLE_WIDTH * 0.5 - rimT * 0.5, -0.58, 0);
+            scene.add(westRim);
+
+            const eastRim = westRim.clone();
+            eastRim.position.x = TABLE_WIDTH * 0.5 + rimT * 0.5;
+            scene.add(eastRim);
+
+            // 4 Sturdy Table Legs underneath
+            const legGeo = new THREE.BoxGeometry(1.1, 14, 1.1);
+            [
+                [-TABLE_WIDTH * 0.44, -TABLE_DEPTH * 0.42],
+                [ TABLE_WIDTH * 0.44, -TABLE_DEPTH * 0.42],
+                [-TABLE_WIDTH * 0.44,  TABLE_DEPTH * 0.42],
+                [ TABLE_WIDTH * 0.44,  TABLE_DEPTH * 0.42]
+            ].forEach(([lx, lz]) => {
+                const leg = new THREE.Mesh(legGeo, rimMat);
+                leg.position.set(lx, -8.2, lz);
+                scene.add(leg);
+            });
+
+            // Glowing preview line shown while dragging to draw a domino track
+            const lineGeo = new THREE.BufferGeometry();
+            drawGuideLine = new THREE.Line(
+                lineGeo,
+                new THREE.LineBasicMaterial({ color: 0xfbbf24, transparent: true, opacity: 0.85 })
+            );
+            drawGuideLine.visible = false;
+            scene.add(drawGuideLine);
+        }
+
+        // ============================================================================
+        // CANNON.JS PHYSICS WORLD SETUP
+        // ============================================================================
+        function initPhysics() {
+            world = new CANNON.World();
+            world.gravity.set(0, -34.0, 0);
+            world.broadphase = new CANNON.SAPBroadphase(world);
+            world.solver.iterations = 20;
+            world.allowSleep = true;
+
+            tablePhysMat = new CANNON.Material('table');
+            dominoPhysMat = new CANNON.Material('domino');
+
+            // High table grip (so bottoms pivot cleanly) + crisp, low-loss ivory tile-to-tile contact
+            world.addContactMaterial(new CANNON.ContactMaterial(tablePhysMat, dominoPhysMat, {
+                friction: 0.92,
+                restitution: 0.04,
+                contactEquationStiffness: 1e8,
+                contactEquationRelaxation: 2
+            }));
+            world.addContactMaterial(new CANNON.ContactMaterial(dominoPhysMat, dominoPhysMat, {
+                friction: 0.01,
+                restitution: 0.14,
+                contactEquationStiffness: 1e8,
+                contactEquationRelaxation: 2
+            }));
+
+            // Static Tabletop Physics Box
+            const tableBody = new CANNON.Body({
+                mass: 0,
+                material: tablePhysMat,
+                shape: new CANNON.Box(new CANNON.Vec3(TABLE_WIDTH * 0.5 + 0.5, 0.6, TABLE_DEPTH * 0.5 + 0.5)),
+                position: new CANNON.Vec3(0, TABLE_TOP_Y - 0.6, 0)
+            });
+            world.addBody(tableBody);
+        }
+
+        // ============================================================================
+        // DOMINO CREATION, FLICKING, STANDING UP & CLEARING
+        // ============================================================================
+        function isInsideTable(x, z) {
+            return (
+                Math.abs(x) <= TABLE_WIDTH * 0.5 - TABLE_MARGIN &&
+                Math.abs(z) <= TABLE_DEPTH * 0.5 - TABLE_MARGIN
+            );
+        }
+
+        function spawnDomino(x, z, yawAngle, forcedTop = null, forcedBot = null) {
+            if (dominoes.length >= MAX_DOMINOES) return null;
+            if (!isInsideTable(x, z)) return null;
+
+            const startY = TABLE_TOP_Y + DOMINO_H * 0.5;
+
+            // Classic 0..6 domino pips on both broad faces
+            const topVal = forcedTop !== null ? forcedTop : Math.floor(Math.random() * 7);
+            const botVal = forcedBot !== null ? forcedBot : Math.floor(Math.random() * 7);
+            const faceMat = getDominoFaceMaterial(topVal, botVal);
+
+            // Three.js Domino Mesh (both +Z front and -Z back show the divider & pips)
+            const mesh = new THREE.Mesh(dominoGeo, [
+                sideMat,
+                sideMat,
+                sideMat,
+                sideMat,
+                faceMat,
+                faceMat
+            ]);
+            mesh.position.set(x, startY, z);
+            mesh.rotation.y = yawAngle;
+            mesh.castShadow = true;
+            mesh.receiveShadow = true;
+            scene.add(mesh);
+
+            // Cannon.js Rigid Body (slimmer physics base for crisp, delicate tipping)
+            const body = new CANNON.Body({
+                mass: 1.0,
+                material: dominoPhysMat,
+                shape: new CANNON.Box(new CANNON.Vec3(DOMINO_W * 0.5, DOMINO_H * 0.5, DOMINO_PHYS_T * 0.5)),
+                position: new CANNON.Vec3(x, startY, z),
+                linearDamping: 0.0,
+                angularDamping: 0.0,
+                allowSleep: true,
+                sleepSpeedLimit: 0.05,
+                sleepTimeLimit: 0.55
+            });
+            body.quaternion.setFromAxisAngle(new CANNON.Vec3(0, 1, 0), yawAngle);
+            // Put newly placed domino gently to sleep so zero micro-jitter occurs before flicking
+            body.sleep();
+
+            // Forward fall vector (pointing along +Z in domino's local frame)
+            const forwardDir = new THREE.Vector3(Math.sin(yawAngle), 0, Math.cos(yawAngle)).normalize();
+
+            const entry = {
+                mesh,
+                body,
+                initPos: new THREE.Vector3(x, startY, z),
+                initAngle: yawAngle,
+                topVal,
+                botVal,
+                forwardDir,
+                fallen: false,
+                nudged: false,
+                lastClackMs: 0
+            };
+
+            // Play clack sound & preserve crisp chain momentum when struck by another domino
+            body.addEventListener('collide', (ev) => {
+                if (ev.body.mass === 0) return; // Ignore resting table contact
+                const relVel = Math.abs(ev.contact.getImpactVelocityAlongNormal());
+                const nowMs = performance.now();
+                const energy = body.velocity.lengthSquared() + body.angularVelocity.lengthSquared();
+                if (relVel > 1.35 && energy > 1.2 && (nowMs - entry.lastClackMs > 120)) {
+                    entry.lastClackMs = nowMs;
+                    playClackSound(relVel);
+                }
+
+                // Give a clean top-edge tipping impulse once per standing domino so solver damping never stalls the chain
+                if (!entry.nudged && !entry.fallen && (relVel > 0.32 || ev.body.angularVelocity.lengthSquared() > 0.35)) {
+                    entry.nudged = true;
+                    body.wakeUp();
+
+                    // Push away from the striking domino along this tile's broad-face normal
+                    const hitDx = body.position.x - ev.body.position.x;
+                    const hitDz = body.position.z - ev.body.position.z;
+                    const faceNorm = new THREE.Vector3(0, 0, 1).applyQuaternion(mesh.quaternion);
+                    faceNorm.y = 0;
+                    if (faceNorm.lengthSq() < 0.0001) faceNorm.copy(entry.forwardDir);
+                    faceNorm.normalize();
+
+                    const dot = hitDx * faceNorm.x + hitDz * faceNorm.z;
+                    const pushDir = dot >= 0 ? faceNorm : faceNorm.negate();
+                    const impulse = new CANNON.Vec3(pushDir.x * 2.35, -0.15, pushDir.z * 2.35);
+                    const topEdge = new CANNON.Vec3(0, DOMINO_H * 0.44, 0);
+                    body.applyImpulse(impulse, body.pointToWorldFrame(topEdge));
+                }
+            });
+
+            world.addBody(body);
+
+            mesh.userData.domino = entry;
+            dominoes.push(entry);
+            dominoMeshes.push(mesh);
+            return entry;
+        }
+
+        function flickDomino(domino, forcedDir = null) {
+            if (!domino) return;
+            ensureAudio();
+
+            domino.body.wakeUp();
+            domino.nudged = true;
+
+            const dir = forcedDir ? forcedDir.clone().normalize() : domino.forwardDir.clone().normalize();
+            const impulse = new CANNON.Vec3(dir.x * 3.8, -0.2, dir.z * 3.8);
+            const topPoint = domino.body.pointToWorldFrame(new CANNON.Vec3(0, DOMINO_H * 0.45, 0));
+            domino.body.applyImpulse(impulse, topPoint);
+
+            playClackSound(1.4);
+            spawnFloatMsg(domino.mesh.position.clone().add(new THREE.Vector3(0, 1.1, 0)), '👆 Flick!', '#fbbf24');
+        }
+
+        function standUpAllDominoes() {
+            for (let i = 0; i < dominoes.length; i++) {
+                const d = dominoes[i];
+                d.fallen = false;
+                d.nudged = false;
+                d.body.linearDamping = 0.0;
+                d.body.angularDamping = 0.0;
+                d.body.velocity.set(0, 0, 0);
+                d.body.angularVelocity.set(0, 0, 0);
+                d.body.position.set(d.initPos.x, d.initPos.y, d.initPos.z);
+                d.body.quaternion.setFromAxisAngle(new CANNON.Vec3(0, 1, 0), d.initAngle);
+                d.body.sleep();
+
+                d.mesh.position.copy(d.initPos);
+                d.mesh.quaternion.copy(d.body.quaternion);
+            }
+            updateHUD();
+        }
+
+        function clearAllDominoes(recordHistory = false) {
+            if (recordHistory && dominoes.length > 0) {
+                pushUndoSnapshot(captureLayoutSnapshot());
+            }
+            dominoes.forEach(d => {
+                scene.remove(d.mesh);
+                world.removeBody(d.body);
+            });
+            dominoes = [];
+            dominoMeshes = [];
+            updateHUD();
+        }
+
+        // ============================================================================
+        // UNDO / REDO PLACEMENT HISTORY
+        // ============================================================================
+        function captureLayoutSnapshot() {
+            return dominoes.map(d => ({
+                x: d.initPos.x,
+                z: d.initPos.z,
+                yaw: d.initAngle,
+                topVal: d.topVal,
+                botVal: d.botVal
+            }));
+        }
+
+        function pushUndoSnapshot(snapshot) {
+            undoStack.push(snapshot);
+            if (undoStack.length > MAX_HISTORY) undoStack.shift();
+            redoStack = [];
+            updateHistoryButtons();
+        }
+
+        function restoreLayoutSnapshot(snapshot) {
+            clearAllDominoes(false);
+            for (let i = 0; i < snapshot.length; i++) {
+                const item = snapshot[i];
+                spawnDomino(item.x, item.z, item.yaw, item.topVal, item.botVal);
+            }
+            updateHUD();
+            updateHistoryButtons();
+        }
+
+        function undoPlacement() {
+            if (undoStack.length === 0) return;
+            redoStack.push(captureLayoutSnapshot());
+            const prev = undoStack.pop();
+            restoreLayoutSnapshot(prev);
+        }
+
+        function redoPlacement() {
+            if (redoStack.length === 0) return;
+            undoStack.push(captureLayoutSnapshot());
+            const next = redoStack.pop();
+            restoreLayoutSnapshot(next);
+        }
+
+        function updateHistoryButtons() {
+            const btnUndo = document.getElementById('btn-undo');
+            const btnRedo = document.getElementById('btn-redo');
+            if (btnUndo) btnUndo.disabled = undoStack.length === 0;
+            if (btnRedo) btnRedo.disabled = redoStack.length === 0;
+        }
+
+        // Helper to lay dominoes smoothly along any array of 2D/3D points
+        function placePathFromPoints(pts, spacing = simState.spacing) {
+            if (pts.length < 2) return;
+            const curve = new THREE.CatmullRomCurve3(pts);
+            const totalLen = curve.getLength();
+            const count = Math.max(2, Math.floor(totalLen / spacing));
+
+            for (let i = 0; i <= count; i++) {
+                const u = i / count;
+                const p = curve.getPointAt(u);
+                const t = curve.getTangentAt(u);
+                const yaw = Math.atan2(t.x, t.z);
+                spawnDomino(p.x, p.z, yaw);
+            }
+            updateHUD();
+        }
+
+        // ============================================================================
+        // BUILT-IN DEMO TRACK PRESETS (Fork Split, S-Curve, Spiral)
+        // ============================================================================
+        function loadPreset(name, recordHistory = false) {
+            if (recordHistory) {
+                pushUndoSnapshot(captureLayoutSnapshot());
+            }
+            clearAllDominoes(false);
+            const sp = simState.spacing;
+
+            if (name === 'fork') {
+                // Main stem leading into a 2-way Fork Split!
+                placePathFromPoints([
+                    new THREE.Vector3(-12.5, 0, 0),
+                    new THREE.Vector3(-7.0,  0, 0),
+                    new THREE.Vector3(-2.0,  0, 0)
+                ], sp);
+
+                // Upper branch
+                placePathFromPoints([
+                    new THREE.Vector3(-1.3, 0, -0.55),
+                    new THREE.Vector3( 2.8, 0, -3.4),
+                    new THREE.Vector3( 7.8, 0, -5.0),
+                    new THREE.Vector3(12.2, 0, -2.6)
+                ], sp);
+
+                // Lower branch
+                placePathFromPoints([
+                    new THREE.Vector3(-1.3, 0,  0.55),
+                    new THREE.Vector3( 2.8, 0,  3.4),
+                    new THREE.Vector3( 7.8, 0,  5.0),
+                    new THREE.Vector3(12.2, 0,  2.6)
+                ], sp);
+            } else if (name === 'scurve') {
+                const pts = [];
+                for (let i = 0; i <= 24; i++) {
+                    const t = i / 24;
+                    const x = -13.0 + t * 26.0;
+                    const z = Math.sin(t * Math.PI * 2.2) * 6.2;
+                    pts.push(new THREE.Vector3(x, 0, z));
+                }
+                placePathFromPoints(pts, sp);
+            } else if (name === 'spiral') {
+                const pts = [];
+                for (let i = 0; i <= 48; i++) {
+                    const t = i / 48;
+                    const angle = t * Math.PI * 3.8;
+                    const r = 9.2 - t * 7.4;
+                    pts.push(new THREE.Vector3(Math.cos(angle) * r, 0, Math.sin(angle) * r));
+                }
+                placePathFromPoints(pts, sp);
+            }
+            updateHUD();
+        }
+
+        // ============================================================================
+        // FLOATING FEEDBACK & HUD UPDATES
+        // ============================================================================
+        const tmpProj = new THREE.Vector3();
+        function spawnFloatMsg(worldPos, text, colorHex = '#fbbf24') {
+            tmpProj.copy(worldPos).project(camera);
+            if (tmpProj.z > 1) return;
+            const sx = (tmpProj.x * 0.5 + 0.5) * window.innerWidth;
+            const sy = (-tmpProj.y * 0.5 + 0.5) * window.innerHeight;
+            const el = document.createElement('div');
+            el.className = 'float-msg';
+            el.textContent = text;
+            el.style.color = colorHex;
+            el.style.left = `${sx}px`;
+            el.style.top = `${sy}px`;
+            document.getElementById('messages-layer').appendChild(el);
+            setTimeout(() => el.remove(), 1000);
+        }
+
+        function updateHUD() {
+            const total = dominoes.length;
+            let fallen = 0;
+            for (let i = 0; i < total; i++) {
+                if (dominoes[i].fallen) fallen++;
+            }
+            const pct = total > 0 ? Math.round((fallen / total) * 100) : 0;
+
+            document.getElementById('stat-placed').textContent = total;
+            document.getElementById('stat-fallen').textContent = fallen;
+            document.getElementById('stat-chain').textContent = `${pct}%`;
+            document.getElementById('chain-bar').style.width = `${pct}%`;
+        }
+
+        // ============================================================================
+        // INTERACTION: FREEHAND DRAWING, CLICK-TO-FLICK & CAMERA CONTROLS
+        // ============================================================================
+        function getTablePoint(clientX, clientY, outVec) {
+            pointer.x = (clientX / window.innerWidth) * 2 - 1;
+            pointer.y = -(clientY / window.innerHeight) * 2 + 1;
+            raycaster.setFromCamera(pointer, camera);
+            return raycaster.ray.intersectPlane(tablePlane, outVec);
+        }
+
+        function getClickedDomino(clientX, clientY) {
+            pointer.x = (clientX / window.innerWidth) * 2 - 1;
+            pointer.y = -(clientY / window.innerHeight) * 2 + 1;
+            raycaster.setFromCamera(pointer, camera);
+            const hits = raycaster.intersectObjects(dominoMeshes, false);
+            if (hits.length === 0) return null;
+
+            const domino = hits[0].object.userData.domino;
+            // Compute the domino's current broad-face normal (+Z in local space) flattened onto XZ
+            const faceNormal = new THREE.Vector3(0, 0, 1).applyQuaternion(domino.mesh.quaternion);
+            faceNormal.y = 0;
+            if (faceNormal.lengthSq() < 0.0001) faceNormal.copy(domino.forwardDir);
+            faceNormal.normalize();
+
+            // Project click ray onto the broad-face normal so clicking the front pushes it backward and vice versa
+            const rayDot = raycaster.ray.direction.x * faceNormal.x + raycaster.ray.direction.z * faceNormal.z;
+            const fallDir = rayDot >= 0 ? faceNormal : faceNormal.negate();
+
+            return { domino, fallDir };
+        }
+
+        function applyMode(mode) {
+            simState.mode = mode;
+            if (mode === 'orbit') {
+                controls.mouseButtons.LEFT = THREE.MOUSE.ROTATE;
+                controls.mouseButtons.MIDDLE = THREE.MOUSE.PAN;
+                controls.mouseButtons.RIGHT = THREE.MOUSE.PAN;
+                renderer.domElement.style.cursor = 'grab';
+            } else {
+                controls.mouseButtons.LEFT = null;
+                controls.mouseButtons.MIDDLE = THREE.MOUSE.PAN;
+                controls.mouseButtons.RIGHT = THREE.MOUSE.ROTATE;
+                renderer.domElement.style.cursor = mode === 'draw' ? 'crosshair' : 'pointer';
+            }
+
+            document.querySelectorAll('.mode-btn').forEach(btn => {
+                const active = btn.dataset.mode === mode;
+                btn.className = active
+                    ? 'mode-btn py-1.5 rounded-lg font-bold transition cursor-pointer bg-amber-400 text-slate-950 shadow'
+                    : 'mode-btn py-1.5 rounded-lg font-semibold transition cursor-pointer text-slate-300 hover:bg-white/10';
+            });
+        }
+
+        function setupUI() {
+            const btnToggle = document.getElementById('btn-toggle-panel');
+            const body = document.getElementById('controls-body');
+            let open = window.innerWidth >= 1024;
+            const syncPanel = () => {
+                body.classList.toggle('hidden', !open);
+                btnToggle.textContent = open ? 'Hide' : 'Show';
+            };
+            syncPanel();
+            btnToggle.addEventListener('click', () => { open = !open; syncPanel(); });
+
+            // Mode buttons
+            document.querySelectorAll('.mode-btn').forEach(btn => {
+                btn.addEventListener('click', () => applyMode(btn.dataset.mode));
+            });
+
+            // Topple First Domino button
+            document.getElementById('btn-topple').addEventListener('click', () => {
+                const firstStanding = dominoes.find(d => !d.fallen) || dominoes[0];
+                if (firstStanding) {
+                    flickDomino(firstStanding);
+                }
+            });
+
+            // Spacing Slider
+            document.getElementById('slider-spacing').addEventListener('input', (e) => {
+                simState.spacing = parseFloat(e.target.value);
+                document.getElementById('val-spacing').textContent = simState.spacing.toFixed(2);
+            });
+
+            // Presets
+            document.querySelectorAll('.preset-btn').forEach(btn => {
+                btn.addEventListener('click', () => loadPreset(btn.dataset.preset, true));
+            });
+
+            // Undo / Redo / Stand Up / Audio / Clear
+            document.getElementById('btn-undo').addEventListener('click', undoPlacement);
+            document.getElementById('btn-redo').addEventListener('click', redoPlacement);
+            document.getElementById('btn-standup').addEventListener('click', standUpAllDominoes);
+            document.getElementById('btn-clear').addEventListener('click', () => clearAllDominoes(true));
+            document.getElementById('btn-audio').addEventListener('click', () => {
+                simState.audioEnabled = !simState.audioEnabled;
+                if (simState.audioEnabled) ensureAudio();
+                document.getElementById('audio-icon').textContent = simState.audioEnabled ? '🔊' : '🔇';
+                document.getElementById('audio-text').textContent = simState.audioEnabled ? 'On' : 'Off';
+            });
+
+            // Canvas Pointer Interaction (Draw Tracks & Flick Dominoes)
+            const dom = renderer.domElement;
+            const tmpHit = new THREE.Vector3();
+
+            dom.addEventListener('pointerdown', (e) => {
+                if (e.button !== 0 || simState.mode === 'orbit') return;
+                pointerDownScreen.x = e.clientX;
+                pointerDownScreen.y = e.clientY;
+
+                if (simState.mode === 'flick') {
+                    const hit = getClickedDomino(e.clientX, e.clientY);
+                    if (hit) flickDomino(hit.domino, hit.fallDir);
+                    return;
+                }
+
+                // Draw mode: start a new freehand domino path
+                if (getTablePoint(e.clientX, e.clientY, tmpHit) && isInsideTable(tmpHit.x, tmpHit.z)) {
+                    isDrawing = true;
+                    preStrokeSnapshot = captureLayoutSnapshot();
+                    strokePlacedCount = 0;
+                    lastDrawPoint = tmpHit.clone();
+                    lastPlacedPoint = tmpHit.clone();
+                    strokePoints = [new THREE.Vector3(tmpHit.x, 0.04, tmpHit.z)];
+                    drawGuideLine.geometry.setFromPoints(strokePoints);
+                    drawGuideLine.visible = true;
+                }
+            });
+
+            window.addEventListener('pointermove', (e) => {
+                if (!isDrawing) return;
+                if (!getTablePoint(e.clientX, e.clientY, tmpHit)) return;
+                if (!isInsideTable(tmpHit.x, tmpHit.z)) return;
+
+                const distFromLast = tmpHit.distanceTo(lastPlacedPoint);
+                if (distFromLast >= simState.spacing) {
+                    const dir = new THREE.Vector3().subVectors(tmpHit, lastPlacedPoint);
+                    const steps = Math.floor(distFromLast / simState.spacing);
+                    dir.normalize();
+                    const yaw = Math.atan2(dir.x, dir.z);
+
+                    for (let s = 0; s < steps; s++) {
+                        // Place domino at lastPlacedPoint facing toward the next point
+                        if (spawnDomino(lastPlacedPoint.x, lastPlacedPoint.z, yaw)) {
+                            strokePlacedCount++;
+                        }
+                        lastPlacedPoint.addScaledVector(dir, simState.spacing);
+                        strokePoints.push(new THREE.Vector3(lastPlacedPoint.x, 0.04, lastPlacedPoint.z));
+                    }
+
+                    drawGuideLine.geometry.setFromPoints(strokePoints);
+                    updateHUD();
+                }
+                lastDrawPoint.copy(tmpHit);
+            });
+
+            window.addEventListener('pointerup', (e) => {
+                if (!isDrawing) return;
+                isDrawing = false;
+                drawGuideLine.visible = false;
+
+                // If user simply clicked on an existing domino without dragging -> Flick it right away!
+                const movedPx = Math.hypot(e.clientX - pointerDownScreen.x, e.clientY - pointerDownScreen.y);
+                if (movedPx < 7) {
+                    const hit = getClickedDomino(e.clientX, e.clientY);
+                    if (hit) {
+                        flickDomino(hit.domino, hit.fallDir);
+                    }
+                } else if (strokePoints.length >= 2) {
+                    // Place the final domino at the end of the drawn stroke
+                    const prev = strokePoints[strokePoints.length - 2];
+                    const end = strokePoints[strokePoints.length - 1];
+                    const yaw = Math.atan2(end.x - prev.x, end.z - prev.z);
+                    if (spawnDomino(end.x, end.z, yaw)) {
+                        strokePlacedCount++;
+                    }
+                    updateHUD();
+                }
+
+                // Commit the completed drawing stroke to Undo history
+                if (strokePlacedCount > 0 && preStrokeSnapshot) {
+                    pushUndoSnapshot(preStrokeSnapshot);
+                }
+                preStrokeSnapshot = null;
+                strokePlacedCount = 0;
+            });
+
+            dom.addEventListener('contextmenu', (e) => e.preventDefault());
+
+            // Keyboard listeners for Undo/Redo & 3D camera flight (WASD / Arrow keys + Q/E elevation)
+            const moveCodes = new Set([
+                'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE',
+                'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight'
+            ]);
+            window.addEventListener('keydown', (e) => {
+                if (e.ctrlKey || e.metaKey) {
+                    if (e.code === 'KeyZ') {
+                        e.preventDefault();
+                        if (e.shiftKey) redoPlacement();
+                        else undoPlacement();
+                        return;
+                    }
+                    if (e.code === 'KeyY') {
+                        e.preventDefault();
+                        redoPlacement();
+                        return;
+                    }
+                }
+                if (moveCodes.has(e.code)) {
+                    if (e.code.startsWith('Arrow')) e.preventDefault();
+                    keysPressed.add(e.code);
+                }
+            });
+            window.addEventListener('keyup', (e) => {
+                keysPressed.delete(e.code);
+            });
+            window.addEventListener('blur', () => keysPressed.clear());
+        }
+
+        function updateCameraMovement(dt) {
+            if (keysPressed.size === 0) return;
+
+            const boost = (keysPressed.has('ShiftLeft') || keysPressed.has('ShiftRight')) ? 2.1 : 1.0;
+            const moveSpeed = 18.0 * boost * dt;
+
+            // Horizontal forward & right vectors derived from current camera view
+            camera.getWorldDirection(camForward);
+            camForward.y = 0;
+            if (camForward.lengthSq() > 0.0001) camForward.normalize();
+            camRight.crossVectors(camForward, upVec).normalize();
+
+            camMoveVec.set(0, 0, 0);
+            if (keysPressed.has('KeyW') || keysPressed.has('ArrowUp')) camMoveVec.add(camForward);
+            if (keysPressed.has('KeyS') || keysPressed.has('ArrowDown')) camMoveVec.sub(camForward);
+            if (keysPressed.has('KeyD') || keysPressed.has('ArrowRight')) camMoveVec.add(camRight);
+            if (keysPressed.has('KeyA') || keysPressed.has('ArrowLeft')) camMoveVec.sub(camRight);
+
+            if (camMoveVec.lengthSq() > 0) {
+                camMoveVec.normalize().multiplyScalar(moveSpeed);
+            }
+
+            // Vertical elevation (E = up, Q = down)
+            if (keysPressed.has('KeyE')) camMoveVec.y += moveSpeed * 0.8;
+            if (keysPressed.has('KeyQ')) camMoveVec.y -= moveSpeed * 0.8;
+
+            // Keep camera comfortably above tabletop and within studio bounds
+            const nextCamY = camera.position.y + camMoveVec.y;
+            if (nextCamY < 2.2) camMoveVec.y = Math.max(0, 2.2 - camera.position.y);
+            if (nextCamY > 65) camMoveVec.y = Math.min(0, 65 - camera.position.y);
+
+            camera.position.add(camMoveVec);
+            controls.target.add(camMoveVec);
+
+            // Softly clamp target near the large table area
+            controls.target.x = THREE.MathUtils.clamp(controls.target.x, -TABLE_WIDTH * 0.65, TABLE_WIDTH * 0.65);
+            controls.target.z = THREE.MathUtils.clamp(controls.target.z, -TABLE_DEPTH * 0.65, TABLE_DEPTH * 0.65);
+            controls.target.y = THREE.MathUtils.clamp(controls.target.y, -2.0, 28.0);
+        }
+
+        // ============================================================================
+        // INITIALIZATION & MAIN PHYSICS/RENDER LOOP
+        // ============================================================================
+        const upVec = new THREE.Vector3(0, 1, 0);
+        const tileUp = new THREE.Vector3();
+
+        function init() {
+            try {
+                const container = document.getElementById('canvas-container');
+                scene = new THREE.Scene();
+
+                camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.1, 320);
+                camera.position.set(0, 26.0, 34.0);
+
+                renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+                renderer.setSize(window.innerWidth, window.innerHeight);
+                renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+                renderer.shadowMap.enabled = true;
+                renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+                container.appendChild(renderer.domElement);
+
+                controls = new OrbitControls(camera, renderer.domElement);
+                controls.enableDamping = true;
+                controls.dampingFactor = 0.06;
+                controls.enablePan = true;
+                controls.screenSpacePanning = false;
+                controls.maxPolarAngle = Math.PI * 0.46;
+                controls.minDistance = 6;
+                controls.maxDistance = 95;
+                controls.target.set(0, 0.4, 0);
+
+                clock = new THREE.Clock();
+
+                createEnvironment();
+                initPhysics();
+                setupUI();
+                applyMode('draw');
+
+                // Start with a ready-to-topple Fork Split demo track!
+                loadPreset('fork', false);
+                updateHistoryButtons();
+
+                window.addEventListener('resize', () => {
+                    camera.aspect = window.innerWidth / window.innerHeight;
+                    camera.updateProjectionMatrix();
+                    renderer.setSize(window.innerWidth, window.innerHeight);
+                });
+
+                animate();
+            } catch (err) {
+                console.error('Error initializing 3D Domino Builder:', err);
+            }
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const dt = Math.min(clock.getDelta(), 0.05);
+
+            // Step Cannon.js rigid-body physics at 120Hz for crisp, reliable domino collisions
+            world.step(1 / 120, dt, 10);
+
+            // Sync Three.js domino meshes with Cannon.js bodies & check fallen state
+            for (let i = 0; i < dominoes.length; i++) {
+                const d = dominoes[i];
+                d.mesh.position.copy(d.body.position);
+                d.mesh.quaternion.copy(d.body.quaternion);
+
+                if (!d.fallen) {
+                    tileUp.set(0, 1, 0).applyQuaternion(d.mesh.quaternion);
+                    if (tileUp.dot(upVec) < 0.72 || d.mesh.position.y < -0.5) {
+                        d.fallen = true;
+                        // Dampen fallen tiles so stacked dominoes settle quietly and go to sleep
+                        d.body.linearDamping = 0.42;
+                        d.body.angularDamping = 0.55;
+                    }
+                }
+            }
+
+            simState.uiTimer += dt;
+            if (simState.uiTimer >= 0.12) {
+                simState.uiTimer = 0;
+                updateHUD();
+            }
+
+            updateCameraMovement(dt);
+            controls.update();
+            renderer.render(scene, camera);
+        }
+
+        window.addEventListener('load', init);
+    </script>
+</body>
+</html>

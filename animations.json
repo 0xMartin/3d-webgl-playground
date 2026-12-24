@@ -195,6 +195,24 @@
             ],
             "controls": "Click to Drop Food • + Shark • Follow Shark Camera",
             "featured": true
+        },
+        {
+            "id": "domino",
+            "title": "3D Domino Builder & Chain Reaction",
+            "category": "Simulation",
+            "description": "Draw straight paths, smooth curves, and branching forks on a large wooden table to lay classic ivory-white domino tiles with black dividers and pips on both sides. Click any tile to topple it in the matching direction with realistic Cannon.js rigid-body physics, Undo/Redo history, and WASD free-fly camera.",
+            "htmlPath": "animation/domino.html",
+            "imagePath": "image/domino.png",
+            "emoji": "🁢",
+            "accentColor": "#f59e0b",
+            "tags": [
+                "Three.js",
+                "Cannon.js",
+                "Physics",
+                "Sandbox"
+            ],
+            "controls": "Drag to Draw • Click to Flick • WASD Fly • Ctrl+Z Undo",
+            "featured": true
         }
     ]
 }
