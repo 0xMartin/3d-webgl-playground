@@ -1,0 +1,1395 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D Factory Conveyor &amp; Parcel Sorter</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+
+    <!-- Three.js ES Modules via CDN Importmap -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            font-family: 'Inter', sans-serif;
+            background-color: #0e131b;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: manipulation;
+        }
+
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+        }
+
+        .font-mono-num {
+            font-family: 'JetBrains Mono', monospace;
+            font-variant-numeric: tabular-nums;
+        }
+
+        /* Industrial dark glassmorphism HUD */
+        .glass-panel {
+            background: rgba(14, 19, 28, 0.80);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            box-shadow: 0 12px 34px rgba(0, 0, 0, 0.5);
+        }
+
+        /* 3D projected clickable gate badges & bin labels */
+        .gate-badge {
+            position: absolute;
+            transform: translate(-50%, -100%);
+            padding: 3px 9px;
+            border-radius: 9999px;
+            font-size: 10px;
+            font-weight: 800;
+            white-space: nowrap;
+            cursor: pointer;
+            pointer-events: auto;
+            display: flex;
+            align-items: center;
+            gap: 5px;
+            border: 1px solid rgba(255, 255, 255, 0.25);
+            box-shadow: 0 4px 14px rgba(0, 0, 0, 0.48);
+            transition: transform 0.12s ease;
+        }
+        .gate-badge:hover {
+            transform: translate(-50%, -106%) scale(1.07);
+        }
+
+        .bin-label {
+            position: absolute;
+            transform: translate(-50%, -100%);
+            background: rgba(14, 19, 28, 0.84);
+            padding: 2px 8px;
+            border-radius: 9999px;
+            font-size: 10px;
+            font-weight: 700;
+            white-space: nowrap;
+            pointer-events: none;
+            border: 1px solid rgba(255, 255, 255, 0.18);
+            box-shadow: 0 4px 10px rgba(0, 0, 0, 0.45);
+        }
+
+        /* Floating +Score / Wrong Bin feedback */
+        .float-msg {
+            position: fixed;
+            transform: translate(-50%, -50%);
+            font-size: 14px;
+            font-weight: 900;
+            pointer-events: none;
+            text-shadow: 0 2px 10px rgba(0, 0, 0, 0.9);
+            animation: floatUpMsg 1.05s ease-out forwards;
+            z-index: 18;
+            white-space: nowrap;
+        }
+        @keyframes floatUpMsg {
+            0%   { opacity: 0; transform: translate(-50%, -15%) scale(0.8); }
+            20%  { opacity: 1; transform: translate(-50%, -70%) scale(1.1); }
+            100% { opacity: 0; transform: translate(-50%, -195%) scale(0.95); }
+        }
+
+        /* Red error screen vignette */
+        #error-flash {
+            position: fixed;
+            inset: 0;
+            z-index: 15;
+            pointer-events: none;
+            background: radial-gradient(circle, transparent 48%, rgba(239, 68, 68, 0.55) 100%);
+            opacity: 0;
+            transition: opacity 0.14s ease-out;
+        }
+
+        @keyframes popIn {
+            0% { transform: scale(0.88); opacity: 0; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+        .animate-pop {
+            animation: popIn 0.32s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+
+        .switch-btn {
+            transition: transform 0.08s ease, box-shadow 0.15s ease, background 0.15s ease;
+        }
+        .switch-btn:active {
+            transform: scale(0.96);
+        }
+    </style>
+</head>
+<body class="text-slate-100">
+
+    <!-- 3D WebGL Canvas -->
+    <div id="canvas-container"></div>
+
+    <!-- Error Flash Vignette -->
+    <div id="error-flash"></div>
+
+    <!-- Floating World Labels & Popups -->
+    <div id="labels-layer" class="fixed inset-0 pointer-events-none z-10 overflow-hidden"></div>
+    <div id="messages-layer" class="fixed inset-0 pointer-events-none z-18 overflow-hidden"></div>
+
+    <!-- Main HUD Overlay -->
+    <div class="fixed inset-0 pointer-events-none z-20 p-3 sm:p-4 flex flex-col justify-between gap-2.5">
+
+        <!-- Top Row: Live Factory Telemetry (Left) & Quick Controls (Right) -->
+        <div class="flex flex-wrap justify-between items-start gap-2.5">
+
+            <!-- Top-Left: Score, Combo, Belt Speed & Line Integrity -->
+            <div class="pointer-events-auto glass-panel rounded-2xl p-3.5 w-full sm:w-auto sm:min-w-[330px] flex flex-col gap-2.5">
+                <div class="flex items-center justify-between gap-3">
+                    <div class="flex items-center gap-2.5">
+                        <div class="w-9 h-9 rounded-xl bg-amber-500/20 border border-amber-400/40 flex items-center justify-center text-lg shadow-inner">
+                            🏭
+                        </div>
+                        <div>
+                            <h1 class="text-sm sm:text-base font-extrabold text-white leading-tight tracking-tight">Parcel Sorter 3D</h1>
+                            <p class="text-[11px] text-amber-300/90 font-medium">Route packages before the line jams</p>
+                        </div>
+                    </div>
+                    <div class="text-right">
+                        <div class="text-[9px] uppercase tracking-wider text-slate-400 font-bold">Score</div>
+                        <div id="hud-score" class="font-mono-num text-xl font-black text-white leading-none">0</div>
+                    </div>
+                </div>
+
+                <!-- Metrics Row -->
+                <div class="grid grid-cols-4 gap-1.5 text-center">
+                    <div class="bg-white/5 rounded-xl p-1.5 border border-white/10">
+                        <div class="text-[8px] uppercase tracking-wider text-emerald-300 font-bold">Sorted</div>
+                        <div id="hud-sorted" class="font-mono-num text-sm font-extrabold text-white">0</div>
+                    </div>
+                    <div class="bg-white/5 rounded-xl p-1.5 border border-white/10">
+                        <div class="text-[8px] uppercase tracking-wider text-amber-300 font-bold">Combo</div>
+                        <div id="hud-combo" class="font-mono-num text-sm font-extrabold text-amber-300">1x</div>
+                    </div>
+                    <div class="bg-white/5 rounded-xl p-1.5 border border-white/10">
+                        <div class="text-[8px] uppercase tracking-wider text-sky-300 font-bold">Tempo</div>
+                        <div id="hud-tempo" class="font-mono-num text-sm font-extrabold text-sky-300">1.0x</div>
+                    </div>
+                    <div class="bg-white/5 rounded-xl p-1.5 border border-white/10">
+                        <div class="text-[8px] uppercase tracking-wider text-slate-400 font-bold">Best</div>
+                        <div id="hud-best" class="font-mono-num text-sm font-extrabold text-emerald-300">0</div>
+                    </div>
+                </div>
+
+                <!-- Line Integrity Bars (5 Mis-sorts = Emergency Halt) -->
+                <div>
+                    <div class="flex justify-between items-center text-[10px] uppercase tracking-wider font-bold mb-1">
+                        <span class="text-slate-300">Line Integrity</span>
+                        <span id="hud-integrity-txt" class="font-mono-num text-emerald-300">5 / 5</span>
+                    </div>
+                    <div id="hud-integrity-bars" class="grid grid-cols-5 gap-1.5">
+                        <!-- Dynamically filled 5 segments -->
+                    </div>
+                </div>
+            </div>
+
+            <!-- Top-Right: Utility & Camera Controls -->
+            <div class="pointer-events-auto glass-panel rounded-2xl p-2.5 flex flex-wrap items-center gap-1.5 text-xs">
+                <div class="flex items-center gap-1 bg-black/35 p-1 rounded-xl border border-white/10 text-[11px]">
+                    <button data-cam="iso" class="cam-btn px-2.5 py-1 rounded-lg font-bold transition cursor-pointer bg-amber-400 text-slate-950 shadow">Factory</button>
+                    <button data-cam="top" class="cam-btn px-2.5 py-1 rounded-lg font-semibold transition cursor-pointer text-slate-300 hover:bg-white/10">Top-Down</button>
+                    <button data-cam="free" class="cam-btn px-2.5 py-1 rounded-lg font-semibold transition cursor-pointer text-slate-300 hover:bg-white/10">Orbit</button>
+                </div>
+
+                <button id="btn-audio" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/10 text-slate-200 font-semibold transition cursor-pointer" title="Toggle Sound">
+                    <span id="audio-icon">🔊</span>
+                </button>
+                <button id="btn-pause" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/10 text-white font-semibold transition cursor-pointer" title="Pause / Resume (P)">
+                    <span id="pause-icon">⏸</span>
+                </button>
+                <button id="btn-restart-top" class="px-2.5 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/35 text-amber-200 font-bold transition cursor-pointer" title="Restart Shift">
+                    ↺
+                </button>
+            </div>
+        </div>
+
+        <!-- Bottom Control Deck: 3 Big Tactile Diverter Switch Buttons + End-of-Line Reference -->
+        <div class="flex flex-col items-center gap-2 mt-auto">
+            <div class="pointer-events-auto glass-panel rounded-2xl p-2.5 sm:p-3 w-full max-w-3xl grid grid-cols-2 sm:grid-cols-4 gap-2">
+
+                <!-- Gate 1: Red Cube -->
+                <button id="btn-gate-0" class="switch-btn rounded-xl p-2.5 border text-left cursor-pointer flex flex-col justify-between gap-1 bg-white/5 border-white/15 hover:bg-white/10">
+                    <div class="flex items-center justify-between">
+                        <span class="text-[10px] font-mono-num px-1.5 py-0.5 rounded bg-black/45 text-slate-200 font-bold">KEY 1</span>
+                        <span id="gate-state-0" class="text-[10px] font-extrabold uppercase text-slate-400">PASS</span>
+                    </div>
+                    <div class="flex items-center gap-2 mt-0.5">
+                        <span class="w-3.5 h-3.5 rounded-sm bg-rose-500 shadow-[0_0_8px_#f43f5e] flex-shrink-0"></span>
+                        <div class="leading-tight">
+                            <div class="text-xs font-extrabold text-white">Red Cube</div>
+                            <div class="text-[10px] text-slate-400">Gate 1 → North</div>
+                        </div>
+                    </div>
+                </button>
+
+                <!-- Gate 2: Blue Cylinder -->
+                <button id="btn-gate-1" class="switch-btn rounded-xl p-2.5 border text-left cursor-pointer flex flex-col justify-between gap-1 bg-white/5 border-white/15 hover:bg-white/10">
+                    <div class="flex items-center justify-between">
+                        <span class="text-[10px] font-mono-num px-1.5 py-0.5 rounded bg-black/45 text-slate-200 font-bold">KEY 2</span>
+                        <span id="gate-state-1" class="text-[10px] font-extrabold uppercase text-slate-400">PASS</span>
+                    </div>
+                    <div class="flex items-center gap-2 mt-0.5">
+                        <span class="w-3.5 h-3.5 rounded-full bg-sky-500 shadow-[0_0_8px_#0ea5e9] flex-shrink-0"></span>
+                        <div class="leading-tight">
+                            <div class="text-xs font-extrabold text-white">Blue Drum</div>
+                            <div class="text-[10px] text-slate-400">Gate 2 → South</div>
+                        </div>
+                    </div>
+                </button>
+
+                <!-- Gate 3: Green Crate -->
+                <button id="btn-gate-2" class="switch-btn rounded-xl p-2.5 border text-left cursor-pointer flex flex-col justify-between gap-1 bg-white/5 border-white/15 hover:bg-white/10">
+                    <div class="flex items-center justify-between">
+                        <span class="text-[10px] font-mono-num px-1.5 py-0.5 rounded bg-black/45 text-slate-200 font-bold">KEY 3</span>
+                        <span id="gate-state-2" class="text-[10px] font-extrabold uppercase text-slate-400">PASS</span>
+                    </div>
+                    <div class="flex items-center gap-2 mt-0.5">
+                        <span class="w-4 h-3 rounded-xs bg-emerald-500 shadow-[0_0_8px_#10b981] flex-shrink-0"></span>
+                        <div class="leading-tight">
+                            <div class="text-xs font-extrabold text-white">Green Crate</div>
+                            <div class="text-[10px] text-slate-400">Gate 3 → North</div>
+                        </div>
+                    </div>
+                </button>
+
+                <!-- End of Belt: Amber Express (Straight Through) -->
+                <div class="rounded-xl p-2.5 border border-amber-400/25 bg-amber-500/10 flex flex-col justify-between gap-1">
+                    <div class="flex items-center justify-between">
+                        <span class="text-[10px] font-mono-num px-1.5 py-0.5 rounded bg-black/40 text-amber-300 font-bold">END</span>
+                        <span class="text-[10px] font-extrabold uppercase text-amber-300">STRAIGHT</span>
+                    </div>
+                    <div class="flex items-center gap-2 mt-0.5">
+                        <span class="w-3.5 h-3.5 rotate-45 bg-amber-400 shadow-[0_0_8px_#fbbf24] flex-shrink-0"></span>
+                        <div class="leading-tight">
+                            <div class="text-xs font-extrabold text-white">Amber Hex</div>
+                            <div class="text-[10px] text-amber-200/80">Let pass straight</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="glass-panel rounded-full px-4 py-1 text-[11px] text-slate-300 flex flex-wrap items-center justify-center gap-x-3">
+                <span>⌨️ Press <strong class="text-amber-300">1 / 2 / 3</strong> or click gates &amp; robotic arms to toggle diverters</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Start Shift Overlay -->
+    <div id="start-overlay" class="fixed inset-0 z-30 flex items-center justify-center p-4 bg-slate-950/55 backdrop-blur-xs">
+        <div class="glass-panel rounded-3xl p-6 sm:p-8 max-w-md w-full text-center animate-pop border border-amber-400/35">
+            <div class="text-5xl mb-2">🏭📦</div>
+            <h2 class="text-2xl sm:text-3xl font-black text-white tracking-tight mb-2">Factory Parcel Sorter</h2>
+            <p class="text-sm text-slate-300 mb-5 leading-relaxed">
+                Color-coded parcels roll down the conveyor belt faster and faster! Toggle the <strong>3 diverter gates</strong> &amp; <strong>robotic arms</strong> to route each shape into its matching storage bin.
+            </p>
+            <div class="grid grid-cols-2 gap-2 mb-6 text-left text-xs">
+                <div class="bg-white/5 rounded-xl p-2.5 border border-white/10 flex items-center gap-2">
+                    <span class="w-3.5 h-3.5 rounded-sm bg-rose-500"></span>
+                    <span><strong>Key 1:</strong> Red Cube</span>
+                </div>
+                <div class="bg-white/5 rounded-xl p-2.5 border border-white/10 flex items-center gap-2">
+                    <span class="w-3.5 h-3.5 rounded-full bg-sky-500"></span>
+                    <span><strong>Key 2:</strong> Blue Drum</span>
+                </div>
+                <div class="bg-white/5 rounded-xl p-2.5 border border-white/10 flex items-center gap-2">
+                    <span class="w-4 h-3 rounded-xs bg-emerald-500"></span>
+                    <span><strong>Key 3:</strong> Green Crate</span>
+                </div>
+                <div class="bg-white/5 rounded-xl p-2.5 border border-white/10 flex items-center gap-2">
+                    <span class="w-3 h-3 rotate-45 bg-amber-400"></span>
+                    <span><strong>Straight:</strong> Amber Hex</span>
+                </div>
+            </div>
+            <button id="btn-start" class="w-full py-3.5 px-6 rounded-2xl bg-gradient-to-r from-amber-400 to-orange-500 hover:from-amber-300 hover:to-orange-400 text-slate-950 font-extrabold text-sm tracking-wide transition shadow-lg cursor-pointer">
+                ▶ START CONVEYOR LINE
+            </button>
+        </div>
+    </div>
+
+    <!-- Emergency Halt / Game Over Overlay -->
+    <div id="gameover-overlay" class="fixed inset-0 z-30 hidden items-center justify-center p-4 bg-slate-950/68 backdrop-blur-sm">
+        <div class="glass-panel rounded-3xl p-6 sm:p-8 max-w-md w-full text-center animate-pop border-2 border-rose-500/50">
+            <div class="text-5xl mb-2">🚨🛑</div>
+            <h2 class="text-2xl sm:text-3xl font-black text-rose-400 tracking-tight mb-1">LINE JAMMED!</h2>
+            <p class="text-sm text-slate-300 mb-5">Too many mis-sorted parcels tripped the emergency factory shutdown.</p>
+
+            <div class="grid grid-cols-2 gap-2.5 mb-6">
+                <div class="bg-white/5 rounded-2xl p-3 border border-white/10">
+                    <div class="text-[10px] uppercase tracking-wider text-slate-400 font-bold">Final Score</div>
+                    <div id="go-score" class="font-mono-num text-2xl font-extrabold text-amber-300 mt-0.5">0</div>
+                </div>
+                <div class="bg-white/5 rounded-2xl p-3 border border-white/10">
+                    <div class="text-[10px] uppercase tracking-wider text-slate-400 font-bold">Best Score</div>
+                    <div id="go-best" class="font-mono-num text-2xl font-extrabold text-emerald-300 mt-0.5">0</div>
+                </div>
+                <div class="bg-white/5 rounded-2xl p-3 border border-white/10">
+                    <div class="text-[10px] uppercase tracking-wider text-slate-400 font-bold">Parcels Sorted</div>
+                    <div id="go-sorted" class="font-mono-num text-lg font-bold text-white mt-0.5">0</div>
+                </div>
+                <div class="bg-white/5 rounded-2xl p-3 border border-white/10">
+                    <div class="text-[10px] uppercase tracking-wider text-slate-400 font-bold">Peak Tempo</div>
+                    <div id="go-tempo" class="font-mono-num text-lg font-bold text-sky-300 mt-0.5">1.0x</div>
+                </div>
+            </div>
+
+            <button id="btn-restart" class="w-full py-3.5 px-6 rounded-2xl bg-gradient-to-r from-amber-400 to-orange-500 hover:from-amber-300 hover:to-orange-400 text-slate-950 font-extrabold text-sm tracking-wide transition shadow-lg cursor-pointer">
+                ↺ RESTART FACTORY LINE
+            </button>
+        </div>
+    </div>
+
+    <!-- Main 3D Factory Conveyor & Sorter Script -->
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+        /**
+         * ============================================================================
+         * 3D FACTORY CONVEYOR & PARCEL SORTER (Three.js)
+         * ============================================================================
+         * - Main conveyor belt running from X = -15.5 to X = +14.5 with scrolling tread.
+         * - 4 distinct parcel types (color + 3D silhouette):
+         *     0: Red Cube      -> Gate 1 (X = -6.0, North Chute)
+         *     1: Blue Drum     -> Gate 2 (X =  1.0, South Chute)
+         *     2: Green Crate   -> Gate 3 (X =  8.0, North Chute)
+         *     3: Amber Hex     -> Straight through to End Bin (X = 16.5)
+         * - Articulated 3D robotic pusher arms + angled diverter gates with LED beacons.
+         * - Escalating belt tempo, combo multiplier, particle bursts & Web Audio SFX.
+         */
+
+        // Conveyor & Layout Constants
+        const BELT_Y = 1.45;
+        const BELT_START_X = -15.5;
+        const BELT_END_X = 14.2;
+        const CHUTE_LEN = 6.2;
+        const MAX_INTEGRITY = 5;
+
+        // 4 Parcel Type Definitions
+        const PARCEL_TYPES = [
+            { id: 'red',   name: 'Red Cube',    color: 0xf43f5e, hex: '#f43f5e', shape: 'cube' },
+            { id: 'blue',  name: 'Blue Drum',   color: 0x0ea5e9, hex: '#0ea5e9', shape: 'cylinder' },
+            { id: 'green', name: 'Green Crate', color: 0x10b981, hex: '#10b981', shape: 'crate' },
+            { id: 'amber', name: 'Amber Hex',   color: 0xf59e0b, hex: '#f59e0b', shape: 'hex' }
+        ];
+
+        // 3 Diverter Station Configurations
+        const GATE_CONFIGS = [
+            { idx: 0, x: -6.0, side: -1, targetType: 'red',   keyLabel: '1', label: 'G1: RED' },
+            { idx: 1, x:  1.0, side:  1, targetType: 'blue',  keyLabel: '2', label: 'G2: BLUE' },
+            { idx: 2, x:  8.0, side: -1, targetType: 'green', keyLabel: '3', label: 'G3: GREEN' }
+        ];
+
+        // Core Three.js Objects
+        let scene, camera, renderer, controls, clock;
+        let mainBeltTex, chuteBeltTex;
+        let gates = [];
+        let bins = [];
+        let clickMeshes = [];
+        let parcels = [];
+        let particles = [];
+        let gateBadges = [];
+        let binLabels = [];
+        let scannerBeamMesh;
+
+        // Raycaster for direct 3D clicking on gates & robotic arms
+        const raycaster = new THREE.Raycaster();
+        const pointer = new THREE.Vector2();
+        const tmpProj = new THREE.Vector3();
+        const camLerpPos = new THREE.Vector3();
+        const camLerpTarget = new THREE.Vector3();
+
+        // Game State
+        const gameState = {
+            phase: 'START', // 'START' | 'PLAYING' | 'PAUSED' | 'GAMEOVER'
+            score: 0,
+            bestScore: Number(localStorage.getItem('factory_sorter_best') || 0),
+            sortedCount: 0,
+            combo: 1,
+            integrity: MAX_INTEGRITY,
+            beltSpeed: 3.6,
+            tempoMult: 1.0,
+            peakTempo: 1.0,
+            spawnTimer: 0.6,
+            cameraMode: 'iso', // 'iso' | 'top' | 'free'
+            audioEnabled: true,
+            elapsedTime: 0
+        };
+
+        // Shared Parcel Geometries
+        const parcelGeo = {
+            cube: new THREE.BoxGeometry(1.05, 1.05, 1.05),
+            cylinder: new THREE.CylinderGeometry(0.54, 0.54, 1.12, 14),
+            crate: new THREE.BoxGeometry(1.32, 0.86, 0.96),
+            hex: new THREE.CylinderGeometry(0.62, 0.62, 0.95, 6),
+            particle: new THREE.BoxGeometry(0.14, 0.14, 0.14)
+        };
+
+        // ============================================================================
+        // WEB AUDIO API: SERVO WHIRR, GATE CLACK, SORT CHIME & ERROR BUZZER
+        // ============================================================================
+        let audioCtx = null;
+
+        function ensureAudio() {
+            if (!gameState.audioEnabled) return null;
+            if (!audioCtx) {
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                if (AudioCtx) audioCtx = new AudioCtx();
+            }
+            if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+            return audioCtx;
+        }
+
+        function playGateClick(isDivert) {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(isDivert ? 520 : 340, now);
+            osc.frequency.exponentialRampToValueAtTime(isDivert ? 720 : 240, now + 0.06);
+            gain.gain.setValueAtTime(0.08, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(now);
+            osc.stop(now + 0.08);
+        }
+
+        function playArmPushSound() {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(170, now);
+            osc.frequency.exponentialRampToValueAtTime(320, now + 0.12);
+            gain.gain.setValueAtTime(0.05, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(now);
+            osc.stop(now + 0.15);
+        }
+
+        function playCorrectSound(combo) {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            const base = 520 + Math.min(combo, 10) * 45;
+            [base, base * 1.25].forEach((f, idx) => {
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(f, now + idx * 0.055);
+                gain.gain.setValueAtTime(0.09, now + idx * 0.055);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.055 + 0.16);
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+                osc.start(now + idx * 0.055);
+                osc.stop(now + idx * 0.055 + 0.18);
+            });
+        }
+
+        function playErrorSound() {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(165, now);
+            osc.frequency.linearRampToValueAtTime(110, now + 0.28);
+            gain.gain.setValueAtTime(0.16, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.30);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(now);
+            osc.stop(now + 0.32);
+        }
+
+        // ============================================================================
+        // PROCEDURAL INDUSTRIAL TEXTURES (Conveyor Belt & Hazard Floor)
+        // ============================================================================
+        function createBeltTexture(repeatX = 14) {
+            const c = document.createElement('canvas');
+            c.width = 128;
+            c.height = 128;
+            const ctx = c.getContext('2d');
+
+            // Dark rubber belt
+            ctx.fillStyle = '#1e242e';
+            ctx.fillRect(0, 0, 128, 128);
+
+            // Grip ribs & directional chevrons
+            ctx.fillStyle = '#2d3645';
+            ctx.fillRect(0, 0, 14, 128);
+            ctx.fillRect(64, 0, 14, 128);
+
+            ctx.strokeStyle = 'rgba(250, 204, 21, 0.25)';
+            ctx.lineWidth = 6;
+            ctx.beginPath();
+            ctx.moveTo(28, 32);
+            ctx.lineTo(52, 64);
+            ctx.lineTo(28, 96);
+            ctx.stroke();
+
+            const tex = new THREE.CanvasTexture(c);
+            tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+            tex.repeat.set(repeatX, 1);
+            tex.colorSpace = THREE.SRGBColorSpace;
+            return tex;
+        }
+
+        function createFloorTexture() {
+            const c = document.createElement('canvas');
+            c.width = 512;
+            c.height = 512;
+            const ctx = c.getContext('2d');
+
+            // Industrial concrete tiles
+            ctx.fillStyle = '#1c2330';
+            ctx.fillRect(0, 0, 512, 512);
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.045)';
+            ctx.lineWidth = 3;
+            for (let i = 0; i <= 512; i += 64) {
+                ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 512); ctx.stroke();
+                ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(512, i); ctx.stroke();
+            }
+            const tex = new THREE.CanvasTexture(c);
+            tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+            tex.repeat.set(10, 10);
+            tex.colorSpace = THREE.SRGBColorSpace;
+            return tex;
+        }
+
+        // ============================================================================
+        // 3D FACTORY FLOOR, CONVEYOR BELTS, ROBOTIC ARMS & STORAGE BINS
+        // ============================================================================
+        function createFactoryEnvironment() {
+            scene.background = new THREE.Color(0x0e131b);
+            scene.fog = new THREE.FogExp2(0x0e131b, 0.011);
+
+            // Warm Industrial Warehouse Lighting
+            const hemi = new THREE.HemisphereLight(0xe2e8f0, 0x1e293b, 0.85);
+            scene.add(hemi);
+
+            const mainLight = new THREE.DirectionalLight(0xfff7ed, 1.35);
+            mainLight.position.set(14, 28, 18);
+            mainLight.castShadow = true;
+            mainLight.shadow.mapSize.width = 2048;
+            mainLight.shadow.mapSize.height = 2048;
+            mainLight.shadow.camera.near = 2;
+            mainLight.shadow.camera.far = 85;
+            const d = 24;
+            mainLight.shadow.camera.left = -d;
+            mainLight.shadow.camera.right = d;
+            mainLight.shadow.camera.top = d;
+            mainLight.shadow.camera.bottom = -d;
+            mainLight.shadow.bias = -0.0005;
+            scene.add(mainLight);
+
+            const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.45);
+            rimLight.position.set(-18, 12, -16);
+            scene.add(rimLight);
+
+            // Factory Floor
+            const floor = new THREE.Mesh(
+                new THREE.PlaneGeometry(96, 76),
+                new THREE.MeshStandardMaterial({ map: createFloorTexture(), roughness: 0.85, metalness: 0.08 })
+            );
+            floor.rotation.x = -Math.PI / 2;
+            floor.receiveShadow = true;
+            scene.add(floor);
+
+            // Painted Safety Yellow Perimeter Stripe around the Conveyor Zone
+            const stripeMat = new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.55 });
+            const nLine = new THREE.Mesh(new THREE.PlaneGeometry(38, 0.22), stripeMat);
+            nLine.rotation.x = -Math.PI / 2; nLine.position.set(0, 0.02, -9.8); scene.add(nLine);
+            const sLine = nLine.clone(); sLine.position.z = 9.8; scene.add(sLine);
+
+            // Main Conveyor Belt Structure
+            const steelMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.48, metalness: 0.55 });
+            const frameMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.55, metalness: 0.45 });
+            const beltLen = BELT_END_X - BELT_START_X;
+            const beltCenterX = (BELT_START_X + BELT_END_X) * 0.5;
+
+            mainBeltTex = createBeltTexture(16);
+            const mainBelt = new THREE.Mesh(
+                new THREE.BoxGeometry(beltLen, 0.24, 2.35),
+                new THREE.MeshStandardMaterial({ map: mainBeltTex, roughness: 0.78 })
+            );
+            mainBelt.position.set(beltCenterX, BELT_Y - 0.12, 0);
+            mainBelt.receiveShadow = true;
+            scene.add(mainBelt);
+
+            // Side Guide Rails & Support Legs
+            [-1.26, 1.26].forEach(zSide => {
+                const rail = new THREE.Mesh(new THREE.BoxGeometry(beltLen, 0.38, 0.16), steelMat);
+                rail.position.set(beltCenterX, BELT_Y - 0.04, zSide);
+                rail.castShadow = true;
+                scene.add(rail);
+            });
+
+            for (let lx = BELT_START_X + 1.5; lx <= BELT_END_X - 1.0; lx += 5.5) {
+                [-1.15, 1.15].forEach(lz => {
+                    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.14, BELT_Y, 8), frameMat);
+                    leg.position.set(lx, BELT_Y * 0.5, lz);
+                    leg.castShadow = true;
+                    scene.add(leg);
+                });
+            }
+
+            // Parcel Feeder Tunnel & Laser Scanner Arch at Belt Start (X = -15.5)
+            const feederGroup = new THREE.Group();
+            feederGroup.position.set(BELT_START_X - 0.6, 0, 0);
+            const archMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.45, metalness: 0.5 });
+            const leftPost = new THREE.Mesh(new THREE.BoxGeometry(2.2, 3.6, 0.45), archMat);
+            leftPost.position.set(0, 1.8, -1.55); leftPost.castShadow = true; feederGroup.add(leftPost);
+            const rightPost = leftPost.clone(); rightPost.position.z = 1.55; feederGroup.add(rightPost);
+            const topHood = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.85, 3.6), archMat);
+            topHood.position.set(0, 3.45, 0); topHood.castShadow = true; feederGroup.add(topHood);
+
+            // Glowing Cyan Laser Scanner Curtain
+            scannerBeamMesh = new THREE.Mesh(
+                new THREE.PlaneGeometry(2.4, 1.8),
+                new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.25, side: THREE.DoubleSide })
+            );
+            scannerBeamMesh.rotation.y = Math.PI / 2;
+            scannerBeamMesh.position.set(1.05, BELT_Y + 0.9, 0);
+            feederGroup.add(scannerBeamMesh);
+            scene.add(feederGroup);
+
+            // Shared Chute Belt Texture
+            chuteBeltTex = createBeltTexture(4);
+
+            // Build the 3 Diverter Stations + Side Chutes + Robotic Arms + Storage Bins
+            GATE_CONFIGS.forEach(cfg => {
+                const pType = PARCEL_TYPES.find(t => t.id === cfg.targetType);
+                const station = createDiverterStation(cfg, pType, steelMat, frameMat);
+                gates.push(station);
+
+                const binZ = cfg.side * (1.2 + CHUTE_LEN + 1.3);
+                bins.push(createStorageBin(cfg.x, binZ, pType));
+            });
+
+            // Build the 4th Straight-Through End Bin (Amber Hex)
+            const amberType = PARCEL_TYPES.find(t => t.id === 'amber');
+            bins.push(createStorageBin(BELT_END_X + 1.9, 0, amberType));
+        }
+
+        function createDiverterStation(cfg, pType, steelMat, frameMat) {
+            // 1. Side Branch Chute Conveyor running along Z (rotated so belt ribs & chevrons point down the chute)
+            const chuteZ = cfg.side * (1.2 + CHUTE_LEN * 0.5);
+            const chuteBelt = new THREE.Mesh(
+                new THREE.BoxGeometry(CHUTE_LEN, 0.22, 2.0),
+                new THREE.MeshStandardMaterial({ map: chuteBeltTex, roughness: 0.78 })
+            );
+            chuteBelt.position.set(cfg.x, BELT_Y - 0.14, chuteZ);
+            chuteBelt.rotation.y = cfg.side === -1 ? Math.PI / 2 : -Math.PI / 2;
+            chuteBelt.receiveShadow = true;
+            scene.add(chuteBelt);
+
+            [-1.08, 1.08].forEach(ox => {
+                const rail = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.34, CHUTE_LEN), steelMat);
+                rail.position.set(cfg.x + ox, BELT_Y - 0.06, chuteZ);
+                scene.add(rail);
+            });
+
+            // 2. Movable Diverter Gate Bar hinged on the side OPPOSITE the chute
+            const hingeZ = -cfg.side * 1.15;
+            const gatePivot = new THREE.Group();
+            gatePivot.position.set(cfg.x - 1.15, BELT_Y + 0.35, hingeZ);
+
+            const armMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.35, metalness: 0.3 });
+            const ledMat = new THREE.MeshBasicMaterial({ color: 0x64748b });
+
+            const gateBar = new THREE.Mesh(new THREE.BoxGeometry(2.55, 0.44, 0.16), armMat);
+            gateBar.position.set(1.22, 0, 0);
+            gateBar.castShadow = true;
+            gatePivot.add(gateBar);
+
+            const gateLed = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.12, 0.2), ledMat);
+            gateLed.position.set(1.22, 0.12, 0);
+            gatePivot.add(gateLed);
+            scene.add(gatePivot);
+
+            // 3. Articulated 3D Robotic Pusher Arm mounted on pedestal opposite the chute
+            const robotGroup = new THREE.Group();
+            const robotZ = -cfg.side * 2.55;
+            robotGroup.position.set(cfg.x, 0, robotZ);
+
+            const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.78, 1.25, 12), frameMat);
+            ped.position.y = 0.625;
+            ped.castShadow = true;
+            robotGroup.add(ped);
+
+            const turret = new THREE.Group();
+            turret.position.y = 1.25;
+            const shoulder = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.48, 0.55, 10), armMat);
+            shoulder.position.y = 0.25;
+            turret.add(shoulder);
+
+            // Lower arm reaching upward & toward belt
+            const lowerArm = new THREE.Mesh(new THREE.BoxGeometry(0.28, 1.35, 0.28), armMat);
+            lowerArm.position.set(0, 0.95, cfg.side * 0.22);
+            lowerArm.rotation.x = cfg.side * 0.28;
+            lowerArm.castShadow = true;
+            turret.add(lowerArm);
+
+            // Glowing joint hub
+            const joint = new THREE.Mesh(
+                new THREE.SphereGeometry(0.24, 10, 10),
+                new THREE.MeshBasicMaterial({ color: pType.color })
+            );
+            joint.position.set(0, 1.55, cfg.side * 0.45);
+            turret.add(joint);
+
+            // Forearm + Pusher Paddle
+            const forearmPivot = new THREE.Group();
+            forearmPivot.position.set(0, 1.55, cfg.side * 0.45);
+            const forearm = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.22, 1.35), steelMat);
+            forearm.position.set(0, -0.35, cfg.side * 0.55);
+            forearm.rotation.x = cfg.side * 0.42;
+            forearmPivot.add(forearm);
+
+            const paddle = new THREE.Mesh(
+                new THREE.BoxGeometry(0.95, 0.48, 0.14),
+                new THREE.MeshStandardMaterial({ color: pType.color, roughness: 0.35 })
+            );
+            paddle.position.set(0, -0.72, cfg.side * 1.15);
+            paddle.castShadow = true;
+            forearmPivot.add(paddle);
+            turret.add(forearmPivot);
+            robotGroup.add(turret);
+            scene.add(robotGroup);
+
+            // Invisible Click Hitbox covering the gate + robotic arm for effortless 3D clicks
+            const hitbox = new THREE.Mesh(
+                new THREE.BoxGeometry(3.2, 3.2, 4.4),
+                new THREE.MeshBasicMaterial({ visible: false })
+            );
+            hitbox.position.set(cfg.x, 1.6, -cfg.side * 1.2);
+            scene.add(hitbox);
+
+            const gateObj = {
+                ...cfg,
+                pType,
+                divertActive: false,
+                gatePivot,
+                ledMat,
+                forearmPivot,
+                turret,
+                pushAnim: 0,
+                worldPos: new THREE.Vector3(cfg.x, 3.4, -cfg.side * 2.2)
+            };
+            hitbox.userData.gateObj = gateObj;
+            clickMeshes.push(hitbox);
+
+            // Floating Clickable Gate Badge
+            const badge = document.createElement('button');
+            badge.type = 'button';
+            badge.className = 'gate-badge bg-slate-900/90 text-slate-300';
+            badge.innerHTML = `<span class="w-2 h-2 rounded-full" style="background:${pType.hex}"></span><span class="g-txt">[${cfg.keyLabel}] PASS</span>`;
+            badge.addEventListener('click', (e) => {
+                e.stopPropagation();
+                toggleGate(cfg.idx);
+            });
+            document.getElementById('labels-layer').appendChild(badge);
+            gateBadges.push({ el: badge, gate: gateObj });
+
+            return gateObj;
+        }
+
+        function createStorageBin(x, z, pType) {
+            const group = new THREE.Group();
+            group.position.set(x, 0, z);
+
+            const binMat = new THREE.MeshStandardMaterial({
+                color: pType.color,
+                roughness: 0.45,
+                metalness: 0.18,
+                emissive: pType.color,
+                emissiveIntensity: 0.12
+            });
+            const darkMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.7 });
+
+            // Open-top heavy industrial storage bin (4 walls + floor)
+            const floor = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.25, 2.8), darkMat);
+            floor.position.y = 0.12;
+            group.add(floor);
+
+            const wallGeoX = new THREE.BoxGeometry(2.8, 1.45, 0.18);
+            const wallGeoZ = new THREE.BoxGeometry(0.18, 1.45, 2.8);
+            const wN = new THREE.Mesh(wallGeoX, binMat); wN.position.set(0, 0.82, -1.32); wN.castShadow = true; group.add(wN);
+            const wS = new THREE.Mesh(wallGeoX, binMat); wS.position.set(0, 0.82,  1.32); wS.castShadow = true; group.add(wS);
+            const wW = new THREE.Mesh(wallGeoZ, binMat); wW.position.set(-1.32, 0.82, 0); wW.castShadow = true; group.add(wW);
+            const wE = new THREE.Mesh(wallGeoZ, binMat); wE.position.set( 1.32, 0.82, 0); wE.castShadow = true; group.add(wE);
+
+            // Glowing Rim Strip
+            const rimMat = new THREE.MeshBasicMaterial({ color: pType.color });
+            const rim = new THREE.Mesh(new THREE.BoxGeometry(2.9, 0.1, 2.9), rimMat);
+            rim.position.y = 1.56;
+            group.add(rim);
+
+            scene.add(group);
+
+            const lbl = document.createElement('div');
+            lbl.className = 'bin-label';
+            lbl.style.color = pType.hex;
+            lbl.style.borderColor = `${pType.hex}88`;
+            lbl.textContent = pType.name;
+            document.getElementById('labels-layer').appendChild(lbl);
+            binLabels.push({ el: lbl, pos: new THREE.Vector3(x, 2.25, z) });
+
+            return { x, z, typeId: pType.id, binMat, flash: 0 };
+        }
+
+        // ============================================================================
+        // GATE TOGGLING & UI SYNC
+        // ============================================================================
+        function toggleGate(idx) {
+            const g = gates[idx];
+            if (!g) return;
+            g.divertActive = !g.divertActive;
+            g.ledMat.color.setHex(g.divertActive ? g.pType.color : 0x64748b);
+            playGateClick(g.divertActive);
+            syncGateButtonsUI();
+        }
+
+        function syncGateButtonsUI() {
+            gates.forEach((g, idx) => {
+                const btn = document.getElementById(`btn-gate-${idx}`);
+                const st = document.getElementById(`gate-state-${idx}`);
+                if (g.divertActive) {
+                    btn.style.borderColor = g.pType.hex;
+                    btn.style.backgroundColor = `${g.pType.hex}2b`;
+                    btn.style.boxShadow = `0 0 18px ${g.pType.hex}44`;
+                    st.textContent = 'DIVERT';
+                    st.style.color = g.pType.hex;
+                } else {
+                    btn.style.borderColor = 'rgba(255,255,255,0.15)';
+                    btn.style.backgroundColor = 'rgba(255,255,255,0.05)';
+                    btn.style.boxShadow = 'none';
+                    st.textContent = 'PASS';
+                    st.style.color = '#94a3b8';
+                }
+
+                // Update 3D floating gate badge
+                const bEntry = gateBadges[idx];
+                if (bEntry) {
+                    bEntry.el.querySelector('.g-txt').textContent = `[${g.keyLabel}] ${g.divertActive ? 'DIVERT' : 'PASS'}`;
+                    bEntry.el.style.borderColor = g.divertActive ? g.pType.hex : 'rgba(255,255,255,0.22)';
+                    bEntry.el.style.color = g.divertActive ? '#ffffff' : '#cbd5e1';
+                    bEntry.el.style.backgroundColor = g.divertActive ? `${g.pType.hex}cc` : 'rgba(14,19,28,0.88)';
+                }
+            });
+        }
+
+        // ============================================================================
+        // PARCELS, PARTICLES & SCORING
+        // ============================================================================
+        function createParcelMesh(pType) {
+            const group = new THREE.Group();
+            const mat = new THREE.MeshStandardMaterial({
+                color: pType.color,
+                roughness: 0.38,
+                metalness: 0.12
+            });
+            const bandMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.5 });
+
+            const main = new THREE.Mesh(parcelGeo[pType.shape], mat);
+            main.position.y = 0.54;
+            main.castShadow = true;
+            main.receiveShadow = true;
+            group.add(main);
+
+            // Distinctive shipping stripe/band so each shape pops crisply
+            if (pType.shape === 'cube') {
+                const tape = new THREE.Mesh(new THREE.BoxGeometry(1.08, 0.16, 0.24), bandMat);
+                tape.position.y = 1.02;
+                group.add(tape);
+            } else if (pType.shape === 'cylinder') {
+                const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.56, 0.14, 14), bandMat);
+                ring.position.y = 0.54;
+                group.add(ring);
+            } else if (pType.shape === 'crate') {
+                const slat = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.14, 1.0), bandMat);
+                slat.position.y = 0.54;
+                group.add(slat);
+            } else {
+                const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.12, 6), bandMat);
+                cap.position.y = 1.04;
+                group.add(cap);
+            }
+            return group;
+        }
+
+        function spawnParcel() {
+            const pType = PARCEL_TYPES[Math.floor(Math.random() * PARCEL_TYPES.length)];
+            const mesh = createParcelMesh(pType);
+            mesh.position.set(BELT_START_X, BELT_Y, 0);
+            scene.add(mesh);
+
+            parcels.push({
+                type: pType,
+                mesh,
+                state: 'MAIN', // 'MAIN' | 'CHUTE' | 'FALLING'
+                chuteSide: 0,
+                chuteX: 0,
+                targetBinType: null,
+                vy: 0,
+                passedGates: [false, false, false],
+                alive: true
+            });
+        }
+
+        function spawnBurst(origin, colorHex, count = 16) {
+            const mat = new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 1 });
+            for (let i = 0; i < count; i++) {
+                const m = new THREE.Mesh(parcelGeo.particle, mat.clone());
+                m.position.copy(origin);
+                scene.add(m);
+                const a = Math.random() * Math.PI * 2;
+                const spd = 2.0 + Math.random() * 4.5;
+                particles.push({
+                    mesh: m,
+                    vel: new THREE.Vector3(Math.cos(a) * spd, 3.0 + Math.random() * 4.2, Math.sin(a) * spd),
+                    life: 0.55 + Math.random() * 0.35,
+                    maxLife: 0.9
+                });
+            }
+        }
+
+        function spawnFloatMsg(worldPos, text, colorHex) {
+            tmpProj.copy(worldPos).project(camera);
+            if (tmpProj.z > 1) return;
+            const sx = (tmpProj.x * 0.5 + 0.5) * window.innerWidth;
+            const sy = (-tmpProj.y * 0.5 + 0.5) * window.innerHeight;
+            const el = document.createElement('div');
+            el.className = 'float-msg';
+            el.textContent = text;
+            el.style.color = colorHex;
+            el.style.left = `${sx}px`;
+            el.style.top = `${sy}px`;
+            document.getElementById('messages-layer').appendChild(el);
+            setTimeout(() => el.remove(), 1050);
+        }
+
+        function handleParcelDelivered(parcel, deliveredBinType) {
+            const bin = bins.find(b => b.typeId === deliveredBinType);
+            const pos = parcel.mesh.position.clone().add(new THREE.Vector3(0, 1.0, 0));
+
+            if (parcel.type.id === deliveredBinType) {
+                // Correct bin!
+                const pts = 100 * gameState.combo;
+                gameState.score += pts;
+                gameState.sortedCount++;
+                gameState.combo = Math.min(10, gameState.combo + 1);
+
+                // Escalate factory line tempo smoothly!
+                gameState.tempoMult = Math.min(2.65, 1.0 + gameState.sortedCount * 0.032);
+                gameState.peakTempo = Math.max(gameState.peakTempo, gameState.tempoMult);
+                gameState.beltSpeed = 3.6 * gameState.tempoMult;
+
+                if (bin) bin.flash = 1.0;
+                spawnBurst(pos, parcel.type.color, 18);
+                spawnFloatMsg(pos, `+${pts}`, '#4ade80');
+                playCorrectSound(gameState.combo);
+            } else {
+                // Wrong bin -> Line Integrity penalty!
+                gameState.combo = 1;
+                gameState.integrity = Math.max(0, gameState.integrity - 1);
+
+                spawnBurst(pos, 0xef4444, 24);
+                spawnFloatMsg(pos, '✕ WRONG BIN!', '#f87171');
+                playErrorSound();
+
+                const flash = document.getElementById('error-flash');
+                flash.style.opacity = '1';
+                setTimeout(() => { flash.style.opacity = '0'; }, 180);
+
+                if (gameState.integrity <= 0) {
+                    triggerGameOver();
+                }
+            }
+            updateHUD();
+        }
+
+        function updateParcels(dt) {
+            for (let i = parcels.length - 1; i >= 0; i--) {
+                const p = parcels[i];
+                if (!p.alive) continue;
+
+                if (p.state === 'MAIN') {
+                    p.mesh.position.x += gameState.beltSpeed * dt;
+
+                    // Check each of the 3 diverter gates
+                    for (let gIdx = 0; gIdx < gates.length; gIdx++) {
+                        if (p.passedGates[gIdx]) continue;
+                        const g = gates[gIdx];
+                        if (Math.abs(p.mesh.position.x - g.x) < 0.45) {
+                            p.passedGates[gIdx] = true;
+                            if (g.divertActive) {
+                                // Divert onto this gate's side chute & fire robotic pusher arm!
+                                p.state = 'CHUTE';
+                                p.chuteSide = g.side;
+                                p.chuteX = g.x;
+                                p.targetBinType = g.targetType;
+                                p.mesh.position.x = g.x;
+                                g.pushAnim = 1.0;
+                                playArmPushSound();
+                                break;
+                            }
+                        }
+                    }
+
+                    // Reached end of main belt -> falls into Amber Express Bin
+                    if (p.state === 'MAIN' && p.mesh.position.x >= BELT_END_X) {
+                        p.state = 'FALLING';
+                        p.targetBinType = 'amber';
+                        p.vy = 1.8;
+                    }
+                } else if (p.state === 'CHUTE') {
+                    p.mesh.position.z += p.chuteSide * (gameState.beltSpeed * 1.12) * dt;
+                    if (Math.abs(p.mesh.position.z) >= 1.2 + CHUTE_LEN) {
+                        p.state = 'FALLING';
+                        p.vy = 1.6;
+                    }
+                } else if (p.state === 'FALLING') {
+                    p.vy -= 22.0 * dt;
+                    p.mesh.position.y += p.vy * dt;
+                    if (p.targetBinType === 'amber') {
+                        p.mesh.position.x += 2.6 * dt;
+                    } else {
+                        p.mesh.position.z += p.chuteSide * 2.4 * dt;
+                    }
+                    p.mesh.rotation.x += dt * 4.5;
+                    p.mesh.rotation.z += dt * 3.5;
+
+                    if (p.mesh.position.y <= 0.75) {
+                        handleParcelDelivered(p, p.targetBinType);
+                        p.alive = false;
+                        scene.remove(p.mesh);
+                        parcels.splice(i, 1);
+                    }
+                }
+            }
+        }
+
+        // ============================================================================
+        // HUD, GAME LIFECYCLE & CAMERA
+        // ============================================================================
+        function updateHUD() {
+            document.getElementById('hud-score').textContent = gameState.score;
+            document.getElementById('hud-sorted').textContent = gameState.sortedCount;
+            document.getElementById('hud-combo').textContent = `${gameState.combo}x`;
+            document.getElementById('hud-tempo').textContent = `${gameState.tempoMult.toFixed(1)}x`;
+            document.getElementById('hud-best').textContent = Math.max(gameState.bestScore, gameState.score);
+            document.getElementById('hud-integrity-txt').textContent = `${gameState.integrity} / ${MAX_INTEGRITY}`;
+
+            const bars = document.getElementById('hud-integrity-bars');
+            bars.innerHTML = '';
+            for (let i = 0; i < MAX_INTEGRITY; i++) {
+                const seg = document.createElement('div');
+                const active = i < gameState.integrity;
+                const colClass = gameState.integrity <= 2
+                    ? 'bg-rose-500 shadow-[0_0_8px_#f43f5e]'
+                    : (gameState.integrity <= 3 ? 'bg-amber-400' : 'bg-emerald-400');
+                seg.className = `h-2 rounded-full transition-all ${active ? colClass : 'bg-white/10'}`;
+                bars.appendChild(seg);
+            }
+        }
+
+        function startShift() {
+            ensureAudio();
+
+            // Clear old parcels
+            parcels.forEach(p => scene.remove(p.mesh));
+            parcels = [];
+
+            // Reset gates to PASS
+            gates.forEach(g => {
+                g.divertActive = false;
+                g.pushAnim = 0;
+                g.ledMat.color.setHex(0x64748b);
+            });
+            syncGateButtonsUI();
+
+            gameState.phase = 'PLAYING';
+            gameState.score = 0;
+            gameState.sortedCount = 0;
+            gameState.combo = 1;
+            gameState.integrity = MAX_INTEGRITY;
+            gameState.tempoMult = 1.0;
+            gameState.peakTempo = 1.0;
+            gameState.beltSpeed = 3.6;
+            gameState.spawnTimer = 0.35;
+
+            document.getElementById('start-overlay').classList.add('hidden');
+            document.getElementById('gameover-overlay').classList.add('hidden');
+            document.getElementById('gameover-overlay').classList.remove('flex');
+            document.getElementById('pause-icon').textContent = '⏸';
+            updateHUD();
+        }
+
+        function triggerGameOver() {
+            gameState.phase = 'GAMEOVER';
+            if (gameState.score > gameState.bestScore) {
+                gameState.bestScore = gameState.score;
+                localStorage.setItem('factory_sorter_best', String(gameState.bestScore));
+            }
+            document.getElementById('go-score').textContent = gameState.score;
+            document.getElementById('go-best').textContent = gameState.bestScore;
+            document.getElementById('go-sorted').textContent = gameState.sortedCount;
+            document.getElementById('go-tempo').textContent = `${gameState.peakTempo.toFixed(1)}x`;
+
+            const ov = document.getElementById('gameover-overlay');
+            ov.classList.remove('hidden');
+            ov.classList.add('flex');
+        }
+
+        function updateCamera(dt) {
+            if (gameState.cameraMode === 'free') {
+                controls.enabled = true;
+                controls.update();
+            } else if (gameState.cameraMode === 'iso') {
+                controls.enabled = false;
+                camLerpPos.set(1.5, 22.0, 22.5);
+                camLerpTarget.set(1.0, 0.8, 0.0);
+                camera.position.lerp(camLerpPos, Math.min(1, dt * 4.5));
+                controls.target.lerp(camLerpTarget, Math.min(1, dt * 5.5));
+                camera.lookAt(controls.target);
+            } else if (gameState.cameraMode === 'top') {
+                controls.enabled = false;
+                camLerpPos.set(1.0, 31.5, 4.5);
+                camLerpTarget.set(1.0, 0.0, 0.0);
+                camera.position.lerp(camLerpPos, Math.min(1, dt * 4.5));
+                controls.target.lerp(camLerpTarget, Math.min(1, dt * 5.5));
+                camera.lookAt(controls.target);
+            }
+        }
+
+        function updateWorldLabels() {
+            const project = (el, pos) => {
+                tmpProj.copy(pos).project(camera);
+                if (tmpProj.z > 1) { el.style.display = 'none'; return; }
+                const sx = (tmpProj.x * 0.5 + 0.5) * window.innerWidth;
+                const sy = (-tmpProj.y * 0.5 + 0.5) * window.innerHeight;
+                el.style.display = 'flex';
+                el.style.left = `${sx}px`;
+                el.style.top = `${sy}px`;
+            };
+            gateBadges.forEach(item => project(item.el, item.gate.worldPos));
+            binLabels.forEach(item => project(item.el, item.pos));
+        }
+
+        // ============================================================================
+        // INPUT & UI BINDINGS
+        // ============================================================================
+        function setupUI() {
+            // Start & Restart
+            document.getElementById('btn-start').addEventListener('click', startShift);
+            document.getElementById('btn-restart').addEventListener('click', startShift);
+            document.getElementById('btn-restart-top').addEventListener('click', startShift);
+
+            // Bottom Tactile Gate Buttons
+            [0, 1, 2].forEach(idx => {
+                document.getElementById(`btn-gate-${idx}`).addEventListener('click', () => toggleGate(idx));
+            });
+
+            // Camera Mode Buttons
+            document.querySelectorAll('.cam-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    gameState.cameraMode = btn.dataset.cam;
+                    document.querySelectorAll('.cam-btn').forEach(b => {
+                        const active = b.dataset.cam === gameState.cameraMode;
+                        b.className = active
+                            ? 'cam-btn px-2.5 py-1 rounded-lg font-bold transition cursor-pointer bg-amber-400 text-slate-950 shadow'
+                            : 'cam-btn px-2.5 py-1 rounded-lg font-semibold transition cursor-pointer text-slate-300 hover:bg-white/10';
+                    });
+                });
+            });
+
+            // Audio & Pause
+            document.getElementById('btn-audio').addEventListener('click', () => {
+                gameState.audioEnabled = !gameState.audioEnabled;
+                document.getElementById('audio-icon').textContent = gameState.audioEnabled ? '🔊' : '🔇';
+            });
+
+            function togglePause() {
+                if (gameState.phase === 'PLAYING') {
+                    gameState.phase = 'PAUSED';
+                    document.getElementById('pause-icon').textContent = '▶';
+                } else if (gameState.phase === 'PAUSED') {
+                    gameState.phase = 'PLAYING';
+                    document.getElementById('pause-icon').textContent = '⏸';
+                }
+            }
+            document.getElementById('btn-pause').addEventListener('click', togglePause);
+
+            // Keyboard Shortcuts (1, 2, 3 to toggle diverters, P to pause, Enter/Space to start)
+            window.addEventListener('keydown', (e) => {
+                if (e.code === 'Digit1' || e.code === 'Numpad1') toggleGate(0);
+                else if (e.code === 'Digit2' || e.code === 'Numpad2') toggleGate(1);
+                else if (e.code === 'Digit3' || e.code === 'Numpad3') toggleGate(2);
+                else if (e.code === 'KeyP') togglePause();
+                else if ((e.code === 'Enter' || e.code === 'Space') && (gameState.phase === 'START' || gameState.phase === 'GAMEOVER')) {
+                    e.preventDefault();
+                    startShift();
+                }
+            });
+
+            // Direct 3D Clicking on Diverter Gates & Robotic Arms
+            renderer.domElement.addEventListener('pointerdown', (e) => {
+                pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
+                pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
+                raycaster.setFromCamera(pointer, camera);
+                const hits = raycaster.intersectObjects(clickMeshes, false);
+                if (hits.length > 0 && hits[0].object.userData.gateObj) {
+                    toggleGate(hits[0].object.userData.gateObj.idx);
+                }
+            });
+        }
+
+        // ============================================================================
+        // INITIALIZATION & MAIN ANIMATION LOOP
+        // ============================================================================
+        function init() {
+            try {
+                const container = document.getElementById('canvas-container');
+                scene = new THREE.Scene();
+
+                camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.1, 220);
+                camera.position.set(1.5, 22.0, 22.5);
+
+                renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+                renderer.setSize(window.innerWidth, window.innerHeight);
+                renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+                renderer.shadowMap.enabled = true;
+                renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+                container.appendChild(renderer.domElement);
+
+                controls = new OrbitControls(camera, renderer.domElement);
+                controls.enableDamping = true;
+                controls.dampingFactor = 0.06;
+                controls.maxPolarAngle = Math.PI * 0.46;
+                controls.minDistance = 12;
+                controls.maxDistance = 58;
+                controls.target.set(1.0, 0.8, 0.0);
+
+                clock = new THREE.Clock();
+
+                createFactoryEnvironment();
+                setupUI();
+                syncGateButtonsUI();
+                updateHUD();
+
+                window.addEventListener('resize', () => {
+                    camera.aspect = window.innerWidth / window.innerHeight;
+                    camera.updateProjectionMatrix();
+                    renderer.setSize(window.innerWidth, window.innerHeight);
+                });
+
+                animate();
+            } catch (err) {
+                console.error('Error initializing 3D Factory Parcel Sorter:', err);
+            }
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const dt = Math.min(clock.getDelta(), 0.05);
+
+            // Smoothly animate diverter gates & robotic arms even while waiting
+            gates.forEach(g => {
+                // Angle gate diagonally across belt when DIVERT is active
+                const targetRotY = g.divertActive ? (-g.side * 0.72) : 0;
+                g.gatePivot.rotation.y = THREE.MathUtils.lerp(g.gatePivot.rotation.y, targetRotY, Math.min(1, dt * 16));
+
+                // Snappy robotic arm push swing when diverting a parcel
+                if (g.pushAnim > 0) {
+                    g.pushAnim = Math.max(0, g.pushAnim - dt * 3.8);
+                    const swing = Math.sin(g.pushAnim * Math.PI);
+                    g.forearmPivot.rotation.x = g.side * swing * 0.65;
+                    g.turret.rotation.y = g.side * swing * 0.35;
+                } else {
+                    g.forearmPivot.rotation.x = THREE.MathUtils.lerp(g.forearmPivot.rotation.x, 0, dt * 10);
+                    g.turret.rotation.y = THREE.MathUtils.lerp(g.turret.rotation.y, 0, dt * 10);
+                }
+            });
+
+            if (gameState.phase === 'PLAYING') {
+                gameState.elapsedTime += dt;
+
+                // Scroll conveyor belt textures in sync with belt speed
+                mainBeltTex.offset.x -= (gameState.beltSpeed * 0.54) * dt;
+                chuteBeltTex.offset.x -= (gameState.beltSpeed * 0.72) * dt;
+
+                // Subtle laser scanner pulse
+                if (scannerBeamMesh) {
+                    scannerBeamMesh.material.opacity = 0.18 + Math.sin(gameState.elapsedTime * 8) * 0.09;
+                }
+
+                // Spawn new parcels at accelerating intervals
+                gameState.spawnTimer -= dt;
+                if (gameState.spawnTimer <= 0) {
+                    spawnParcel();
+                    const baseInterval = Math.max(0.95, 2.55 / Math.pow(gameState.tempoMult, 0.85));
+                    gameState.spawnTimer = baseInterval * (0.85 + Math.random() * 0.3);
+                }
+
+                updateParcels(dt);
+            }
+
+            // Bin flash decay & particles
+            bins.forEach(b => {
+                if (b.flash > 0) {
+                    b.flash = Math.max(0, b.flash - dt * 3.0);
+                    b.binMat.emissiveIntensity = 0.12 + b.flash * 0.75;
+                }
+            });
+
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.life -= dt;
+                p.vel.y -= 14.0 * dt;
+                p.mesh.position.addScaledVector(p.vel, dt);
+                p.mesh.rotation.x += dt * 6;
+                p.mesh.material.opacity = Math.max(0, p.life / p.maxLife);
+                if (p.life <= 0) {
+                    scene.remove(p.mesh);
+                    p.mesh.material.dispose();
+                    particles.splice(i, 1);
+                }
+            }
+
+            updateCamera(dt);
+            updateWorldLabels();
+            renderer.render(scene, camera);
+        }
+
+        window.addEventListener('load', init);
+    </script>
+</body>
+</html>
