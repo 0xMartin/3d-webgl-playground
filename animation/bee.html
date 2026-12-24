@@ -1148,13 +1148,13 @@
                 const stateEl = document.getElementById('stat-bee-state');
                 const st = bees[0].state;
                 if (st === 'SEARCHING') {
-                    stateEl.textContent = 'Hledá květ';
+                    stateEl.textContent = 'Finding flower';
                     stateEl.className = 'text-xs font-semibold px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300 border border-sky-400/30';
                 } else if (st === 'COLLECTING') {
-                    stateEl.textContent = 'Sbírá pyl';
+                    stateEl.textContent = 'Collecting pollen';
                     stateEl.className = 'text-xs font-semibold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-400/30';
                 } else if (st === 'POLLINATING') {
-                    stateEl.textContent = 'Opyluje';
+                    stateEl.textContent = 'Pollinating';
                     stateEl.className = 'text-xs font-semibold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/30';
                 }
             }
