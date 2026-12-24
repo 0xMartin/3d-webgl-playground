@@ -1,0 +1,2135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D Model Railway Layout</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+
+    <!-- Three.js ES Modules via CDN Importmap -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            font-family: 'Inter', sans-serif;
+            background-color: #0f172a;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+        }
+
+        .font-mono-num {
+            font-family: 'JetBrains Mono', monospace;
+            font-variant-numeric: tabular-nums;
+        }
+
+        /* Sleek dark glassmorphism HUD */
+        .glass-panel {
+            background: rgba(15, 23, 42, 0.78);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            box-shadow: 0 10px 32px rgba(0, 0, 0, 0.38);
+        }
+
+        /* 3D projected labels for Stations, Signals & Switches */
+        .world-label {
+            position: absolute;
+            transform: translate(-50%, -100%);
+            background: rgba(15, 23, 42, 0.86);
+            color: #f8fafc;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            padding: 3px 9px;
+            border-radius: 9999px;
+            font-size: 11px;
+            font-weight: 700;
+            white-space: nowrap;
+            pointer-events: none;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+            display: flex;
+            align-items: center;
+            gap: 5px;
+        }
+
+        .signal-badge {
+            position: absolute;
+            transform: translate(-50%, -100%);
+            padding: 3px 8px;
+            border-radius: 9999px;
+            font-size: 10px;
+            font-weight: 800;
+            white-space: nowrap;
+            cursor: pointer;
+            pointer-events: auto;
+            transition: transform 0.12s ease, box-shadow 0.15s ease;
+            display: flex;
+            align-items: center;
+            gap: 5px;
+            border: 1px solid rgba(255, 255, 255, 0.28);
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+        }
+
+        .signal-badge:hover {
+            transform: translate(-50%, -106%) scale(1.07);
+        }
+
+        .signal-badge.green {
+            background: rgba(6, 78, 59, 0.9);
+            color: #6ee7b7;
+            border-color: rgba(52, 211, 153, 0.6);
+        }
+
+        .signal-badge.red {
+            background: rgba(127, 29, 29, 0.92);
+            color: #fca5a5;
+            border-color: rgba(248, 113, 113, 0.65);
+        }
+
+        .sig-dot {
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            background: currentColor;
+            box-shadow: 0 0 8px currentColor;
+        }
+
+        .switch-badge {
+            position: absolute;
+            transform: translate(-50%, -100%);
+            padding: 3px 9px;
+            border-radius: 9999px;
+            font-size: 10px;
+            font-weight: 800;
+            white-space: nowrap;
+            cursor: pointer;
+            pointer-events: auto;
+            transition: transform 0.12s ease, box-shadow 0.15s ease;
+            display: flex;
+            align-items: center;
+            gap: 5px;
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+        }
+
+        .switch-badge:hover {
+            transform: translate(-50%, -106%) scale(1.07);
+        }
+
+        .switch-badge.main {
+            background: rgba(12, 74, 110, 0.92);
+            color: #7dd3fc;
+            border-color: rgba(56, 189, 248, 0.65);
+        }
+
+        .switch-badge.siding {
+            background: rgba(120, 53, 15, 0.92);
+            color: #fcd34d;
+            border-color: rgba(251, 191, 36, 0.7);
+        }
+
+        /* Custom Range Slider */
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            background: rgba(255, 255, 255, 0.2);
+            height: 6px;
+            border-radius: 9999px;
+            outline: none;
+        }
+
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 15px;
+            height: 15px;
+            border-radius: 50%;
+            background: #f59e0b;
+            cursor: pointer;
+            border: 2px solid #0f172a;
+            box-shadow: 0 0 8px rgba(245, 158, 11, 0.6);
+        }
+    </style>
+</head>
+<body class="text-slate-100">
+
+    <!-- 3D WebGL Canvas -->
+    <div id="canvas-container"></div>
+
+    <!-- Floating 3D Labels & Clickable Signal/Switch Badges -->
+    <div id="labels-layer" class="fixed inset-0 pointer-events-none z-10 overflow-hidden"></div>
+
+    <!-- HUD Overlay -->
+    <div class="fixed inset-0 pointer-events-none z-20 p-3 sm:p-4 flex flex-col lg:flex-row justify-between items-start gap-3">
+        
+        <!-- Top-Left: Railway Title & Live Train Telemetry -->
+        <div class="pointer-events-auto glass-panel rounded-2xl p-3.5 w-full lg:w-80">
+            <div class="flex items-center justify-between gap-2 mb-3">
+                <div class="flex items-center gap-2.5">
+                    <div class="w-9 h-9 rounded-xl bg-amber-500/20 border border-amber-400/35 flex items-center justify-center text-lg">
+                        🚂
+                    </div>
+                    <div>
+                        <h1 class="text-sm sm:text-base font-extrabold text-white leading-tight tracking-tight">3D Model Railway</h1>
+                        <p class="text-[11px] text-amber-300/90 font-medium">Switch tracks &amp; signals to avoid collisions</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Train 1: Red Express -->
+            <div class="bg-white/5 rounded-xl p-2.5 border border-white/10 mb-2">
+                <div class="flex items-center justify-between mb-1">
+                    <div class="flex items-center gap-2">
+                        <span class="w-2.5 h-2.5 rounded-full bg-red-500 shadow-[0_0_8px_#ef4444]"></span>
+                        <span class="text-xs font-bold text-white">Express #1 (Passenger)</span>
+                    </div>
+                    <span id="t1-speed" class="font-mono-num text-xs font-bold text-amber-300">0 km/h</span>
+                </div>
+                <div class="flex items-center justify-between text-[11px]">
+                    <span id="t1-status" class="px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-400/30 font-semibold text-[10px]">STOPPED (P1)</span>
+                    <span class="text-slate-400">Loops: <strong id="t1-loops" class="text-white font-mono-num">0</strong></span>
+                </div>
+            </div>
+
+            <!-- Train 2: Blue Cargo -->
+            <div class="bg-white/5 rounded-xl p-2.5 border border-white/10">
+                <div class="flex items-center justify-between mb-1">
+                    <div class="flex items-center gap-2">
+                        <span class="w-2.5 h-2.5 rounded-full bg-sky-500 shadow-[0_0_8px_#0ea5e9]"></span>
+                        <span class="text-xs font-bold text-white">Freight #2 (Cargo)</span>
+                    </div>
+                    <span id="t2-speed" class="font-mono-num text-xs font-bold text-sky-300">0 km/h</span>
+                </div>
+                <div class="flex items-center justify-between text-[11px]">
+                    <span id="t2-status" class="px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-400/30 font-semibold text-[10px]">STOPPED (H2)</span>
+                    <span class="text-slate-400">Loops: <strong id="t2-loops" class="text-white font-mono-num">0</strong></span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Top-Right: Collapsible Signal Dispatcher & Layout Controls -->
+        <div class="pointer-events-auto glass-panel rounded-2xl p-3.5 w-full lg:w-80">
+            <div class="flex items-center justify-between">
+                <span class="text-xs font-extrabold uppercase tracking-wider text-white">🚦 Signal Dispatcher</span>
+                <button id="btn-toggle-panel" class="text-[11px] px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-slate-200 transition cursor-pointer">
+                    Hide
+                </button>
+            </div>
+
+            <div id="dispatcher-body" class="mt-3 pt-3 border-t border-white/10 space-y-3 text-xs">
+                
+                <!-- 2 Interactive Station Switches (Turnouts) -->
+                <div>
+                    <div class="flex items-center justify-between mb-1.5">
+                        <span class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">🔀 Track Switches</span>
+                        <span class="text-[9px] text-slate-400">T1 Main / T2 Siding</span>
+                    </div>
+                    <div id="switch-controls-list" class="grid grid-cols-2 gap-1.5">
+                        <!-- Dynamically populated switch buttons -->
+                    </div>
+                </div>
+
+                <!-- 4 Interactive Station Signals -->
+                <div>
+                    <div class="flex items-center justify-between mb-1.5">
+                        <span class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">🚦 Station Signals</span>
+                        <div class="flex gap-1">
+                            <button id="btn-all-green" class="px-2 py-0.5 rounded bg-emerald-500/20 hover:bg-emerald-500/35 text-emerald-300 border border-emerald-400/30 text-[10px] font-bold transition cursor-pointer">All GO</button>
+                            <button id="btn-all-red" class="px-2 py-0.5 rounded bg-rose-500/20 hover:bg-rose-500/35 text-rose-300 border border-rose-400/30 text-[10px] font-bold transition cursor-pointer">All STOP</button>
+                        </div>
+                    </div>
+                    <div id="signal-controls-list" class="grid grid-cols-2 gap-1.5">
+                        <!-- Dynamically populated signal buttons -->
+                    </div>
+                </div>
+
+                <!-- Auto-Signal Block Mode Toggle -->
+                <label class="flex items-center justify-between px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 cursor-pointer transition">
+                    <div>
+                        <div class="text-[11px] font-bold text-white">Auto Station Stops</div>
+                        <div class="text-[10px] text-slate-400">Signals auto-cycle at stations</div>
+                    </div>
+                    <input type="checkbox" id="toggle-auto-signals" class="accent-amber-500 w-4 h-4 cursor-pointer">
+                </label>
+
+                <!-- Camera Modes -->
+                <div>
+                    <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold mb-1.5">Camera View</div>
+                    <div class="grid grid-cols-2 gap-1 bg-black/30 p-1 rounded-xl border border-white/10 text-[11px]">
+                        <button data-cam="free" class="cam-btn py-1.5 rounded-lg font-semibold transition cursor-pointer bg-amber-400 text-slate-950 shadow">Free Orbit</button>
+                        <button data-cam="train1" class="cam-btn py-1.5 rounded-lg font-medium transition cursor-pointer text-slate-300 hover:bg-white/10">Follow Express</button>
+                        <button data-cam="train2" class="cam-btn py-1.5 rounded-lg font-medium transition cursor-pointer text-slate-300 hover:bg-white/10">Follow Freight</button>
+                        <button data-cam="station" class="cam-btn py-1.5 rounded-lg font-medium transition cursor-pointer text-slate-300 hover:bg-white/10">Station View</button>
+                    </div>
+                </div>
+
+                <!-- Master Speed Slider -->
+                <div>
+                    <div class="flex justify-between text-[11px] mb-1">
+                        <span class="text-slate-300">Track Power (Speed)</span>
+                        <span id="val-speed" class="font-bold text-amber-300 font-mono-num">1.00x</span>
+                    </div>
+                    <input type="range" id="slider-speed" min="0.4" max="2.0" step="0.1" value="1.0" class="w-full">
+                </div>
+
+                <!-- Environment & Utility Buttons -->
+                <div class="grid grid-cols-4 gap-1.5 pt-0.5 text-[11px]">
+                    <button id="btn-daynight" class="py-1.5 px-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-amber-200 font-semibold transition border border-white/10 flex items-center justify-center gap-1 cursor-pointer" title="Toggle Day / Night">
+                        <span id="dn-icon">☀️</span>
+                        <span id="dn-text" class="hidden sm:inline">Day</span>
+                    </button>
+                    <button id="btn-audio" class="py-1.5 px-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 font-semibold transition border border-white/10 flex items-center justify-center gap-1 cursor-pointer" title="Toggle Sound">
+                        <span id="audio-icon">🔇</span>
+                    </button>
+                    <button id="btn-pause" class="py-1.5 px-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-semibold transition border border-white/10 flex items-center justify-center gap-1 cursor-pointer" title="Pause / Play">
+                        <span id="pause-icon">⏸</span>
+                    </button>
+                    <button id="btn-reset" class="py-1.5 px-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/35 text-amber-200 font-semibold transition border border-amber-400/30 flex items-center justify-center gap-1 cursor-pointer" title="Reset Layout">
+                        <span>↺</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Train Collision / Game Over Overlay -->
+    <div id="crash-overlay" class="fixed inset-0 z-30 hidden items-center justify-center p-4 bg-slate-950/65 backdrop-blur-sm">
+        <div class="glass-panel rounded-3xl p-6 sm:p-8 max-w-md w-full text-center border-2 border-rose-500/50">
+            <div class="text-5xl mb-2">💥🚂</div>
+            <h2 class="text-2xl sm:text-3xl font-extrabold text-rose-400 tracking-tight mb-2">TRAIN COLLISION!</h2>
+            <p class="text-sm text-slate-200 mb-6">
+                Both trains collided on the track! Use the track switches and red signals to keep trains safely separated.
+            </p>
+            <button id="btn-crash-reset" class="w-full py-3 px-6 rounded-2xl bg-gradient-to-r from-amber-400 to-orange-500 hover:from-amber-300 hover:to-orange-400 text-slate-950 font-extrabold text-sm tracking-wide transition shadow-lg cursor-pointer">
+                ↺ Reset Railway &amp; Play Again
+            </button>
+        </div>
+    </div>
+
+    <!-- Main 3D Railway Simulation -->
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+        /**
+         * ============================================================================
+         * 3D MODEL RAILWAY LAYOUT SIMULATION (Three.js)
+         * ============================================================================
+         * - 2 Double-Track Stations (Pinewood & Hillcrest) with Track 1 (Main) &
+         *   Track 2 (Siding), symmetrical pitched roofs, platforms, passengers & lamps.
+         * - Interactive 3D Turnout Switches (SW1, SW2) & 4 Station Exit Signals (P1, P2, H1, H2).
+         * - Hollow sculpted stone tunnel (clear arched bore), red steel truss bridge over river.
+         * - Trains start parked at stations on RED signals, do not auto-brake for each other,
+         *   and explode with a collision game-over screen if they crash!
+         */
+
+        const TRACK_SAMPLES = 720;
+        const SIGNAL_STOP_MARGIN = 1.55; // Distance before signal where locomotive stops
+        const SIDING_OFFSET = 2.35;      // Lateral spacing between Track 1 (Main) and Track 2 (Siding)
+
+        // Core Three.js objects
+        let scene, camera, renderer, controls, clock;
+        let sunLight, hemiLight, ambientNightLights = [];
+        let windowMaterials = [];
+        let trackCurve, trackLength;
+        let trackFrames = []; // { pos, tangent, right, dist }
+        let stationZones = []; // { id, name, startDist, endDist, sidingLength, sideSign }
+
+        // Interactive Entities
+        let signals = [];
+        let switches = [];
+        let interactiveClickMeshes = [];
+        let trains = [];
+        let smokeParticles = [];
+        let explosionParticles = [];
+        let shockwaves = [];
+        let crashFlashLight = null;
+        let stations = [];
+
+        // Raycaster for clicking 3D switches & signals directly
+        const raycaster = new THREE.Raycaster();
+        const pointer = new THREE.Vector2();
+
+        // Simulation State
+        const simState = {
+            isPaused: false,
+            isCrashed: false,
+            speedScale: 1.0,
+            cameraMode: 'free', // 'free' | 'train1' | 'train2' | 'station'
+            isNight: false,
+            autoSignals: false,
+            audioEnabled: false,
+            elapsedTime: 0
+        };
+
+        // ============================================================================
+        // WEB AUDIO API SOUND SYNTHESIZER (Signal Bell, Switch Clack, Horn, Explosion)
+        // ============================================================================
+        let audioCtx = null;
+
+        function ensureAudio() {
+            if (!simState.audioEnabled) return null;
+            if (!audioCtx) {
+                const Ctx = window.AudioContext || window.webkitAudioContext;
+                if (Ctx) audioCtx = new Ctx();
+            }
+            if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+            return audioCtx;
+        }
+
+        function playSignalClick(isGreen) {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(isGreen ? 780 : 420, now);
+            osc.frequency.exponentialRampToValueAtTime(isGreen ? 1120 : 280, now + 0.09);
+            gain.gain.setValueAtTime(0.09, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(now);
+            osc.stop(now + 0.12);
+        }
+
+        function playSwitchClack() {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'square';
+            osc.frequency.setValueAtTime(220, now);
+            osc.frequency.exponentialRampToValueAtTime(85, now + 0.06);
+            gain.gain.setValueAtTime(0.11, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(now);
+            osc.stop(now + 0.08);
+        }
+
+        function playTrainHorn(isFreight = false) {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            const freqs = isFreight ? [185, 233] : [311, 392];
+            freqs.forEach(f => {
+                const osc = ctx.createOscillator();
+                const filter = ctx.createBiquadFilter();
+                const gain = ctx.createGain();
+                osc.type = 'sawtooth';
+                osc.frequency.value = f;
+                filter.type = 'lowpass';
+                filter.frequency.value = 900;
+                gain.gain.setValueAtTime(0.001, now);
+                gain.gain.linearRampToValueAtTime(0.045, now + 0.05);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
+                osc.connect(filter);
+                filter.connect(gain);
+                gain.connect(ctx.destination);
+                osc.start(now);
+                osc.stop(now + 0.44);
+            });
+        }
+
+        function playExplosionSound() {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+
+            // Deep boom
+            const osc = ctx.createOscillator();
+            const oscGain = ctx.createGain();
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(110, now);
+            osc.frequency.exponentialRampToValueAtTime(24, now + 0.65);
+            oscGain.gain.setValueAtTime(0.32, now);
+            oscGain.gain.exponentialRampToValueAtTime(0.001, now + 0.7);
+            osc.connect(oscGain);
+            oscGain.connect(ctx.destination);
+            osc.start(now);
+            osc.stop(now + 0.72);
+
+            // Filtered crash noise burst
+            const bufSize = Math.floor(ctx.sampleRate * 0.75);
+            const buf = ctx.createBuffer(1, bufSize, ctx.sampleRate);
+            const data = buf.getChannelData(0);
+            for (let i = 0; i < bufSize; i++) {
+                data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufSize * 0.28));
+            }
+            const noise = ctx.createBufferSource();
+            noise.buffer = buf;
+            const filter = ctx.createBiquadFilter();
+            filter.type = 'lowpass';
+            filter.frequency.setValueAtTime(1400, now);
+            filter.frequency.exponentialRampToValueAtTime(180, now + 0.7);
+            const nGain = ctx.createGain();
+            nGain.gain.setValueAtTime(0.35, now);
+            noise.connect(filter);
+            filter.connect(nGain);
+            nGain.connect(ctx.destination);
+            noise.start(now);
+        }
+
+        // ============================================================================
+        // CLOSED MODEL RAILWAY OVAL TRACK & DOUBLE-TRACK STATION SIDING GEOMETRY
+        // ============================================================================
+        function buildTrackData() {
+            // Classic model railway loop with two long straight station sections:
+            // - South Straight (z = 8.2): Pinewood Station (moving West -> East)
+            // - East Curve (x = 15.5): Red Steel Truss Bridge over River
+            // - North Straight (z = -8.2): Hillcrest Station (moving East -> West)
+            // - West Curve (x = -15.5): Hollow Stone Mountain Tunnel
+            const pts = [
+                new THREE.Vector3(-9.5, 0.14,  8.2),
+                new THREE.Vector3( 0.0, 0.14,  8.2),
+                new THREE.Vector3( 9.5, 0.14,  8.2),
+                new THREE.Vector3(15.5, 0.14,  4.2),
+                new THREE.Vector3(15.5, 0.14, -4.2),
+                new THREE.Vector3( 9.5, 0.14, -8.2),
+                new THREE.Vector3( 0.0, 0.14, -8.2),
+                new THREE.Vector3(-9.5, 0.14, -8.2),
+                new THREE.Vector3(-15.5, 0.14, -4.2),
+                new THREE.Vector3(-15.5, 0.14,  4.2)
+            ];
+
+            trackCurve = new THREE.CatmullRomCurve3(pts, true, 'catmullrom', 0.45);
+            trackLength = trackCurve.getLength();
+            const spaced = trackCurve.getSpacedPoints(TRACK_SAMPLES);
+            const worldUp = new THREE.Vector3(0, 1, 0);
+
+            trackFrames = [];
+            for (let i = 0; i < TRACK_SAMPLES; i++) {
+                const pPrev = spaced[(i - 1 + TRACK_SAMPLES) % TRACK_SAMPLES];
+                const pCurr = spaced[i];
+                const pNext = spaced[(i + 1) % TRACK_SAMPLES];
+
+                const tangent = new THREE.Vector3().subVectors(pNext, pPrev).normalize();
+                const right = new THREE.Vector3().crossVectors(tangent, worldUp).normalize();
+
+                trackFrames.push({
+                    pos: pCurr.clone(),
+                    tangent,
+                    right,
+                    dist: (i / TRACK_SAMPLES) * trackLength
+                });
+            }
+
+            // Locate the exact track distance of the two station centers
+            const pineCenter = findClosestTrackDist(0, 8.2);
+            const hillCenter = findClosestTrackDist(0, -8.2);
+            const sidingLen = 15.2; // Total length of each double-track station passing loop
+
+            // sideSign = -1 offsets Track 2 inward (toward diorama center) for both stations
+            stationZones = [
+                {
+                    id: 0,
+                    name: 'Pinewood Station',
+                    centerDist: pineCenter,
+                    startDist: ((pineCenter - sidingLen * 0.5) % trackLength + trackLength) % trackLength,
+                    endDist: ((pineCenter + sidingLen * 0.5) % trackLength + trackLength) % trackLength,
+                    sidingLength: sidingLen,
+                    sideSign: -1
+                },
+                {
+                    id: 1,
+                    name: 'Hillcrest Station',
+                    centerDist: hillCenter,
+                    startDist: ((hillCenter - sidingLen * 0.5) % trackLength + trackLength) % trackLength,
+                    endDist: ((hillCenter + sidingLen * 0.5) % trackLength + trackLength) % trackLength,
+                    sidingLength: sidingLen,
+                    sideSign: -1
+                }
+            ];
+        }
+
+        function findClosestTrackDist(tx, tz) {
+            let bestDist = 0;
+            let minD2 = Infinity;
+            for (const f of trackFrames) {
+                const d2 = (f.pos.x - tx) ** 2 + (f.pos.z - tz) ** 2;
+                if (d2 < minD2) { minD2 = d2; bestDist = f.dist; }
+            }
+            return bestDist;
+        }
+
+        function forwardDistance(fromDist, toDist) {
+            return ((toDist - fromDist) % trackLength + trackLength) % trackLength;
+        }
+
+        function smoothstep01(t) {
+            const c = THREE.MathUtils.clamp(t, 0, 1);
+            return c * c * (3 - 2 * c);
+        }
+
+        // Smooth lateral S-curve offset for Track 2 (Siding) inside a station zone
+        function getSidingLateralOffset(dist, activeBranches) {
+            for (let i = 0; i < stationZones.length; i++) {
+                if (activeBranches[i] !== 1) continue;
+                const z = stationZones[i];
+                const into = forwardDistance(z.startDist, dist);
+                if (into <= z.sidingLength) {
+                    const ramp = 3.2; // Smooth turnout divergence/convergence length
+                    let factor = 1.0;
+                    if (into < ramp) factor = smoothstep01(into / ramp);
+                    else if (into > z.sidingLength - ramp) factor = smoothstep01((z.sidingLength - into) / ramp);
+                    return z.sideSign * SIDING_OFFSET * factor;
+                }
+            }
+            return 0;
+        }
+
+        function getFrameAtDistance(dist, activeBranches = null) {
+            const wrapped = ((dist % trackLength) + trackLength) % trackLength;
+            const exactIdx = (wrapped / trackLength) * TRACK_SAMPLES;
+            const i0 = Math.floor(exactIdx) % TRACK_SAMPLES;
+            const i1 = (i0 + 1) % TRACK_SAMPLES;
+            const t = exactIdx - Math.floor(exactIdx);
+
+            const f0 = trackFrames[i0];
+            const f1 = trackFrames[i1];
+
+            const basePos = new THREE.Vector3().lerpVectors(f0.pos, f1.pos, t);
+            const tangent = new THREE.Vector3().lerpVectors(f0.tangent, f1.tangent, t).normalize();
+            const right = new THREE.Vector3().lerpVectors(f0.right, f1.right, t).normalize();
+
+            if (!activeBranches) {
+                return { pos: basePos, tangent, right };
+            }
+
+            const lat = getSidingLateralOffset(wrapped, activeBranches);
+            const pos = basePos.clone().addScaledVector(right, lat);
+
+            // Compute smooth tangent along the turnout curve when transitioning
+            const eps = 0.25;
+            const latAhead = getSidingLateralOffset(wrapped + eps, activeBranches);
+            if (Math.abs(latAhead - lat) > 0.0005) {
+                const fAhead = getFrameAtDistance(wrapped + eps, null);
+                const posAhead = fAhead.pos.clone().addScaledVector(fAhead.right, latAhead);
+                const curveTangent = new THREE.Vector3().subVectors(posAhead, pos).normalize();
+                const curveRight = new THREE.Vector3().crossVectors(curveTangent, new THREE.Vector3(0, 1, 0)).normalize();
+                return { pos, tangent: curveTangent, right: curveRight };
+            }
+
+            return { pos, tangent, right };
+        }
+
+        // Helper to build a track segment (ballast, sleepers & steel rails)
+        function buildTrackSegment(startDist, segLength, samples, isClosed, branches, skipBridgeSleepers = false) {
+            const ballastMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.95 });
+            const railMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.85, roughness: 0.22 });
+            const tieMat = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.9 });
+
+            const buildRibbon = (width, yOff, height, latOff, mat) => {
+                const positions = [];
+                const indices = [];
+                const hw = width * 0.5;
+                const count = isClosed ? samples : samples;
+
+                for (let i = 0; i <= count; i++) {
+                    const d = startDist + (i / count) * segLength;
+                    const f = getFrameAtDistance(d, branches);
+                    const c = f.pos.clone().addScaledVector(f.right, latOff);
+                    c.y += yOff;
+
+                    const tL = c.clone().addScaledVector(f.right, -hw);
+                    const tR = c.clone().addScaledVector(f.right,  hw);
+                    const bL = tL.clone(); bL.y -= height;
+                    const bR = tR.clone(); bR.y -= height;
+
+                    positions.push(tL.x, tL.y, tL.z, tR.x, tR.y, tR.z, bL.x, bL.y, bL.z, bR.x, bR.y, bR.z);
+                    if (i < count) {
+                        const a = i * 4, b = (i + 1) * 4;
+                        indices.push(a, a + 1, b, a + 1, b + 1, b);
+                        indices.push(a + 2, a, b + 2, a, b, b + 2);
+                        indices.push(a + 1, a + 3, b + 1, a + 3, b + 3, b + 1);
+                    }
+                }
+                const geo = new THREE.BufferGeometry();
+                geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+                geo.setIndex(indices);
+                geo.computeVertexNormals();
+                const m = new THREE.Mesh(geo, mat);
+                m.receiveShadow = true;
+                m.castShadow = true;
+                scene.add(m);
+            };
+
+            buildRibbon(1.42, 0.0, 0.14, 0, ballastMat);
+            buildRibbon(0.06, 0.11, 0.08, -0.34, railMat);
+            buildRibbon(0.06, 0.11, 0.08,  0.34, railMat);
+
+            // Wooden Sleepers (InstancedMesh)
+            const tieGeo = new THREE.BoxGeometry(1.12, 0.05, 0.15);
+            const tieCount = Math.floor(segLength / 0.42);
+            const tieMesh = new THREE.InstancedMesh(tieGeo, tieMat, tieCount);
+            const dummy = new THREE.Object3D();
+            for (let i = 0; i < tieCount; i++) {
+                const d = startDist + (i / tieCount) * segLength;
+                const f = getFrameAtDistance(d, branches);
+                if (skipBridgeSleepers && Math.abs(f.pos.x - 15.5) < 1.2 && Math.abs(f.pos.z) < 3.6) {
+                    dummy.scale.set(0, 0, 0);
+                } else {
+                    dummy.scale.set(1, 1, 1);
+                    dummy.position.set(f.pos.x, f.pos.y + 0.025, f.pos.z);
+                    dummy.lookAt(f.pos.x + f.tangent.x, f.pos.y + 0.025, f.pos.z + f.tangent.z);
+                }
+                dummy.updateMatrix();
+                tieMesh.setMatrixAt(i, dummy.matrix);
+            }
+            tieMesh.instanceMatrix.needsUpdate = true;
+            tieMesh.receiveShadow = true;
+            scene.add(tieMesh);
+        }
+
+        function buildTrackMesh() {
+            // 1. Main Closed Loop (Track 1)
+            buildTrackSegment(0, trackLength, TRACK_SAMPLES, true, [0, 0], true);
+
+            // 2. Station Siding Loops (Track 2 at Pinewood & Hillcrest)
+            stationZones.forEach((zone, idx) => {
+                const branches = idx === 0 ? [1, 0] : [0, 1];
+                buildTrackSegment(zone.startDist, zone.sidingLength, 96, false, branches, false);
+            });
+        }
+
+        // ============================================================================
+        // INTERACTIVE 3D TRACK SWITCHES (TURNOUTS)
+        // ============================================================================
+        class TrackSwitch {
+            constructor(id, stationName, stationIndex, initialBranch = 0) {
+                this.id = id;
+                this.stationName = stationName;
+                this.stationIndex = stationIndex;
+                this.zone = stationZones[stationIndex];
+                this.branch = initialBranch; // 0 = Track 1 (Main), 1 = Track 2 (Siding)
+
+                const f = getFrameAtDistance(this.zone.startDist, [0, 0]);
+                this.worldPos = f.pos.clone().addScaledVector(f.right, -this.zone.sideSign * 1.15);
+
+                this.group = new THREE.Group();
+                this.group.position.copy(this.worldPos);
+                this.group.lookAt(this.worldPos.clone().add(f.tangent));
+
+                this.buildGeometry(f);
+                scene.add(this.group);
+
+                this.badgeEl = this.createBadge();
+                this.setBranch(initialBranch, false);
+            }
+
+            buildGeometry(entryFrame) {
+                const metalMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.45, metalness: 0.5 });
+
+                // Switch motor box & stand
+                const base = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.22, 0.56), metalMat);
+                base.position.y = 0.11;
+                base.castShadow = true;
+                this.group.add(base);
+
+                // Rotating lantern indicator post
+                this.lanternGroup = new THREE.Group();
+                this.lanternGroup.position.set(0, 0.22, 0);
+                this.group.add(this.lanternGroup);
+
+                const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.04, 0.85, 8), metalMat);
+                pole.position.y = 0.42;
+                this.lanternGroup.add(pole);
+
+                this.lanternMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+                const lantern = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.24, 0.24), this.lanternMat);
+                lantern.position.y = 0.88;
+                this.lanternGroup.add(lantern);
+
+                // Arrow vane on top
+                const vane = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.34, 4), this.lanternMat);
+                vane.rotation.x = Math.PI / 2;
+                vane.position.set(0, 1.12, 0.05);
+                this.lanternGroup.add(vane);
+
+                // Moving Switch Blades on the rails
+                this.bladePivot = new THREE.Group();
+                this.bladePivot.position.copy(entryFrame.pos);
+                this.bladePivot.position.y += 0.11;
+                this.bladePivot.lookAt(entryFrame.pos.clone().add(entryFrame.tangent));
+                const bladeMat = new THREE.MeshStandardMaterial({ color: 0xfbbf24, metalness: 0.7, roughness: 0.25 });
+                [-0.31, 0.31].forEach(rx => {
+                    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.07, 1.35), bladeMat);
+                    blade.position.set(rx, 0, 0.68);
+                    this.bladePivot.add(blade);
+                });
+                scene.add(this.bladePivot);
+
+                // Invisible larger click hitbox
+                const hitMesh = new THREE.Mesh(
+                    new THREE.BoxGeometry(1.1, 1.8, 1.1),
+                    new THREE.MeshBasicMaterial({ visible: false })
+                );
+                hitMesh.position.y = 0.9;
+                hitMesh.userData.switchObj = this;
+                this.group.add(hitMesh);
+                interactiveClickMeshes.push(hitMesh);
+            }
+
+            createBadge() {
+                const el = document.createElement('button');
+                el.className = 'switch-badge main';
+                el.innerHTML = `<span>🔀</span><span class="sw-text">${this.id}: T1</span>`;
+                el.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    this.toggle();
+                });
+                document.getElementById('labels-layer').appendChild(el);
+                return el;
+            }
+
+            toggle() {
+                this.setBranch(this.branch === 0 ? 1 : 0, true);
+            }
+
+            setBranch(branchIndex, withSound = true) {
+                this.branch = branchIndex;
+                const isSiding = this.branch === 1;
+
+                // Visual state: Sky Blue = Main (T1), Amber = Siding (T2)
+                this.lanternMat.color.setHex(isSiding ? 0xfbbf24 : 0x38bdf8);
+                this.lanternGroup.rotation.y = isSiding ? (this.zone.sideSign * 0.55) : 0;
+                this.bladePivot.rotation.y = isSiding ? (this.zone.sideSign * -0.14) : 0;
+
+                this.badgeEl.className = `switch-badge ${isSiding ? 'siding' : 'main'}`;
+                this.badgeEl.querySelector('.sw-text').textContent = `${this.id}: ${isSiding ? 'T2 Siding' : 'T1 Main'}`;
+
+                if (withSound) playSwitchClack();
+                syncSwitchHUDButtons();
+            }
+
+            getLabelWorldPos() {
+                return new THREE.Vector3(this.worldPos.x, this.worldPos.y + 1.55, this.worldPos.z);
+            }
+        }
+
+        // ============================================================================
+        // INTERACTIVE 3D RAILWAY SIGNALS (4 Station Exit Signals: P1, P2, H1, H2)
+        // ============================================================================
+        class RailwaySignal {
+            constructor(id, label, stationIndex, branch, initialGreen = false) {
+                this.id = id;
+                this.label = label;
+                this.stationIndex = stationIndex;
+                this.zone = stationZones[stationIndex];
+                this.branch = branch; // 0 = Main (T1), 1 = Siding (T2)
+                this.dist = ((this.zone.endDist - 3.6) % trackLength + trackLength) % trackLength;
+                this.isGreen = initialGreen;
+                this.autoTimer = 0;
+
+                const branches = stationIndex === 0 ? [branch, 0] : [0, branch];
+                const f = getFrameAtDistance(this.dist, branches);
+                const sideDir = branch === 0 ? -this.zone.sideSign : this.zone.sideSign;
+                this.worldPos = f.pos.clone().addScaledVector(f.right, sideDir * 0.98);
+
+                this.group = new THREE.Group();
+                this.group.position.copy(this.worldPos);
+                this.group.lookAt(this.worldPos.clone().sub(f.tangent));
+
+                this.buildGeometry();
+                scene.add(this.group);
+
+                this.badgeEl = this.createBadge();
+                this.setGreen(initialGreen, false);
+            }
+
+            buildGeometry() {
+                const postMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.4, metalness: 0.6 });
+                const hoodMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.5 });
+
+                const base = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.16, 0.32), postMat);
+                base.position.y = 0.08;
+                base.castShadow = true;
+                this.group.add(base);
+
+                const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 2.05, 8), postMat);
+                pole.position.y = 1.05;
+                pole.castShadow = true;
+                this.group.add(pole);
+
+                const box = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.68, 0.24), hoodMat);
+                box.position.set(0, 1.92, 0.04);
+                box.castShadow = true;
+                this.group.add(box);
+
+                this.redMat = new THREE.MeshBasicMaterial({ color: 0x450a0a });
+                this.redLens = new THREE.Mesh(new THREE.SphereGeometry(0.095, 10, 10), this.redMat);
+                this.redLens.position.set(0, 2.08, 0.14);
+                this.group.add(this.redLens);
+
+                this.greenMat = new THREE.MeshBasicMaterial({ color: 0x064e3b });
+                this.greenLens = new THREE.Mesh(new THREE.SphereGeometry(0.095, 10, 10), this.greenMat);
+                this.greenLens.position.set(0, 1.76, 0.14);
+                this.group.add(this.greenLens);
+
+                this.glowLight = new THREE.PointLight(0x22c55e, 1.4, 3.6);
+                this.glowLight.position.set(0, 1.92, 0.32);
+                this.group.add(this.glowLight);
+
+                const hitMesh = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.95, 2.6, 0.95),
+                    new THREE.MeshBasicMaterial({ visible: false })
+                );
+                hitMesh.position.y = 1.3;
+                hitMesh.userData.signalObj = this;
+                this.group.add(hitMesh);
+                interactiveClickMeshes.push(hitMesh);
+            }
+
+            createBadge() {
+                const el = document.createElement('button');
+                el.className = 'signal-badge red';
+                el.innerHTML = `<span class="sig-dot"></span><span class="sig-text">${this.id}: STOP</span>`;
+                el.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    this.toggle();
+                });
+                document.getElementById('labels-layer').appendChild(el);
+                return el;
+            }
+
+            toggle() {
+                this.setGreen(!this.isGreen, true);
+            }
+
+            setGreen(green, withSound = true) {
+                this.isGreen = green;
+                if (green) {
+                    this.greenMat.color.setHex(0x4ade80);
+                    this.redMat.color.setHex(0x450a0a);
+                    this.glowLight.color.setHex(0x22c55e);
+                    this.badgeEl.className = 'signal-badge green';
+                    this.badgeEl.querySelector('.sig-text').textContent = `${this.id}: GO`;
+                } else {
+                    this.greenMat.color.setHex(0x064e3b);
+                    this.redMat.color.setHex(0xf87171);
+                    this.glowLight.color.setHex(0xef4444);
+                    this.badgeEl.className = 'signal-badge red';
+                    this.badgeEl.querySelector('.sig-text').textContent = `${this.id}: STOP`;
+                }
+                if (withSound) playSignalClick(green);
+                syncSignalHUDButtons();
+            }
+
+            getLabelWorldPos() {
+                return new THREE.Vector3(this.worldPos.x, this.worldPos.y + 2.55, this.worldPos.z);
+            }
+        }
+
+        // ============================================================================
+        // SCENIC MINIATURE DIORAMA (Table, 2 Stations, Hollow Tunnel, Bridge, Village)
+        // ============================================================================
+        function createStation(name, x, z, rotY, roofColor, sidingDirZ) {
+            const group = new THREE.Group();
+            group.position.set(x, 0, z);
+            group.rotation.y = rotY;
+
+            const platMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.85 });
+            const edgeMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.7 });
+
+            // Main Platform (Track 1)
+            const plat = new THREE.Mesh(new THREE.BoxGeometry(8.6, 0.34, 2.3), platMat);
+            plat.position.y = 0.17;
+            plat.receiveShadow = true;
+            plat.castShadow = true;
+            group.add(plat);
+
+            const edge = new THREE.Mesh(new THREE.BoxGeometry(8.6, 0.04, 0.14), edgeMat);
+            edge.position.set(0, 0.35, 1.05);
+            group.add(edge);
+
+            // Station Building
+            const wallMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.78 });
+            const building = new THREE.Mesh(new THREE.BoxGeometry(4.4, 1.85, 1.45), wallMat);
+            building.position.set(0, 1.25, -0.35);
+            building.castShadow = true;
+            building.receiveShadow = true;
+            group.add(building);
+
+            // Symmetrical Pitched Gable Roof aligned flush with the rectangular building
+            const roofMat = new THREE.MeshStandardMaterial({ color: roofColor, roughness: 0.62 });
+            const roofShape = new THREE.Shape();
+            roofShape.moveTo(-0.92, 0);
+            roofShape.lineTo( 0.92, 0);
+            roofShape.lineTo( 0.0,  0.96);
+            roofShape.closePath();
+
+            const roofGeo = new THREE.ExtrudeGeometry(roofShape, { depth: 4.8, bevelEnabled: false });
+            roofGeo.translate(0, 0, -2.4);
+            const roof = new THREE.Mesh(roofGeo, roofMat);
+            roof.rotation.y = Math.PI / 2;
+            roof.position.set(0, 2.16, -0.35);
+            roof.castShadow = true;
+            roof.receiveShadow = true;
+            group.add(roof);
+
+            // Canopy Awning over Platform 1
+            const canopy = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.08, 1.05), roofMat);
+            canopy.position.set(0, 1.55, 0.72);
+            canopy.rotation.x = 0.15;
+            canopy.castShadow = true;
+            group.add(canopy);
+
+            // Glowing Windows
+            const winMat = new THREE.MeshStandardMaterial({
+                color: 0x38bdf8,
+                emissive: 0xfef08a,
+                emissiveIntensity: 0.12,
+                roughness: 0.2
+            });
+            windowMaterials.push(winMat);
+            [-1.3, 0, 1.3].forEach(wx => {
+                const win = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.62, 0.06), winMat);
+                win.position.set(wx, 1.12, 0.38);
+                group.add(win);
+            });
+
+            // Station Lamps + Waiting Passengers on Platform 1
+            const lampPostMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5 });
+            const bulbMat = new THREE.MeshBasicMaterial({ color: 0xfef9c3 });
+            [-3.4, 3.4].forEach(lx => {
+                const post = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 1.75, 6), lampPostMat);
+                post.position.set(lx, 1.18, 0.65);
+                group.add(post);
+
+                const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), bulbMat);
+                bulb.position.set(lx, 2.08, 0.65);
+                group.add(bulb);
+
+                const ptLight = new THREE.PointLight(0xfde68a, 0.0, 5.5);
+                ptLight.position.set(lx, 2.0, 0.65);
+                group.add(ptLight);
+                ambientNightLights.push(ptLight);
+            });
+
+            // Tiny Passengers on Platform 1
+            const coatColors = [0xef4444, 0x3b82f6, 0x10b981, 0xf59e0b, 0xa855f7];
+            for (let i = 0; i < 4; i++) {
+                const pGroup = new THREE.Group();
+                pGroup.position.set(-2.4 + i * 1.55, 0.34, 0.72);
+                const body = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.1, 0.12, 0.42, 6),
+                    new THREE.MeshStandardMaterial({ color: coatColors[(i + (x > 0 ? 1 : 0)) % coatColors.length] })
+                );
+                body.position.y = 0.21;
+                body.castShadow = true;
+                pGroup.add(body);
+                const head = new THREE.Mesh(new THREE.SphereGeometry(0.09, 6, 6), new THREE.MeshStandardMaterial({ color: 0xfdba74 }));
+                head.position.y = 0.50;
+                pGroup.add(head);
+                group.add(pGroup);
+            }
+
+            scene.add(group);
+
+            // Secondary Siding Platform (Platform 2) on the opposite side of Track 2
+            const plat2Group = new THREE.Group();
+            const plat2Z = z + sidingDirZ * (1.85 + SIDING_OFFSET + 1.55);
+            plat2Group.position.set(x, 0, plat2Z);
+            plat2Group.rotation.y = rotY + Math.PI;
+
+            const plat2 = new THREE.Mesh(new THREE.BoxGeometry(7.6, 0.32, 1.5), platMat);
+            plat2.position.y = 0.16;
+            plat2.receiveShadow = true;
+            plat2.castShadow = true;
+            plat2Group.add(plat2);
+
+            const edge2 = new THREE.Mesh(new THREE.BoxGeometry(7.6, 0.04, 0.12), edgeMat);
+            edge2.position.set(0, 0.33, 0.68);
+            plat2Group.add(edge2);
+
+            // Waiting shelter on Platform 2
+            const shelterBack = new THREE.Mesh(new THREE.BoxGeometry(3.2, 1.15, 0.12), new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.6 }));
+            shelterBack.position.set(0, 0.9, -0.45);
+            shelterBack.castShadow = true;
+            plat2Group.add(shelterBack);
+
+            const shelterRoof = new THREE.Mesh(new THREE.BoxGeometry(3.5, 0.08, 1.0), roofMat);
+            shelterRoof.position.set(0, 1.5, -0.05);
+            shelterRoof.rotation.x = 0.1;
+            shelterRoof.castShadow = true;
+            plat2Group.add(shelterRoof);
+
+            [-2.8, 2.8].forEach(lx => {
+                const post = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.045, 1.55, 6), lampPostMat);
+                post.position.set(lx, 1.08, 0.25);
+                plat2Group.add(post);
+                const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.095, 8, 8), bulbMat);
+                bulb.position.set(lx, 1.88, 0.25);
+                plat2Group.add(bulb);
+                const ptLight = new THREE.PointLight(0xfde68a, 0.0, 4.8);
+                ptLight.position.set(lx, 1.8, 0.25);
+                plat2Group.add(ptLight);
+                ambientNightLights.push(ptLight);
+            });
+
+            scene.add(plat2Group);
+            stations.push({ name, pos: new THREE.Vector3(x, 3.15, z) });
+        }
+
+        function createEnvironment() {
+            scene.background = new THREE.Color(0x93c5fd);
+            scene.fog = new THREE.FogExp2(0xbfdbfe, 0.0085);
+
+            hemiLight = new THREE.HemisphereLight(0xf0f9ff, 0x365314, 0.78);
+            scene.add(hemiLight);
+
+            sunLight = new THREE.DirectionalLight(0xfffbeb, 1.35);
+            sunLight.position.set(18, 28, 16);
+            sunLight.castShadow = true;
+            sunLight.shadow.mapSize.width = 2048;
+            sunLight.shadow.mapSize.height = 2048;
+            sunLight.shadow.camera.near = 2;
+            sunLight.shadow.camera.far = 80;
+            const d = 25;
+            sunLight.shadow.camera.left = -d;
+            sunLight.shadow.camera.right = d;
+            sunLight.shadow.camera.top = d;
+            sunLight.shadow.camera.bottom = -d;
+            sunLight.shadow.bias = -0.0005;
+            scene.add(sunLight);
+
+            // 1. Miniature Wooden Tabletop Frame & Lush Green Grass Mat
+            const woodMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.75 });
+            const grassMat = new THREE.MeshStandardMaterial({ color: 0x4d9438, roughness: 0.92 });
+
+            const tableFrame = new THREE.Mesh(new THREE.BoxGeometry(44.6, 1.6, 26.6), woodMat);
+            tableFrame.position.y = -0.82;
+            tableFrame.receiveShadow = true;
+            scene.add(tableFrame);
+
+            const grassTop = new THREE.Mesh(new THREE.BoxGeometry(43.2, 0.14, 25.2), grassMat);
+            grassTop.position.y = -0.07;
+            grassTop.receiveShadow = true;
+            scene.add(grassTop);
+
+            // 2. Two Double-Track Train Stations (Pinewood South & Hillcrest North)
+            createStation('Pinewood Station (T1 / T2)',  0,  10.15, Math.PI, 0xb91c1c, -1);
+            createStation('Hillcrest Station (T1 / T2)', 0, -10.15, 0,       0x0369a1,  1);
+
+            // 3. Blue River & Red Steel Truss Bridge (East Side at x = 15.5, z = 0)
+            const riverMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.18, metalness: 0.25 });
+            const river = new THREE.Mesh(new THREE.BoxGeometry(10.5, 0.1, 4.2), riverMat);
+            river.position.set(16.4, 0.01, 0);
+            river.receiveShadow = true;
+            scene.add(river);
+
+            const bridgeMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.45, metalness: 0.45 });
+            const bridgeGroup = new THREE.Group();
+            bridgeGroup.position.set(15.5, 0.12, 0);
+
+            // Side steel trusses + overhead crossbars
+            [-0.95, 0.95].forEach(bx => {
+                const bottomBeam = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.16, 7.2), bridgeMat);
+                bottomBeam.position.set(bx, 0.08, 0);
+                bridgeGroup.add(bottomBeam);
+
+                const topBeam = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 5.4), bridgeMat);
+                topBeam.position.set(bx, 1.85, 0);
+                bridgeGroup.add(topBeam);
+
+                for (let z = -2.7; z <= 2.75; z += 1.35) {
+                    const post = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.85, 0.12), bridgeMat);
+                    post.position.set(bx, 0.95, z);
+                    post.castShadow = true;
+                    bridgeGroup.add(post);
+                }
+            });
+            [-2.2, 0, 2.2].forEach(z => {
+                const cross = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.12, 0.12), bridgeMat);
+                cross.position.set(0, 1.85, z);
+                bridgeGroup.add(cross);
+            });
+            scene.add(bridgeGroup);
+
+            // 4. Sculpted Mountain & Hollow Stone Tunnel (West Side at x = -15.5, z = 0)
+            const tunnelGroup = new THREE.Group();
+            tunnelGroup.position.set(-15.5, 0, 0);
+
+            const rockMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.88, flatShading: true });
+            const snowCapMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.8, flatShading: true });
+            const stoneMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.85 });
+
+            // Hollow extruded mountain ridge with a mathematically clear arched tunnel bore
+            const hillShape = new THREE.Shape();
+            hillShape.moveTo(-4.1, 0);
+            hillShape.lineTo(-3.4, 2.75);
+            hillShape.lineTo(-1.8, 4.15);
+            hillShape.lineTo( 0.0, 4.55);
+            hillShape.lineTo( 1.9, 3.85);
+            hillShape.lineTo( 3.2, 2.35);
+            hillShape.lineTo( 3.8, 0);
+            // Cutout arched bore (clear opening: |x| < 1.42, y < 2.62)
+            hillShape.lineTo( 1.42, 0);
+            hillShape.lineTo( 1.42, 1.2);
+            hillShape.absarc(0, 1.2, 1.42, 0, Math.PI, false);
+            hillShape.lineTo(-1.42, 0);
+            hillShape.closePath();
+
+            const hillGeo = new THREE.ExtrudeGeometry(hillShape, {
+                depth: 5.6,
+                bevelEnabled: true,
+                bevelThickness: 0.18,
+                bevelSize: 0.14,
+                bevelSegments: 2
+            });
+            hillGeo.translate(0, 0, -2.8);
+            const hillMesh = new THREE.Mesh(hillGeo, rockMat);
+            hillMesh.castShadow = true;
+            hillMesh.receiveShadow = true;
+            tunnelGroup.add(hillMesh);
+
+            // Mountain peaks placed strictly outside/above the tunnel bore
+            const peak1 = new THREE.Mesh(new THREE.ConeGeometry(2.6, 5.8, 7), rockMat);
+            peak1.position.set(-4.6, 2.9, 0.2);
+            peak1.castShadow = true;
+            peak1.receiveShadow = true;
+            tunnelGroup.add(peak1);
+
+            const snowCap = new THREE.Mesh(new THREE.ConeGeometry(1.15, 2.1, 7), snowCapMat);
+            snowCap.position.set(-4.6, 4.9, 0.2);
+            tunnelGroup.add(snowCap);
+
+            const summitPeak = new THREE.Mesh(new THREE.ConeGeometry(2.3, 2.8, 7), rockMat);
+            summitPeak.position.set(-0.2, 5.1, -0.1);
+            summitPeak.castShadow = true;
+            tunnelGroup.add(summitPeak);
+
+            const summitSnow = new THREE.Mesh(new THREE.ConeGeometry(1.05, 1.35, 7), snowCapMat);
+            summitSnow.position.set(-0.2, 6.0, -0.1);
+            tunnelGroup.add(summitSnow);
+
+            // Stone Tunnel Portals (North & South ends) framing the hollow arch
+            const portalShape = new THREE.Shape();
+            portalShape.moveTo(-1.95, 0);
+            portalShape.lineTo(-1.95, 3.05);
+            portalShape.lineTo( 1.95, 3.05);
+            portalShape.lineTo( 1.95, 0);
+            portalShape.lineTo( 1.42, 0);
+            portalShape.lineTo( 1.42, 1.2);
+            portalShape.absarc(0, 1.2, 1.42, 0, Math.PI, false);
+            portalShape.lineTo(-1.42, 0);
+            portalShape.closePath();
+
+            const portalGeo = new THREE.ExtrudeGeometry(portalShape, { depth: 0.45, bevelEnabled: false });
+            portalGeo.translate(0, 0, -0.225);
+            [-2.95, 2.95].forEach(pz => {
+                const portal = new THREE.Mesh(portalGeo, stoneMat);
+                portal.position.set(0, 0, pz);
+                portal.castShadow = true;
+                portal.receiveShadow = true;
+                tunnelGroup.add(portal);
+            });
+            scene.add(tunnelGroup);
+
+            // 5. Cozy Miniature Village Houses in the center meadow
+            const houseConfigs = [
+                { x: -5.8, z: -0.6, rot: 0.2,  wall: 0xfde68a, roof: 0xc2410c },
+                { x: -1.8, z:  0.4, rot: -0.1, wall: 0xf8fafc, roof: 0x0f766e },
+                { x:  2.8, z: -0.5, rot: 0.15, wall: 0xfecdd3, roof: 0x9f1239 },
+                { x:  6.5, z:  0.6, rot: -0.2, wall: 0xe0f2fe, roof: 0x1d4ed8 }
+            ];
+            houseConfigs.forEach(hc => {
+                const h = new THREE.Group();
+                h.position.set(hc.x, 0, hc.z);
+                h.rotation.y = hc.rot;
+
+                const body = new THREE.Mesh(new THREE.BoxGeometry(1.7, 1.25, 1.4), new THREE.MeshStandardMaterial({ color: hc.wall, roughness: 0.8 }));
+                body.position.y = 0.625;
+                body.castShadow = true;
+                body.receiveShadow = true;
+                h.add(body);
+
+                const roof = new THREE.Mesh(new THREE.ConeGeometry(1.38, 0.95, 4), new THREE.MeshStandardMaterial({ color: hc.roof, roughness: 0.7 }));
+                roof.rotation.y = Math.PI / 4;
+                roof.position.y = 1.7;
+                roof.castShadow = true;
+                h.add(roof);
+
+                const winMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0xfde047, emissiveIntensity: 0.15 });
+                windowMaterials.push(winMat);
+                const w1 = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.4, 0.05), winMat);
+                w1.position.set(-0.35, 0.68, 0.71);
+                h.add(w1);
+                const w2 = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.4, 0.05), winMat);
+                w2.position.set(0.35, 0.68, 0.71);
+                h.add(w2);
+
+                scene.add(h);
+            });
+
+            // 6. Miniature Pine Trees around the diorama (safely clear of tracks & stations)
+            const trunkMat = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.9 });
+            const pineMat = new THREE.MeshStandardMaterial({ color: 0x166534, roughness: 0.85 });
+            const treeSpots = [
+                [-9.8, -1.8], [-9.2, 1.8], [-4.0, 2.2], [-0.2, -2.0], [4.4, 1.8], [8.8, -1.6], [9.4, 1.4],
+                [-12.2, 9.8], [-8.8, 10.6], [9.5, 10.5], [13.5, 9.2],
+                [-12.5, -10.2], [-8.5, -10.8], [9.5, -10.5], [13.2, -9.4],
+                [19.2, 6.2], [19.5, -6.5], [-19.4, 6.8], [-19.2, -6.8]
+            ];
+            treeSpots.forEach(([tx, tz]) => {
+                const tree = new THREE.Group();
+                tree.position.set(tx, 0, tz);
+                const s = 0.72 + Math.random() * 0.45;
+                tree.scale.setScalar(s);
+
+                const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.16, 0.7, 6), trunkMat);
+                trunk.position.y = 0.35;
+                trunk.castShadow = true;
+                tree.add(trunk);
+
+                [
+                    { y: 1.05, r: 0.78, h: 1.15 },
+                    { y: 1.72, r: 0.58, h: 0.98 },
+                    { y: 2.28, r: 0.38, h: 0.80 }
+                ].forEach(tier => {
+                    const cone = new THREE.Mesh(new THREE.ConeGeometry(tier.r, tier.h, 7), pineMat);
+                    cone.position.y = tier.y;
+                    cone.castShadow = true;
+                    tree.add(cone);
+                });
+                scene.add(tree);
+            });
+        }
+
+        // ============================================================================
+        // STEAM SMOKE PARTICLES
+        // ============================================================================
+        const smokeGeo = new THREE.SphereGeometry(0.16, 7, 7);
+        function spawnSmokePuff(pos) {
+            const mat = new THREE.MeshBasicMaterial({ color: 0xf8fafc, transparent: true, opacity: 0.65 });
+            const mesh = new THREE.Mesh(smokeGeo, mat);
+            mesh.position.copy(pos);
+            mesh.scale.setScalar(0.55);
+            scene.add(mesh);
+            smokeParticles.push({
+                mesh,
+                vel: new THREE.Vector3((Math.random() - 0.5) * 0.4, 1.35 + Math.random() * 0.5, (Math.random() - 0.5) * 0.4),
+                age: 0,
+                life: 1.35
+            });
+        }
+
+        function updateSmoke(dt) {
+            for (let i = smokeParticles.length - 1; i >= 0; i--) {
+                const p = smokeParticles[i];
+                p.age += dt;
+                const t = p.age / p.life;
+                p.mesh.position.addScaledVector(p.vel, dt);
+                p.mesh.scale.setScalar(0.55 + t * 2.1);
+                p.mesh.material.opacity = Math.max(0, (1 - t) * 0.65);
+
+                if (t >= 1) {
+                    scene.remove(p.mesh);
+                    p.mesh.material.dispose();
+                    smokeParticles.splice(i, 1);
+                }
+            }
+        }
+
+        // ============================================================================
+        // COLLISION EXPLOSION EFFECTS
+        // ============================================================================
+        const explosionGeo = new THREE.SphereGeometry(0.24, 8, 8);
+        function spawnExplosion(pos) {
+            const palette = [0xfef08a, 0xf97316, 0xef4444, 0x334155, 0xf59e0b];
+            for (let i = 0; i < 65; i++) {
+                const isSmoke = i % 3 === 0;
+                const mat = new THREE.MeshBasicMaterial({
+                    color: isSmoke ? 0x1e293b : palette[Math.floor(Math.random() * palette.length)],
+                    transparent: true,
+                    opacity: 0.95
+                });
+                const mesh = new THREE.Mesh(explosionGeo, mat);
+                mesh.position.copy(pos).add(new THREE.Vector3(
+                    (Math.random() - 0.5) * 0.8,
+                    0.3 + Math.random() * 0.5,
+                    (Math.random() - 0.5) * 0.8
+                ));
+                mesh.scale.setScalar(0.6 + Math.random() * 1.4);
+                scene.add(mesh);
+
+                const angle = Math.random() * Math.PI * 2;
+                const spd = 2.0 + Math.random() * 8.5;
+                explosionParticles.push({
+                    mesh,
+                    vel: new THREE.Vector3(Math.cos(angle) * spd, 3.0 + Math.random() * 7.5, Math.sin(angle) * spd),
+                    age: 0,
+                    life: isSmoke ? 1.8 + Math.random() * 0.8 : 0.75 + Math.random() * 0.55,
+                    isSmoke
+                });
+            }
+
+            // Expanding fiery shockwave ring
+            const ring = new THREE.Mesh(
+                new THREE.RingGeometry(0.4, 0.95, 32),
+                new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.9, side: THREE.DoubleSide })
+            );
+            ring.position.copy(pos).add(new THREE.Vector3(0, 0.35, 0));
+            ring.rotation.x = -Math.PI / 2;
+            scene.add(ring);
+            shockwaves.push({ mesh: ring, age: 0, duration: 0.75 });
+
+            // Bright temporary explosion flash light
+            if (crashFlashLight) scene.remove(crashFlashLight);
+            crashFlashLight = new THREE.PointLight(0xff7b00, 12, 18);
+            crashFlashLight.position.copy(pos).add(new THREE.Vector3(0, 1.5, 0));
+            scene.add(crashFlashLight);
+        }
+
+        function updateExplosionEffects(dt) {
+            for (let i = explosionParticles.length - 1; i >= 0; i--) {
+                const p = explosionParticles[i];
+                p.age += dt;
+                const t = p.age / p.life;
+                if (p.isSmoke) {
+                    p.vel.y += 1.2 * dt;
+                    p.vel.x *= Math.max(0, 1 - dt * 1.8);
+                    p.vel.z *= Math.max(0, 1 - dt * 1.8);
+                    p.mesh.scale.setScalar(1.0 + t * 2.8);
+                } else {
+                    p.vel.y -= 14.0 * dt;
+                    p.mesh.scale.setScalar(Math.max(0.1, (1 - t) * 1.6));
+                }
+                p.mesh.position.addScaledVector(p.vel, dt);
+                p.mesh.material.opacity = Math.max(0, 1 - t);
+
+                if (t >= 1) {
+                    scene.remove(p.mesh);
+                    p.mesh.material.dispose();
+                    explosionParticles.splice(i, 1);
+                }
+            }
+
+            for (let i = shockwaves.length - 1; i >= 0; i--) {
+                const sw = shockwaves[i];
+                sw.age += dt;
+                const t = sw.age / sw.duration;
+                const s = 1 + t * 8.0;
+                sw.mesh.scale.set(s, s, 1);
+                sw.mesh.material.opacity = Math.max(0, (1 - t) * 0.9);
+                if (t >= 1) {
+                    scene.remove(sw.mesh);
+                    sw.mesh.geometry.dispose();
+                    sw.mesh.material.dispose();
+                    shockwaves.splice(i, 1);
+                }
+            }
+
+            if (crashFlashLight) {
+                crashFlashLight.intensity = Math.max(0, crashFlashLight.intensity - dt * 18);
+                if (crashFlashLight.intensity <= 0.05) {
+                    scene.remove(crashFlashLight);
+                    crashFlashLight = null;
+                }
+            }
+        }
+
+        // ============================================================================
+        // ARTICULATED 3D MODEL TRAIN CLASS
+        // ============================================================================
+        class ModelTrain {
+            constructor(id, name, type, startSignal, startBranches, maxSpeed) {
+                this.id = id;
+                this.name = name;
+                this.type = type; // 'express' | 'freight'
+                this.startSignal = startSignal;
+                this.startBranches = [...startBranches];
+                this.maxSpeed = maxSpeed;
+
+                this.cars = [];
+                this.carSpacing = 2.45;
+                this.totalLength = this.carSpacing * 2 + 2.2;
+
+                this.buildCars();
+                this.resetToStation();
+            }
+
+            resetToStation() {
+                this.dist = ((this.startSignal.dist - SIGNAL_STOP_MARGIN) % trackLength + trackLength) % trackLength;
+                this.prevDist = this.dist;
+                this.speed = 0;
+                this.status = `STOPPED (${this.startSignal.id})`;
+                this.loops = 0;
+                this.wasStopped = true;
+                this.smokeTimer = 0;
+                this.activeBranches = [...this.startBranches];
+                this.updateCarTransforms();
+            }
+
+            buildCars() {
+                const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5, metalness: 0.3 });
+                const wheelMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.7, roughness: 0.3 });
+                const winMat = new THREE.MeshStandardMaterial({ color: 0xbae6fd, emissive: 0xfef08a, emissiveIntensity: 0.18, roughness: 0.2 });
+                windowMaterials.push(winMat);
+
+                const addWheels = (carGroup) => {
+                    const wGeo = new THREE.CylinderGeometry(0.18, 0.18, 0.76, 10);
+                    wGeo.rotateZ(Math.PI / 2);
+                    [-0.68, 0.68].forEach(wz => {
+                        const axle = new THREE.Mesh(wGeo, wheelMat);
+                        axle.position.set(0, 0.20, wz);
+                        carGroup.add(axle);
+                    });
+                };
+
+                // --- 1. LOCOMOTIVE ---
+                const loco = new THREE.Group();
+                const isExp = this.type === 'express';
+                const primaryMat = new THREE.MeshStandardMaterial({ color: isExp ? 0xdc2626 : 0x0284c7, roughness: 0.35, metalness: 0.25 });
+                const accentMat = new THREE.MeshStandardMaterial({ color: isExp ? 0xfacc15 : 0xf97316, roughness: 0.4 });
+
+                const chassis = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.22, 2.2), darkMat);
+                chassis.position.y = 0.26;
+                chassis.castShadow = true;
+                loco.add(chassis);
+
+                if (isExp) {
+                    // Classic Steam-Style Express Locomotive
+                    const boiler = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 1.35, 14), primaryMat);
+                    boiler.rotation.x = Math.PI / 2;
+                    boiler.position.set(0, 0.68, 0.32);
+                    boiler.castShadow = true;
+                    loco.add(boiler);
+
+                    const cab = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.85, 0.72), primaryMat);
+                    cab.position.set(0, 0.78, -0.64);
+                    cab.castShadow = true;
+                    loco.add(cab);
+
+                    const cabRoof = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.08, 0.84), darkMat);
+                    cabRoof.position.set(0, 1.22, -0.64);
+                    loco.add(cabRoof);
+
+                    const chimney = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.08, 0.42, 8), darkMat);
+                    chimney.position.set(0, 1.12, 0.72);
+                    loco.add(chimney);
+                    this.chimneyLocalPos = new THREE.Vector3(0, 1.38, 0.72);
+
+                    const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.08, 2.15), accentMat);
+                    stripe.position.set(0, 0.36, 0);
+                    loco.add(stripe);
+                } else {
+                    // Diesel Freight Locomotive
+                    const hood = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.64, 1.35), primaryMat);
+                    hood.position.set(0, 0.66, 0.28);
+                    hood.castShadow = true;
+                    loco.add(hood);
+
+                    const cab = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.84, 0.68), primaryMat);
+                    cab.position.set(0, 0.78, -0.58);
+                    cab.castShadow = true;
+                    loco.add(cab);
+
+                    const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.14, 2.16), accentMat);
+                    stripe.position.set(0, 0.44, 0);
+                    loco.add(stripe);
+                }
+
+                // Glowing Headlight
+                const hl = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 8), new THREE.MeshBasicMaterial({ color: 0xfef9c3 }));
+                hl.position.set(0, 0.65, 1.04);
+                loco.add(hl);
+
+                const headSpot = new THREE.PointLight(0xfef9c3, 0.0, 6.5);
+                headSpot.position.set(0, 0.7, 1.45);
+                loco.add(headSpot);
+                ambientNightLights.push(headSpot);
+
+                addWheels(loco);
+                scene.add(loco);
+                this.cars.push(loco);
+
+                // --- 2. TWO TRAILING CARS ---
+                for (let c = 0; c < 2; c++) {
+                    const car = new THREE.Group();
+                    const base = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.18, 2.05), darkMat);
+                    base.position.y = 0.25;
+                    base.castShadow = true;
+                    car.add(base);
+
+                    if (isExp) {
+                        const body = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.72, 1.98), primaryMat);
+                        body.position.y = 0.70;
+                        body.castShadow = true;
+                        car.add(body);
+
+                        const roof = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 2.0, 10, 1, false, 0, Math.PI), darkMat);
+                        roof.rotation.z = Math.PI / 2;
+                        roof.rotation.y = Math.PI / 2;
+                        roof.scale.set(1, 1, 0.35);
+                        roof.position.y = 1.04;
+                        car.add(roof);
+
+                        [-0.58, 0, 0.58].forEach(wz => {
+                            const w = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.3, 0.38), winMat);
+                            w.position.set(0, 0.74, wz);
+                            car.add(w);
+                        });
+                    } else {
+                        const containerColor = c === 0 ? 0xf59e0b : 0x10b981;
+                        const box = new THREE.Mesh(
+                            new THREE.BoxGeometry(0.80, 0.72, 1.88),
+                            new THREE.MeshStandardMaterial({ color: containerColor, roughness: 0.55 })
+                        );
+                        box.position.y = 0.70;
+                        box.castShadow = true;
+                        car.add(box);
+                    }
+
+                    addWheels(car);
+                    scene.add(car);
+                    this.cars.push(car);
+                }
+            }
+
+            updateCarTransforms() {
+                this.cars.forEach((car, idx) => {
+                    const carDist = ((this.dist - idx * this.carSpacing) % trackLength + trackLength) % trackLength;
+                    const f = getFrameAtDistance(carDist, this.activeBranches);
+                    car.position.set(f.pos.x, f.pos.y + 0.08, f.pos.z);
+                    car.lookAt(f.pos.x + f.tangent.x, f.pos.y + 0.08, f.pos.z + f.tangent.z);
+                });
+            }
+
+            update(dt) {
+                let targetSpeed = this.maxSpeed * simState.speedScale;
+                let newStatus = 'RUNNING';
+
+                // Check upcoming RED signals that govern this train's station track
+                // (Trains do NOT auto-brake for each other — dispatcher must manage signals!)
+                for (const sig of signals) {
+                    if (!sig.isGreen) {
+                        const distToSig = forwardDistance(this.dist, sig.dist);
+                        if (distToSig < 6.4 && distToSig > 0.35) {
+                            const intoStation = forwardDistance(sig.zone.startDist, this.dist);
+                            const insideStation = intoStation < sig.zone.sidingLength;
+                            const myBranch = insideStation
+                                ? this.activeBranches[sig.stationIndex]
+                                : switches[sig.stationIndex].branch;
+
+                            if (myBranch !== sig.branch) continue;
+
+                            const brakingDist = distToSig - SIGNAL_STOP_MARGIN;
+                            if (brakingDist <= 0.1) {
+                                targetSpeed = 0;
+                                newStatus = `STOPPED (${sig.id})`;
+                            } else {
+                                const slowSpeed = Math.min(targetSpeed, brakingDist * 1.45);
+                                if (slowSpeed < targetSpeed) {
+                                    targetSpeed = slowSpeed;
+                                    newStatus = 'BRAKING';
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Smooth acceleration & braking
+                const accel = targetSpeed > this.speed ? 3.2 : 5.8;
+                this.speed = THREE.MathUtils.lerp(this.speed, targetSpeed, Math.min(1, dt * accel));
+                if (this.speed < 0.04 && targetSpeed === 0) this.speed = 0;
+
+                // Departure horn when starting from a full stop
+                if (this.wasStopped && this.speed > 0.6) {
+                    this.wasStopped = false;
+                    playTrainHorn(this.type === 'freight');
+                }
+                if (this.speed === 0) this.wasStopped = true;
+
+                this.status = newStatus;
+
+                // Advance along track & latch entry switch branch when entering a station zone
+                this.prevDist = this.dist;
+                this.dist = (this.dist + this.speed * dt) % trackLength;
+                if (this.dist < this.prevDist) {
+                    this.loops++;
+                }
+
+                for (let i = 0; i < stationZones.length; i++) {
+                    const entry = stationZones[i].startDist;
+                    const crossed = (this.prevDist <= entry && this.dist >= entry) ||
+                                    (this.prevDist > this.dist && (entry >= this.prevDist || entry <= this.dist));
+                    if (crossed) {
+                        this.activeBranches[i] = switches[i].branch;
+                    }
+                }
+
+                this.updateCarTransforms();
+
+                // Steam puffs from Express locomotive chimney
+                if (this.type === 'express' && this.speed > 0.4) {
+                    this.smokeTimer -= dt;
+                    if (this.smokeTimer <= 0) {
+                        const worldChimney = this.chimneyLocalPos.clone().applyMatrix4(this.cars[0].matrixWorld);
+                        spawnSmokePuff(worldChimney);
+                        this.smokeTimer = Math.max(0.08, 0.28 - this.speed * 0.025);
+                    }
+                }
+            }
+        }
+
+        // ============================================================================
+        // TRAIN COLLISION DETECTION & RESET
+        // ============================================================================
+        function checkTrainCollisions() {
+            if (simState.isCrashed || trains.length < 2) return;
+            const tA = trains[0];
+            const tB = trains[1];
+
+            for (const carA of tA.cars) {
+                for (const carB of tB.cars) {
+                    if (carA.position.distanceTo(carB.position) < 1.38) {
+                        const mid = new THREE.Vector3().addVectors(carA.position, carB.position).multiplyScalar(0.5);
+                        triggerTrainCrash(mid);
+                        return;
+                    }
+                }
+            }
+        }
+
+        function triggerTrainCrash(impactPos) {
+            simState.isCrashed = true;
+            playExplosionSound();
+            spawnExplosion(impactPos);
+
+            // Derail/tilt train cars on impact
+            trains.forEach(t => {
+                t.speed = 0;
+                t.status = 'CRASHED!';
+                t.cars.forEach(car => {
+                    car.rotation.z += (Math.random() - 0.5) * 0.65;
+                    car.rotation.x += (Math.random() - 0.5) * 0.45;
+                    car.position.y += 0.15 + Math.random() * 0.2;
+                });
+            });
+            updateTrainHUD();
+
+            const overlay = document.getElementById('crash-overlay');
+            overlay.classList.remove('hidden');
+            overlay.classList.add('flex');
+        }
+
+        function resetSimulation() {
+            simState.isCrashed = false;
+            simState.isPaused = false;
+            document.getElementById('pause-icon').textContent = '⏸';
+
+            const overlay = document.getElementById('crash-overlay');
+            overlay.classList.add('hidden');
+            overlay.classList.remove('flex');
+
+            // Reset switches to starting tracks (Pinewood T1, Hillcrest T2)
+            switches[0].setBranch(0, false);
+            switches[1].setBranch(1, false);
+
+            // Reset all signals to RED so trains wait at stations
+            signals.forEach(sig => {
+                sig.autoTimer = 0;
+                sig.setGreen(false, false);
+            });
+
+            // Reset both trains back to their starting stations
+            trains.forEach(t => t.resetToStation());
+            updateTrainHUD();
+        }
+
+        // ============================================================================
+        // AUTO-SIGNAL STATION STOP MODE
+        // ============================================================================
+        function updateAutoSignals(dt) {
+            if (!simState.autoSignals) return;
+            signals.forEach(sig => {
+                const waitingTrain = trains.some(t =>
+                    t.activeBranches[sig.stationIndex] === sig.branch &&
+                    forwardDistance(t.dist, sig.dist) < 2.2 &&
+                    t.speed < 0.2
+                );
+                if (!sig.isGreen && waitingTrain) {
+                    sig.autoTimer += dt;
+                    if (sig.autoTimer >= 3.0) {
+                        sig.autoTimer = 0;
+                        sig.setGreen(true, true);
+                    }
+                } else if (sig.isGreen) {
+                    const passedJustNow = trains.some(t => {
+                        const behind = forwardDistance(sig.dist, t.dist);
+                        return t.activeBranches[sig.stationIndex] === sig.branch && behind > 1.2 && behind < 3.4;
+                    });
+                    if (passedJustNow) {
+                        sig.setGreen(false, false);
+                        sig.autoTimer = 0;
+                    }
+                }
+            });
+        }
+
+        // ============================================================================
+        // DAY / NIGHT LIGHTING TOGGLE
+        // ============================================================================
+        function applyDayNight() {
+            if (simState.isNight) {
+                scene.background.setHex(0x090f1d);
+                scene.fog.color.setHex(0x090f1d);
+                sunLight.intensity = 0.22;
+                sunLight.color.setHex(0x93c5fd);
+                hemiLight.intensity = 0.28;
+                ambientNightLights.forEach(l => { l.intensity = 2.4; });
+                windowMaterials.forEach(m => { m.emissiveIntensity = 1.1; });
+            } else {
+                scene.background.setHex(0x93c5fd);
+                scene.fog.color.setHex(0xbfdbfe);
+                sunLight.intensity = 1.35;
+                sunLight.color.setHex(0xfffbeb);
+                hemiLight.intensity = 0.78;
+                ambientNightLights.forEach(l => { l.intensity = 0.0; });
+                windowMaterials.forEach(m => { m.emissiveIntensity = 0.15; });
+            }
+            document.getElementById('dn-icon').textContent = simState.isNight ? '🌙' : '☀️';
+            document.getElementById('dn-text').textContent = simState.isNight ? 'Night' : 'Day';
+        }
+
+        // ============================================================================
+        // 3D PROJECTED LABELS, HUD SYNC & CAMERA MODES
+        // ============================================================================
+        const stationLabelEls = [];
+        const projVec = new THREE.Vector3();
+
+        function initStationLabels() {
+            const layer = document.getElementById('labels-layer');
+            stations.forEach(st => {
+                const el = document.createElement('div');
+                el.className = 'world-label';
+                el.innerHTML = `<span>🚉</span><span>${st.name}</span>`;
+                layer.appendChild(el);
+                stationLabelEls.push({ el, pos: st.pos });
+            });
+        }
+
+        function projectToScreen(el, worldPos) {
+            projVec.copy(worldPos).project(camera);
+            if (projVec.z > 1) {
+                el.style.display = 'none';
+                return;
+            }
+            const x = (projVec.x * 0.5 + 0.5) * window.innerWidth;
+            const y = (-projVec.y * 0.5 + 0.5) * window.innerHeight;
+            if (x < -80 || x > window.innerWidth + 80 || y < -40 || y > window.innerHeight + 40) {
+                el.style.display = 'none';
+                return;
+            }
+            el.style.display = 'flex';
+            el.style.left = `${x}px`;
+            el.style.top = `${y}px`;
+        }
+
+        function updateWorldLabels() {
+            stationLabelEls.forEach(item => projectToScreen(item.el, item.pos));
+            signals.forEach(sig => projectToScreen(sig.badgeEl, sig.getLabelWorldPos()));
+            switches.forEach(sw => projectToScreen(sw.badgeEl, sw.getLabelWorldPos()));
+        }
+
+        function syncSwitchHUDButtons() {
+            const list = document.getElementById('switch-controls-list');
+            if (!list) return;
+            list.innerHTML = '';
+            switches.forEach(sw => {
+                const isSiding = sw.branch === 1;
+                const btn = document.createElement('button');
+                btn.className = isSiding
+                    ? 'p-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/45 text-left transition cursor-pointer'
+                    : 'p-2 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/45 text-left transition cursor-pointer';
+                btn.innerHTML = `
+                    <div class="flex items-center justify-between mb-0.5">
+                        <span class="font-extrabold text-[11px] text-white">${sw.id}</span>
+                        <span class="text-[10px] font-bold ${isSiding ? 'text-amber-300' : 'text-sky-300'}">${isSiding ? 'T2 SIDING' : 'T1 MAIN'}</span>
+                    </div>
+                    <div class="text-[10px] text-slate-300 truncate">${sw.stationName}</div>
+                `;
+                btn.addEventListener('click', () => sw.toggle());
+                list.appendChild(btn);
+            });
+        }
+
+        function syncSignalHUDButtons() {
+            const list = document.getElementById('signal-controls-list');
+            if (!list) return;
+            list.innerHTML = '';
+            signals.forEach(sig => {
+                const btn = document.createElement('button');
+                btn.className = sig.isGreen
+                    ? 'p-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/40 text-left transition cursor-pointer'
+                    : 'p-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/45 text-left transition cursor-pointer';
+                btn.innerHTML = `
+                    <div class="flex items-center justify-between mb-0.5">
+                        <span class="font-extrabold text-[11px] text-white">${sig.id}</span>
+                        <span class="text-[10px] font-bold ${sig.isGreen ? 'text-emerald-300' : 'text-rose-300'}">${sig.isGreen ? '● GO' : '● STOP'}</span>
+                    </div>
+                    <div class="text-[10px] text-slate-300 truncate">${sig.label}</div>
+                `;
+                btn.addEventListener('click', () => sig.toggle());
+                list.appendChild(btn);
+            });
+        }
+
+        function updateTrainHUD() {
+            trains.forEach((t, idx) => {
+                const p = idx === 0 ? 't1' : 't2';
+                document.getElementById(`${p}-speed`).textContent = `${Math.round(t.speed * 14)} km/h`;
+                document.getElementById(`${p}-loops`).textContent = t.loops;
+
+                const stEl = document.getElementById(`${p}-status`);
+                stEl.textContent = t.status;
+                if (t.status === 'CRASHED!') {
+                    stEl.className = 'px-2 py-0.5 rounded-full bg-red-600/35 text-red-200 border border-red-400/60 font-extrabold text-[10px]';
+                } else if (t.status === 'RUNNING') {
+                    stEl.className = 'px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 font-semibold text-[10px]';
+                } else if (t.status.startsWith('STOPPED')) {
+                    stEl.className = 'px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-400/35 font-semibold text-[10px]';
+                } else {
+                    stEl.className = 'px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-400/35 font-semibold text-[10px]';
+                }
+            });
+        }
+
+        const camLerpPos = new THREE.Vector3();
+        const camLerpTarget = new THREE.Vector3();
+
+        function updateCamera(dt) {
+            if (simState.cameraMode === 'free') {
+                controls.enabled = true;
+                controls.update();
+            } else if (simState.cameraMode === 'train1' || simState.cameraMode === 'train2') {
+                controls.enabled = false;
+                const train = simState.cameraMode === 'train1' ? trains[0] : trains[1];
+                const f = getFrameAtDistance(train.dist, train.activeBranches);
+                camLerpPos.copy(f.pos).addScaledVector(f.tangent, -5.8).add(new THREE.Vector3(0, 3.8, 0));
+                camLerpTarget.copy(f.pos).addScaledVector(f.tangent, 2.5);
+                camera.position.lerp(camLerpPos, Math.min(1, dt * 4.5));
+                controls.target.lerp(camLerpTarget, Math.min(1, dt * 6.0));
+                camera.lookAt(controls.target);
+            } else if (simState.cameraMode === 'station') {
+                controls.enabled = false;
+                camLerpPos.set(-8.0, 5.2, 16.5);
+                camLerpTarget.set(0.5, 1.0, 8.0);
+                camera.position.lerp(camLerpPos, Math.min(1, dt * 3.5));
+                controls.target.lerp(camLerpTarget, Math.min(1, dt * 4.5));
+                camera.lookAt(controls.target);
+            }
+        }
+
+        // ============================================================================
+        // UI & 3D CLICK INTERACTION BINDINGS
+        // ============================================================================
+        function setupUI() {
+            const btnToggle = document.getElementById('btn-toggle-panel');
+            const body = document.getElementById('dispatcher-body');
+            let open = window.innerWidth >= 1024;
+            const syncPanel = () => {
+                body.classList.toggle('hidden', !open);
+                btnToggle.textContent = open ? 'Hide' : 'Show';
+            };
+            syncPanel();
+            btnToggle.addEventListener('click', () => { open = !open; syncPanel(); });
+
+            // All GO / All STOP buttons
+            document.getElementById('btn-all-green').addEventListener('click', () => {
+                signals.forEach(s => s.setGreen(true, false));
+                playSignalClick(true);
+            });
+            document.getElementById('btn-all-red').addEventListener('click', () => {
+                signals.forEach(s => s.setGreen(false, false));
+                playSignalClick(false);
+            });
+
+            // Auto Station Stops toggle
+            document.getElementById('toggle-auto-signals').addEventListener('change', (e) => {
+                simState.autoSignals = e.target.checked;
+            });
+
+            // Camera View buttons
+            const camBtns = document.querySelectorAll('.cam-btn');
+            camBtns.forEach(btn => {
+                btn.addEventListener('click', () => {
+                    simState.cameraMode = btn.dataset.cam;
+                    camBtns.forEach(b => {
+                        const active = b.dataset.cam === simState.cameraMode;
+                        b.className = active
+                            ? 'cam-btn py-1.5 rounded-lg font-semibold transition cursor-pointer bg-amber-400 text-slate-950 shadow'
+                            : 'cam-btn py-1.5 rounded-lg font-medium transition cursor-pointer text-slate-300 hover:bg-white/10';
+                    });
+                });
+            });
+
+            // Master Speed Slider
+            document.getElementById('slider-speed').addEventListener('input', (e) => {
+                simState.speedScale = parseFloat(e.target.value);
+                document.getElementById('val-speed').textContent = `${simState.speedScale.toFixed(2)}x`;
+            });
+
+            // Day / Night toggle
+            document.getElementById('btn-daynight').addEventListener('click', () => {
+                simState.isNight = !simState.isNight;
+                applyDayNight();
+            });
+
+            // Sound toggle
+            document.getElementById('btn-audio').addEventListener('click', () => {
+                simState.audioEnabled = !simState.audioEnabled;
+                if (simState.audioEnabled) ensureAudio();
+                document.getElementById('audio-icon').textContent = simState.audioEnabled ? '🔊' : '🔇';
+            });
+
+            // Pause / Play
+            document.getElementById('btn-pause').addEventListener('click', () => {
+                if (simState.isCrashed) return;
+                simState.isPaused = !simState.isPaused;
+                document.getElementById('pause-icon').textContent = simState.isPaused ? '▶' : '⏸';
+            });
+
+            // Reset Layout buttons (HUD + Crash Overlay)
+            document.getElementById('btn-reset').addEventListener('click', resetSimulation);
+            document.getElementById('btn-crash-reset').addEventListener('click', resetSimulation);
+
+            // Raycasting: click directly on any 3D switch or signal to toggle it
+            let pointerDownPos = { x: 0, y: 0 };
+            renderer.domElement.addEventListener('pointerdown', (e) => {
+                pointerDownPos = { x: e.clientX, y: e.clientY };
+            });
+            renderer.domElement.addEventListener('pointerup', (e) => {
+                if (Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y) > 8) return;
+                pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
+                pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
+                raycaster.setFromCamera(pointer, camera);
+                const hits = raycaster.intersectObjects(interactiveClickMeshes);
+                if (hits.length > 0) {
+                    const ud = hits[0].object.userData;
+                    if (ud.signalObj) ud.signalObj.toggle();
+                    else if (ud.switchObj) ud.switchObj.toggle();
+                }
+            });
+        }
+
+        // ============================================================================
+        // INITIALIZATION & MAIN ANIMATION LOOP
+        // ============================================================================
+        function init() {
+            try {
+                const container = document.getElementById('canvas-container');
+                scene = new THREE.Scene();
+
+                camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.1, 220);
+                camera.position.set(0, 21, 27);
+
+                renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+                renderer.setSize(window.innerWidth, window.innerHeight);
+                renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+                renderer.shadowMap.enabled = true;
+                renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+                container.appendChild(renderer.domElement);
+
+                controls = new OrbitControls(camera, renderer.domElement);
+                controls.enableDamping = true;
+                controls.dampingFactor = 0.06;
+                controls.maxPolarAngle = Math.PI * 0.46;
+                controls.minDistance = 8;
+                controls.maxDistance = 58;
+                controls.target.set(0, 0.5, 0);
+
+                clock = new THREE.Clock();
+
+                createEnvironment();
+                buildTrackData();
+                buildTrackMesh();
+
+                // 2 Interactive Entry Switches (one per station)
+                switches = [
+                    new TrackSwitch('SW1', 'Pinewood',  0, 0), // Track 1 (Main)
+                    new TrackSwitch('SW2', 'Hillcrest', 1, 1)  // Track 2 (Siding)
+                ];
+
+                // 4 Station Exit Signals (all start RED so trains wait at stations)
+                signals = [
+                    new RailwaySignal('P1', 'Pinewood T1',  0, 0, false),
+                    new RailwaySignal('P2', 'Pinewood T2',  0, 1, false),
+                    new RailwaySignal('H1', 'Hillcrest T1', 1, 0, false),
+                    new RailwaySignal('H2', 'Hillcrest T2', 1, 1, false)
+                ];
+
+                // 2 Articulated Trains parked at Pinewood T1 & Hillcrest T2
+                trains = [
+                    new ModelTrain(0, 'Express #1', 'express', signals[0], [0, 0], 6.2),
+                    new ModelTrain(1, 'Freight #2', 'freight', signals[3], [0, 1], 5.1)
+                ];
+
+                initStationLabels();
+                syncSwitchHUDButtons();
+                syncSignalHUDButtons();
+                setupUI();
+                updateTrainHUD();
+
+                window.addEventListener('resize', () => {
+                    camera.aspect = window.innerWidth / window.innerHeight;
+                    camera.updateProjectionMatrix();
+                    renderer.setSize(window.innerWidth, window.innerHeight);
+                });
+
+                animate();
+            } catch (err) {
+                console.error('Error initializing 3D Model Railway Layout:', err);
+            }
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const rawDt = Math.min(clock.getDelta(), 0.05);
+            const dt = simState.isPaused ? 0 : rawDt;
+
+            if (!simState.isPaused) {
+                if (!simState.isCrashed) {
+                    simState.elapsedTime += dt;
+                    updateAutoSignals(dt);
+                    trains.forEach(t => t.update(dt));
+                    checkTrainCollisions();
+                    updateTrainHUD();
+                }
+                updateSmoke(dt);
+                updateExplosionEffects(dt);
+            }
+
+            updateCamera(rawDt);
+            updateWorldLabels();
+            renderer.render(scene, camera);
+        }
+
+        window.addEventListener('load', init);
+    </script>
+</body>
+</html>

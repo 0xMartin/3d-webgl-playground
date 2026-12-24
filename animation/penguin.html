@@ -1,0 +1,1363 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D Glacier Penguin Dodge</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@600;700&display=swap" rel="stylesheet">
+
+    <!-- Three.js ES Modules via CDN Importmap -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
+            }
+        }
+    </script>
+
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            font-family: 'Inter', sans-serif;
+            background-color: #0c192c;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: none;
+        }
+
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+        }
+
+        .font-mono-num {
+            font-family: 'JetBrains Mono', monospace;
+            font-variant-numeric: tabular-nums;
+        }
+
+        /* Sleek Arctic glassmorphism HUD */
+        .glass-panel {
+            background: rgba(12, 25, 44, 0.72);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid rgba(186, 230, 253, 0.22);
+            box-shadow: 0 10px 32px rgba(0, 0, 0, 0.35);
+        }
+
+        /* Touch / Click movement buttons */
+        .move-btn {
+            transition: transform 0.08s ease, box-shadow 0.08s ease, background 0.1s ease;
+        }
+        .move-btn.active,
+        .move-btn:active {
+            transform: scale(0.94);
+            box-shadow: 0 0 24px rgba(56, 189, 248, 0.65), inset 0 2px 8px rgba(0, 0, 0, 0.3);
+        }
+
+        /* Hit red screen flash */
+        #damage-flash {
+            position: fixed;
+            inset: 0;
+            z-index: 15;
+            pointer-events: none;
+            background: radial-gradient(circle, transparent 45%, rgba(239, 68, 68, 0.65) 100%);
+            opacity: 0;
+            transition: opacity 0.12s ease-out;
+        }
+
+        @keyframes popIn {
+            0% { transform: scale(0.88); opacity: 0; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+        .animate-pop {
+            animation: popIn 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+
+        @keyframes heartBeat {
+            0%, 100% { transform: scale(1); }
+            50% { transform: scale(1.18); }
+        }
+        .heart-active {
+            display: inline-block;
+            filter: drop-shadow(0 0 6px rgba(244, 63, 94, 0.75));
+        }
+        .heart-lost {
+            display: inline-block;
+            opacity: 0.22;
+            filter: grayscale(1);
+            transform: scale(0.85);
+            transition: all 0.25s ease;
+        }
+
+        /* Floating "+50" near-miss bonus popups */
+        .floating-bonus {
+            position: fixed;
+            transform: translate(-50%, -50%);
+            color: #7dd3fc;
+            font-weight: 800;
+            font-size: 15px;
+            text-shadow: 0 2px 10px rgba(14, 165, 233, 0.85);
+            pointer-events: none;
+            z-index: 18;
+            animation: floatUpBonus 0.9s ease-out forwards;
+        }
+        @keyframes floatUpBonus {
+            0% { opacity: 1; transform: translate(-50%, -50%) scale(0.85); }
+            100% { opacity: 0; transform: translate(-50%, -175%) scale(1.15); }
+        }
+    </style>
+</head>
+<body class="text-slate-100">
+
+    <!-- 3D WebGL Canvas -->
+    <div id="canvas-container"></div>
+
+    <!-- Red Damage Vignette -->
+    <div id="damage-flash"></div>
+
+    <!-- Floating Bonus Popups Layer -->
+    <div id="bonus-layer" class="fixed inset-0 pointer-events-none z-18 overflow-hidden"></div>
+
+    <!-- Main HUD Overlay -->
+    <div class="fixed inset-0 pointer-events-none z-20 p-3 sm:p-4 flex flex-col justify-between gap-3">
+        
+        <!-- Top Bar: Score, Lives & Controls -->
+        <div class="flex flex-wrap justify-between items-start gap-2.5">
+            
+            <!-- Left: Score & Survival Stats -->
+            <div class="pointer-events-auto glass-panel rounded-2xl px-4 py-2.5 sm:px-5 sm:py-3 flex items-center gap-4 sm:gap-6">
+                <div>
+                    <div class="text-[10px] uppercase tracking-wider text-sky-300 font-bold">Score</div>
+                    <div id="hud-score" class="font-mono-num text-2xl sm:text-3xl font-extrabold text-white leading-tight">0</div>
+                </div>
+                <div class="h-8 w-px bg-white/15"></div>
+                <div>
+                    <div class="text-[10px] uppercase tracking-wider text-slate-400 font-bold">Time</div>
+                    <div id="hud-time" class="font-mono-num text-base sm:text-lg font-bold text-sky-200 leading-tight">0.0s</div>
+                </div>
+                <div class="hidden sm:block h-8 w-px bg-white/15"></div>
+                <div class="hidden sm:block">
+                    <div class="text-[10px] uppercase tracking-wider text-slate-400 font-bold">Level</div>
+                    <div id="hud-level" class="font-mono-num text-lg font-bold text-amber-300 leading-tight">1</div>
+                </div>
+                <div class="hidden md:block h-8 w-px bg-white/15"></div>
+                <div class="hidden md:block">
+                    <div class="text-[10px] uppercase tracking-wider text-slate-400 font-bold">Best</div>
+                    <div id="hud-best" class="font-mono-num text-lg font-bold text-emerald-300 leading-tight">0</div>
+                </div>
+            </div>
+
+            <!-- Center/Right: Lives + Quick Buttons -->
+            <div class="pointer-events-auto flex items-center gap-2.5">
+                <!-- 3 Hearts Lives Display -->
+                <div class="glass-panel rounded-2xl px-3.5 py-2.5 flex items-center gap-2">
+                    <span class="text-[10px] uppercase tracking-wider text-slate-300 font-bold hidden sm:inline">Lives</span>
+                    <div id="hud-lives" class="flex items-center gap-1.5 text-lg sm:text-xl">
+                        <span class="heart-active">❤️</span>
+                        <span class="heart-active">❤️</span>
+                        <span class="heart-active">❤️</span>
+                    </div>
+                </div>
+
+                <!-- Action Buttons -->
+                <div class="glass-panel rounded-2xl p-1.5 flex items-center gap-1.5">
+                    <button id="btn-cam" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-semibold text-sky-200 transition cursor-pointer" title="Switch Camera">
+                        🎥 <span id="cam-label" class="hidden sm:inline">Action</span>
+                    </button>
+                    <button id="btn-audio" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-semibold text-slate-200 transition cursor-pointer" title="Toggle Sound">
+                        <span id="audio-icon">🔊</span>
+                    </button>
+                    <button id="btn-pause" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-semibold text-white transition cursor-pointer" title="Pause / Resume">
+                        <span id="pause-icon">⏸</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Bottom Bar: On-Screen Left/Right Controls & Keyboard Hint -->
+        <div class="flex flex-col items-center gap-2 mt-auto">
+            <div class="pointer-events-auto flex items-center justify-center gap-4 w-full max-w-md">
+                <button id="btn-left" class="move-btn flex-1 py-3.5 sm:py-4 px-5 rounded-2xl glass-panel hover:bg-sky-500/25 border border-sky-300/35 text-white font-extrabold text-sm sm:text-base tracking-wider flex items-center justify-center gap-2 cursor-pointer">
+                    <span class="text-sky-300 text-lg">◀</span>
+                    <span>LEFT</span>
+                </button>
+                <button id="btn-right" class="move-btn flex-1 py-3.5 sm:py-4 px-5 rounded-2xl glass-panel hover:bg-sky-500/25 border border-sky-300/35 text-white font-extrabold text-sm sm:text-base tracking-wider flex items-center justify-center gap-2 cursor-pointer">
+                    <span>RIGHT</span>
+                    <span class="text-sky-300 text-lg">▶</span>
+                </button>
+            </div>
+            <div class="text-[11px] text-sky-100/80 bg-slate-950/45 px-3 py-1 rounded-full backdrop-blur-sm border border-white/10">
+                Use <kbd class="px-1.5 py-0.5 rounded bg-white/15 text-white font-mono text-[10px]">←</kbd> <kbd class="px-1.5 py-0.5 rounded bg-white/15 text-white font-mono text-[10px]">→</kbd> or <kbd class="px-1.5 py-0.5 rounded bg-white/15 text-white font-mono text-[10px]">A</kbd> <kbd class="px-1.5 py-0.5 rounded bg-white/15 text-white font-mono text-[10px]">D</kbd> or drag/tap buttons to dodge sliding penguins
+            </div>
+        </div>
+    </div>
+
+    <!-- Start Game Overlay -->
+    <div id="start-overlay" class="fixed inset-0 z-30 flex items-center justify-center p-4 bg-slate-950/45 backdrop-blur-xs">
+        <div class="glass-panel rounded-3xl p-6 sm:p-8 max-w-md w-full text-center animate-pop border border-sky-300/30">
+            <div class="text-5xl mb-3">🐧❄️</div>
+            <h1 class="text-2xl sm:text-3xl font-black text-white tracking-tight mb-2">Glacier Penguin Dodge</h1>
+            <p class="text-sm text-sky-100/85 mb-5 leading-relaxed">
+                Slide left and right across the Arctic glacier to dodge belly-sliding penguins! Survive as long as possible as the penguin avalanche speeds up.
+            </p>
+            <div class="grid grid-cols-3 gap-2 mb-6 text-xs">
+                <div class="bg-white/5 rounded-xl p-2.5 border border-white/10">
+                    <div class="text-lg mb-0.5">❤️❤️❤️</div>
+                    <div class="text-slate-300 font-medium">3 Lives</div>
+                </div>
+                <div class="bg-white/5 rounded-xl p-2.5 border border-white/10">
+                    <div class="text-lg mb-0.5">⏱️</div>
+                    <div class="text-slate-300 font-medium">Time Score</div>
+                </div>
+                <div class="bg-white/5 rounded-xl p-2.5 border border-white/10">
+                    <div class="text-lg mb-0.5">⚡</div>
+                    <div class="text-slate-300 font-medium">Rising Speed</div>
+                </div>
+            </div>
+            <button id="btn-start" class="w-full py-3.5 px-6 rounded-2xl bg-gradient-to-r from-sky-400 to-cyan-300 hover:from-sky-300 hover:to-cyan-200 text-slate-950 font-extrabold text-base tracking-wide transition shadow-lg shadow-sky-500/25 cursor-pointer">
+                START DODGING
+            </button>
+        </div>
+    </div>
+
+    <!-- Game Over Overlay -->
+    <div id="gameover-overlay" class="fixed inset-0 z-30 hidden items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm">
+        <div class="glass-panel rounded-3xl p-6 sm:p-8 max-w-md w-full text-center animate-pop border-2 border-rose-400/40">
+            <div class="text-5xl mb-2">💥🐧</div>
+            <h2 class="text-3xl font-black text-white tracking-tight mb-1">GAME OVER</h2>
+            <p id="go-subtitle" class="text-sm text-sky-200/85 mb-5">The sliding penguins knocked you off your feet!</p>
+
+            <div class="grid grid-cols-2 gap-2.5 mb-6">
+                <div class="bg-white/5 rounded-2xl p-3 border border-white/10">
+                    <div class="text-[10px] uppercase tracking-wider text-slate-400 font-bold">Final Score</div>
+                    <div id="go-score" class="font-mono-num text-2xl font-extrabold text-amber-300 mt-0.5">0</div>
+                </div>
+                <div class="bg-white/5 rounded-2xl p-3 border border-white/10">
+                    <div class="text-[10px] uppercase tracking-wider text-slate-400 font-bold">Best Score</div>
+                    <div id="go-best" class="font-mono-num text-2xl font-extrabold text-emerald-300 mt-0.5">0</div>
+                </div>
+                <div class="bg-white/5 rounded-2xl p-3 border border-white/10">
+                    <div class="text-[10px] uppercase tracking-wider text-slate-400 font-bold">Time Survived</div>
+                    <div id="go-time" class="font-mono-num text-lg font-bold text-white mt-0.5">0.0s</div>
+                </div>
+                <div class="bg-white/5 rounded-2xl p-3 border border-white/10">
+                    <div class="text-[10px] uppercase tracking-wider text-slate-400 font-bold">Penguins Dodged</div>
+                    <div id="go-dodged" class="font-mono-num text-lg font-bold text-sky-300 mt-0.5">0</div>
+                </div>
+            </div>
+
+            <button id="btn-restart" class="w-full py-3.5 px-6 rounded-2xl bg-gradient-to-r from-sky-400 to-cyan-300 hover:from-sky-300 hover:to-cyan-200 text-slate-950 font-extrabold text-base tracking-wide transition shadow-lg cursor-pointer">
+                PLAY AGAIN
+            </button>
+        </div>
+    </div>
+
+    <!-- Main 3D Game Script -->
+    <script type="module">
+        import * as THREE from 'three';
+
+        /**
+         * ============================================================================
+         * 3D GLACIER PENGUIN DODGE (Three.js)
+         * ============================================================================
+         * - Walk left/right on a floating Arctic glacier corridor.
+         * - Dodge belly-sliding penguins (Normal, Fast Turbo, Giant Emperor).
+         * - 3 Lives with invulnerability frames, camera shake & snow explosions.
+         * - Progressive wave difficulty, time-based scoring + near-miss bonuses.
+         */
+
+        // World & Gameplay Constants
+        const GLACIER_HALF_WIDTH = 6.2;      // Walkable half-width
+        const PLAYER_LIMIT_X = 5.45;         // Clamped player movement range
+        const PLAYER_Z = 7.5;                // Player's Z position on the glacier
+        const SPAWN_Z = -48.0;               // Far horizon where penguins launch
+        const DESPAWN_Z = 15.0;              // Behind player where penguins vanish
+        const PLAYER_SPEED = 12.2;           // Responsive lateral dodging speed
+        const MAX_LIVES = 3;
+
+        // Core Three.js variables
+        let scene, camera, renderer, clock;
+        let playerGroup, playerBodyPivot, leftArm, rightArm, leftLeg, rightLeg;
+        let snowSystem, oceanMesh;
+        let glacierStripes = [];
+
+        // Entities
+        let penguins = [];
+        let particles = [];
+
+        // Game State
+        const gameState = {
+            phase: 'START',        // 'START' | 'PLAYING' | 'PAUSED' | 'GAMEOVER'
+            lives: MAX_LIVES,
+            score: 0,
+            bestScore: Number(localStorage.getItem('glacier_penguin_best') || 0),
+            survivalTime: 0,
+            penguinsDodged: 0,
+            level: 1,
+            invulnTimer: 0,
+            shakeTimer: 0,
+            shakeIntensity: 0,
+            spawnTimer: 0.6,
+            playerX: 0,
+            playerVelX: 0,
+            walkCycle: 0,
+            moveLeft: false,
+            moveRight: false,
+            dragActive: false,
+            dragTargetX: null,
+            cameraMode: 'action',  // 'action' | 'high'
+            audioEnabled: true
+        };
+
+        // Shared Geometries & Materials (optimized for 60 FPS)
+        const sharedGeo = {
+            particle: new THREE.SphereGeometry(0.11, 6, 6),
+            penguinBody: new THREE.SphereGeometry(0.55, 14, 12),
+            penguinBelly: new THREE.SphereGeometry(0.48, 12, 10),
+            penguinHead: new THREE.SphereGeometry(0.36, 12, 10),
+            penguinBeak: new THREE.ConeGeometry(0.12, 0.34, 8),
+            penguinFlipper: new THREE.BoxGeometry(0.14, 0.08, 0.56),
+            penguinFoot: new THREE.BoxGeometry(0.18, 0.08, 0.28)
+        };
+
+        const sharedMat = {
+            blackFeather: new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.45, metalness: 0.08 }),
+            whiteBelly: new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.55 }),
+            orangeBeak: new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.4 }),
+            eyeWhite: new THREE.MeshBasicMaterial({ color: 0xffffff }),
+            eyePupil: new THREE.MeshBasicMaterial({ color: 0x020617 }),
+            redScarf: new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.6 }),
+            goldCrown: new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.3, metalness: 0.4 }),
+            snowSpray: new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.85 })
+        };
+
+        // ============================================================================
+        // WEB AUDIO API SOUND SYNTHESIZER (No external URLs)
+        // ============================================================================
+        let audioCtx = null;
+
+        function ensureAudio() {
+            if (!gameState.audioEnabled) return null;
+            if (!audioCtx) {
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                if (AudioCtx) audioCtx = new AudioCtx();
+            }
+            if (audioCtx && audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+            return audioCtx;
+        }
+
+        function playHitSound() {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+
+            // Low cartoon thud + crunch
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(190, now);
+            osc.frequency.exponentialRampToValueAtTime(48, now + 0.24);
+            gain.gain.setValueAtTime(0.22, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(now);
+            osc.stop(now + 0.26);
+        }
+
+        function playNearMissSound() {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(660, now);
+            osc.frequency.exponentialRampToValueAtTime(1040, now + 0.14);
+            gain.gain.setValueAtTime(0.08, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(now);
+            osc.stop(now + 0.16);
+        }
+
+        function playLevelUpSound() {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            [523.25, 659.25, 783.99].forEach((freq, idx) => {
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(freq, now + idx * 0.08);
+                gain.gain.setValueAtTime(0.09, now + idx * 0.08);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.08 + 0.22);
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+                osc.start(now + idx * 0.08);
+                osc.stop(now + idx * 0.08 + 0.22);
+            });
+        }
+
+        function playGameOverSound() {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            [330, 277, 220, 165].forEach((freq, idx) => {
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(freq, now + idx * 0.12);
+                gain.gain.setValueAtTime(0.14, now + idx * 0.12);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.12 + 0.28);
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+                osc.start(now + idx * 0.12);
+                osc.stop(now + idx * 0.12 + 0.28);
+            });
+        }
+
+        // ============================================================================
+        // ARCTIC GLACIER ENVIRONMENT
+        // ============================================================================
+        function createEnvironment() {
+            // 1. Polar Sky Gradient Dome
+            const skyGeo = new THREE.SphereGeometry(140, 32, 24);
+            const skyMat = new THREE.ShaderMaterial({
+                side: THREE.BackSide,
+                uniforms: {
+                    topColor: { value: new THREE.Color(0x0c4a6e) },
+                    horizonColor: { value: new THREE.Color(0xbae6fd) },
+                    bottomColor: { value: new THREE.Color(0x0f172a) }
+                },
+                vertexShader: `
+                    varying vec3 vWorldPos;
+                    void main() {
+                        vec4 wp = modelMatrix * vec4(position, 1.0);
+                        vWorldPos = wp.xyz;
+                        gl_Position = projectionMatrix * viewMatrix * wp;
+                    }
+                `,
+                fragmentShader: `
+                    uniform vec3 topColor;
+                    uniform vec3 horizonColor;
+                    uniform vec3 bottomColor;
+                    varying vec3 vWorldPos;
+                    void main() {
+                        float h = normalize(vWorldPos).y;
+                        vec3 col = mix(horizonColor, topColor, pow(max(h, 0.0), 0.55));
+                        col = mix(col, bottomColor, smoothstep(0.0, -0.18, h));
+                        gl_FragColor = vec4(col, 1.0);
+                    }
+                `
+            });
+            scene.add(new THREE.Mesh(skyGeo, skyMat));
+            scene.fog = new THREE.FogExp2(0xa5d8f3, 0.0145);
+
+            // 2. Crisp Arctic Lighting
+            const hemi = new THREE.HemisphereLight(0xe0f2fe, 0x0369a1, 0.85);
+            scene.add(hemi);
+
+            const sun = new THREE.DirectionalLight(0xfffbeb, 1.3);
+            sun.position.set(16, 28, 18);
+            sun.castShadow = true;
+            sun.shadow.mapSize.width = 2048;
+            sun.shadow.mapSize.height = 2048;
+            sun.shadow.camera.near = 2;
+            sun.shadow.camera.far = 85;
+            sun.shadow.camera.left = -22;
+            sun.shadow.camera.right = 22;
+            sun.shadow.camera.top = 28;
+            sun.shadow.camera.bottom = -28;
+            sun.shadow.bias = -0.0005;
+            scene.add(sun);
+
+            // 3. Icy Arctic Ocean around the Glacier
+            const oceanGeo = new THREE.PlaneGeometry(260, 260, 24, 24);
+            oceanGeo.rotateX(-Math.PI / 2);
+            const oceanMat = new THREE.MeshStandardMaterial({
+                color: 0x0369a1,
+                roughness: 0.18,
+                metalness: 0.35
+            });
+            oceanMesh = new THREE.Mesh(oceanGeo, oceanMat);
+            oceanMesh.position.y = -1.6;
+            oceanMesh.receiveShadow = true;
+            scene.add(oceanMesh);
+
+            // 4. Main Floating Glacier Ice Shelf (Playable Runway)
+            const glacierLength = 74;
+            const glacierWidth = GLACIER_HALF_WIDTH * 2 + 1.0;
+
+            const iceTopMat = new THREE.MeshStandardMaterial({
+                color: 0xe0f2fe,
+                roughness: 0.25,
+                metalness: 0.1
+            });
+            const iceSideMat = new THREE.MeshStandardMaterial({
+                color: 0x38bdf8,
+                roughness: 0.35,
+                metalness: 0.15
+            });
+
+            // Main glacier slab
+            const slab = new THREE.Mesh(
+                new THREE.BoxGeometry(glacierWidth, 2.2, glacierLength),
+                [iceSideMat, iceSideMat, iceTopMat, iceSideMat, iceSideMat, iceSideMat]
+            );
+            slab.position.set(0, -1.1, -18);
+            slab.receiveShadow = true;
+            scene.add(slab);
+
+            // Snowy raised borders along left and right edges of the glacier
+            const snowBorderMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.85 });
+            [-GLACIER_HALF_WIDTH - 0.35, GLACIER_HALF_WIDTH + 0.35].forEach(x => {
+                const rail = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.45, glacierLength), snowBorderMat);
+                rail.position.set(x, 0.18, -18);
+                rail.castShadow = true;
+                rail.receiveShadow = true;
+                scene.add(rail);
+            });
+
+            // Subtle scrolling ice-cracks / snow stripes for speed sensation
+            const stripeMat = new THREE.MeshBasicMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.42 });
+            for (let i = 0; i < 16; i++) {
+                const stripe = new THREE.Mesh(new THREE.PlaneGeometry(glacierWidth - 1.4, 0.22), stripeMat);
+                stripe.rotation.x = -Math.PI / 2;
+                stripe.position.set(0, 0.015, -52 + i * 4.5);
+                scene.add(stripe);
+                glacierStripes.push(stripe);
+            }
+
+            // 5. Scenic Background Icebergs & Floating Ice Floes
+            const bergMat = new THREE.MeshStandardMaterial({ color: 0xe0f2fe, roughness: 0.45, flatShading: true });
+            const deepIceMat = new THREE.MeshStandardMaterial({ color: 0x7dd3fc, roughness: 0.38, flatShading: true });
+
+            for (let i = 0; i < 26; i++) {
+                const side = i % 2 === 0 ? -1 : 1;
+                const bx = side * (12.5 + Math.random() * 24);
+                const bz = -68 + Math.random() * 82;
+                const bh = 3.5 + Math.random() * 11;
+                const br = 2.2 + Math.random() * 4.5;
+
+                const berg = new THREE.Mesh(
+                    new THREE.ConeGeometry(br, bh, 5 + Math.floor(Math.random() * 3)),
+                    i % 3 === 0 ? deepIceMat : bergMat
+                );
+                berg.position.set(bx, bh * 0.35 - 1.6, bz);
+                berg.rotation.y = Math.random() * Math.PI * 2;
+                berg.castShadow = true;
+                berg.receiveShadow = true;
+                scene.add(berg);
+            }
+
+            // Distant glacier wall mountains behind the spawn horizon
+            for (let i = -3; i <= 3; i++) {
+                const peakH = 14 + Math.random() * 12;
+                const peak = new THREE.Mesh(new THREE.ConeGeometry(11 + Math.random() * 5, peakH, 6), bergMat);
+                peak.position.set(i * 15 + (Math.random() - 0.5) * 4, peakH * 0.4 - 2, -74 - Math.random() * 12);
+                peak.rotation.y = Math.random() * Math.PI;
+                scene.add(peak);
+            }
+
+            // 6. Gentle Falling Snow Particles
+            const snowCount = 1100;
+            const snowGeo = new THREE.BufferGeometry();
+            const snowPos = new Float32Array(snowCount * 3);
+            for (let i = 0; i < snowCount; i++) {
+                snowPos[i * 3] = (Math.random() - 0.5) * 54;
+                snowPos[i * 3 + 1] = Math.random() * 26;
+                snowPos[i * 3 + 2] = -45 + Math.random() * 65;
+            }
+            snowGeo.setAttribute('position', new THREE.BufferAttribute(snowPos, 3));
+            snowSystem = new THREE.Points(
+                snowGeo,
+                new THREE.PointsMaterial({ color: 0xffffff, size: 0.18, transparent: true, opacity: 0.85 })
+            );
+            scene.add(snowSystem);
+        }
+
+        // ============================================================================
+        // PLAYER CHARACTER (3D Arctic Explorer)
+        // ============================================================================
+        function createPlayer() {
+            playerGroup = new THREE.Group();
+            playerGroup.position.set(0, 0, PLAYER_Z);
+
+            playerBodyPivot = new THREE.Group();
+            playerGroup.add(playerBodyPivot);
+
+            const parkaMat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.55 }); // Bright rescue orange parka
+            const furMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.9 });
+            const pantsMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.7 });
+            const skinMat = new THREE.MeshStandardMaterial({ color: 0xfdba74, roughness: 0.6 });
+            const bootMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.8 });
+            const backpackMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.6 });
+
+            // Legs
+            const legGeo = new THREE.CylinderGeometry(0.13, 0.12, 0.55, 8);
+            const bootGeo = new THREE.BoxGeometry(0.24, 0.18, 0.36);
+
+            leftLeg = new THREE.Group();
+            leftLeg.position.set(-0.2, 0.55, 0);
+            const lLegMesh = new THREE.Mesh(legGeo, pantsMat);
+            lLegMesh.position.y = -0.25;
+            lLegMesh.castShadow = true;
+            leftLeg.add(lLegMesh);
+            const lBoot = new THREE.Mesh(bootGeo, bootMat);
+            lBoot.position.set(0, -0.47, -0.05);
+            lBoot.castShadow = true;
+            leftLeg.add(lBoot);
+            playerBodyPivot.add(leftLeg);
+
+            rightLeg = new THREE.Group();
+            rightLeg.position.set(0.2, 0.55, 0);
+            const rLegMesh = new THREE.Mesh(legGeo, pantsMat);
+            rLegMesh.position.y = -0.25;
+            rLegMesh.castShadow = true;
+            rightLeg.add(rLegMesh);
+            const rBoot = new THREE.Mesh(bootGeo, bootMat);
+            rBoot.position.set(0, -0.47, -0.05);
+            rBoot.castShadow = true;
+            rightLeg.add(rBoot);
+            playerBodyPivot.add(rightLeg);
+
+            // Parka Torso
+            const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.42, 0.88, 12), parkaMat);
+            torso.position.y = 0.96;
+            torso.castShadow = true;
+            playerBodyPivot.add(torso);
+
+            // White fur hem
+            const hem = new THREE.Mesh(new THREE.TorusGeometry(0.41, 0.06, 8, 16), furMat);
+            hem.rotation.x = Math.PI / 2;
+            hem.position.y = 0.56;
+            playerBodyPivot.add(hem);
+
+            // Backpack (visible from behind)
+            const pack = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.56, 0.24), backpackMat);
+            pack.position.set(0, 1.0, 0.35);
+            pack.castShadow = true;
+            playerBodyPivot.add(pack);
+
+            // Arms
+            const armGeo = new THREE.CylinderGeometry(0.1, 0.09, 0.56, 8);
+            const mittenGeo = new THREE.SphereGeometry(0.11, 8, 8);
+
+            leftArm = new THREE.Group();
+            leftArm.position.set(-0.42, 1.24, 0);
+            const lArmMesh = new THREE.Mesh(armGeo, parkaMat);
+            lArmMesh.position.set(-0.04, -0.24, 0);
+            lArmMesh.rotation.z = -0.22;
+            lArmMesh.castShadow = true;
+            leftArm.add(lArmMesh);
+            const lMit = new THREE.Mesh(mittenGeo, bootMat);
+            lMit.position.set(-0.1, -0.51, 0);
+            leftArm.add(lMit);
+            playerBodyPivot.add(leftArm);
+
+            rightArm = new THREE.Group();
+            rightArm.position.set(0.42, 1.24, 0);
+            const rArmMesh = new THREE.Mesh(armGeo, parkaMat);
+            rArmMesh.position.set(0.04, -0.24, 0);
+            rArmMesh.rotation.z = 0.22;
+            rArmMesh.castShadow = true;
+            rightArm.add(rArmMesh);
+            const rMit = new THREE.Mesh(mittenGeo, bootMat);
+            rMit.position.set(0.1, -0.51, 0);
+            rightArm.add(rMit);
+            playerBodyPivot.add(rightArm);
+
+            // Hood & Head (facing forward toward -Z where penguins come from)
+            const hood = new THREE.Mesh(new THREE.SphereGeometry(0.35, 14, 12), parkaMat);
+            hood.position.set(0, 1.62, 0.03);
+            hood.castShadow = true;
+            playerBodyPivot.add(hood);
+
+            const furRing = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.08, 8, 16), furMat);
+            furRing.position.set(0, 1.62, -0.22);
+            playerBodyPivot.add(furRing);
+
+            const face = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 10), skinMat);
+            face.position.set(0, 1.62, -0.18);
+            playerBodyPivot.add(face);
+
+            // Subtle icy shadow ring under player feet for clear spatial alignment
+            const ring = new THREE.Mesh(
+                new THREE.RingGeometry(0.45, 0.62, 24),
+                new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.55, side: THREE.DoubleSide })
+            );
+            ring.rotation.x = -Math.PI / 2;
+            ring.position.y = 0.03;
+            playerGroup.add(ring);
+
+            scene.add(playerGroup);
+        }
+
+        // ============================================================================
+        // BELLY-SLIDING PENGUIN OBSTACLE CLASS
+        // ============================================================================
+        class SlidingPenguin {
+            constructor(x, z, speed, variant = 'normal') {
+                this.variant = variant; // 'normal' | 'turbo' | 'giant'
+                this.speed = speed;
+                this.x = x;
+                this.z = z;
+                this.alive = true;
+                this.dodgedAwarded = false;
+                this.nearMissChecked = false;
+                this.wigglePhase = Math.random() * Math.PI * 2;
+                this.sprayTimer = 0;
+
+                // Variant sizing & collision radius
+                this.scale = variant === 'giant' ? 1.55 : (variant === 'turbo' ? 0.88 : 1.08);
+                this.hitRadius = 0.62 * this.scale;
+
+                this.group = new THREE.Group();
+                this.group.position.set(x, 0, z);
+                this.group.scale.setScalar(this.scale);
+
+                this.buildGeometry();
+                scene.add(this.group);
+            }
+
+            buildGeometry() {
+                // Belly-sliding horizontal orientation (head pointing toward +Z at the player!)
+                const bodyPivot = new THREE.Group();
+                bodyPivot.position.y = 0.42;
+                this.group.add(bodyPivot);
+
+                // Black streamlined torso lying flat on belly
+                const torso = new THREE.Mesh(sharedGeo.penguinBody, sharedMat.blackFeather);
+                torso.scale.set(0.95, 0.72, 1.65);
+                torso.castShadow = true;
+                bodyPivot.add(torso);
+
+                // White glossy belly underneath
+                const belly = new THREE.Mesh(sharedGeo.penguinBelly, sharedMat.whiteBelly);
+                belly.scale.set(0.88, 0.55, 1.55);
+                belly.position.y = -0.14;
+                bodyPivot.add(belly);
+
+                // Head raised slightly forward (+Z) looking straight at player
+                const head = new THREE.Mesh(sharedGeo.penguinHead, sharedMat.blackFeather);
+                head.position.set(0, 0.24, 0.88);
+                head.castShadow = true;
+                bodyPivot.add(head);
+
+                // Expressive eyes
+                [-0.14, 0.14].forEach(ex => {
+                    const eyeW = new THREE.Mesh(new THREE.SphereGeometry(0.075, 8, 8), sharedMat.eyeWhite);
+                    eyeW.position.set(ex, 0.34, 1.15);
+                    bodyPivot.add(eyeW);
+
+                    const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.042, 6, 6), sharedMat.eyePupil);
+                    pupil.position.set(ex, 0.34, 1.21);
+                    bodyPivot.add(pupil);
+                });
+
+                // Orange beak pointing forward
+                const beak = new THREE.Mesh(sharedGeo.penguinBeak, sharedMat.orangeBeak);
+                beak.rotation.x = Math.PI / 2;
+                beak.position.set(0, 0.20, 1.32);
+                bodyPivot.add(beak);
+
+                // Flapping flippers on the sides
+                this.leftFlipper = new THREE.Mesh(sharedGeo.penguinFlipper, sharedMat.blackFeather);
+                this.leftFlipper.position.set(-0.56, 0.02, 0.15);
+                this.leftFlipper.rotation.y = 0.25;
+                this.leftFlipper.castShadow = true;
+                bodyPivot.add(this.leftFlipper);
+
+                this.rightFlipper = new THREE.Mesh(sharedGeo.penguinFlipper, sharedMat.blackFeather);
+                this.rightFlipper.position.set(0.56, 0.02, 0.15);
+                this.rightFlipper.rotation.y = -0.25;
+                this.rightFlipper.castShadow = true;
+                bodyPivot.add(this.rightFlipper);
+
+                // Orange webbed feet trailing behind (-Z)
+                [-0.22, 0.22].forEach(fx => {
+                    const foot = new THREE.Mesh(sharedGeo.penguinFoot, sharedMat.orangeBeak);
+                    foot.position.set(fx, -0.14, -0.92);
+                    foot.rotation.x = 0.25;
+                    bodyPivot.add(foot);
+                });
+
+                // Variant flair: Turbo penguin gets a bright red racing scarf, Giant gets a tiny golden crown
+                if (this.variant === 'turbo') {
+                    const scarf = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.07, 6, 12), sharedMat.redScarf);
+                    scarf.position.set(0, 0.15, 0.65);
+                    bodyPivot.add(scarf);
+                } else if (this.variant === 'giant') {
+                    const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.14, 0.18, 6), sharedMat.goldCrown);
+                    crown.position.set(0, 0.64, 0.88);
+                    bodyPivot.add(crown);
+                }
+
+                this.bodyPivot = bodyPivot;
+            }
+
+            update(dt) {
+                if (!this.alive) return;
+
+                // Slide down the glacier toward +Z
+                this.z += this.speed * dt;
+                this.wigglePhase += dt * (this.variant === 'turbo' ? 16 : 11);
+
+                // Playful belly-slide rock & flipper flap
+                this.bodyPivot.rotation.z = Math.sin(this.wigglePhase) * 0.11;
+                this.leftFlipper.rotation.z = Math.sin(this.wigglePhase * 1.4) * 0.45;
+                this.rightFlipper.rotation.z = -Math.sin(this.wigglePhase * 1.4) * 0.45;
+
+                this.group.position.set(this.x, 0, this.z);
+
+                // Snow spray behind sliding belly
+                this.sprayTimer -= dt;
+                if (this.sprayTimer <= 0 && this.z > -38 && this.z < 12) {
+                    spawnSnowSpray(this.x, 0.15, this.z - 0.8 * this.scale, 1);
+                    this.sprayTimer = this.variant === 'turbo' ? 0.04 : 0.075;
+                }
+
+                // Collision check with player (when near PLAYER_Z)
+                const dz = Math.abs(this.z - PLAYER_Z);
+                const dx = Math.abs(this.x - gameState.playerX);
+
+                if (dz < 0.95 * this.scale && dx < (this.hitRadius + 0.42)) {
+                    if (gameState.invulnTimer <= 0) {
+                        handlePlayerHit(this);
+                    }
+                    this.destroy(true);
+                    return;
+                }
+
+                // Award dodge & check close near-miss once penguin passes player
+                if (!this.dodgedAwarded && this.z > PLAYER_Z + 1.1) {
+                    this.dodgedAwarded = true;
+                    gameState.penguinsDodged++;
+
+                    if (dx < this.hitRadius + 1.15 && gameState.invulnTimer <= 0) {
+                        gameState.score += 25;
+                        playNearMissSound();
+                        spawnBonusPopup('+25 CLOSE!', this.x, PLAYER_Z);
+                    }
+                }
+
+                // Despawn past camera
+                if (this.z > DESPAWN_Z) {
+                    this.destroy(false);
+                }
+            }
+
+            destroy(withBurst) {
+                if (!this.alive) return;
+                this.alive = false;
+                if (withBurst) {
+                    spawnSnowExplosion(new THREE.Vector3(this.x, 0.55, this.z), 20);
+                }
+                scene.remove(this.group);
+            }
+        }
+
+        // ============================================================================
+        // PROGRESSIVE WAVE SPAWNER (Always leaves a fair dodging gap!)
+        // ============================================================================
+        function spawnPenguinWave() {
+            const t = gameState.survivalTime;
+            // Base speed scales smoothly with time
+            const baseSpeed = Math.min(31.0, 12.5 + t * 0.24);
+
+            // Number of penguins in a wave increases progressively with survival time
+            let count = 1;
+            const roll = Math.random();
+            if (t > 40 && roll < 0.32) count = 4;
+            else if (t > 22 && roll < 0.48) count = 3;
+            else if (t > 8 && roll < 0.62) count = 2;
+
+            // Divide glacier width into 6 lanes so we can guarantee at least 2 open lanes
+            const laneCount = 6;
+            const laneStep = (PLAYER_LIMIT_X * 2) / (laneCount - 1);
+            const lanes = Array.from({ length: laneCount }, (_, i) => -PLAYER_LIMIT_X + i * laneStep);
+
+            // Shuffle lanes
+            for (let i = lanes.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [lanes[i], lanes[j]] = [lanes[j], lanes[i]];
+            }
+
+            const chosenLanes = lanes.slice(0, Math.min(count, laneCount - 2));
+
+            chosenLanes.forEach((laneX, idx) => {
+                // Slight organic X jitter and Z stagger
+                const x = THREE.MathUtils.clamp(laneX + (Math.random() - 0.5) * 0.55, -PLAYER_LIMIT_X, PLAYER_LIMIT_X);
+                const z = SPAWN_Z - idx * (1.2 + Math.random() * 2.2);
+
+                let variant = 'normal';
+                let speed = baseSpeed + (Math.random() - 0.5) * 2.2;
+
+                if (t > 12 && Math.random() < 0.22) {
+                    variant = 'turbo';
+                    speed *= 1.32;
+                } else if (t > 18 && Math.random() < 0.14) {
+                    variant = 'giant';
+                    speed *= 0.86;
+                }
+
+                penguins.push(new SlidingPenguin(x, z, speed, variant));
+            });
+
+            // Time until next wave shrinks progressively as game continues
+            const minInterval = Math.max(0.32, 0.95 - t * 0.011);
+            const maxInterval = Math.max(0.55, 1.45 - t * 0.015);
+            gameState.spawnTimer = minInterval + Math.random() * (maxInterval - minInterval);
+        }
+
+        // ============================================================================
+        // PARTICLES, DAMAGE & POPUPS
+        // ============================================================================
+        function spawnSnowSpray(x, y, z, count = 2) {
+            for (let i = 0; i < count; i++) {
+                const mesh = new THREE.Mesh(sharedGeo.particle, sharedMat.snowSpray.clone());
+                mesh.position.set(x + (Math.random() - 0.5) * 0.45, y, z);
+                mesh.scale.setScalar(0.55 + Math.random() * 0.6);
+                scene.add(mesh);
+
+                particles.push({
+                    mesh,
+                    vel: new THREE.Vector3((Math.random() - 0.5) * 2.2, 1.2 + Math.random() * 1.8, -1.5 - Math.random() * 1.5),
+                    life: 0.35 + Math.random() * 0.2,
+                    maxLife: 0.55
+                });
+            }
+        }
+
+        function spawnSnowExplosion(origin, count = 22) {
+            for (let i = 0; i < count; i++) {
+                const mesh = new THREE.Mesh(sharedGeo.particle, sharedMat.snowSpray.clone());
+                mesh.position.copy(origin);
+                mesh.scale.setScalar(0.7 + Math.random() * 1.1);
+                scene.add(mesh);
+
+                const a = Math.random() * Math.PI * 2;
+                const spd = 2.0 + Math.random() * 5.5;
+                particles.push({
+                    mesh,
+                    vel: new THREE.Vector3(Math.cos(a) * spd, 2.5 + Math.random() * 4.5, Math.sin(a) * spd),
+                    life: 0.5 + Math.random() * 0.4,
+                    maxLife: 0.9
+                });
+            }
+        }
+
+        function updateParticles(dt) {
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.life -= dt;
+                p.vel.y -= 12.0 * dt;
+                p.mesh.position.addScaledVector(p.vel, dt);
+                p.mesh.material.opacity = Math.max(0, p.life / p.maxLife);
+
+                if (p.life <= 0) {
+                    scene.remove(p.mesh);
+                    p.mesh.material.dispose();
+                    particles.splice(i, 1);
+                }
+            }
+        }
+
+        const tempProj = new THREE.Vector3();
+        function spawnBonusPopup(text, wx, wz) {
+            tempProj.set(wx, 1.8, wz).project(camera);
+            if (tempProj.z > 1) return;
+            const sx = (tempProj.x * 0.5 + 0.5) * window.innerWidth;
+            const sy = (-tempProj.y * 0.5 + 0.5) * window.innerHeight;
+
+            const el = document.createElement('div');
+            el.className = 'floating-bonus';
+            el.textContent = text;
+            el.style.left = `${sx}px`;
+            el.style.top = `${sy}px`;
+            document.getElementById('bonus-layer').appendChild(el);
+            setTimeout(() => el.remove(), 900);
+        }
+
+        function handlePlayerHit(penguin) {
+            gameState.lives = Math.max(0, gameState.lives - 1);
+            gameState.invulnTimer = 1.5;
+            gameState.shakeTimer = 0.32;
+            gameState.shakeIntensity = 0.48;
+
+            // Red vignette flash
+            const flash = document.getElementById('damage-flash');
+            flash.style.opacity = '1';
+            setTimeout(() => { flash.style.opacity = '0'; }, 160);
+
+            updateLivesUI();
+
+            if (gameState.lives <= 0) {
+                triggerGameOver();
+            } else {
+                playHitSound();
+            }
+        }
+
+        function triggerGameOver() {
+            gameState.phase = 'GAMEOVER';
+            playGameOverSound();
+
+            const finalScore = Math.floor(gameState.score);
+            if (finalScore > gameState.bestScore) {
+                gameState.bestScore = finalScore;
+                localStorage.setItem('glacier_penguin_best', String(gameState.bestScore));
+            }
+
+            document.getElementById('go-score').textContent = finalScore;
+            document.getElementById('go-best').textContent = gameState.bestScore;
+            document.getElementById('go-time').textContent = `${gameState.survivalTime.toFixed(1)}s`;
+            document.getElementById('go-dodged').textContent = gameState.penguinsDodged;
+            document.getElementById('hud-best').textContent = gameState.bestScore;
+
+            const overlay = document.getElementById('gameover-overlay');
+            overlay.classList.remove('hidden');
+            overlay.classList.add('flex');
+        }
+
+        // ============================================================================
+        // GAME LIFECYCLE & HUD UPDATES
+        // ============================================================================
+        function startGame() {
+            ensureAudio();
+
+            // Clear existing penguins
+            penguins.forEach(p => p.destroy(false));
+            penguins = [];
+
+            gameState.phase = 'PLAYING';
+            gameState.lives = MAX_LIVES;
+            gameState.score = 0;
+            gameState.survivalTime = 0;
+            gameState.penguinsDodged = 0;
+            gameState.level = 1;
+            gameState.invulnTimer = 0;
+            gameState.shakeTimer = 0;
+            gameState.spawnTimer = 0.45;
+            gameState.playerX = 0;
+            gameState.playerVelX = 0;
+            gameState.dragTargetX = null;
+
+            playerGroup.position.set(0, 0, PLAYER_Z);
+            playerGroup.visible = true;
+
+            document.getElementById('start-overlay').classList.add('hidden');
+            document.getElementById('gameover-overlay').classList.add('hidden');
+            document.getElementById('gameover-overlay').classList.remove('flex');
+            document.getElementById('pause-icon').textContent = '⏸';
+
+            updateLivesUI();
+            updateHUD();
+        }
+
+        function updateLivesUI() {
+            const container = document.getElementById('hud-lives');
+            container.innerHTML = '';
+            for (let i = 0; i < MAX_LIVES; i++) {
+                const span = document.createElement('span');
+                span.textContent = '❤️';
+                span.className = i < gameState.lives ? 'heart-active' : 'heart-lost';
+                container.appendChild(span);
+            }
+        }
+
+        function updateHUD() {
+            document.getElementById('hud-score').textContent = Math.floor(gameState.score);
+            document.getElementById('hud-time').textContent = `${gameState.survivalTime.toFixed(1)}s`;
+            document.getElementById('hud-level').textContent = gameState.level;
+            document.getElementById('hud-best').textContent = Math.max(gameState.bestScore, Math.floor(gameState.score));
+        }
+
+        // ============================================================================
+        // PLAYER, SNOW & CAMERA UPDATES
+        // ============================================================================
+        function updatePlayer(dt) {
+            let dir = 0;
+            if (gameState.moveLeft) dir -= 1;
+            if (gameState.moveRight) dir += 1;
+
+            if (gameState.dragActive && gameState.dragTargetX !== null && dir === 0) {
+                const diff = gameState.dragTargetX - gameState.playerX;
+                gameState.playerVelX = THREE.MathUtils.clamp(diff * 12, -PLAYER_SPEED * 1.15, PLAYER_SPEED * 1.15);
+            } else {
+                const targetVel = dir * PLAYER_SPEED;
+                gameState.playerVelX = THREE.MathUtils.lerp(gameState.playerVelX, targetVel, Math.min(1, dt * 16));
+            }
+
+            gameState.playerX = THREE.MathUtils.clamp(
+                gameState.playerX + gameState.playerVelX * dt,
+                -PLAYER_LIMIT_X,
+                PLAYER_LIMIT_X
+            );
+            playerGroup.position.x = gameState.playerX;
+
+            // Expressive strafe tilt & walking leg/arm animation
+            const speedNorm = Math.abs(gameState.playerVelX) / PLAYER_SPEED;
+            playerBodyPivot.rotation.z = THREE.MathUtils.lerp(
+                playerBodyPivot.rotation.z,
+                -gameState.playerVelX * 0.022,
+                Math.min(1, dt * 14)
+            );
+
+            if (speedNorm > 0.08) {
+                gameState.walkCycle += dt * 16 * speedNorm;
+                const swing = Math.sin(gameState.walkCycle) * 0.55;
+                leftLeg.rotation.x = swing;
+                rightLeg.rotation.x = -swing;
+                leftArm.rotation.x = -swing * 0.7;
+                rightArm.rotation.x = swing * 0.7;
+                playerBodyPivot.position.y = Math.abs(Math.sin(gameState.walkCycle)) * 0.11;
+            } else {
+                leftLeg.rotation.x = THREE.MathUtils.lerp(leftLeg.rotation.x, 0, dt * 10);
+                rightLeg.rotation.x = THREE.MathUtils.lerp(rightLeg.rotation.x, 0, dt * 10);
+                leftArm.rotation.x = THREE.MathUtils.lerp(leftArm.rotation.x, 0, dt * 10);
+                rightArm.rotation.x = THREE.MathUtils.lerp(rightArm.rotation.x, 0, dt * 10);
+                playerBodyPivot.position.y = THREE.MathUtils.lerp(playerBodyPivot.position.y, 0, dt * 10);
+            }
+
+            // Invulnerability blink after being hit
+            if (gameState.invulnTimer > 0) {
+                gameState.invulnTimer = Math.max(0, gameState.invulnTimer - dt);
+                playerGroup.visible = Math.floor(gameState.invulnTimer * 18) % 2 === 0;
+            } else {
+                playerGroup.visible = true;
+            }
+        }
+
+        function updateEnvironmentMotion(dt) {
+            // Scroll ice stripes toward player for a crisp sense of motion
+            const scrollSpeed = 8.5 + gameState.level * 1.1;
+            for (const s of glacierStripes) {
+                s.position.z += scrollSpeed * dt;
+                if (s.position.z > 16) s.position.z -= 72;
+            }
+
+            // Falling snow
+            if (snowSystem) {
+                const pos = snowSystem.geometry.attributes.position;
+                for (let i = 0; i < pos.count; i++) {
+                    let y = pos.getY(i) - 3.6 * dt;
+                    let x = pos.getX(i) + Math.sin(gameState.survivalTime + i) * 0.6 * dt;
+                    if (y < 0) y = 26;
+                    pos.setXY(i, x, y);
+                }
+                pos.needsUpdate = true;
+            }
+        }
+
+        function updateCamera(dt) {
+            const targetCamPos = gameState.cameraMode === 'action'
+                ? new THREE.Vector3(gameState.playerX * 0.35, 6.2, 16.2)
+                : new THREE.Vector3(gameState.playerX * 0.2, 15.5, 19.5);
+
+            const lookTarget = gameState.cameraMode === 'action'
+                ? new THREE.Vector3(gameState.playerX * 0.25, 1.0, -4.0)
+                : new THREE.Vector3(0, 0, -6.0);
+
+            camera.position.lerp(targetCamPos, Math.min(1, dt * 6));
+
+            // Apply camera shake on hit
+            if (gameState.shakeTimer > 0) {
+                gameState.shakeTimer = Math.max(0, gameState.shakeTimer - dt);
+                const s = gameState.shakeIntensity * (gameState.shakeTimer / 0.32);
+                camera.position.x += (Math.random() - 0.5) * s * 2;
+                camera.position.y += (Math.random() - 0.5) * s * 2;
+            }
+
+            camera.lookAt(lookTarget);
+        }
+
+        // ============================================================================
+        // INPUT & UI BINDINGS
+        // ============================================================================
+        function setupControls() {
+            const btnLeft = document.getElementById('btn-left');
+            const btnRight = document.getElementById('btn-right');
+
+            const setLeft = (v) => { gameState.moveLeft = v; btnLeft.classList.toggle('active', v); };
+            const setRight = (v) => { gameState.moveRight = v; btnRight.classList.toggle('active', v); };
+
+            window.addEventListener('keydown', (e) => {
+                if (e.code === 'ArrowLeft' || e.code === 'KeyA') {
+                    e.preventDefault();
+                    setLeft(true);
+                } else if (e.code === 'ArrowRight' || e.code === 'KeyD') {
+                    e.preventDefault();
+                    setRight(true);
+                } else if (e.code === 'KeyP' || e.code === 'Escape') {
+                    togglePause();
+                } else if (e.code === 'Enter' || e.code === 'Space') {
+                    if (gameState.phase === 'START' || gameState.phase === 'GAMEOVER') {
+                        e.preventDefault();
+                        startGame();
+                    }
+                }
+            });
+
+            window.addEventListener('keyup', (e) => {
+                if (e.code === 'ArrowLeft' || e.code === 'KeyA') setLeft(false);
+                else if (e.code === 'ArrowRight' || e.code === 'KeyD') setRight(false);
+            });
+
+            // On-screen hold buttons
+            btnLeft.addEventListener('pointerdown', (e) => { e.preventDefault(); setLeft(true); });
+            btnLeft.addEventListener('pointerup', () => setLeft(false));
+            btnLeft.addEventListener('pointerleave', () => setLeft(false));
+            btnLeft.addEventListener('pointercancel', () => setLeft(false));
+
+            btnRight.addEventListener('pointerdown', (e) => { e.preventDefault(); setRight(true); });
+            btnRight.addEventListener('pointerup', () => setRight(false));
+            btnRight.addEventListener('pointerleave', () => setRight(false));
+            btnRight.addEventListener('pointercancel', () => setRight(false));
+
+            // Direct horizontal touch/mouse drag on canvas
+            const dom = renderer.domElement;
+            const updateDragX = (clientX) => {
+                const norm = (clientX / window.innerWidth) * 2 - 1; // -1 to +1
+                gameState.dragTargetX = THREE.MathUtils.clamp(norm * (PLAYER_LIMIT_X + 1.2), -PLAYER_LIMIT_X, PLAYER_LIMIT_X);
+            };
+            dom.addEventListener('pointerdown', (e) => {
+                if (gameState.phase !== 'PLAYING') return;
+                gameState.dragActive = true;
+                updateDragX(e.clientX);
+            });
+            window.addEventListener('pointermove', (e) => {
+                if (gameState.dragActive) updateDragX(e.clientX);
+            });
+            window.addEventListener('pointerup', () => {
+                gameState.dragActive = false;
+                gameState.dragTargetX = null;
+                setLeft(false);
+                setRight(false);
+            });
+
+            // Start & Restart
+            document.getElementById('btn-start').addEventListener('click', startGame);
+            document.getElementById('btn-restart').addEventListener('click', startGame);
+
+            // Pause
+            function togglePause() {
+                if (gameState.phase === 'PLAYING') {
+                    gameState.phase = 'PAUSED';
+                    document.getElementById('pause-icon').textContent = '▶';
+                } else if (gameState.phase === 'PAUSED') {
+                    gameState.phase = 'PLAYING';
+                    document.getElementById('pause-icon').textContent = '⏸';
+                }
+            }
+            document.getElementById('btn-pause').addEventListener('click', togglePause);
+
+            // Audio Toggle
+            document.getElementById('btn-audio').addEventListener('click', () => {
+                gameState.audioEnabled = !gameState.audioEnabled;
+                document.getElementById('audio-icon').textContent = gameState.audioEnabled ? '🔊' : '🔇';
+            });
+
+            // Camera Angle Toggle
+            document.getElementById('btn-cam').addEventListener('click', () => {
+                gameState.cameraMode = gameState.cameraMode === 'action' ? 'high' : 'action';
+                document.getElementById('cam-label').textContent = gameState.cameraMode === 'action' ? 'Action' : 'High';
+            });
+        }
+
+        // ============================================================================
+        // INITIALIZATION & MAIN LOOP
+        // ============================================================================
+        function init() {
+            try {
+                const container = document.getElementById('canvas-container');
+                scene = new THREE.Scene();
+
+                camera = new THREE.PerspectiveCamera(52, window.innerWidth / window.innerHeight, 0.1, 220);
+                camera.position.set(0, 6.2, 16.2);
+
+                renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+                renderer.setSize(window.innerWidth, window.innerHeight);
+                renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+                renderer.shadowMap.enabled = true;
+                renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+                container.appendChild(renderer.domElement);
+
+                clock = new THREE.Clock();
+
+                createEnvironment();
+                createPlayer();
+                setupControls();
+                updateHUD();
+
+                window.addEventListener('resize', () => {
+                    camera.aspect = window.innerWidth / window.innerHeight;
+                    camera.updateProjectionMatrix();
+                    renderer.setSize(window.innerWidth, window.innerHeight);
+                });
+
+                animate();
+            } catch (err) {
+                console.error('Error initializing 3D Glacier Penguin Dodge:', err);
+            }
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const dt = Math.min(clock.getDelta(), 0.05);
+
+            if (gameState.phase === 'PLAYING') {
+                gameState.survivalTime += dt;
+                // Continuous time-based score (10 points per second * slight level multiplier)
+                gameState.score += dt * (10 + (gameState.level - 1) * 2);
+
+                // Level up every 15 seconds
+                const newLevel = 1 + Math.floor(gameState.survivalTime / 15);
+                if (newLevel > gameState.level) {
+                    gameState.level = newLevel;
+                    playLevelUpSound();
+                    spawnBonusPopup(`LEVEL ${gameState.level}!`, gameState.playerX, PLAYER_Z);
+                }
+
+                // Spawn sliding penguins progressively faster
+                gameState.spawnTimer -= dt;
+                if (gameState.spawnTimer <= 0) {
+                    spawnPenguinWave();
+                }
+
+                updatePlayer(dt);
+                updateEnvironmentMotion(dt);
+
+                for (let i = penguins.length - 1; i >= 0; i--) {
+                    penguins[i].update(dt);
+                    if (!penguins[i].alive) penguins.splice(i, 1);
+                }
+
+                updateParticles(dt);
+                updateHUD();
+            } else if (gameState.phase === 'START' || gameState.phase === 'GAMEOVER') {
+                // Keep snowfall gently alive on menus
+                updateEnvironmentMotion(dt * 0.35);
+                updateParticles(dt);
+            }
+
+            updateCamera(dt);
+            renderer.render(scene, camera);
+        }
+
+        window.addEventListener('load', init);
+    </script>
+</body>
+</html>

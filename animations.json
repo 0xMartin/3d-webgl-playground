@@ -1,0 +1,110 @@
+{
+    "siteTitle": "3D WebGL Playground",
+    "siteSubtitle": "Interactive 3D simulations & browser games crafted with Three.js in single-file HTML.",
+    "items": [
+        {
+            "id": "racing",
+            "title": "3D Slot Car Racing Track",
+            "category": "Arcade Game",
+            "description": "High-speed tabletop slot car racing with real 2D centrifugal force physics, active electromagnetic braking, AI opponents, and synthesized Web Audio motor sound.",
+            "htmlPath": "animation/racing.html",
+            "imagePath": "image/racing.png",
+            "emoji": "🏎️",
+            "accentColor": "#ef4444",
+            "tags": [
+                "Three.js",
+                "Physics",
+                "Web Audio",
+                "AI"
+            ],
+            "controls": "Space/W Throttle • S/Down Brake",
+            "featured": true
+        },
+        {
+            "id": "penguin",
+            "title": "Glacier Penguin Dodge",
+            "category": "Arcade Game",
+            "description": "Slide left and right across a floating Arctic glacier to dodge waves of belly-sliding penguins. Features 3 lives, rising speed, near-miss bonuses, and best score tracking.",
+            "htmlPath": "animation/penguin.html",
+            "imagePath": "image/penguin.png",
+            "emoji": "🐧",
+            "accentColor": "#38bdf8",
+            "tags": [
+                "Three.js",
+                "Arcade",
+                "Procedural Audio"
+            ],
+            "controls": "A/D or Arrow Keys • Drag/Tap",
+            "featured": true
+        },
+        {
+            "id": "ant",
+            "title": "Ant Colony Foraging",
+            "category": "Simulation",
+            "description": "Watch emergent swarm intelligence on a sunlit forest floor as 3D ants explore, harvest food crumbs, and lay glowing pheromone trails back to their central anthill.",
+            "htmlPath": "animation/ant.html",
+            "imagePath": "image/ant.png",
+            "emoji": "🐜",
+            "accentColor": "#f59e0b",
+            "tags": [
+                "Three.js",
+                "Swarm AI",
+                "Shaders"
+            ],
+            "controls": "Orbit Camera • Shift+Click Drop Food",
+            "featured": false
+        },
+        {
+            "id": "snowman",
+            "title": "Snowman Snowball Battle",
+            "category": "Simulation",
+            "description": "Red vs. Blue winter arena battle! Animated snowmen take cover behind snow walls, lob ballistic snowballs, and crumble into rolling spheres upon defeat.",
+            "htmlPath": "animation/snowman.html",
+            "imagePath": "image/snowman.png",
+            "emoji": "⛄",
+            "accentColor": "#0ea5e9",
+            "tags": [
+                "Three.js",
+                "Ballistics",
+                "Particles"
+            ],
+            "controls": "Orbit Camera • Shift+Click Giant Snowball",
+            "featured": false
+        },
+        {
+            "id": "bee",
+            "title": "Bee Pollination Meadow",
+            "category": "Simulation",
+            "description": "An educational 3D sunlit meadow illustrating how bees collect pollen from flower anthers, carry it in growing pollen baskets, and pollinate stigmas across the field.",
+            "htmlPath": "animation/bee.html",
+            "imagePath": "image/bee.png",
+            "emoji": "🐝",
+            "accentColor": "#eab308",
+            "tags": [
+                "Three.js",
+                "Educational",
+                "3D Labels"
+            ],
+            "controls": "Orbit / Follow Bee / Flower Close-up",
+            "featured": false
+        },
+        {
+            "id": "train",
+            "title": "3D Model Railway Layout",
+            "category": "Simulation",
+            "description": "Manage a miniature 3D railway tabletop with two double-track stations, a hollow mountain tunnel, and a steel river bridge. Toggle turnout switches and station signals to guide Express and Freight trains safely without colliding.",
+            "htmlPath": "animation/train.html",
+            "imagePath": "image/train.png",
+            "emoji": "🚂",
+            "accentColor": "#f59e0b",
+            "tags": [
+                "Three.js",
+                "Dispatcher",
+                "Switches",
+                "Day/Night"
+            ],
+            "controls": "Click Signals & Switches • Orbit / Follow Train",
+            "featured": true
+        }
+    ]
+}

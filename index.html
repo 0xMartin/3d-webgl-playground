@@ -1,0 +1,524 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D WebGL Playground — HTML Animations & Games</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
+
+    <style>
+        :root {
+            color-scheme: dark;
+        }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #070b14;
+            color: #f1f5f9;
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+
+        .font-mono-code {
+            font-family: 'JetBrains Mono', monospace;
+        }
+
+        /* Subtle ambient background lighting */
+        .ambient-bg {
+            position: fixed;
+            inset: 0;
+            z-index: 0;
+            pointer-events: none;
+            background:
+                radial-gradient(circle at 18% 12%, rgba(56, 189, 248, 0.14), transparent 38%),
+                radial-gradient(circle at 82% 18%, rgba(245, 158, 11, 0.11), transparent 40%),
+                radial-gradient(circle at 50% 88%, rgba(99, 102, 241, 0.12), transparent 45%);
+        }
+
+        /* Faint architectural dot grid */
+        .dot-grid {
+            position: fixed;
+            inset: 0;
+            z-index: 0;
+            pointer-events: none;
+            background-image: radial-gradient(rgba(148, 163, 184, 0.14) 1px, transparent 1px);
+            background-size: 28px 28px;
+            mask-image: radial-gradient(ellipse 80% 70% at 50% 20%, black 40%, transparent 100%);
+            -webkit-mask-image: radial-gradient(ellipse 80% 70% at 50% 20%, black 40%, transparent 100%);
+        }
+
+        /* Glassmorphism Card */
+        .showcase-card {
+            background: rgba(15, 23, 42, 0.65);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1),
+                        border-color 0.25s ease,
+                        box-shadow 0.25s ease;
+        }
+
+        .showcase-card:hover {
+            transform: translateY(-6px);
+            border-color: rgba(255, 255, 255, 0.24);
+            box-shadow: 0 22px 45px -12px rgba(0, 0, 0, 0.65);
+        }
+
+        .showcase-card:hover .banner-img {
+            transform: scale(1.06);
+        }
+
+        .banner-img {
+            transition: transform 0.45s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+
+        /* Fallback banner grid pattern when screenshot isn't added yet */
+        .fallback-pattern {
+            background-image:
+                linear-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(255, 255, 255, 0.04) 1px, transparent 1px);
+            background-size: 22px 22px;
+        }
+
+        /* Smooth fade-in animation for cards */
+        @keyframes cardIn {
+            from { opacity: 0; transform: translateY(14px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .animate-card {
+            animation: cardIn 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+            opacity: 0;
+        }
+    </style>
+</head>
+<body class="antialiased selection:bg-sky-500/30 selection:text-sky-200">
+
+    <!-- Background Layers -->
+    <div class="ambient-bg"></div>
+    <div class="dot-grid"></div>
+
+    <!-- Main Container -->
+    <div class="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12 flex flex-col min-h-screen">
+        
+        <!-- Top Navigation / Repo Badge -->
+        <header class="flex flex-wrap items-center justify-between gap-3 mb-10 sm:mb-14">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-sky-400 to-indigo-500 flex items-center justify-center text-slate-950 font-black text-lg shadow-lg shadow-sky-500/20">
+                    3D
+                </div>
+                <div>
+                    <div class="text-sm font-extrabold tracking-tight text-white">3d-webgl-playground</div>
+                    <div class="text-[11px] text-slate-400 font-medium">Three.js Single-File Collection</div>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-2.5 text-xs">
+                <span id="data-source-badge" class="px-3 py-1.5 rounded-full bg-white/5 border border-white/10 text-slate-300 font-medium flex items-center gap-2">
+                    <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                    <span id="total-count-label">Loading catalog...</span>
+                </span>
+            </div>
+        </header>
+
+        <!-- Hero Section -->
+        <section class="text-center max-w-3xl mx-auto mb-10 sm:mb-12">
+            <div class="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-sky-500/10 border border-sky-400/25 text-sky-300 text-xs font-semibold mb-4">
+                <span>✨ Interactive WebGL Showcase</span>
+            </div>
+            <h1 id="site-title" class="text-4xl sm:text-5xl lg:text-6xl font-black tracking-tight text-white mb-4 bg-gradient-to-b from-white via-slate-100 to-slate-400 bg-clip-text text-transparent">
+                3D WebGL Playground
+            </h1>
+            <p id="site-subtitle" class="text-sm sm:text-base text-slate-400 leading-relaxed max-w-2xl mx-auto">
+                Interactive 3D simulations &amp; browser games crafted with Three.js in single-file HTML. Click any card below to launch directly in your browser.
+            </p>
+        </section>
+
+        <!-- Filter & Search Toolbar -->
+        <section class="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 mb-8 bg-slate-900/60 backdrop-blur-md border border-white/10 p-2.5 rounded-2xl">
+            <!-- Category Pills -->
+            <div id="category-filters" class="flex flex-wrap items-center gap-1.5">
+                <button data-filter="All" class="filter-btn px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer bg-sky-400 text-slate-950 shadow">
+                    All
+                </button>
+                <button data-filter="Arcade Game" class="filter-btn px-4 py-2 rounded-xl text-xs font-semibold transition cursor-pointer text-slate-300 hover:bg-white/10">
+                    Arcade Games
+                </button>
+                <button data-filter="Simulation" class="filter-btn px-4 py-2 rounded-xl text-xs font-semibold transition cursor-pointer text-slate-300 hover:bg-white/10">
+                    Simulations
+                </button>
+            </div>
+
+            <!-- Search Input -->
+            <div class="relative sm:w-72">
+                <svg class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
+                </svg>
+                <input
+                    type="text"
+                    id="search-input"
+                    placeholder="Search animations, tags..."
+                    class="w-full pl-10 pr-4 py-2 rounded-xl bg-black/35 border border-white/10 focus:border-sky-400/60 focus:outline-none text-xs sm:text-sm text-white placeholder-slate-500 transition"
+                >
+            </div>
+        </section>
+
+        <!-- Cards Grid -->
+        <main class="flex-1">
+            <div id="cards-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                <!-- Cards dynamically rendered from animations.json -->
+            </div>
+
+            <!-- Empty Search State -->
+            <div id="empty-state" class="hidden text-center py-16 px-4">
+                <div class="text-4xl mb-3">🔍</div>
+                <h3 class="text-lg font-bold text-white mb-1">No matching animations found</h3>
+                <p class="text-sm text-slate-400">Try clearing your search query or switching category filters.</p>
+            </div>
+        </main>
+
+        <!-- Footer -->
+        <footer class="mt-16 pt-6 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
+            <div>
+                Powered by <span class="text-slate-300 font-semibold">Three.js</span> &amp; <span class="text-slate-300 font-semibold">animations.json</span>
+            </div>
+            <div class="font-mono-code text-[11px] text-slate-500">
+                animation/*.html &bull; image/*.png
+            </div>
+        </footer>
+    </div>
+
+    <!-- Fullscreen Theater Modal (Embedded Player) -->
+    <div id="theater-modal" class="fixed inset-0 z-50 hidden flex-col bg-slate-950/95 backdrop-blur-md">
+        <!-- Modal Top Bar -->
+        <div class="flex items-center justify-between px-4 py-2.5 bg-slate-900/90 border-b border-white/10">
+            <div class="flex items-center gap-2.5">
+                <span id="modal-emoji" class="text-lg">🚀</span>
+                <span id="modal-title" class="text-sm font-bold text-white">Animation Preview</span>
+            </div>
+            <div class="flex items-center gap-2">
+                <a id="modal-open-direct" href="#" target="_blank" rel="noopener noreferrer" class="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold text-sky-300 transition flex items-center gap-1.5">
+                    <span>Open Full Page</span>
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"></path>
+                    </svg>
+                </a>
+                <button id="modal-close" class="px-3 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/30 text-xs font-bold text-rose-200 transition cursor-pointer">
+                    ✕ Close
+                </button>
+            </div>
+        </div>
+        <!-- Embedded Animation Iframe -->
+        <iframe id="theater-iframe" src="about:blank" class="flex-1 w-full h-full border-0 bg-black" allowfullscreen></iframe>
+    </div>
+
+    <!-- Main Gallery Logic -->
+    <script>
+        /**
+         * ============================================================================
+         * 3D WEBGL PLAYGROUND — CATALOG LOADER & UI CONTROLLER
+         * ============================================================================
+         * Fetches metadata from ./animations.json. Includes an inline fallback copy
+         * so the page also renders cleanly when opened via file:// or sandbox preview.
+         */
+
+        // Fallback data mirroring animations.json (used only if fetch('./animations.json') fails)
+        const FALLBACK_CATALOG = {
+            siteTitle: '3D WebGL Playground',
+            siteSubtitle: 'Interactive 3D simulations & browser games crafted with Three.js in single-file HTML.',
+            items: [
+                {
+                    id: 'racing',
+                    title: '3D Slot Car Racing Track',
+                    category: 'Arcade Game',
+                    description: 'High-speed tabletop slot car racing with real 2D centrifugal force physics, active electromagnetic braking, AI opponents, and synthesized Web Audio motor sound.',
+                    htmlPath: 'animation/racing.html',
+                    imagePath: 'image/racing.png',
+                    emoji: '🏎️',
+                    accentColor: '#ef4444',
+                    tags: ['Three.js', 'Physics', 'Web Audio', 'AI'],
+                    controls: 'Space/W Throttle • S/Down Brake',
+                    featured: true
+                },
+                {
+                    id: 'penguin',
+                    title: 'Glacier Penguin Dodge',
+                    category: 'Arcade Game',
+                    description: 'Slide left and right across a floating Arctic glacier to dodge waves of belly-sliding penguins. Features 3 lives, rising speed, near-miss bonuses, and best score tracking.',
+                    htmlPath: 'animation/penguin.html',
+                    imagePath: 'image/penguin.png',
+                    emoji: '🐧',
+                    accentColor: '#38bdf8',
+                    tags: ['Three.js', 'Arcade', 'Procedural Audio'],
+                    controls: 'A/D or Arrow Keys • Drag/Tap',
+                    featured: true
+                },
+                {
+                    id: 'ant',
+                    title: 'Ant Colony Foraging',
+                    category: 'Simulation',
+                    description: 'Watch emergent swarm intelligence on a sunlit forest floor as 3D ants explore, harvest food crumbs, and lay glowing pheromone trails back to their central anthill.',
+                    htmlPath: 'animation/ant.html',
+                    imagePath: 'image/ant.png',
+                    emoji: '🐜',
+                    accentColor: '#f59e0b',
+                    tags: ['Three.js', 'Swarm AI', 'Shaders'],
+                    controls: 'Orbit Camera • Shift+Click Drop Food',
+                    featured: false
+                },
+                {
+                    id: 'snowman',
+                    title: 'Snowman Snowball Battle',
+                    category: 'Simulation',
+                    description: 'Red vs. Blue winter arena battle! Animated snowmen take cover behind snow walls, lob ballistic snowballs, and crumble into rolling spheres upon defeat.',
+                    htmlPath: 'animation/snowman.html',
+                    imagePath: 'image/snowman.png',
+                    emoji: '⛄',
+                    accentColor: '#0ea5e9',
+                    tags: ['Three.js', 'Ballistics', 'Particles'],
+                    controls: 'Orbit Camera • Shift+Click Giant Snowball',
+                    featured: false
+                },
+                {
+                    id: 'bee',
+                    title: 'Bee Pollination Meadow',
+                    category: 'Simulation',
+                    description: 'An educational 3D sunlit meadow illustrating how bees collect pollen from flower anthers, carry it in growing pollen baskets, and pollinate stigmas across the field.',
+                    htmlPath: 'animation/bee.html',
+                    imagePath: 'image/bee.png',
+                    emoji: '🐝',
+                    accentColor: '#eab308',
+                    tags: ['Three.js', 'Educational', '3D Labels'],
+                    controls: 'Orbit / Follow Bee / Flower Close-up',
+                    featured: false
+                }
+            ]
+        };
+
+        let catalogItems = [];
+        let activeCategory = 'All';
+        let searchQuery = '';
+
+        // Escape HTML helper for safe rendering
+        function escapeHtml(str) {
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;');
+        }
+
+        // Load catalog from ./animations.json with graceful fallback
+        async function loadCatalog() {
+            let data = null;
+            let loadedFromJson = false;
+
+            try {
+                const res = await fetch('./animations.json', { cache: 'no-cache' });
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                data = await res.json();
+                loadedFromJson = true;
+            } catch (err) {
+                console.warn('Could not fetch ./animations.json (using inline fallback):', err.message);
+                data = FALLBACK_CATALOG;
+            }
+
+            if (data.siteTitle) document.getElementById('site-title').textContent = data.siteTitle;
+            if (data.siteSubtitle) document.getElementById('site-subtitle').textContent = data.siteSubtitle;
+
+            catalogItems = Array.isArray(data.items) ? data.items : [];
+            const countLabel = document.getElementById('total-count-label');
+            countLabel.textContent = `${catalogItems.length} Projects${loadedFromJson ? '' : ' (Preview)'}`;
+
+            renderCards();
+        }
+
+        // Render filtered cards into the grid
+        function renderCards() {
+            const grid = document.getElementById('cards-grid');
+            const emptyState = document.getElementById('empty-state');
+            const q = searchQuery.trim().toLowerCase();
+
+            const filtered = catalogItems.filter(item => {
+                const matchesCategory = activeCategory === 'All' || item.category === activeCategory;
+                if (!matchesCategory) return false;
+                if (!q) return true;
+
+                const haystack = [
+                    item.title,
+                    item.description,
+                    item.category,
+                    ...(item.tags || [])
+                ].join(' ').toLowerCase();
+
+                return haystack.includes(q);
+            });
+
+            grid.innerHTML = '';
+
+            if (filtered.length === 0) {
+                emptyState.classList.remove('hidden');
+                return;
+            }
+            emptyState.classList.add('hidden');
+
+            filtered.forEach((item, index) => {
+                const accent = item.accentColor || '#38bdf8';
+                const card = document.createElement('article');
+                card.className = 'showcase-card animate-card rounded-2xl overflow-hidden flex flex-col group';
+                card.style.animationDelay = `${index * 60}ms`;
+
+                const badgeStyle = item.category === 'Arcade Game'
+                    ? 'bg-rose-500/20 text-rose-200 border-rose-400/35'
+                    : 'bg-emerald-500/20 text-emerald-200 border-emerald-400/35';
+
+                const tagsHtml = (item.tags || [])
+                    .map(t => `<span class="px-2 py-0.5 rounded-md bg-white/5 border border-white/10 text-[10px] font-medium text-slate-300">${escapeHtml(t)}</span>`)
+                    .join('');
+
+                card.innerHTML = `
+                    <!-- 16:9 Banner Container -->
+                    <div class="relative aspect-video w-full overflow-hidden bg-slate-900 border-b border-white/10">
+                        <!-- Styled Fallback Banner (visible if screenshot image is not yet in image/) -->
+                        <div class="fallback-banner fallback-pattern absolute inset-0 flex flex-col items-center justify-center p-4"
+                             style="background-color: #0b1120; background-image: radial-gradient(circle at 50% 45%, ${accent}33, transparent 70%), linear-gradient(rgba(255,255,255,0.03) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.03) 1px, transparent 1px); background-size: 100% 100%, 22px 22px, 22px 22px;">
+                            <div class="text-5xl mb-2 drop-shadow-lg transform group-hover:scale-110 transition-transform duration-300">${item.emoji || '🎮'}</div>
+                            <span class="font-mono-code text-[10px] px-2.5 py-0.5 rounded-full bg-black/45 text-slate-300 border border-white/10">
+                                ${escapeHtml(item.imagePath)}
+                            </span>
+                        </div>
+
+                        <!-- Actual Screenshot Banner -->
+                        <img
+                            src="${escapeHtml(item.imagePath)}"
+                            alt="${escapeHtml(item.title)} banner"
+                            loading="lazy"
+                            class="banner-img relative z-10 w-full h-full object-cover"
+                            onerror="this.style.display='none'"
+                        >
+
+                        <!-- Subtle Bottom Gradient Overlay -->
+                        <div class="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-slate-950/90 to-transparent z-10 pointer-events-none"></div>
+
+                        <!-- Category Badge -->
+                        <div class="absolute top-3 left-3 z-20">
+                            <span class="px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider border backdrop-blur-md ${badgeStyle}">
+                                ${escapeHtml(item.category)}
+                            </span>
+                        </div>
+
+                        <!-- Quick Theater Play Button on Hover -->
+                        <button
+                            type="button"
+                            class="btn-theater absolute top-3 right-3 z-20 px-2.5 py-1 rounded-lg bg-slate-950/75 hover:bg-sky-400 hover:text-slate-950 text-slate-200 border border-white/15 text-[11px] font-semibold backdrop-blur-md transition opacity-90 sm:opacity-0 sm:group-hover:opacity-100 cursor-pointer flex items-center gap-1"
+                            title="Play inside modal"
+                        >
+                            <span>▶</span>
+                            <span>Quick Play</span>
+                        </button>
+                    </div>
+
+                    <!-- Card Body -->
+                    <div class="p-5 flex-1 flex flex-col">
+                        <div class="flex items-start justify-between gap-2 mb-2">
+                            <h2 class="text-lg font-extrabold text-white tracking-tight group-hover:text-sky-300 transition">
+                                ${escapeHtml(item.title)}
+                            </h2>
+                        </div>
+
+                        <p class="text-xs sm:text-sm text-slate-400 leading-relaxed mb-4 flex-1">
+                            ${escapeHtml(item.description)}
+                        </p>
+
+                        <!-- Tags -->
+                        <div class="flex flex-wrap gap-1.5 mb-4">
+                            ${tagsHtml}
+                        </div>
+
+                        <!-- Controls Hint + Launch Action -->
+                        <div class="pt-3.5 border-t border-white/10 flex items-center justify-between gap-3">
+                            <div class="text-[11px] text-slate-400 truncate" title="${escapeHtml(item.controls || '')}">
+                                ${escapeHtml(item.controls || 'Interactive 3D')}
+                            </div>
+                            <a
+                                href="${escapeHtml(item.htmlPath)}"
+                                class="flex-shrink-0 px-4 py-2 rounded-xl bg-white/10 hover:bg-sky-400 hover:text-slate-950 text-white font-bold text-xs transition flex items-center gap-1.5 shadow-sm"
+                            >
+                                <span>Launch</span>
+                                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M13 7l5 5m0 0l-5 5m5-5H6"></path>
+                                </svg>
+                            </a>
+                        </div>
+                    </div>
+                `;
+
+                // Bind Quick Play Theater Modal button
+                card.querySelector('.btn-theater').addEventListener('click', () => openTheaterModal(item));
+
+                grid.appendChild(card);
+            });
+        }
+
+        // Theater Modal Controls
+        function openTheaterModal(item) {
+            const modal = document.getElementById('theater-modal');
+            const iframe = document.getElementById('theater-iframe');
+            document.getElementById('modal-emoji').textContent = item.emoji || '🚀';
+            document.getElementById('modal-title').textContent = item.title;
+            document.getElementById('modal-open-direct').href = item.htmlPath;
+            iframe.src = item.htmlPath;
+
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            document.body.style.overflow = 'hidden';
+        }
+
+        function closeTheaterModal() {
+            const modal = document.getElementById('theater-modal');
+            const iframe = document.getElementById('theater-iframe');
+            iframe.src = 'about:blank';
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+            document.body.style.overflow = '';
+        }
+
+        // Event Listeners
+        function setupInteractions() {
+            // Category filter pills
+            const filterBtns = document.querySelectorAll('.filter-btn');
+            filterBtns.forEach(btn => {
+                btn.addEventListener('click', () => {
+                    activeCategory = btn.dataset.filter;
+                    filterBtns.forEach(b => {
+                        const isActive = b.dataset.filter === activeCategory;
+                        b.className = isActive
+                            ? 'filter-btn px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer bg-sky-400 text-slate-950 shadow'
+                            : 'filter-btn px-4 py-2 rounded-xl text-xs font-semibold transition cursor-pointer text-slate-300 hover:bg-white/10';
+                    });
+                    renderCards();
+                });
+            });
+
+            // Live Search
+            document.getElementById('search-input').addEventListener('input', (e) => {
+                searchQuery = e.target.value;
+                renderCards();
+            });
+
+            // Close Modal
+            document.getElementById('modal-close').addEventListener('click', closeTheaterModal);
+            window.addEventListener('keydown', (e) => {
+                if (e.key === 'Escape') closeTheaterModal();
+            });
+        }
+
+        window.addEventListener('DOMContentLoaded', () => {
+            setupInteractions();
+            loadCatalog();
+        });
+    </script>
+</body>
+</html>

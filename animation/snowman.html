@@ -1,0 +1,1451 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D Sněhuláková bitva</title>
+    <!-- Tailwind CSS pro responzivní a moderní rozhraní -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+    <!-- Importmap pro Three.js (ES Modules) -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            font-family: 'Inter', sans-serif;
+            background-color: #cbd5e1;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+        }
+
+        /* Styl frosted glass (matné sklo) pro zimní HUD */
+        .frosted-panel {
+            background: rgba(15, 23, 42, 0.68);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid rgba(255, 255, 255, 0.18);
+            box-shadow: 0 8px 32px rgba(15, 23, 42, 0.28);
+        }
+
+        /* Vlastní styl posuvníků */
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            background: rgba(255, 255, 255, 0.22);
+            height: 6px;
+            border-radius: 9999px;
+            outline: none;
+        }
+
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            background: #38bdf8;
+            cursor: pointer;
+            border: 2px solid #0f172a;
+            box-shadow: 0 0 8px rgba(56, 189, 248, 0.65);
+            transition: transform 0.15s ease;
+        }
+
+        input[type="range"]::-webkit-slider-thumb:hover {
+            transform: scale(1.15);
+        }
+
+        @keyframes popIn {
+            0% { transform: scale(0.85); opacity: 0; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+
+        .animate-pop {
+            animation: popIn 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+    </style>
+</head>
+<body class="text-slate-100">
+
+    <!-- 3D Plátno -->
+    <div id="canvas-container"></div>
+
+    <!-- Uživatelské rozhraní (HUD) -->
+    <div class="fixed inset-0 pointer-events-none z-20 p-3 sm:p-4 flex flex-col justify-between">
+        
+        <!-- Horní lišta: Skóre uprostřed -->
+        <div class="flex justify-center w-full">
+            <div class="pointer-events-auto frosted-panel rounded-2xl px-4 py-2.5 sm:px-6 sm:py-3 flex items-center gap-4 sm:gap-8">
+                <!-- Červený tým -->
+                <div class="flex items-center gap-3">
+                    <div class="w-3.5 h-3.5 rounded-full bg-rose-500 shadow-[0_0_10px_#f43f5e]"></div>
+                    <div class="text-left">
+                        <div class="text-[11px] uppercase tracking-wider text-rose-300 font-bold">Červený tým</div>
+                        <div class="flex items-baseline gap-2">
+                            <span id="score-red-alive" class="text-xl sm:text-2xl font-extrabold text-white">6</span>
+                            <span class="text-[11px] text-slate-300">živých</span>
+                            <span class="text-xs text-rose-300/90 font-medium ml-1">• <span id="score-red-hits">0</span> zásahů</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="text-slate-400 font-extrabold text-sm sm:text-base px-1">VS</div>
+
+                <!-- Modrý tým -->
+                <div class="flex items-center gap-3">
+                    <div class="text-right">
+                        <div class="text-[11px] uppercase tracking-wider text-sky-300 font-bold">Modrý tým</div>
+                        <div class="flex items-baseline justify-end gap-2">
+                            <span class="text-xs text-sky-300/90 font-medium mr-1"><span id="score-blue-hits">0</span> zásahů •</span>
+                            <span class="text-[11px] text-slate-300">živých</span>
+                            <span id="score-blue-alive" class="text-xl sm:text-2xl font-extrabold text-white">6</span>
+                        </div>
+                    </div>
+                    <div class="w-3.5 h-3.5 rounded-full bg-sky-500 shadow-[0_0_10px_#0ea5e9]"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Spodní sekce: Sbalitelný ovládací panel -->
+        <div class="flex flex-col sm:flex-row justify-between items-start sm:items-end gap-3 mt-auto">
+            
+            <!-- Hlavní ovládací panel vlevo dole -->
+            <div class="pointer-events-auto frosted-panel rounded-2xl p-3.5 w-full sm:w-80 md:w-96 transition-all">
+                <div class="flex items-center justify-between gap-2">
+                    <div class="flex items-center gap-2">
+                        <span class="text-lg" aria-hidden="true">⛄</span>
+                        <h1 class="text-sm font-bold text-white tracking-tight">Ovládání bitvy</h1>
+                    </div>
+                    <button id="btn-toggle-panel" class="text-xs px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-slate-200 transition flex items-center gap-1 cursor-pointer">
+                        <span id="panel-toggle-text">Skrýt</span>
+                        <svg id="panel-chevron" class="w-3.5 h-3.5 transition-transform duration-200" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path>
+                        </svg>
+                    </button>
+                </div>
+
+                <!-- Obsah ovládacího panelu -->
+                <div id="control-panel-body" class="mt-3 pt-3 border-t border-white/15 space-y-3.5 text-xs">
+                    
+                    <!-- Režimy kamery -->
+                    <div>
+                        <div class="text-[11px] text-slate-300 font-medium mb-1.5">Režim kamery</div>
+                        <div class="grid grid-cols-3 gap-1 bg-black/25 p-1 rounded-xl border border-white/10">
+                            <button data-cam="free" class="cam-btn py-1.5 px-2 rounded-lg font-medium transition cursor-pointer bg-sky-400 text-slate-950 shadow">Volný pohled</button>
+                            <button data-cam="follow" class="cam-btn py-1.5 px-2 rounded-lg font-medium transition cursor-pointer text-slate-200 hover:bg-white/10">Sledovat</button>
+                            <button data-cam="cinematic" class="cam-btn py-1.5 px-2 rounded-lg font-medium transition cursor-pointer text-slate-200 hover:bg-white/10">Filmová</button>
+                        </div>
+                    </div>
+
+                    <!-- Posuvníky: Počet v týmu a Rychlost -->
+                    <div class="grid grid-cols-2 gap-3">
+                        <div>
+                            <div class="flex justify-between text-[11px] mb-1">
+                                <span class="text-slate-300">Počet v týmu</span>
+                                <span id="val-team-size" class="font-bold text-sky-300">6</span>
+                            </div>
+                            <input type="range" id="slider-team-size" min="3" max="10" step="1" value="6" class="w-full">
+                        </div>
+                        <div>
+                            <div class="flex justify-between text-[11px] mb-1">
+                                <span class="text-slate-300">Rychlost</span>
+                                <span id="val-speed" class="font-bold text-sky-300">1.00x</span>
+                            </div>
+                            <input type="range" id="slider-speed" min="0.25" max="2.5" step="0.25" value="1" class="w-full">
+                        </div>
+                    </div>
+
+                    <!-- Intenzita sněžení -->
+                    <div>
+                        <div class="text-[11px] text-slate-300 font-medium mb-1.5">Intenzita sněžení</div>
+                        <div class="grid grid-cols-3 gap-1 bg-black/25 p-1 rounded-xl border border-white/10">
+                            <button data-snow="off" class="snow-btn py-1.5 px-2 rounded-lg font-medium transition cursor-pointer text-slate-200 hover:bg-white/10">Vypnuto</button>
+                            <button data-snow="light" class="snow-btn py-1.5 px-2 rounded-lg font-medium transition cursor-pointer bg-sky-400 text-slate-950 shadow">Lehké</button>
+                            <button data-snow="storm" class="snow-btn py-1.5 px-2 rounded-lg font-medium transition cursor-pointer text-slate-200 hover:bg-white/10">Bouře</button>
+                        </div>
+                    </div>
+
+                    <!-- Akční tlačítka -->
+                    <div class="grid grid-cols-2 gap-2 pt-0.5">
+                        <button id="btn-pause" class="py-2 px-3 rounded-xl bg-white/15 hover:bg-white/25 text-white font-semibold transition border border-white/15 flex items-center justify-center gap-1.5 cursor-pointer">
+                            <span id="pause-icon">⏸</span>
+                            <span id="pause-text">Pauza</span>
+                        </button>
+                        <button id="btn-restart" class="py-2 px-3 rounded-xl bg-white/15 hover:bg-white/25 text-white font-semibold transition border border-white/15 flex items-center justify-center gap-1.5 cursor-pointer">
+                            <span>↺</span>
+                            <span>Nová bitva</span>
+                        </button>
+                    </div>
+
+                    <!-- Interaktivní akce: Obří sněhová koule -->
+                    <button id="btn-giant-ball" class="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-sky-400 to-indigo-400 hover:from-sky-300 hover:to-indigo-300 text-slate-950 font-bold transition shadow-lg flex items-center justify-center gap-2 cursor-pointer">
+                        <span>☄️</span>
+                        <span>Shodit obří sněhovou kouli</span>
+                    </button>
+                    <div class="text-[10px] text-slate-300/80 text-center">
+                        Tip: Podržte <kbd class="px-1 py-0.5 rounded bg-white/15 text-white font-mono">Shift</kbd> a klikněte kamkoliv na bojiště pro přesný shoz.
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Vítězný banner (skrytý během bitvy) -->
+    <div id="winner-overlay" class="fixed inset-0 z-30 hidden items-center justify-center pointer-events-none p-4">
+        <div class="pointer-events-auto frosted-panel rounded-3xl p-6 sm:p-8 max-w-md w-full text-center animate-pop border-2 border-white/25">
+            <div id="winner-emoji" class="text-5xl mb-3">🏆</div>
+            <h2 id="winner-title" class="text-2xl sm:text-3xl font-extrabold text-white tracking-tight mb-2">Vítězí Červený tým!</h2>
+            <p id="winner-subtitle" class="text-sm text-slate-200 mb-6">Přeživší sněhuláci slaví vítězství v zimní aréně.</p>
+            <button id="btn-winner-restart" class="w-full py-3 px-6 rounded-2xl bg-sky-400 hover:bg-sky-300 text-slate-950 font-bold text-sm transition shadow-lg cursor-pointer">
+                Spustit novou bitvu
+            </button>
+        </div>
+    </div>
+
+    <!-- Hlavní 3D simulace (ES Module) -->
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+        /**
+         * ============================================================================
+         * 3D SIMULACE SNĚHULÁKOVÉ BITVY (KOULOVAČKY)
+         * ============================================================================
+         */
+
+        const GRAVITY = 15.0;
+        const ARENA_RADIUS = 20.5;
+
+        // Globální objekty scény
+        let scene, camera, renderer, controls, clock;
+        let terrainMesh;
+        let snowmen = [];
+        let snowballs = [];
+        let giantSnowballs = [];
+        let particles = [];
+        let debrisList = [];
+        let shockwaves = [];
+        let walls = [];
+        let snowSystem = null;
+
+        // Raycaster pro Shift + kliknutí (shodit obří kouli na přesné místo)
+        const raycaster = new THREE.Raycaster();
+        const pointer = new THREE.Vector2();
+
+        // Stav simulace
+        const simState = {
+            isPaused: false,
+            speed: 1.0,
+            teamSize: 6,
+            cameraMode: 'free', // 'free' | 'follow' | 'cinematic'
+            snowMode: 'light',  // 'off' | 'light' | 'storm'
+            redHits: 0,
+            blueHits: 0,
+            winner: null,
+            elapsedTime: 0,
+            followedSnowman: null
+        };
+
+        // Sdílené geometrie a materiály pro vysoký výkon (60 FPS)
+        const sharedGeo = {
+            snowball: new THREE.SphereGeometry(0.18, 10, 10),
+            superball: new THREE.SphereGeometry(0.32, 12, 12),
+            particle: new THREE.SphereGeometry(0.08, 6, 6),
+            giantBall: new THREE.SphereGeometry(1.75, 20, 16)
+        };
+
+        const sharedMat = {
+            snow: new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.72, metalness: 0.02 }),
+            superball: new THREE.MeshStandardMaterial({ color: 0xe0f2fe, emissive: 0x38bdf8, emissiveIntensity: 0.45, roughness: 0.3 }),
+            coal: new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.8 }),
+            carrot: new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.6 }),
+            wood: new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.9 }),
+            redCloth: new THREE.MeshStandardMaterial({ color: 0xe11d48, roughness: 0.65 }),
+            redDark: new THREE.MeshStandardMaterial({ color: 0x9f1239, roughness: 0.7 }),
+            blueCloth: new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.65 }),
+            blueDark: new THREE.MeshStandardMaterial({ color: 0x0c4a6e, roughness: 0.7 }),
+            goldTrim: new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.4, metalness: 0.3 })
+        };
+
+        // Výška zvlněného zasněženého terénu
+        function getTerrainHeight(x, z) {
+            const dist = Math.hypot(x, z);
+            const hills = Math.sin(x * 0.14) * Math.cos(z * 0.14) * 0.55 + Math.sin(x * 0.08 - z * 0.09) * 0.3;
+            const rim = Math.max(0, (dist - 19) * 0.22); // Mírně zvednutý okraj arény
+            return hills + rim;
+        }
+
+        // ============================================================================
+        // SNĚHOVÉ HRADBY / ZÁKOPY (Krytí v aréně)
+        // ============================================================================
+        const WALL_CONFIGS = [
+            { x: 0,    z: 0,    w: 4.8, h: 1.25, d: 1.2, rotY: 0 },
+            { x: -6.5, z: -3.2, w: 3.6, h: 1.15, d: 1.1, rotY: 0.35 },
+            { x: -6.5, z: 3.2,  w: 3.6, h: 1.15, d: 1.1, rotY: -0.35 },
+            { x: 6.5,  z: -3.2, w: 3.6, h: 1.15, d: 1.1, rotY: -0.35 },
+            { x: 6.5,  z: 3.2,  w: 3.6, h: 1.15, d: 1.1, rotY: 0.35 },
+            { x: 0,    z: -7.5, w: 4.2, h: 1.2,  d: 1.1, rotY: 0 },
+            { x: 0,    z: 7.5,  w: 4.2, h: 1.2,  d: 1.1, rotY: 0 }
+        ];
+
+        function createSnowWalls() {
+            const wallMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.8 });
+            WALL_CONFIGS.forEach(cfg => {
+                const y = getTerrainHeight(cfg.x, cfg.z);
+                const group = new THREE.Group();
+                group.position.set(cfg.x, y, cfg.z);
+                group.rotation.y = cfg.rotY;
+
+                // Hlavní sněhový val
+                const mainGeo = new THREE.BoxGeometry(cfg.w, cfg.h, cfg.d);
+                const mainMesh = new THREE.Mesh(mainGeo, wallMat);
+                mainMesh.position.y = cfg.h * 0.45;
+                mainMesh.castShadow = true;
+                mainMesh.receiveShadow = true;
+                group.add(mainMesh);
+
+                // Zaoblený horní okraj ze sněhových boulí pro přirozený vzhled
+                const capCount = Math.floor(cfg.w * 1.4);
+                for (let i = 0; i < capCount; i++) {
+                    const t = (i / (capCount - 1)) - 0.5;
+                    const capGeo = new THREE.SphereGeometry(cfg.d * 0.52, 8, 8);
+                    const cap = new THREE.Mesh(capGeo, wallMat);
+                    cap.position.set(t * (cfg.w - 0.6), cfg.h * 0.85, (Math.random() - 0.5) * 0.15);
+                    cap.scale.set(1.1, 0.55, 0.9);
+                    cap.castShadow = true;
+                    cap.receiveShadow = true;
+                    group.add(cap);
+                }
+
+                scene.add(group);
+                walls.push({
+                    position: new THREE.Vector3(cfg.x, y, cfg.z),
+                    radius: Math.max(cfg.w, cfg.d) * 0.52,
+                    height: cfg.h + 0.25,
+                    halfW: cfg.w * 0.5,
+                    halfD: cfg.d * 0.5,
+                    rotY: cfg.rotY
+                });
+            });
+        }
+
+        // Kontrola kolize bodu se sněhovou hradbou
+        function checkWallCollision(pos) {
+            for (const w of walls) {
+                if (pos.y > w.position.y + w.height) continue;
+                const dx = pos.x - w.position.x;
+                const dz = pos.z - w.position.z;
+                if (dx * dx + dz * dz > (w.radius + 0.5) * (w.radius + 0.5)) continue;
+
+                // Transformace do lokálních souřadnic hradby
+                const cos = Math.cos(-w.rotY);
+                const sin = Math.sin(-w.rotY);
+                const lx = dx * cos - dz * sin;
+                const lz = dx * sin + dz * cos;
+
+                if (Math.abs(lx) <= w.halfW + 0.18 && Math.abs(lz) <= w.halfD + 0.18) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        // ============================================================================
+        // TŘÍDA SNĚHULÁKA (Snowman)
+        // ============================================================================
+        class Snowman {
+            constructor(id, team, startPos) {
+                this.id = id;
+                this.team = team; // 'red' | 'blue'
+                this.maxHp = 100;
+                this.hp = 100;
+                this.isAlive = true;
+
+                this.position = startPos.clone();
+                this.position.y = getTerrainHeight(this.position.x, this.position.z);
+                this.velocity = new THREE.Vector3();
+                this.facingAngle = team === 'red' ? 0 : Math.PI;
+
+                // AI a animace
+                this.moveTarget = this.position.clone();
+                this.aiTimer = Math.random() * 1.2;
+                this.throwCooldown = 0.8 + Math.random() * 1.4;
+                this.throwAnim = 0; // 0 = klid, >0 = animace nápřahu a hodu
+                this.recoilTimer = 0;
+                this.hopPhase = Math.random() * Math.PI * 2;
+                this.victoryPhase = Math.random() * Math.PI * 2;
+
+                this.group = new THREE.Group();
+                this.group.position.copy(this.position);
+                this.bodyPivot = new THREE.Group();
+                this.group.add(this.bodyPivot);
+
+                this.buildGeometry();
+                this.buildHealthBar();
+                scene.add(this.group);
+            }
+
+            buildGeometry() {
+                const isRed = this.team === 'red';
+                const clothMat = isRed ? sharedMat.redCloth : sharedMat.blueCloth;
+                const darkMat = isRed ? sharedMat.redDark : sharedMat.blueDark;
+
+                // 3 sněhové koule těla
+                const bottom = new THREE.Mesh(new THREE.SphereGeometry(0.56, 14, 12), sharedMat.snow);
+                bottom.position.y = 0.48;
+                bottom.castShadow = true;
+                bottom.receiveShadow = true;
+                this.bodyPivot.add(bottom);
+
+                const middle = new THREE.Mesh(new THREE.SphereGeometry(0.42, 14, 12), sharedMat.snow);
+                middle.position.y = 1.18;
+                middle.castShadow = true;
+                middle.receiveShadow = true;
+                this.bodyPivot.add(middle);
+
+                const head = new THREE.Mesh(new THREE.SphereGeometry(0.30, 14, 12), sharedMat.snow);
+                head.position.y = 1.74;
+                head.castShadow = true;
+                head.receiveShadow = true;
+                this.bodyPivot.add(head);
+
+                // Mrkvový nos
+                const nose = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.28, 8), sharedMat.carrot);
+                nose.rotation.x = Math.PI / 2;
+                nose.position.set(0, 1.74, 0.36);
+                this.bodyPivot.add(nose);
+
+                // Uhlíkové oči
+                [-0.1, 0.1].forEach(x => {
+                    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.036, 8, 8), sharedMat.coal);
+                    eye.position.set(x, 1.82, 0.25);
+                    this.bodyPivot.add(eye);
+                });
+
+                // Uhlíkové knoflíky na břiše
+                [1.06, 1.22, 1.36].forEach(y => {
+                    const btn = new THREE.Mesh(new THREE.SphereGeometry(0.038, 8, 8), sharedMat.coal);
+                    btn.position.set(0, y, 0.39);
+                    this.bodyPivot.add(btn);
+                });
+
+                // Šála kolem krku + volný cíp
+                const scarf = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.068, 8, 16), clothMat);
+                scarf.rotation.x = Math.PI / 2;
+                scarf.position.y = 1.49;
+                this.bodyPivot.add(scarf);
+
+                const scarfTail = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.36, 0.05), clothMat);
+                scarfTail.position.set(0.18, 1.34, 0.28);
+                scarfTail.rotation.z = -0.22;
+                this.bodyPivot.add(scarfTail);
+
+                // Pokrývka hlavy podle týmu
+                if (isRed) {
+                    // Červený hrnec / zimní čepice s bambulí
+                    const beanie = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.29, 0.28, 12), clothMat);
+                    beanie.position.y = 2.02;
+                    beanie.castShadow = true;
+                    this.bodyPivot.add(beanie);
+
+                    const brim = new THREE.Mesh(new THREE.TorusGeometry(0.27, 0.055, 8, 16), darkMat);
+                    brim.rotation.x = Math.PI / 2;
+                    brim.position.y = 1.92;
+                    this.bodyPivot.add(brim);
+
+                    const pompom = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 8), sharedMat.snow);
+                    pompom.position.y = 2.20;
+                    this.bodyPivot.add(pompom);
+                } else {
+                    // Modrý cylindr se zlatou stuhou
+                    const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 0.04, 14), darkMat);
+                    brim.position.y = 1.96;
+                    brim.castShadow = true;
+                    this.bodyPivot.add(brim);
+
+                    const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.23, 0.25, 0.38, 14), clothMat);
+                    crown.position.y = 2.16;
+                    crown.castShadow = true;
+                    this.bodyPivot.add(crown);
+
+                    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.255, 0.255, 0.07, 14), sharedMat.goldTrim);
+                    band.position.y = 2.02;
+                    this.bodyPivot.add(band);
+                }
+
+                // Větvičkové ruce (s klouby pro animaci hodu)
+                const armGeo = new THREE.CylinderGeometry(0.025, 0.032, 0.62, 6);
+                armGeo.translate(0, 0.28, 0);
+
+                this.leftArmPivot = new THREE.Group();
+                this.leftArmPivot.position.set(-0.36, 1.28, 0);
+                const leftArm = new THREE.Mesh(armGeo, sharedMat.wood);
+                leftArm.rotation.z = 1.1;
+                this.leftArmPivot.add(leftArm);
+                this.bodyPivot.add(this.leftArmPivot);
+
+                this.rightArmPivot = new THREE.Group();
+                this.rightArmPivot.position.set(0.36, 1.28, 0);
+                const rightArm = new THREE.Mesh(armGeo, sharedMat.wood);
+                rightArm.rotation.z = -1.1;
+                this.rightArmPivot.add(rightArm);
+                this.bodyPivot.add(this.rightArmPivot);
+            }
+
+            buildHealthBar() {
+                this.hpGroup = new THREE.Group();
+                this.hpGroup.position.y = 2.65;
+
+                const bgGeo = new THREE.PlaneGeometry(0.92, 0.13);
+                const bgMat = new THREE.MeshBasicMaterial({ color: 0x0f172a, transparent: true, opacity: 0.65, side: THREE.DoubleSide });
+                const bg = new THREE.Mesh(bgGeo, bgMat);
+                this.hpGroup.add(bg);
+
+                const fillGeo = new THREE.PlaneGeometry(0.86, 0.08);
+                fillGeo.translate(0.43, 0, 0); // Kotva vlevo pro snadné škálování
+                this.hpFillMat = new THREE.MeshBasicMaterial({
+                    color: this.team === 'red' ? 0xf43f5e : 0x38bdf8,
+                    side: THREE.DoubleSide
+                });
+                this.hpFill = new THREE.Mesh(fillGeo, this.hpFillMat);
+                this.hpFill.position.set(-0.43, 0, 0.01);
+                this.hpGroup.add(this.hpFill);
+
+                this.group.add(this.hpGroup);
+            }
+
+            updateHealthBar() {
+                const ratio = Math.max(0, this.hp / this.maxHp);
+                this.hpFill.scale.x = Math.max(0.001, ratio);
+                this.hpGroup.visible = this.isAlive && ratio < 1.0;
+            }
+
+            takeDamage(amount, knockbackDir) {
+                if (!this.isAlive) return;
+                this.hp -= amount;
+                this.recoilTimer = 0.28;
+
+                if (knockbackDir) {
+                    this.velocity.addScaledVector(knockbackDir, 3.2);
+                }
+
+                this.updateHealthBar();
+
+                if (this.hp <= 0) {
+                    this.die();
+                }
+            }
+
+            die() {
+                this.isAlive = false;
+                this.group.visible = false;
+                scene.remove(this.group);
+
+                // Efektní rozpad na 3 kutálející se koule, mrkev a čepici
+                const parts = [
+                    { geo: new THREE.SphereGeometry(0.52, 10, 10), mat: sharedMat.snow, y: 0.5, r: 0.52 },
+                    { geo: new THREE.SphereGeometry(0.39, 10, 10), mat: sharedMat.snow, y: 1.15, r: 0.39 },
+                    { geo: new THREE.SphereGeometry(0.28, 10, 10), mat: sharedMat.snow, y: 1.72, r: 0.28 },
+                    { geo: new THREE.ConeGeometry(0.06, 0.3, 8), mat: sharedMat.carrot, y: 1.75, r: 0.12 },
+                    { geo: new THREE.CylinderGeometry(0.22, 0.26, 0.28, 10), mat: this.team === 'red' ? sharedMat.redCloth : sharedMat.blueCloth, y: 2.05, r: 0.22 }
+                ];
+
+                parts.forEach(p => {
+                    const mesh = new THREE.Mesh(p.geo, p.mat);
+                    mesh.position.set(this.position.x, this.position.y + p.y, this.position.z);
+                    mesh.castShadow = true;
+                    scene.add(mesh);
+
+                    const angle = Math.random() * Math.PI * 2;
+                    const spd = 2.0 + Math.random() * 3.5;
+                    debrisList.push({
+                        mesh,
+                        radius: p.r,
+                        velocity: new THREE.Vector3(Math.cos(angle) * spd, 2.5 + Math.random() * 3.2, Math.sin(angle) * spd),
+                        rotVel: new THREE.Vector3((Math.random() - 0.5) * 8, (Math.random() - 0.5) * 8, (Math.random() - 0.5) * 8),
+                        life: 9.0
+                    });
+                });
+
+                spawnSnowExplosion(this.position.clone().add(new THREE.Vector3(0, 1.1, 0)), 26, 1.35);
+                checkVictoryCondition();
+                updateScoreUI();
+            }
+
+            findNearestEnemy() {
+                let nearest = null;
+                let minDistSq = Infinity;
+                for (const other of snowmen) {
+                    if (!other.isAlive || other.team === this.team) continue;
+                    const dSq = this.position.distanceToSquared(other.position);
+                    if (dSq < minDistSq) {
+                        minDistSq = dSq;
+                        nearest = other;
+                    }
+                }
+                return nearest;
+            }
+
+            chooseTacticalTarget(enemy) {
+                // 55 % šance vyhledat krytí u blízké sněhové hradby
+                if (Math.random() < 0.55 && walls.length > 0) {
+                    const wall = walls[Math.floor(Math.random() * walls.length)];
+                    const awayFromEnemy = new THREE.Vector3().subVectors(wall.position, enemy.position).setY(0).normalize();
+                    const coverPos = wall.position.clone().addScaledVector(awayFromEnemy, wall.radius + 0.9);
+                    coverPos.x += (Math.random() - 0.5) * 1.8;
+                    coverPos.z += (Math.random() - 0.5) * 1.8;
+                    return coverPos;
+                }
+
+                // Jinak se přesunout na optimální bojovou vzdálenost (8 až 14 jednotek)
+                const toMe = new THREE.Vector3().subVectors(this.position, enemy.position).setY(0);
+                if (toMe.lengthSq() < 0.01) toMe.set(1, 0, 0);
+                toMe.normalize();
+
+                const desiredDist = 8.5 + Math.random() * 5.5;
+                const strafeAngle = (Math.random() - 0.5) * 1.4;
+                toMe.applyAxisAngle(new THREE.Vector3(0, 1, 0), strafeAngle);
+
+                const target = enemy.position.clone().addScaledVector(toMe, desiredDist);
+                // Udržení uvnitř arény
+                const len = Math.hypot(target.x, target.z);
+                if (len > ARENA_RADIUS - 3) {
+                    target.x *= (ARENA_RADIUS - 3) / len;
+                    target.z *= (ARENA_RADIUS - 3) / len;
+                }
+                return target;
+            }
+
+            throwSnowballAt(enemy) {
+                const isSuper = Math.random() < 0.18; // 18% šance na větší super kouli
+                const origin = this.position.clone().add(new THREE.Vector3(0, 1.45, 0));
+
+                // Mírná nepřesnost, aby bitva působila přirozeně
+                const targetPos = enemy.position.clone().add(new THREE.Vector3(
+                    (Math.random() - 0.5) * 1.1,
+                    1.05 + (Math.random() - 0.5) * 0.4,
+                    (Math.random() - 0.5) * 1.1
+                ));
+
+                const dist = origin.distanceTo(targetPos);
+                const flightTime = THREE.MathUtils.clamp(dist / (isSuper ? 12.5 : 15.5), 0.45, 1.7);
+
+                // Balistický výpočet počáteční rychlosti s gravitací
+                const vx = (targetPos.x - origin.x) / flightTime;
+                const vz = (targetPos.z - origin.z) / flightTime;
+                const vy = (targetPos.y - origin.y + 0.5 * GRAVITY * flightTime * flightTime) / flightTime;
+
+                snowballs.push(new Snowball(this.team, origin, new THREE.Vector3(vx, vy, vz), isSuper));
+                this.throwAnim = 0.42;
+            }
+
+            update(dt) {
+                if (!this.isAlive) return;
+
+                // Natočení ukazatele zdraví ke kameře
+                if (this.hpGroup.visible) {
+                    this.hpGroup.lookAt(camera.position);
+                }
+
+                // Vítězné poskakování po konci bitvy
+                if (simState.winner) {
+                    if (simState.winner === this.team) {
+                        this.victoryPhase += dt * 7.5;
+                        const jump = Math.abs(Math.sin(this.victoryPhase)) * 0.65;
+                        this.bodyPivot.position.y = jump;
+                        this.bodyPivot.rotation.z = Math.sin(this.victoryPhase) * 0.14;
+                        this.leftArmPivot.rotation.x = -2.2 + Math.sin(this.victoryPhase * 2) * 0.4;
+                        this.rightArmPivot.rotation.x = -2.2 - Math.sin(this.victoryPhase * 2) * 0.4;
+                    }
+                    return;
+                }
+
+                const enemy = this.findNearestEnemy();
+                if (!enemy) return;
+
+                // AI rozhodování o přesunu
+                this.aiTimer -= dt;
+                if (this.aiTimer <= 0 || this.position.distanceTo(this.moveTarget) < 0.8) {
+                    this.moveTarget = this.chooseTacticalTarget(enemy);
+                    this.aiTimer = 2.0 + Math.random() * 2.2;
+                }
+
+                // Pohyb směrem k cíli
+                const moveDir = new THREE.Vector3().subVectors(this.moveTarget, this.position).setY(0);
+                const distToMove = moveDir.length();
+                let isMoving = false;
+
+                if (distToMove > 0.45) {
+                    isMoving = true;
+                    moveDir.normalize();
+                    const speed = 2.7;
+                    const nextPos = this.position.clone().addScaledVector(moveDir, speed * dt);
+
+                    // Jednoduché vyhnutí se hradbě při chůzi
+                    if (!checkWallCollision(nextPos)) {
+                        this.position.x = nextPos.x;
+                        this.position.z = nextPos.z;
+                    } else {
+                        this.aiTimer = 0; // Vybrat jiný bod
+                    }
+                }
+
+                // Aplikace zpětného rázu (knockback)
+                if (this.velocity.lengthSq() > 0.01) {
+                    this.position.x += this.velocity.x * dt;
+                    this.position.z += this.velocity.z * dt;
+                    this.velocity.multiplyScalar(Math.max(0, 1 - dt * 5.5));
+                }
+
+                // Udržení v aréně a na výšce terénu
+                const r = Math.hypot(this.position.x, this.position.z);
+                if (r > ARENA_RADIUS - 1.5) {
+                    this.position.x *= (ARENA_RADIUS - 1.5) / r;
+                    this.position.z *= (ARENA_RADIUS - 1.5) / r;
+                }
+                this.position.y = getTerrainHeight(this.position.x, this.position.z);
+                this.group.position.copy(this.position);
+
+                // Plynulé otočení směrem k nepříteli
+                const targetAngle = Math.atan2(enemy.position.x - this.position.x, enemy.position.z - this.position.z);
+                let angleDiff = targetAngle - this.facingAngle;
+                while (angleDiff > Math.PI) angleDiff -= Math.PI * 2;
+                while (angleDiff < -Math.PI) angleDiff += Math.PI * 2;
+                this.facingAngle += angleDiff * Math.min(1, dt * 6.5);
+                this.group.rotation.y = this.facingAngle;
+
+                // Animace poskakování a kymácení při pohybu
+                if (isMoving) {
+                    this.hopPhase += dt * 9.0;
+                    this.bodyPivot.position.y = Math.abs(Math.sin(this.hopPhase)) * 0.16;
+                    this.bodyPivot.rotation.z = Math.sin(this.hopPhase) * 0.09;
+                } else {
+                    this.bodyPivot.position.y = THREE.MathUtils.lerp(this.bodyPivot.position.y, 0, dt * 8);
+                    this.bodyPivot.rotation.z = THREE.MathUtils.lerp(this.bodyPivot.rotation.z, 0, dt * 8);
+                }
+
+                // Animace zavrávorání při zásahu
+                if (this.recoilTimer > 0) {
+                    this.recoilTimer -= dt;
+                    this.bodyPivot.rotation.x = -Math.sin((this.recoilTimer / 0.28) * Math.PI) * 0.38;
+                } else {
+                    this.bodyPivot.rotation.x = THREE.MathUtils.lerp(this.bodyPivot.rotation.x, 0, dt * 10);
+                }
+
+                // Házení sněhových koulí
+                this.throwCooldown -= dt;
+                if (this.throwCooldown <= 0) {
+                    this.throwSnowballAt(enemy);
+                    this.throwCooldown = 1.35 + Math.random() * 1.15;
+                }
+
+                // Animace pravé ruky při hodu
+                if (this.throwAnim > 0) {
+                    this.throwAnim -= dt;
+                    const p = 1 - (this.throwAnim / 0.42);
+                    this.rightArmPivot.rotation.x = p < 0.4 ? -1.8 * (p / 0.4) : -1.8 + 2.8 * ((p - 0.4) / 0.6);
+                } else {
+                    this.rightArmPivot.rotation.x = THREE.MathUtils.lerp(this.rightArmPivot.rotation.x, 0, dt * 8);
+                    this.leftArmPivot.rotation.x = THREE.MathUtils.lerp(this.leftArmPivot.rotation.x, 0, dt * 8);
+                }
+            }
+        }
+
+        // ============================================================================
+        // TŘÍDA SNĚHOVÉ KOULE (Snowball)
+        // ============================================================================
+        class Snowball {
+            constructor(team, pos, vel, isSuper = false) {
+                this.team = team;
+                this.isSuper = isSuper;
+                this.velocity = vel;
+                this.alive = true;
+                this.trailTimer = 0;
+
+                this.mesh = new THREE.Mesh(
+                    isSuper ? sharedGeo.superball : sharedGeo.snowball,
+                    isSuper ? sharedMat.superball : sharedMat.snow
+                );
+                this.mesh.position.copy(pos);
+                this.mesh.castShadow = true;
+                scene.add(this.mesh);
+            }
+
+            update(dt) {
+                if (!this.alive) return;
+
+                this.velocity.y -= GRAVITY * dt;
+                this.mesh.position.addScaledVector(this.velocity, dt);
+
+                // Jemná bílá stopa za letu
+                this.trailTimer -= dt;
+                if (this.trailTimer <= 0) {
+                    spawnTrailParticle(this.mesh.position, this.isSuper ? 0xbae6fd : 0xffffff);
+                    this.trailTimer = this.isSuper ? 0.025 : 0.045;
+                }
+
+                const pos = this.mesh.position;
+
+                // 1. Zásah nepřátelského sněhuláka
+                const hitRadius = this.isSuper ? 0.92 : 0.72;
+                for (const s of snowmen) {
+                    if (!s.isAlive || s.team === this.team) continue;
+                    const centerY = s.position.y + 1.05;
+                    const dx = pos.x - s.position.x;
+                    const dy = pos.y - centerY;
+                    const dz = pos.z - s.position.z;
+
+                    if (dx * dx + dy * dy * 0.65 + dz * dz < hitRadius * hitRadius) {
+                        const dmg = this.isSuper ? 45 : 22;
+                        const dir = this.velocity.clone().setY(0).normalize();
+                        s.takeDamage(dmg, dir);
+
+                        if (this.team === 'red') simState.redHits++;
+                        else simState.blueHits++;
+                        updateScoreUI();
+
+                        spawnSnowExplosion(pos, this.isSuper ? 22 : 12, this.isSuper ? 1.3 : 0.85);
+                        this.destroy();
+                        return;
+                    }
+                }
+
+                // 2. Zásah sněhové hradby
+                if (checkWallCollision(pos)) {
+                    spawnSnowExplosion(pos, this.isSuper ? 18 : 9, 0.8);
+                    this.destroy();
+                    return;
+                }
+
+                // 3. Dopad na zem
+                const groundY = getTerrainHeight(pos.x, pos.z);
+                if (pos.y <= groundY + 0.12) {
+                    spawnSnowExplosion(pos, this.isSuper ? 18 : 8, 0.75);
+                    this.destroy();
+                }
+            }
+
+            destroy() {
+                this.alive = false;
+                scene.remove(this.mesh);
+            }
+        }
+
+        // ============================================================================
+        // OBŘÍ SNĚHOVÁ KOULE Z OBLOHY (Interaktivní akce)
+        // ============================================================================
+        class GiantSnowball {
+            constructor(targetX, targetZ) {
+                this.mesh = new THREE.Mesh(sharedGeo.giantBall, sharedMat.snow);
+                this.mesh.position.set(targetX, 24, targetZ);
+                this.mesh.castShadow = true;
+                this.velocityY = -5;
+                this.alive = true;
+                scene.add(this.mesh);
+            }
+
+            update(dt) {
+                if (!this.alive) return;
+                this.velocityY -= GRAVITY * 1.35 * dt;
+                this.mesh.position.y += this.velocityY * dt;
+                this.mesh.rotation.x += dt * 3;
+                this.mesh.rotation.z += dt * 2;
+
+                const groundY = getTerrainHeight(this.mesh.position.x, this.mesh.position.z);
+                if (this.mesh.position.y <= groundY + 1.4) {
+                    this.explode(new THREE.Vector3(this.mesh.position.x, groundY + 0.3, this.mesh.position.z));
+                }
+            }
+
+            explode(impactPos) {
+                this.alive = false;
+                scene.remove(this.mesh);
+
+                // Masivní exploze sněhových částic + tlaková vlna
+                spawnSnowExplosion(impactPos, 65, 2.3);
+                spawnShockwave(impactPos);
+
+                // Plošné poškození a odhození blízkých sněhuláků
+                const blastRadius = 7.2;
+                for (const s of snowmen) {
+                    if (!s.isAlive) continue;
+                    const dist = s.position.distanceTo(impactPos);
+                    if (dist < blastRadius) {
+                        const factor = 1 - (dist / blastRadius);
+                        const dir = new THREE.Vector3().subVectors(s.position, impactPos).setY(0).normalize();
+                        s.takeDamage(Math.round(25 + factor * 55), dir.multiplyScalar(2.2));
+                    }
+                }
+            }
+        }
+
+        // ============================================================================
+        // ČÁSTICOVÉ EFEKTY, TLAKOVÁ VLNA A ROZPADLÉ KOULE
+        // ============================================================================
+        function spawnTrailParticle(pos, colorHex) {
+            const mat = new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.65 });
+            const mesh = new THREE.Mesh(sharedGeo.particle, mat);
+            mesh.position.copy(pos);
+            mesh.scale.setScalar(0.65);
+            scene.add(mesh);
+
+            particles.push({
+                mesh,
+                velocity: new THREE.Vector3((Math.random() - 0.5) * 0.4, (Math.random() - 0.5) * 0.4, (Math.random() - 0.5) * 0.4),
+                life: 0.28,
+                maxLife: 0.28,
+                gravity: false
+            });
+        }
+
+        function spawnSnowExplosion(origin, count, power = 1.0) {
+            const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95 });
+            for (let i = 0; i < count; i++) {
+                const mesh = new THREE.Mesh(sharedGeo.particle, mat.clone());
+                mesh.position.copy(origin);
+                mesh.scale.setScalar(0.6 + Math.random() * 0.9);
+                scene.add(mesh);
+
+                const angle = Math.random() * Math.PI * 2;
+                const spd = (1.2 + Math.random() * 4.0) * power;
+                particles.push({
+                    mesh,
+                    velocity: new THREE.Vector3(Math.cos(angle) * spd, (1.5 + Math.random() * 4.2) * power, Math.sin(angle) * spd),
+                    life: 0.55 + Math.random() * 0.5,
+                    maxLife: 1.05,
+                    gravity: true
+                });
+            }
+        }
+
+        function spawnShockwave(pos) {
+            const geo = new THREE.RingGeometry(0.6, 1.2, 36);
+            const mat = new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.85, side: THREE.DoubleSide });
+            const ring = new THREE.Mesh(geo, mat);
+            ring.position.copy(pos).add(new THREE.Vector3(0, 0.15, 0));
+            ring.rotation.x = -Math.PI / 2;
+            scene.add(ring);
+
+            shockwaves.push({ mesh: ring, age: 0, duration: 0.75 });
+        }
+
+        function updateEffects(dt) {
+            // Částice
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.life -= dt;
+                if (p.gravity) p.velocity.y -= GRAVITY * 0.65 * dt;
+                p.mesh.position.addScaledVector(p.velocity, dt);
+                p.mesh.material.opacity = Math.max(0, p.life / p.maxLife);
+
+                if (p.life <= 0) {
+                    scene.remove(p.mesh);
+                    p.mesh.material.dispose();
+                    particles.splice(i, 1);
+                }
+            }
+
+            // Tlakové vlny
+            for (let i = shockwaves.length - 1; i >= 0; i--) {
+                const sw = shockwaves[i];
+                sw.age += dt;
+                const t = sw.age / sw.duration;
+                const scale = 1 + t * 8.5;
+                sw.mesh.scale.set(scale, scale, 1);
+                sw.mesh.material.opacity = Math.max(0, (1 - t) * 0.85);
+
+                if (t >= 1) {
+                    scene.remove(sw.mesh);
+                    sw.mesh.geometry.dispose();
+                    sw.mesh.material.dispose();
+                    shockwaves.splice(i, 1);
+                }
+            }
+
+            // Kutálející se části rozpadlých sněhuláků
+            for (let i = debrisList.length - 1; i >= 0; i--) {
+                const d = debrisList[i];
+                d.life -= dt;
+                d.velocity.y -= GRAVITY * dt;
+                d.mesh.position.addScaledVector(d.velocity, dt);
+                d.mesh.rotation.x += d.rotVel.x * dt;
+                d.mesh.rotation.y += d.rotVel.y * dt;
+                d.mesh.rotation.z += d.rotVel.z * dt;
+
+                const groundY = getTerrainHeight(d.mesh.position.x, d.mesh.position.z) + d.radius * 0.8;
+                if (d.mesh.position.y < groundY) {
+                    d.mesh.position.y = groundY;
+                    d.velocity.y = -d.velocity.y * 0.35;
+                    d.velocity.x *= 0.82;
+                    d.velocity.z *= 0.82;
+                    d.rotVel.multiplyScalar(0.85);
+                }
+
+                if (d.life <= 0) {
+                    scene.remove(d.mesh);
+                    d.mesh.geometry.dispose();
+                    debrisList.splice(i, 1);
+                }
+            }
+        }
+
+        // ============================================================================
+        // ZIMNÍ PROSTŘEDÍ: OBLOHA, TERÉN, STROMY A PADÁJÍCÍ SNÍH
+        // ============================================================================
+        function createEnvironment() {
+            // 1. Zimní gradientová obloha
+            const skyGeo = new THREE.SphereGeometry(110, 32, 24);
+            const skyMat = new THREE.ShaderMaterial({
+                side: THREE.BackSide,
+                uniforms: {
+                    topColor: { value: new THREE.Color(0x3b82f6) },
+                    horizonColor: { value: new THREE.Color(0xdbeafe) },
+                    bottomColor: { value: new THREE.Color(0xf1f5f9) }
+                },
+                vertexShader: `
+                    varying vec3 vWorldPos;
+                    void main() {
+                        vec4 wp = modelMatrix * vec4(position, 1.0);
+                        vWorldPos = wp.xyz;
+                        gl_Position = projectionMatrix * viewMatrix * wp;
+                    }
+                `,
+                fragmentShader: `
+                    uniform vec3 topColor;
+                    uniform vec3 horizonColor;
+                    uniform vec3 bottomColor;
+                    varying vec3 vWorldPos;
+                    void main() {
+                        float h = normalize(vWorldPos).y;
+                        vec3 col = mix(horizonColor, topColor, pow(max(h, 0.0), 0.7));
+                        col = mix(col, bottomColor, smoothstep(0.0, -0.15, h));
+                        gl_FragColor = vec4(col, 1.0);
+                    }
+                `
+            });
+            scene.add(new THREE.Mesh(skyGeo, skyMat));
+            scene.fog = new THREE.FogExp2(0xdbeafe, 0.013);
+
+            // 2. Osvětlení
+            const hemi = new THREE.HemisphereLight(0xe0f2fe, 0x94a3b8, 0.85);
+            scene.add(hemi);
+
+            const sun = new THREE.DirectionalLight(0xfff7ed, 1.15);
+            sun.position.set(18, 26, 14);
+            sun.castShadow = true;
+            sun.shadow.mapSize.width = 2048;
+            sun.shadow.mapSize.height = 2048;
+            sun.shadow.camera.near = 2;
+            sun.shadow.camera.far = 70;
+            const d = 26;
+            sun.shadow.camera.left = -d;
+            sun.shadow.camera.right = d;
+            sun.shadow.camera.top = d;
+            sun.shadow.camera.bottom = -d;
+            sun.shadow.bias = -0.0005;
+            scene.add(sun);
+
+            // 3. Zvlněná zasněžená krajina
+            const terrainGeo = new THREE.PlaneGeometry(90, 90, 72, 72);
+            terrainGeo.rotateX(-Math.PI / 2);
+            const pos = terrainGeo.attributes.position;
+            for (let i = 0; i < pos.count; i++) {
+                pos.setY(i, getTerrainHeight(pos.getX(i), pos.getZ(i)));
+            }
+            terrainGeo.computeVertexNormals();
+
+            terrainMesh = new THREE.Mesh(terrainGeo, new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.88 }));
+            terrainMesh.receiveShadow = true;
+            scene.add(terrainMesh);
+
+            // 4. Zasněžené jehličnaté stromy po obvodu arény
+            const trunkMat = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.9 });
+            const pineMat = new THREE.MeshStandardMaterial({ color: 0x14532d, roughness: 0.8 });
+            const snowCapMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.75 });
+
+            const treeCount = 34;
+            for (let i = 0; i < treeCount; i++) {
+                const angle = (i / treeCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.15;
+                const radius = 22.5 + Math.random() * 11;
+                const x = Math.cos(angle) * radius;
+                const z = Math.sin(angle) * radius;
+                const y = getTerrainHeight(x, z);
+
+                const tree = new THREE.Group();
+                tree.position.set(x, y, z);
+                const scale = 0.85 + Math.random() * 0.75;
+                tree.scale.setScalar(scale);
+
+                const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.32, 1.4, 7), trunkMat);
+                trunk.position.y = 0.7;
+                trunk.castShadow = true;
+                tree.add(trunk);
+
+                // 3 patra jehličí se sněhovou pokrývkou
+                [
+                    { y: 2.0, r: 1.6, h: 2.1 },
+                    { y: 3.2, r: 1.25, h: 1.8 },
+                    { y: 4.2, r: 0.85, h: 1.5 }
+                ].forEach(tier => {
+                    const cone = new THREE.Mesh(new THREE.ConeGeometry(tier.r, tier.h, 8), pineMat);
+                    cone.position.y = tier.y;
+                    cone.castShadow = true;
+                    tree.add(cone);
+
+                    const cap = new THREE.Mesh(new THREE.ConeGeometry(tier.r * 0.72, tier.h * 0.45, 8), snowCapMat);
+                    cap.position.y = tier.y + tier.h * 0.28;
+                    tree.add(cap);
+                });
+
+                scene.add(tree);
+            }
+
+            createSnowWalls();
+            rebuildSnowfall();
+        }
+
+        // Dynamicky padající sníh
+        function rebuildSnowfall() {
+            if (snowSystem) {
+                scene.remove(snowSystem);
+                snowSystem.geometry.dispose();
+                snowSystem.material.dispose();
+                snowSystem = null;
+            }
+            if (simState.snowMode === 'off') return;
+
+            const count = simState.snowMode === 'storm' ? 2800 : 950;
+            const geo = new THREE.BufferGeometry();
+            const positions = new Float32Array(count * 3);
+            for (let i = 0; i < count; i++) {
+                positions[i * 3] = (Math.random() - 0.5) * 65;
+                positions[i * 3 + 1] = Math.random() * 28;
+                positions[i * 3 + 2] = (Math.random() - 0.5) * 65;
+            }
+            geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+
+            const mat = new THREE.PointsMaterial({
+                color: 0xffffff,
+                size: simState.snowMode === 'storm' ? 0.24 : 0.17,
+                transparent: true,
+                opacity: 0.85
+            });
+            snowSystem = new THREE.Points(geo, mat);
+            scene.add(snowSystem);
+        }
+
+        function updateSnowfall(dt) {
+            if (!snowSystem) return;
+            const pos = snowSystem.geometry.attributes.position;
+            const fallSpeed = simState.snowMode === 'storm' ? 7.5 : 2.6;
+            const windX = simState.snowMode === 'storm' ? 4.2 : 0.7;
+
+            for (let i = 0; i < pos.count; i++) {
+                let x = pos.getX(i) + windX * dt;
+                let y = pos.getY(i) - fallSpeed * dt;
+                let z = pos.getZ(i) + Math.sin(simState.elapsedTime + i) * 0.35 * dt;
+
+                if (y < 0) y = 28;
+                if (x > 32.5) x = -32.5;
+                if (x < -32.5) x = 32.5;
+
+                pos.setXYZ(i, x, y, z);
+            }
+            pos.needsUpdate = true;
+        }
+
+        // ============================================================================
+        // SPRÁVA BITVY, KAMERY A UI
+        // ============================================================================
+        function startNewBattle() {
+            // Vyčištění starých entit
+            snowmen.forEach(s => scene.remove(s.group));
+            snowballs.forEach(b => scene.remove(b.mesh));
+            giantSnowballs.forEach(g => scene.remove(g.mesh));
+            debrisList.forEach(d => scene.remove(d.mesh));
+
+            snowmen = [];
+            snowballs = [];
+            giantSnowballs = [];
+            debrisList = [];
+
+            simState.redHits = 0;
+            simState.blueHits = 0;
+            simState.winner = null;
+            simState.followedSnowman = null;
+
+            document.getElementById('winner-overlay').classList.add('hidden');
+            document.getElementById('winner-overlay').classList.remove('flex');
+
+            // Nasazení obou týmů naproti sobě
+            const n = simState.teamSize;
+            for (let i = 0; i < n; i++) {
+                const spread = ((i / Math.max(1, n - 1)) - 0.5) * 16;
+                const redPos = new THREE.Vector3(-12.5 + (Math.random() - 0.5) * 3, 0, spread + (Math.random() - 0.5) * 1.5);
+                const bluePos = new THREE.Vector3(12.5 + (Math.random() - 0.5) * 3, 0, spread + (Math.random() - 0.5) * 1.5);
+
+                snowmen.push(new Snowman(i * 2, 'red', redPos));
+                snowmen.push(new Snowman(i * 2 + 1, 'blue', bluePos));
+            }
+
+            updateScoreUI();
+        }
+
+        function checkVictoryCondition() {
+            if (simState.winner) return;
+            const redAlive = snowmen.filter(s => s.isAlive && s.team === 'red').length;
+            const blueAlive = snowmen.filter(s => s.isAlive && s.team === 'blue').length;
+
+            if (redAlive === 0 || blueAlive === 0) {
+                simState.winner = redAlive > 0 ? 'red' : (blueAlive > 0 ? 'blue' : 'draw');
+                const overlay = document.getElementById('winner-overlay');
+                const title = document.getElementById('winner-title');
+                const sub = document.getElementById('winner-subtitle');
+
+                if (simState.winner === 'red') {
+                    title.textContent = 'Vítězí Červený tým!';
+                    title.className = 'text-2xl sm:text-3xl font-extrabold text-rose-400 tracking-tight mb-2';
+                    sub.textContent = `Červení sněhuláci ovládli arénu s ${simState.redHits} přesnými zásahy!`;
+                } else if (simState.winner === 'blue') {
+                    title.textContent = 'Vítězí Modrý tým!';
+                    title.className = 'text-2xl sm:text-3xl font-extrabold text-sky-400 tracking-tight mb-2';
+                    sub.textContent = `Modří sněhuláci ovládli arénu s ${simState.blueHits} přesnými zásahy!`;
+                } else {
+                    title.textContent = 'Nerozhodná bitva!';
+                    title.className = 'text-2xl sm:text-3xl font-extrabold text-white tracking-tight mb-2';
+                    sub.textContent = 'Oba týmy padly v posledním výbuchu sněhu.';
+                }
+
+                overlay.classList.remove('hidden');
+                overlay.classList.add('flex');
+            }
+        }
+
+        function updateScoreUI() {
+            const redAlive = snowmen.filter(s => s.isAlive && s.team === 'red').length;
+            const blueAlive = snowmen.filter(s => s.isAlive && s.team === 'blue').length;
+
+            document.getElementById('score-red-alive').textContent = redAlive;
+            document.getElementById('score-blue-alive').textContent = blueAlive;
+            document.getElementById('score-red-hits').textContent = simState.redHits;
+            document.getElementById('score-blue-hits').textContent = simState.blueHits;
+        }
+
+        const camLerpPos = new THREE.Vector3();
+        const camLerpTarget = new THREE.Vector3();
+
+        function updateCamera(dt) {
+            if (simState.cameraMode === 'free') {
+                controls.enabled = true;
+                controls.update();
+            } else if (simState.cameraMode === 'follow') {
+                controls.enabled = false;
+                if (!simState.followedSnowman || !simState.followedSnowman.isAlive) {
+                    simState.followedSnowman = snowmen.find(s => s.isAlive) || null;
+                }
+                if (simState.followedSnowman) {
+                    const p = simState.followedSnowman.position;
+                    const angle = simState.followedSnowman.facingAngle + Math.PI;
+                    camLerpPos.set(p.x + Math.sin(angle) * 5.2, p.y + 3.4, p.z + Math.cos(angle) * 5.2);
+                    camLerpTarget.set(p.x, p.y + 1.3, p.z);
+                    camera.position.lerp(camLerpPos, Math.min(1, dt * 4.0));
+                    controls.target.lerp(camLerpTarget, Math.min(1, dt * 5.5));
+                    camera.lookAt(controls.target);
+                }
+            } else if (simState.cameraMode === 'cinematic') {
+                controls.enabled = false;
+                const a = simState.elapsedTime * 0.22;
+                camLerpPos.set(Math.cos(a) * 21, 9.5 + Math.sin(a * 1.5) * 2.5, Math.sin(a) * 21);
+                camera.position.lerp(camLerpPos, Math.min(1, dt * 2.5));
+                controls.target.lerp(new THREE.Vector3(0, 1.2, 0), Math.min(1, dt * 3.0));
+                camera.lookAt(controls.target);
+            }
+        }
+
+        function setupUI() {
+            // Sbalení / rozbalení ovládacího panelu
+            const toggleBtn = document.getElementById('btn-toggle-panel');
+            const panelBody = document.getElementById('control-panel-body');
+            const toggleText = document.getElementById('panel-toggle-text');
+            const chevron = document.getElementById('panel-chevron');
+            let isOpen = window.innerWidth >= 640;
+
+            const syncPanel = () => {
+                panelBody.classList.toggle('hidden', !isOpen);
+                toggleText.textContent = isOpen ? 'Skrýt' : 'Zobrazit';
+                chevron.style.transform = isOpen ? 'rotate(0deg)' : 'rotate(180deg)';
+            };
+            syncPanel();
+            toggleBtn.addEventListener('click', () => { isOpen = !isOpen; syncPanel(); });
+
+            // Režimy kamery
+            const camBtns = document.querySelectorAll('.cam-btn');
+            camBtns.forEach(btn => {
+                btn.addEventListener('click', () => {
+                    simState.cameraMode = btn.dataset.cam;
+                    camBtns.forEach(b => {
+                        const active = b.dataset.cam === simState.cameraMode;
+                        b.className = active
+                            ? 'cam-btn py-1.5 px-2 rounded-lg font-medium transition cursor-pointer bg-sky-400 text-slate-950 shadow'
+                            : 'cam-btn py-1.5 px-2 rounded-lg font-medium transition cursor-pointer text-slate-200 hover:bg-white/10';
+                    });
+                });
+            });
+
+            // Intenzita sněžení
+            const snowBtns = document.querySelectorAll('.snow-btn');
+            snowBtns.forEach(btn => {
+                btn.addEventListener('click', () => {
+                    simState.snowMode = btn.dataset.snow;
+                    rebuildSnowfall();
+                    snowBtns.forEach(b => {
+                        const active = b.dataset.snow === simState.snowMode;
+                        b.className = active
+                            ? 'snow-btn py-1.5 px-2 rounded-lg font-medium transition cursor-pointer bg-sky-400 text-slate-950 shadow'
+                            : 'snow-btn py-1.5 px-2 rounded-lg font-medium transition cursor-pointer text-slate-200 hover:bg-white/10';
+                    });
+                });
+            });
+
+            // Počet v týmu
+            const sliderTeam = document.getElementById('slider-team-size');
+            sliderTeam.addEventListener('input', (e) => {
+                simState.teamSize = parseInt(e.target.value, 10);
+                document.getElementById('val-team-size').textContent = simState.teamSize;
+                startNewBattle();
+            });
+
+            // Rychlost simulace
+            const sliderSpeed = document.getElementById('slider-speed');
+            sliderSpeed.addEventListener('input', (e) => {
+                simState.speed = parseFloat(e.target.value);
+                document.getElementById('val-speed').textContent = `${simState.speed.toFixed(2)}x`;
+            });
+
+            // Pauza / Pokračovat
+            const btnPause = document.getElementById('btn-pause');
+            btnPause.addEventListener('click', () => {
+                simState.isPaused = !simState.isPaused;
+                document.getElementById('pause-icon').textContent = simState.isPaused ? '▶' : '⏸';
+                document.getElementById('pause-text').textContent = simState.isPaused ? 'Pokračovat' : 'Pauza';
+            });
+
+            // Nová bitva
+            document.getElementById('btn-restart').addEventListener('click', startNewBattle);
+            document.getElementById('btn-winner-restart').addEventListener('click', startNewBattle);
+
+            // Shodit obří sněhovou kouli doprostřed arény
+            document.getElementById('btn-giant-ball').addEventListener('click', () => {
+                giantSnowballs.push(new GiantSnowball((Math.random() - 0.5) * 4, (Math.random() - 0.5) * 4));
+            });
+
+            // Shift + kliknutí na terén pro přesný shoz obří koule
+            renderer.domElement.addEventListener('pointerdown', (e) => {
+                if (!e.shiftKey) return;
+                pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
+                pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
+                raycaster.setFromCamera(pointer, camera);
+                const hits = raycaster.intersectObject(terrainMesh);
+                if (hits.length > 0) {
+                    const pt = hits[0].point;
+                    giantSnowballs.push(new GiantSnowball(pt.x, pt.z));
+                }
+            });
+        }
+
+        // ============================================================================
+        // INICIALIZACE A HLAVNÍ SMYČKA
+        // ============================================================================
+        function init() {
+            try {
+                const container = document.getElementById('canvas-container');
+                scene = new THREE.Scene();
+
+                camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.1, 220);
+                camera.position.set(0, 14, 24);
+
+                renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+                renderer.setSize(window.innerWidth, window.innerHeight);
+                renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+                renderer.shadowMap.enabled = true;
+                renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+                container.appendChild(renderer.domElement);
+
+                controls = new OrbitControls(camera, renderer.domElement);
+                controls.enableDamping = true;
+                controls.dampingFactor = 0.06;
+                controls.maxPolarAngle = Math.PI * 0.46;
+                controls.minDistance = 5;
+                controls.maxDistance = 45;
+                controls.target.set(0, 1.2, 0);
+
+                clock = new THREE.Clock();
+
+                createEnvironment();
+                setupUI();
+                startNewBattle();
+
+                window.addEventListener('resize', () => {
+                    camera.aspect = window.innerWidth / window.innerHeight;
+                    camera.updateProjectionMatrix();
+                    renderer.setSize(window.innerWidth, window.innerHeight);
+                });
+
+                animate();
+            } catch (err) {
+                console.error('Chyba při inicializaci 3D sněhulákové bitvy:', err);
+            }
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+
+            const rawDt = Math.min(clock.getDelta(), 0.05);
+            const dt = simState.isPaused ? 0 : rawDt * simState.speed;
+
+            if (!simState.isPaused) {
+                simState.elapsedTime += dt;
+
+                snowmen.forEach(s => s.update(dt));
+
+                for (let i = snowballs.length - 1; i >= 0; i--) {
+                    snowballs[i].update(dt);
+                    if (!snowballs[i].alive) snowballs.splice(i, 1);
+                }
+
+                for (let i = giantSnowballs.length - 1; i >= 0; i--) {
+                    giantSnowballs[i].update(dt);
+                    if (!giantSnowballs[i].alive) giantSnowballs.splice(i, 1);
+                }
+
+                updateEffects(dt);
+                updateSnowfall(dt);
+            }
+
+            updateCamera(rawDt);
+            renderer.render(scene, camera);
+        }
+
+        window.addEventListener('load', init);
+    </script>
+</body>
+</html>
