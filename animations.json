@@ -123,6 +123,42 @@
             ],
             "controls": "Add Birds • Shift+Click Drop Worms • Click Registry to Follow",
             "featured": true
+        },
+        {
+            "id": "fire",
+            "title": "3D Night Forest Fire",
+            "category": "Simulation",
+            "description": "A nocturnal 3D forest fire simulation with optimized pooled dynamic lighting and particle effects. Click trees to ignite the woods and shift the wind while adjustable firefighters with headlamp cones battle the blaze and sprint to the moonlit lake to refill their water tanks.",
+            "htmlPath": "animation/fire.html",
+            "imagePath": "image/fire.png",
+            "emoji": "🔥",
+            "accentColor": "#f97316",
+            "tags": [
+                "Three.js",
+                "Dynamic Lighting",
+                "AI",
+                "Particles"
+            ],
+            "controls": "Click Tree to Ignite • Orbit Camera • Adjust Trees, Firefighters & Wind",
+            "featured": true
+        },
+        {
+            "id": "city-disease",
+            "title": "3D City Disease Spread",
+            "category": "Simulation",
+            "description": "A Plague Inc–inspired 3D nocturnal city outbreak simulation powered by InstancedMesh citizens. Launch an epidemic from Central Plaza, monitor a live SIR curve and hospital load, adjust pathogen infectivity and lethality, and deploy masks, lockdown, vaccination zones, or Bio-Lab cure research.",
+            "htmlPath": "animation/city-disease.html",
+            "imagePath": "image/city-disease.png",
+            "emoji": "🦠",
+            "accentColor": "#ef4444",
+            "tags": [
+                "Three.js",
+                "Epidemic",
+                "SIR Chart",
+                "InstancedMesh"
+            ],
+            "controls": "Start Outbreak • Click to Infect/Vaccinate • Toggle Masks, Lockdown & Cure Lab",
+            "featured": true
         }
     ]
 }

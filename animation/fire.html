@@ -1,0 +1,1982 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D Night Forest Fire Simulation</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+
+    <!-- Three.js ES Modules via CDN Importmap -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            font-family: 'Inter', sans-serif;
+            background-color: #060b18;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: manipulation;
+        }
+
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+        }
+
+        .font-mono-num {
+            font-family: 'JetBrains Mono', monospace;
+            font-variant-numeric: tabular-nums;
+        }
+
+        /* Dark nocturnal glassmorphism HUD */
+        .glass-panel {
+            background: rgba(9, 15, 30, 0.78);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            box-shadow: 0 10px 32px rgba(0, 0, 0, 0.48);
+        }
+
+        /* Floating 3D-projected status labels */
+        .world-badge {
+            position: absolute;
+            transform: translate(-50%, -100%);
+            background: rgba(9, 15, 30, 0.85);
+            border: 1px solid rgba(56, 189, 248, 0.45);
+            color: #bae6fd;
+            padding: 2px 8px;
+            border-radius: 9999px;
+            font-size: 10px;
+            font-weight: 700;
+            white-space: nowrap;
+            pointer-events: none;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+        }
+
+        /* Custom sleek range slider */
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            background: rgba(255, 255, 255, 0.2);
+            height: 6px;
+            border-radius: 9999px;
+            outline: none;
+        }
+
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 15px;
+            height: 15px;
+            border-radius: 50%;
+            background: #f97316;
+            cursor: pointer;
+            border: 2px solid #090f1e;
+            box-shadow: 0 0 8px rgba(249, 115, 22, 0.7);
+            transition: transform 0.12s ease;
+        }
+
+        input[type="range"]::-webkit-slider-thumb:hover {
+            transform: scale(1.15);
+        }
+
+        @keyframes popIn {
+            0% { transform: scale(0.88); opacity: 0; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+        .animate-pop {
+            animation: popIn 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+
+        /* Floating feedback text (+Burn, No Charges, Refill) */
+        .float-msg {
+            position: fixed;
+            transform: translate(-50%, -50%);
+            font-size: 13px;
+            font-weight: 800;
+            pointer-events: none;
+            text-shadow: 0 2px 10px rgba(0, 0, 0, 0.85);
+            animation: floatUpMsg 1.1s ease-out forwards;
+            z-index: 15;
+            white-space: nowrap;
+        }
+
+        @keyframes floatUpMsg {
+            0%   { opacity: 0; transform: translate(-50%, -20%) scale(0.8); }
+            20%  { opacity: 1; transform: translate(-50%, -70%) scale(1.08); }
+            100% { opacity: 0; transform: translate(-50%, -195%) scale(0.95); }
+        }
+    </style>
+</head>
+<body class="text-slate-100">
+
+    <!-- 3D WebGL Canvas -->
+    <div id="canvas-container"></div>
+
+    <!-- Floating World Labels & Event Layer -->
+    <div id="labels-layer" class="fixed inset-0 pointer-events-none z-10 overflow-hidden"></div>
+    <div id="messages-layer" class="fixed inset-0 pointer-events-none z-15 overflow-hidden"></div>
+
+    <!-- Main HUD Overlay -->
+    <div class="fixed inset-0 pointer-events-none z-20 p-3 sm:p-4 flex flex-col justify-between gap-3">
+
+        <!-- Top Row: Forest Status (Left) & Controls Panel (Right) -->
+        <div class="flex flex-col lg:flex-row justify-between items-start gap-3">
+
+            <!-- Top-Left: Objective Progress & Live Counters -->
+            <div class="pointer-events-auto glass-panel rounded-2xl p-3.5 w-full lg:w-80 flex flex-col gap-2.5">
+                <div class="flex items-center justify-between gap-2">
+                    <div class="flex items-center gap-2.5">
+                        <div class="w-9 h-9 rounded-xl bg-orange-500/20 border border-orange-400/40 flex items-center justify-center text-lg shadow-inner">
+                            🔥
+                        </div>
+                        <div>
+                            <h1 class="text-sm sm:text-base font-extrabold text-white leading-tight tracking-tight">Night Forest Fire</h1>
+                            <p class="text-[11px] text-orange-300/90 font-medium">Click trees to burn the forest</p>
+                        </div>
+                    </div>
+                    <span id="hud-timer" class="font-mono-num text-xs font-bold px-2 py-1 rounded-lg bg-black/40 border border-white/10 text-slate-200">
+                        0.0s
+                    </span>
+                </div>
+
+                <!-- Forest Burn Progress Bar -->
+                <div>
+                    <div class="flex justify-between text-[10px] uppercase tracking-wider font-semibold mb-1">
+                        <span class="text-slate-300">Forest Destroyed</span>
+                        <span id="hud-burn-pct" class="font-mono-num text-orange-300 font-bold">0%</span>
+                    </div>
+                    <div class="h-2.5 w-full bg-black/50 rounded-full overflow-hidden border border-white/10 p-0.5">
+                        <div id="hud-burn-bar" class="h-full rounded-full bg-gradient-to-r from-amber-400 via-orange-500 to-red-600 transition-all duration-150" style="width: 0%;"></div>
+                    </div>
+                </div>
+
+                <!-- Counts Grid -->
+                <div class="grid grid-cols-3 gap-1.5 text-center">
+                    <div class="bg-white/5 rounded-xl p-2 border border-white/10">
+                        <div class="text-[9px] uppercase tracking-wider text-emerald-300 font-bold">Standing</div>
+                        <div id="stat-healthy" class="font-mono-num text-base font-extrabold text-white">0</div>
+                    </div>
+                    <div class="bg-white/5 rounded-xl p-2 border border-white/10">
+                        <div class="text-[9px] uppercase tracking-wider text-orange-300 font-bold">Burning</div>
+                        <div id="stat-burning" class="font-mono-num text-base font-extrabold text-orange-400">0</div>
+                    </div>
+                    <div class="bg-white/5 rounded-xl p-2 border border-white/10">
+                        <div class="text-[9px] uppercase tracking-wider text-slate-400 font-bold">Burnt</div>
+                        <div id="stat-burnt" class="font-mono-num text-base font-extrabold text-rose-300">0</div>
+                    </div>
+                </div>
+
+                <!-- Spark / Ignition Charges Bar -->
+                <div class="bg-white/5 rounded-xl px-3 py-2 border border-white/10 flex items-center justify-between gap-2">
+                    <div class="text-[11px] font-semibold text-slate-200 flex items-center gap-1.5">
+                        <span>⚡</span>
+                        <span>Ignitions</span>
+                    </div>
+                    <div id="charges-dots" class="flex items-center gap-1.5">
+                        <!-- Dynamically rendered charge pips -->
+                    </div>
+                    <span id="charges-label" class="font-mono-num text-[10px] text-amber-300 font-bold">4/4</span>
+                </div>
+            </div>
+
+            <!-- Top-Right: Collapsible Simulation Controls -->
+            <div class="pointer-events-auto glass-panel rounded-2xl p-3.5 w-full lg:w-76 sm:w-72">
+                <div class="flex items-center justify-between gap-2">
+                    <span class="text-xs font-extrabold uppercase tracking-wider text-white flex items-center gap-1.5">
+                        <span>🚒</span>
+                        <span>Controls</span>
+                    </span>
+                    <button id="btn-toggle-panel" class="text-[11px] px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-slate-200 transition cursor-pointer">
+                        Hide
+                    </button>
+                </div>
+
+                <div id="controls-body" class="mt-3 pt-3 border-t border-white/10 space-y-3 text-xs">
+                    <!-- Firefighter Count Slider -->
+                    <div>
+                        <div class="flex justify-between text-[11px] mb-1">
+                            <span class="text-slate-300 font-medium">Firefighters</span>
+                            <span id="val-firefighters" class="font-mono-num font-bold text-sky-300">4</span>
+                        </div>
+                        <input type="range" id="slider-firefighters" min="0" max="12" step="1" value="4" class="w-full">
+                        <div class="flex justify-between text-[9px] text-slate-400 mt-0.5">
+                            <span>0 (Sandbox)</span>
+                            <span>12 (Extreme)</span>
+                        </div>
+                    </div>
+
+                    <!-- Tree Count Slider -->
+                    <div>
+                        <div class="flex justify-between text-[11px] mb-1">
+                            <span class="text-slate-300 font-medium">Trees</span>
+                            <span id="val-trees" class="font-mono-num font-bold text-emerald-300">42</span>
+                        </div>
+                        <input type="range" id="slider-trees" min="10" max="100" step="1" value="42" class="w-full">
+                        <div class="flex justify-between text-[9px] text-slate-400 mt-0.5">
+                            <span>10 (Sparse)</span>
+                            <span>100 (Dense)</span>
+                        </div>
+                    </div>
+
+                    <!-- Simulation Speed -->
+                    <div>
+                        <div class="flex justify-between text-[11px] mb-1">
+                            <span class="text-slate-300 font-medium">Sim Speed</span>
+                            <span id="val-speed" class="font-mono-num font-bold text-orange-300">1.00x</span>
+                        </div>
+                        <input type="range" id="slider-speed" min="0.5" max="2.5" step="0.25" value="1.0" class="w-full">
+                    </div>
+
+                    <!-- Wind Direction & Strength -->
+                    <div class="flex items-center justify-between px-3 py-2 rounded-xl bg-white/5 border border-white/10">
+                        <div>
+                            <div class="text-[11px] font-bold text-white">Wind Shift</div>
+                            <div id="wind-label" class="text-[10px] text-sky-300 font-mono-num">Calm Breeze → E</div>
+                        </div>
+                        <button id="btn-wind" class="px-2.5 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/40 text-sky-200 text-[10px] font-bold transition cursor-pointer">
+                            Rotate
+                        </button>
+                    </div>
+
+                    <!-- Unlimited Sparks Toggle (Sandbox) -->
+                    <label class="flex items-center justify-between px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 cursor-pointer transition">
+                        <div>
+                            <div class="text-[11px] font-bold text-white">Unlimited Ignitions</div>
+                            <div class="text-[10px] text-slate-400">No cooldown on clicks</div>
+                        </div>
+                        <input type="checkbox" id="toggle-unlimited" class="accent-orange-500 w-4 h-4 cursor-pointer">
+                    </label>
+
+                    <!-- Utility Row: Audio, Pause, Reset -->
+                    <div class="grid grid-cols-3 gap-1.5 pt-0.5 text-[11px]">
+                        <button id="btn-audio" class="py-2 px-2 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 font-semibold transition border border-white/10 flex items-center justify-center gap-1 cursor-pointer" title="Toggle Sound">
+                            <span id="audio-icon">🔇</span>
+                            <span id="audio-text">Off</span>
+                        </button>
+                        <button id="btn-pause" class="py-2 px-2 rounded-xl bg-white/10 hover:bg-white/20 text-white font-semibold transition border border-white/10 flex items-center justify-center gap-1 cursor-pointer" title="Pause / Resume">
+                            <span id="pause-icon">⏸</span>
+                        </button>
+                        <button id="btn-reset" class="py-2 px-2 rounded-xl bg-orange-500/20 hover:bg-orange-500/35 text-orange-200 font-semibold transition border border-orange-400/35 flex items-center justify-center gap-1 cursor-pointer" title="Regrow Forest">
+                            <span>↺</span>
+                            <span>Reset</span>
+                        </button>
+                    </div>
+
+                    <!-- Live Firefighter Status Strip -->
+                    <div class="pt-2 border-t border-white/10 flex items-center justify-between text-[10px] text-slate-300">
+                        <span>Refilling: <strong id="stat-refilling" class="text-cyan-300 font-mono-num">0</strong></span>
+                        <span>Spraying: <strong id="stat-spraying" class="text-sky-300 font-mono-num">0</strong></span>
+                        <span>Refills: <strong id="stat-refills-total" class="text-amber-300 font-mono-num">0</strong></span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Bottom Hint Pill -->
+        <div class="flex justify-center mt-auto">
+            <div class="glass-panel rounded-full px-4 py-1.5 text-[11px] text-slate-200 flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
+                <span>🖱️ <strong class="text-orange-300">Click / Tap</strong> any tree to ignite</span>
+                <span class="hidden sm:inline text-white/25">|</span>
+                <span>🔄 <strong class="text-sky-300">Drag</strong> to orbit • Scroll to zoom</span>
+                <span class="hidden sm:inline text-white/25">|</span>
+                <span>💧 Firefighters refill at the <strong class="text-cyan-300">Moonlit Lake</strong></span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Victory Overlay (Entire Forest Burnt) -->
+    <div id="victory-overlay" class="fixed inset-0 z-30 hidden items-center justify-center p-4 bg-slate-950/65 backdrop-blur-sm">
+        <div class="glass-panel rounded-3xl p-6 sm:p-8 max-w-md w-full text-center animate-pop border-2 border-orange-500/50">
+            <div class="text-5xl mb-2">🔥🌲</div>
+            <h2 class="text-2xl sm:text-3xl font-black text-orange-400 tracking-tight mb-1">FOREST BURNT!</h2>
+            <p class="text-sm text-slate-200 mb-5">Every tree turned to glowing ash before the firefighters could save it.</p>
+
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-6">
+                <div class="bg-white/5 rounded-2xl p-3 border border-white/10">
+                    <div class="text-[9px] uppercase tracking-wider text-slate-400 font-bold">Time</div>
+                    <div id="win-time" class="font-mono-num text-lg font-extrabold text-amber-300 mt-0.5">0.0s</div>
+                </div>
+                <div class="bg-white/5 rounded-2xl p-3 border border-white/10">
+                    <div class="text-[9px] uppercase tracking-wider text-slate-400 font-bold">Trees</div>
+                    <div id="win-trees" class="font-mono-num text-lg font-extrabold text-emerald-300 mt-0.5">42</div>
+                </div>
+                <div class="bg-white/5 rounded-2xl p-3 border border-white/10">
+                    <div class="text-[9px] uppercase tracking-wider text-slate-400 font-bold">Firefighters</div>
+                    <div id="win-ff" class="font-mono-num text-lg font-extrabold text-sky-300 mt-0.5">4</div>
+                </div>
+                <div class="bg-white/5 rounded-2xl p-3 border border-white/10">
+                    <div class="text-[9px] uppercase tracking-wider text-slate-400 font-bold">Lake Refills</div>
+                    <div id="win-refills" class="font-mono-num text-lg font-extrabold text-cyan-300 mt-0.5">0</div>
+                </div>
+            </div>
+
+            <button id="btn-win-reset" class="w-full py-3.5 px-6 rounded-2xl bg-gradient-to-r from-orange-500 to-amber-400 hover:from-orange-400 hover:to-amber-300 text-slate-950 font-extrabold text-sm tracking-wide transition shadow-lg cursor-pointer">
+                ↺ Regrow Forest &amp; Play Again
+            </button>
+        </div>
+    </div>
+
+    <!-- Main 3D Night Forest Fire Script -->
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+        /**
+         * ============================================================================
+         * 3D NIGHT FOREST FIRE SIMULATION (Performance-First Architecture)
+         * ============================================================================
+         * Performance highlights:
+         * - Only 4 reusable dynamic PointLights pooled across the hottest active fires
+         *   (prevents WebGL shader slowdown even when 30+ trees burn simultaneously!).
+         * - 3 single-draw-call pooled THREE.Points particle systems (Fire/Embers,
+         *   Water Spray, Smoke) using one shared procedural soft radial CanvasTexture.
+         * - Lightweight translucent helmet headlamp cones instead of per-unit lights.
+         * - Blob ground contact shadows (zero heavy per-frame shadow map passes!).
+         */
+
+        // World & Map Constants
+        const FOREST_RADIUS = 22.5;
+        const LAKE_CENTER = new THREE.Vector2(-12.5, 8.5);
+        const LAKE_BASE_RADIUS = 6.2;
+        const WATER_Y = -0.25;
+        const DEFAULT_TREE_COUNT = 42;
+
+        // Gameplay Constants
+        const MAX_CHARGES = 4;
+        const CHARGE_RECHARGE_SEC = 2.2;
+        const WIND_DIRS = [
+            { name: 'E',  angle: 0,              strength: 1.0 },
+            { name: 'NE', angle: -Math.PI * 0.25, strength: 1.3 },
+            { name: 'N',  angle: -Math.PI * 0.5,  strength: 1.0 },
+            { name: 'NW', angle: -Math.PI * 0.75, strength: 1.4 },
+            { name: 'W',  angle: Math.PI,         strength: 1.0 },
+            { name: 'SW', angle: Math.PI * 0.75,  strength: 1.2 },
+            { name: 'S',  angle: Math.PI * 0.5,   strength: 1.1 },
+            { name: 'SE', angle: Math.PI * 0.25,  strength: 1.3 }
+        ];
+
+        // Core Three.js Variables
+        let scene, camera, renderer, controls, clock;
+        let terrainMesh, waterMesh, lakeLabelEl, hoverRingMesh;
+        let fireLights = [];     // Fixed pool of 4 warm flickering PointLights
+        let trees = [];
+        let treeHitboxes = [];
+        let firefighters = [];
+        let rippleRings = [];
+
+        // Particle Pools (1 draw call each!)
+        let firePool, waterPool, smokePool;
+        let glowTexture;
+
+        // Raycaster & Pointer drag guard (so orbiting never wastes a click!)
+        const raycaster = new THREE.Raycaster();
+        const pointer = new THREE.Vector2();
+        let pointerDownPos = { x: 0, y: 0 };
+        let hoveredTree = null;
+
+        // Simulation State
+        const simState = {
+            isPaused: false,
+            isVictory: false,
+            speed: 1.0,
+            firefighterCount: 4,
+            treeCount: DEFAULT_TREE_COUNT,
+            unlimitedCharges: false,
+            charges: MAX_CHARGES,
+            chargeTimer: 0,
+            windIndex: 0,
+            elapsedTime: 0,
+            totalRefills: 0,
+            audioEnabled: false,
+            uiTimer: 0
+        };
+
+        // Shared lightweight geometries & materials
+        const sharedGeo = {
+            trunk: new THREE.CylinderGeometry(0.18, 0.28, 1.85, 6),
+            tier1: new THREE.ConeGeometry(1.38, 2.0, 7),
+            tier2: new THREE.ConeGeometry(1.12, 1.85, 7),
+            tier3: new THREE.ConeGeometry(0.82, 1.6, 7),
+            hitbox: new THREE.CylinderGeometry(1.15, 1.15, 4.6, 6),
+            shadowDisc: new THREE.CircleGeometry(1.25, 12),
+            ffShadow: new THREE.CircleGeometry(0.45, 10),
+            lampCone: new THREE.ConeGeometry(1.05, 4.8, 10, 1, true)
+        };
+        // Pivot lamp cone apex at origin pointing forward (+Z)
+        sharedGeo.lampCone.translate(0, -2.4, 0);
+        sharedGeo.lampCone.rotateX(-Math.PI / 2);
+
+        const sharedMat = {
+            shadowDisc: new THREE.MeshBasicMaterial({ color: 0x020617, transparent: true, opacity: 0.42, depthWrite: false }),
+            lampCone: new THREE.MeshBasicMaterial({
+                color: 0xfef3c7,
+                transparent: true,
+                opacity: 0.14,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false,
+                side: THREE.DoubleSide
+            }),
+            suit: new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.72 }),
+            stripe: new THREE.MeshBasicMaterial({ color: 0xfacc15 }),
+            helmet: new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.35, metalness: 0.2 }),
+            skin: new THREE.MeshStandardMaterial({ color: 0xfdba74, roughness: 0.7 }),
+            tankBg: new THREE.MeshBasicMaterial({ color: 0x0f172a }),
+            tankFull: new THREE.MeshBasicMaterial({ color: 0x38bdf8 }),
+            tankEmpty: new THREE.MeshBasicMaterial({ color: 0xf43f5e }),
+            nozzle: new THREE.MeshStandardMaterial({ color: 0x64748b, metalness: 0.6, roughness: 0.3 })
+        };
+
+        // ============================================================================
+        // PROCEDURAL SOFT GLOW TEXTURE & TERRAIN / LAKE MATH
+        // ============================================================================
+        function createRadialGlowTexture() {
+            const c = document.createElement('canvas');
+            c.width = 64;
+            c.height = 64;
+            const ctx = c.getContext('2d');
+            const grad = ctx.createRadialGradient(32, 32, 2, 32, 32, 32);
+            grad.addColorStop(0.0, 'rgba(255,255,255,1.0)');
+            grad.addColorStop(0.35, 'rgba(255,255,255,0.75)');
+            grad.addColorStop(0.7, 'rgba(255,255,255,0.22)');
+            grad.addColorStop(1.0, 'rgba(255,255,255,0.0)');
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, 64, 64);
+            return new THREE.CanvasTexture(c);
+        }
+
+        function getLakeRadiusAtAngle(angle) {
+            return LAKE_BASE_RADIUS + Math.sin(angle * 2.0 + 0.5) * 0.9 + Math.cos(angle * 3.0) * 0.5;
+        }
+
+        function getLakeDistanceInfo(x, z) {
+            const dx = x - LAKE_CENTER.x;
+            const dz = z - LAKE_CENTER.y;
+            const dist = Math.hypot(dx, dz);
+            const angle = Math.atan2(dz, dx);
+            const shoreR = getLakeRadiusAtAngle(angle);
+            return { dist, shoreR, angle, signed: dist - shoreR };
+        }
+
+        function getTerrainHeight(x, z) {
+            const hills = Math.sin(x * 0.11) * Math.cos(z * 0.11) * 0.55 + Math.cos(x * 0.07 - z * 0.09) * 0.25;
+            const info = getLakeDistanceInfo(x, z);
+
+            if (info.signed < 2.2) {
+                // Smooth carved depression forming the lake basin
+                const t = THREE.MathUtils.clamp((info.signed + 2.5) / 4.7, 0, 1);
+                const smooth = t * t * (3 - 2 * t);
+                return THREE.MathUtils.lerp(-1.35, hills + 0.3, smooth);
+            }
+            return hills + 0.3;
+        }
+
+        function getWindVector() {
+            const w = WIND_DIRS[simState.windIndex];
+            return new THREE.Vector2(Math.cos(w.angle) * w.strength, Math.sin(w.angle) * w.strength);
+        }
+
+        // ============================================================================
+        // WEB AUDIO API: CRACKLING FIRE, MATCH IGNITE, WATER SPRAY & REFILL CHIME
+        // ============================================================================
+        let audioCtx = null;
+        let crackleNode = null, crackleGain = null;
+
+        function ensureAudio() {
+            if (!simState.audioEnabled) return null;
+            if (!audioCtx) {
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                if (!AudioCtx) return null;
+                audioCtx = new AudioCtx();
+
+                // Soft looping fire roar (filtered noise)
+                const bufLen = audioCtx.sampleRate * 2;
+                const buf = audioCtx.createBuffer(1, bufLen, audioCtx.sampleRate);
+                const data = buf.getChannelData(0);
+                let lastOut = 0;
+                for (let i = 0; i < bufLen; i++) {
+                    const white = Math.random() * 2 - 1;
+                    // Brownian-ish warm rumble
+                    lastOut = (lastOut + 0.06 * white) / 1.06;
+                    data[i] = lastOut * 2.5 + (Math.random() > 0.997 ? white * 0.85 : 0);
+                }
+                crackleNode = audioCtx.createBufferSource();
+                crackleNode.buffer = buf;
+                crackleNode.loop = true;
+
+                const filter = audioCtx.createBiquadFilter();
+                filter.type = 'lowpass';
+                filter.frequency.value = 620;
+
+                crackleGain = audioCtx.createGain();
+                crackleGain.gain.value = 0.0;
+
+                crackleNode.connect(filter);
+                filter.connect(crackleGain);
+                crackleGain.connect(audioCtx.destination);
+                crackleNode.start();
+            }
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            return audioCtx;
+        }
+
+        function updateFireAudio() {
+            if (!audioCtx || !crackleGain) return;
+            if (!simState.audioEnabled || simState.isPaused) {
+                crackleGain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.1);
+                return;
+            }
+            const burningCount = trees.reduce((sum, t) => sum + (t.state === 'BURNING' ? t.fireIntensity : 0), 0);
+            const vol = Math.min(0.24, burningCount * 0.022);
+            crackleGain.gain.setTargetAtTime(vol, audioCtx.currentTime, 0.12);
+        }
+
+        function playIgniteSound() {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            // Crisp match whoosh
+            const bufLen = Math.floor(ctx.sampleRate * 0.22);
+            const buf = ctx.createBuffer(1, bufLen, ctx.sampleRate);
+            const data = buf.getChannelData(0);
+            for (let i = 0; i < bufLen; i++) {
+                data[i] = (Math.random() * 2 - 1) * Math.sin((i / bufLen) * Math.PI);
+            }
+            const src = ctx.createBufferSource();
+            src.buffer = buf;
+
+            const filter = ctx.createBiquadFilter();
+            filter.type = 'bandpass';
+            filter.frequency.setValueAtTime(600, now);
+            filter.frequency.exponentialRampToValueAtTime(1600, now + 0.18);
+
+            const gain = ctx.createGain();
+            gain.gain.value = 0.22;
+
+            src.connect(filter);
+            filter.connect(gain);
+            gain.connect(ctx.destination);
+            src.start(now);
+        }
+
+        function playRefillSplash() {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(340, now);
+            osc.frequency.exponentialRampToValueAtTime(580, now + 0.14);
+            gain.gain.setValueAtTime(0.06, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(now);
+            osc.stop(now + 0.18);
+        }
+
+        function playVictoryChime() {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            [392, 493.88, 587.33, 783.99].forEach((freq, i) => {
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(freq, now + i * 0.11);
+                gain.gain.setValueAtTime(0.11, now + i * 0.11);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.11 + 0.4);
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+                osc.start(now + i * 0.11);
+                osc.stop(now + i * 0.11 + 0.42);
+            });
+        }
+
+        // ============================================================================
+        // HIGH-PERFORMANCE POOLED PARTICLE SYSTEM (1 Draw Call per Effect Type)
+        // ============================================================================
+        class ParticlePool {
+            constructor(maxCount, pointSize, additive = true) {
+                this.maxCount = maxCount;
+                this.cursor = 0;
+
+                this.positions = new Float32Array(maxCount * 3);
+                this.colors = new Float32Array(maxCount * 3);
+                this.velX = new Float32Array(maxCount);
+                this.velY = new Float32Array(maxCount);
+                this.velZ = new Float32Array(maxCount);
+                this.life = new Float32Array(maxCount);
+                this.maxLife = new Float32Array(maxCount);
+                this.gravity = new Float32Array(maxCount);
+
+                // Initialize offscreen
+                for (let i = 0; i < maxCount; i++) {
+                    this.positions[i * 3 + 1] = -999;
+                    this.life[i] = 0;
+                }
+
+                this.geo = new THREE.BufferGeometry();
+                this.geo.setAttribute('position', new THREE.BufferAttribute(this.positions, 3));
+                this.geo.setAttribute('color', new THREE.BufferAttribute(this.colors, 3));
+
+                const mat = new THREE.PointsMaterial({
+                    size: pointSize,
+                    map: glowTexture,
+                    vertexColors: true,
+                    transparent: true,
+                    opacity: additive ? 0.92 : 0.42,
+                    depthWrite: false,
+                    blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
+                    sizeAttenuation: true
+                });
+
+                this.points = new THREE.Points(this.geo, mat);
+                this.points.frustumCulled = false;
+                scene.add(this.points);
+            }
+
+            spawn(x, y, z, vx, vy, vz, r, g, b, lifeSec, grav = 0) {
+                const i = this.cursor;
+                this.cursor = (this.cursor + 1) % this.maxCount;
+
+                this.positions[i * 3] = x;
+                this.positions[i * 3 + 1] = y;
+                this.positions[i * 3 + 2] = z;
+
+                this.colors[i * 3] = r;
+                this.colors[i * 3 + 1] = g;
+                this.colors[i * 3 + 2] = b;
+
+                this.velX[i] = vx;
+                this.velY[i] = vy;
+                this.velZ[i] = vz;
+                this.life[i] = lifeSec;
+                this.maxLife[i] = lifeSec;
+                this.gravity[i] = grav;
+            }
+
+            update(dt, windVec) {
+                for (let i = 0; i < this.maxCount; i++) {
+                    if (this.life[i] <= 0) continue;
+
+                    this.life[i] -= dt;
+                    if (this.life[i] <= 0) {
+                        this.positions[i * 3 + 1] = -999;
+                        continue;
+                    }
+
+                    this.velY[i] -= this.gravity[i] * dt;
+                    this.positions[i * 3]     += (this.velX[i] + windVec.x * 0.45) * dt;
+                    this.positions[i * 3 + 1] += this.velY[i] * dt;
+                    this.positions[i * 3 + 2] += (this.velZ[i] + windVec.y * 0.45) * dt;
+
+                    // Fade color down smoothly over lifetime
+                    const fade = Math.max(0.05, this.life[i] / this.maxLife[i]);
+                    if (fade < 0.85) {
+                        this.colors[i * 3]     *= Math.pow(0.92, dt * 15);
+                        this.colors[i * 3 + 1] *= Math.pow(0.86, dt * 15);
+                        this.colors[i * 3 + 2] *= Math.pow(0.86, dt * 15);
+                    }
+                }
+                this.geo.attributes.position.needsUpdate = true;
+                this.geo.attributes.color.needsUpdate = true;
+            }
+
+            clear() {
+                for (let i = 0; i < this.maxCount; i++) {
+                    this.life[i] = 0;
+                    this.positions[i * 3 + 1] = -999;
+                }
+                this.geo.attributes.position.needsUpdate = true;
+            }
+        }
+
+        // ============================================================================
+        // FLOATING MESSAGES & LAKE WATER RIPPLES
+        // ============================================================================
+        const tempProj = new THREE.Vector3();
+
+        function spawnFloatMsg(worldPos, text, colorHex = '#fde047') {
+            tempProj.copy(worldPos).project(camera);
+            if (tempProj.z > 1) return;
+            const sx = (tempProj.x * 0.5 + 0.5) * window.innerWidth;
+            const sy = (-tempProj.y * 0.5 + 0.5) * window.innerHeight;
+
+            const el = document.createElement('div');
+            el.className = 'float-msg';
+            el.textContent = text;
+            el.style.color = colorHex;
+            el.style.left = `${sx}px`;
+            el.style.top = `${sy}px`;
+            document.getElementById('messages-layer').appendChild(el);
+            setTimeout(() => el.remove(), 1100);
+        }
+
+        function spawnWaterRipple(x, z) {
+            const mesh = new THREE.Mesh(
+                new THREE.RingGeometry(0.22, 0.36, 18),
+                new THREE.MeshBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.72, side: THREE.DoubleSide })
+            );
+            mesh.rotation.x = -Math.PI / 2;
+            mesh.position.set(x, WATER_Y + 0.04, z);
+            scene.add(mesh);
+            rippleRings.push({ mesh, age: 0, dur: 1.0 });
+        }
+
+        function updateRipples(dt) {
+            for (let i = rippleRings.length - 1; i >= 0; i--) {
+                const r = rippleRings[i];
+                r.age += dt;
+                const t = r.age / r.dur;
+                r.mesh.scale.setScalar(1 + t * 3.8);
+                r.mesh.material.opacity = Math.max(0, (1 - t) * 0.65);
+                if (t >= 1) {
+                    scene.remove(r.mesh);
+                    r.mesh.geometry.dispose();
+                    r.mesh.material.dispose();
+                    rippleRings.splice(i, 1);
+                }
+            }
+        }
+
+        // ============================================================================
+        // NIGHT ENVIRONMENT: SKY, STARS, MOON, TERRAIN, LAKE & 4 POOLED FIRE LIGHTS
+        // ============================================================================
+        function createEnvironment() {
+            scene.background = new THREE.Color(0x060b18);
+            scene.fog = new THREE.FogExp2(0x070d1f, 0.0155);
+
+            // 1. Soft Cool Moonlight Illumination (No expensive shadow maps!)
+            const hemi = new THREE.HemisphereLight(0x3a5c94, 0x0b1220, 0.68);
+            scene.add(hemi);
+
+            const moonLight = new THREE.DirectionalLight(0x93c5fd, 0.75);
+            moonLight.position.set(-24, 34, -18);
+            scene.add(moonLight);
+
+            // 2. Visible Glowing Full Moon & Starry Night Dome
+            const starCount = 650;
+            const starPos = new Float32Array(starCount * 3);
+            for (let i = 0; i < starCount; i++) {
+                const theta = Math.random() * Math.PI * 2;
+                const phi = Math.acos(0.18 + Math.random() * 0.82); // Upper sky dome
+                const rad = 85 + Math.random() * 15;
+                starPos[i * 3]     = rad * Math.sin(phi) * Math.cos(theta);
+                starPos[i * 3 + 1] = rad * Math.cos(phi);
+                starPos[i * 3 + 2] = rad * Math.sin(phi) * Math.sin(theta);
+            }
+            const starGeo = new THREE.BufferGeometry();
+            starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+            scene.add(new THREE.Points(
+                starGeo,
+                new THREE.PointsMaterial({ color: 0xe2e8f0, size: 0.65, transparent: true, opacity: 0.85 })
+            ));
+
+            const moonMesh = new THREE.Mesh(
+                new THREE.SphereGeometry(4.2, 16, 16),
+                new THREE.MeshBasicMaterial({ color: 0xe0f2fe })
+            );
+            moonMesh.position.set(-48, 42, -55);
+            scene.add(moonMesh);
+
+            // Soft Moon Halo Sprite
+            const moonHalo = new THREE.Sprite(new THREE.SpriteMaterial({
+                map: glowTexture,
+                color: 0x60a5fa,
+                transparent: true,
+                opacity: 0.45,
+                blending: THREE.AdditiveBlending
+            }));
+            moonHalo.position.copy(moonMesh.position);
+            moonHalo.scale.setScalar(26);
+            scene.add(moonHalo);
+
+            // 3. Vertex-Colored Nocturnal Forest Terrain with Lake Basin
+            const terrainGeo = new THREE.PlaneGeometry(76, 76, 68, 68);
+            terrainGeo.rotateX(-Math.PI / 2);
+            const pos = terrainGeo.attributes.position;
+            const colors = new Float32Array(pos.count * 3);
+
+            const grassDark = new THREE.Color(0x162d20);
+            const grassMid = new THREE.Color(0x1f3d28);
+            const shoreSand = new THREE.Color(0x3a3731);
+            const lakeBed = new THREE.Color(0x0b1e36);
+            const tmpCol = new THREE.Color();
+
+            for (let i = 0; i < pos.count; i++) {
+                const x = pos.getX(i);
+                const z = pos.getZ(i);
+                pos.setY(i, getTerrainHeight(x, z));
+
+                const info = getLakeDistanceInfo(x, z);
+                if (info.signed < -0.5) {
+                    tmpCol.copy(lakeBed);
+                } else if (info.signed < 1.8) {
+                    const t = THREE.MathUtils.clamp((info.signed + 0.5) / 2.3, 0, 1);
+                    tmpCol.copy(shoreSand).lerp(grassDark, t);
+                } else {
+                    const n = (Math.sin(x * 0.22) * Math.cos(z * 0.22) + 1) * 0.5;
+                    tmpCol.copy(grassDark).lerp(grassMid, n);
+                }
+                colors[i * 3]     = tmpCol.r;
+                colors[i * 3 + 1] = tmpCol.g;
+                colors[i * 3 + 2] = tmpCol.b;
+            }
+            terrainGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+            terrainGeo.computeVertexNormals();
+
+            terrainMesh = new THREE.Mesh(
+                terrainGeo,
+                new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.94, metalness: 0.0 })
+            );
+            scene.add(terrainMesh);
+
+            // 4. Moonlit Forest Lake Surface + Soft Cyan Glow Light
+            const waterShape = new THREE.Shape();
+            const segs = 36;
+            for (let i = 0; i <= segs; i++) {
+                const a = (i / segs) * Math.PI * 2;
+                const r = getLakeRadiusAtAngle(a) + 0.65;
+                const vx = Math.cos(a) * r;
+                const vy = Math.sin(a) * r;
+                if (i === 0) waterShape.moveTo(vx, vy);
+                else waterShape.lineTo(vx, vy);
+            }
+            const waterGeo = new THREE.ShapeGeometry(waterShape);
+            waterGeo.rotateX(Math.PI / 2);
+
+            waterMesh = new THREE.Mesh(
+                waterGeo,
+                new THREE.MeshStandardMaterial({
+                    color: 0x0ea5e9,
+                    emissive: 0x0369a1,
+                    emissiveIntensity: 0.42,
+                    roughness: 0.16,
+                    metalness: 0.55,
+                    transparent: true,
+                    opacity: 0.88,
+                    side: THREE.DoubleSide
+                })
+            );
+            waterMesh.position.set(LAKE_CENTER.x, WATER_Y, LAKE_CENTER.y);
+            scene.add(waterMesh);
+
+            // Soft moonlight reflection light over lake (1 static light)
+            const lakeLight = new THREE.PointLight(0x38bdf8, 3.2, 16, 1.4);
+            lakeLight.position.set(LAKE_CENTER.x, 2.2, LAKE_CENTER.y);
+            scene.add(lakeLight);
+
+            // Scattered rocks around the lake shore for visual framing
+            const rockMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.88, flatShading: true });
+            for (let i = 0; i < 12; i++) {
+                const a = (i / 12) * Math.PI * 2 + Math.random() * 0.25;
+                const r = getLakeRadiusAtAngle(a) + 0.6 + Math.random() * 0.8;
+                const rx = LAKE_CENTER.x + Math.cos(a) * r;
+                const rz = LAKE_CENTER.y + Math.sin(a) * r;
+                const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.45 + Math.random() * 0.45, 0), rockMat);
+                rock.position.set(rx, getTerrainHeight(rx, rz) + 0.15, rz);
+                rock.scale.set(1.2, 0.65, 1.0);
+                rock.rotation.y = Math.random() * Math.PI;
+                scene.add(rock);
+            }
+
+            // 5. Fixed Pool of ONLY 4 Reusable Dynamic Fire PointLights (Super fast WebGL!)
+            for (let i = 0; i < 4; i++) {
+                const pl = new THREE.PointLight(0xff7722, 0, 16, 1.5);
+                pl.position.set(0, 3, 0);
+                scene.add(pl);
+                fireLights.push(pl);
+            }
+
+            // 6. Hover Target Ring (shows which tree will ignite on click)
+            hoverRingMesh = new THREE.Mesh(
+                new THREE.RingGeometry(1.15, 1.42, 24),
+                new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.85, side: THREE.DoubleSide })
+            );
+            hoverRingMesh.rotation.x = -Math.PI / 2;
+            hoverRingMesh.visible = false;
+            scene.add(hoverRingMesh);
+
+            // Floating "Moonlit Lake" label
+            lakeLabelEl = document.createElement('div');
+            lakeLabelEl.className = 'world-badge';
+            lakeLabelEl.innerHTML = '💧 Water Lake (Refill)';
+            document.getElementById('labels-layer').appendChild(lakeLabelEl);
+        }
+
+        // ============================================================================
+        // FOREST TREE CLASS (Healthy -> Burning -> Extinguished/Scorched -> Burnt)
+        // ============================================================================
+        class ForestTree {
+            constructor(id, x, z, scale) {
+                this.id = id;
+                this.x = x;
+                this.z = z;
+                this.y = getTerrainHeight(x, z);
+                this.scale = scale;
+                this.position = new THREE.Vector3(x, this.y, z);
+
+                // Lifecycle: 'HEALTHY' | 'BURNING' | 'BURNT'
+                this.state = 'HEALTHY';
+                this.burnAmount = 0;      // 0 -> 100 (100 = completely burnt snag)
+                this.fireIntensity = 0;   // 0 -> 1.0
+                this.spreadTimer = 0.8 + Math.random() * 0.6;
+                this.emitAccum = 0;
+                this.smokeAccum = 0;
+                this.wetTimer = 0;
+
+                // Each tree has its own lightweight foliage & trunk material so it glows/chars individually
+                const greenShades = [0x1c4a2e, 0x1e5631, 0x214e34, 0x184127];
+                this.baseFoliageColor = new THREE.Color(greenShades[id % greenShades.length]);
+                this.charColor = new THREE.Color(0x161414);
+                this.emberColor = new THREE.Color(0xff4e00);
+
+                this.trunkMat = new THREE.MeshStandardMaterial({ color: 0x3f2818, roughness: 0.92 });
+                this.foliageMat = new THREE.MeshStandardMaterial({
+                    color: this.baseFoliageColor.clone(),
+                    roughness: 0.85,
+                    emissive: 0x000000,
+                    emissiveIntensity: 0
+                });
+
+                this.group = new THREE.Group();
+                this.group.position.copy(this.position);
+                this.group.scale.setScalar(scale);
+
+                // Contact shadow disc
+                const sh = new THREE.Mesh(sharedGeo.shadowDisc, sharedMat.shadowDisc);
+                sh.rotation.x = -Math.PI / 2;
+                sh.position.y = 0.04;
+                this.group.add(sh);
+
+                // Trunk
+                this.trunk = new THREE.Mesh(sharedGeo.trunk, this.trunkMat);
+                this.trunk.position.y = 0.92;
+                this.group.add(this.trunk);
+
+                // 3-Tier Stylized Pine Canopy
+                this.canopyGroup = new THREE.Group();
+                const t1 = new THREE.Mesh(sharedGeo.tier1, this.foliageMat);
+                t1.position.y = 2.05;
+                this.canopyGroup.add(t1);
+
+                const t2 = new THREE.Mesh(sharedGeo.tier2, this.foliageMat);
+                t2.position.y = 3.1;
+                this.canopyGroup.add(t2);
+
+                const t3 = new THREE.Mesh(sharedGeo.tier3, this.foliageMat);
+                t3.position.y = 4.05;
+                this.canopyGroup.add(t3);
+                this.group.add(this.canopyGroup);
+
+                // Invisible Click Hitbox (slightly generous for easy tapping on mobile)
+                this.hitbox = new THREE.Mesh(sharedGeo.hitbox, new THREE.MeshBasicMaterial({ visible: false }));
+                this.hitbox.position.y = 2.3;
+                this.hitbox.userData.tree = this;
+                this.group.add(this.hitbox);
+                treeHitboxes.push(this.hitbox);
+
+                scene.add(this.group);
+            }
+
+            ignite(byPlayer = false) {
+                if (this.state === 'BURNT') return false;
+                if (this.state === 'BURNING') {
+                    // Fan existing flames hotter!
+                    this.fireIntensity = Math.min(1.0, this.fireIntensity + 0.45);
+                    this.wetTimer = 0;
+                    return true;
+                }
+                if (!byPlayer && this.wetTimer > 0) return false;
+
+                this.state = 'BURNING';
+                this.fireIntensity = byPlayer ? 0.85 : 0.45;
+                this.wetTimer = 0;
+
+                // Small ignition flare burst
+                for (let i = 0; i < 12; i++) {
+                    firePool.spawn(
+                        this.x + (Math.random() - 0.5) * 0.9,
+                        this.y + (1.6 + Math.random() * 2.2) * this.scale,
+                        this.z + (Math.random() - 0.5) * 0.9,
+                        (Math.random() - 0.5) * 1.4,
+                        1.5 + Math.random() * 2.6,
+                        (Math.random() - 0.5) * 1.4,
+                        1.0, 0.72, 0.15,
+                        0.6 + Math.random() * 0.45
+                    );
+                }
+                if (byPlayer) playIgniteSound();
+                return true;
+            }
+
+            applyWater(amount) {
+                if (this.state !== 'BURNING') return;
+                this.fireIntensity -= amount;
+
+                if (this.fireIntensity <= 0.02) {
+                    this.fireIntensity = 0;
+                    this.state = 'HEALTHY';
+                    this.wetTimer = 4.2; // Temporarily damp against natural fire spread
+                    this.foliageMat.emissiveIntensity = 0;
+                    // Quick steam puff
+                    for (let i = 0; i < 6; i++) {
+                        smokePool.spawn(
+                            this.x + (Math.random() - 0.5) * 0.9,
+                            this.y + 2.4 * this.scale,
+                            this.z + (Math.random() - 0.5) * 0.9,
+                            (Math.random() - 0.5) * 0.6,
+                            1.4 + Math.random() * 1.0,
+                            (Math.random() - 0.5) * 0.6,
+                            0.65, 0.82, 0.95,
+                            0.9 + Math.random() * 0.4
+                        );
+                    }
+                }
+            }
+
+            updateVisuals() {
+                if (this.state === 'BURNT') {
+                    this.canopyGroup.visible = false;
+                    this.trunkMat.color.setHex(0x111113);
+                    this.trunk.scale.set(0.82, 0.78, 0.82);
+                    this.foliageMat.emissiveIntensity = 0;
+                    return;
+                }
+
+                this.canopyGroup.visible = true;
+                this.trunk.scale.set(1, 1, 1);
+
+                const charT = THREE.MathUtils.clamp(this.burnAmount / 100, 0, 1);
+                this.foliageMat.color.copy(this.baseFoliageColor).lerp(this.charColor, charT);
+                this.trunkMat.color.setHex(0x3f2818).lerp(this.charColor, charT * 0.9);
+
+                // Shrink canopy gradually as it burns down
+                const canopyScale = Math.max(0.28, 1.0 - charT * 0.65);
+                this.canopyGroup.scale.setScalar(canopyScale);
+
+                if (this.state === 'BURNING') {
+                    const flicker = 0.82 + Math.sin(simState.elapsedTime * 14 + this.id * 2.1) * 0.18;
+                    this.foliageMat.emissive.copy(this.emberColor);
+                    this.foliageMat.emissiveIntensity = (0.35 + this.fireIntensity * 0.95) * flicker;
+                } else {
+                    this.foliageMat.emissiveIntensity = 0;
+                }
+            }
+
+            update(dt, windVec) {
+                if (this.wetTimer > 0) this.wetTimer = Math.max(0, this.wetTimer - dt);
+
+                if (this.state === 'BURNING') {
+                    // Self-growth of active fire
+                    this.fireIntensity = Math.min(1.0, this.fireIntensity + dt * 0.085);
+                    this.burnAmount += (6.5 + this.fireIntensity * 7.8) * dt;
+
+                    // Emit glowing flame & ember particles into single pooled buffer
+                    this.emitAccum += dt * (11 + this.fireIntensity * 16);
+                    while (this.emitAccum >= 1) {
+                        this.emitAccum -= 1;
+                        const spread = (0.85 - (this.burnAmount / 100) * 0.45) * this.scale;
+                        const py = this.y + (1.35 + Math.random() * 2.55) * this.scale;
+                        const isEmber = Math.random() < 0.28;
+                        firePool.spawn(
+                            this.x + (Math.random() - 0.5) * spread * 1.4,
+                            py,
+                            this.z + (Math.random() - 0.5) * spread * 1.4,
+                            (Math.random() - 0.5) * (isEmber ? 1.8 : 0.6),
+                            isEmber ? (2.8 + Math.random() * 2.4) : (1.5 + Math.random() * 1.7),
+                            (Math.random() - 0.5) * (isEmber ? 1.8 : 0.6),
+                            1.0,
+                            isEmber ? 0.85 : (0.28 + Math.random() * 0.48),
+                            isEmber ? 0.25 : 0.05,
+                            isEmber ? (0.85 + Math.random() * 0.65) : (0.38 + Math.random() * 0.35)
+                        );
+                    }
+
+                    // Occasional soft rising smoke puffs
+                    this.smokeAccum += dt * (2.5 + this.fireIntensity * 3.0);
+                    if (this.smokeAccum >= 1) {
+                        this.smokeAccum = 0;
+                        smokePool.spawn(
+                            this.x + (Math.random() - 0.5) * 0.6,
+                            this.y + 3.6 * this.scale,
+                            this.z + (Math.random() - 0.5) * 0.6,
+                            (Math.random() - 0.5) * 0.4,
+                            1.9 + Math.random() * 0.9,
+                            (Math.random() - 0.5) * 0.4,
+                            0.22, 0.24, 0.28,
+                            1.4 + Math.random() * 0.9
+                        );
+                    }
+
+                    // Natural Fire Spread to nearby trees (accelerated downwind!)
+                    this.spreadTimer -= dt;
+                    if (this.spreadTimer <= 0 && this.fireIntensity > 0.38) {
+                        this.spreadTimer = 0.85 + Math.random() * 0.65;
+                        for (const other of trees) {
+                            if (other.state !== 'HEALTHY' || other.wetTimer > 0) continue;
+                            const dx = other.x - this.x;
+                            const dz = other.z - this.z;
+                            const dist = Math.hypot(dx, dz);
+                            if (dist > 8.6) continue;
+
+                            const dot = (dx * windVec.x + dz * windVec.y) / Math.max(0.1, dist * windVec.length());
+                            const maxReach = dot > 0.25 ? 8.6 : 6.0;
+                            if (dist < maxReach) {
+                                const chance = (dot > 0.25 ? 0.36 : 0.16) * this.fireIntensity * (1 - dist / (maxReach + 1));
+                                if (Math.random() < chance) {
+                                    other.ignite(false);
+                                    break;
+                                }
+                            }
+                        }
+                    }
+
+                    // Fully burnt down -> charred snag
+                    if (this.burnAmount >= 100) {
+                        this.burnAmount = 100;
+                        this.fireIntensity = 0;
+                        this.state = 'BURNT';
+                        // Final ash & ember puff
+                        for (let i = 0; i < 14; i++) {
+                            firePool.spawn(
+                                this.x + (Math.random() - 0.5) * 0.8,
+                                this.y + 1.8,
+                                this.z + (Math.random() - 0.5) * 0.8,
+                                (Math.random() - 0.5) * 2.2,
+                                2.0 + Math.random() * 2.5,
+                                (Math.random() - 0.5) * 2.2,
+                                0.95, 0.35, 0.08,
+                                0.8 + Math.random() * 0.5
+                            );
+                        }
+                        checkVictory();
+                    }
+                }
+
+                this.updateVisuals();
+            }
+
+            dispose() {
+                scene.remove(this.group);
+                this.trunkMat.dispose();
+                this.foliageMat.dispose();
+            }
+        }
+
+        // ============================================================================
+        // FIREFIGHTER CLASS (Headlamp Cone, Water Tank, Lake Refill AI)
+        // ============================================================================
+        class Firefighter {
+            constructor(id, startX, startZ) {
+                this.id = id;
+                this.x = startX;
+                this.z = startZ;
+                this.y = getTerrainHeight(startX, startZ);
+                this.heading = 0;
+                this.water = 100; // 0..100 water tank
+                this.walkCycle = Math.random() * Math.PI * 2;
+                this.sprayAccum = 0;
+                this.rippleTimer = 0;
+
+                // AI State: 'IDLE' | 'MOVING_TO_FIRE' | 'EXTINGUISHING' | 'GOING_TO_LAKE' | 'REFILLING'
+                this.state = 'IDLE';
+                this.targetTree = null;
+                this.patrolTarget = new THREE.Vector2(startX, startZ);
+                this.standAngle = Math.random() * Math.PI * 2;
+
+                this.group = new THREE.Group();
+                this.group.position.set(this.x, this.y, this.z);
+                this.buildGeometry();
+                scene.add(this.group);
+            }
+
+            buildGeometry() {
+                // Ground blob shadow
+                const sh = new THREE.Mesh(sharedGeo.ffShadow, sharedMat.shadowDisc);
+                sh.rotation.x = -Math.PI / 2;
+                sh.position.y = 0.04;
+                this.group.add(sh);
+
+                // Torso (dark turnout jacket with glowing neon safety stripes)
+                const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 0.88, 8), sharedMat.suit);
+                torso.position.y = 0.82;
+                this.group.add(torso);
+
+                const stripe1 = new THREE.Mesh(new THREE.CylinderGeometry(0.275, 0.282, 0.09, 8), sharedMat.stripe);
+                stripe1.position.y = 0.62;
+                this.group.add(stripe1);
+
+                const stripe2 = new THREE.Mesh(new THREE.CylinderGeometry(0.255, 0.262, 0.08, 8), sharedMat.stripe);
+                stripe2.position.y = 0.92;
+                this.group.add(stripe2);
+
+                // Legs
+                this.leftLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.08, 0.48, 6), sharedMat.suit);
+                this.leftLeg.position.set(-0.12, 0.24, 0);
+                this.group.add(this.leftLeg);
+
+                this.rightLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.08, 0.48, 6), sharedMat.suit);
+                this.rightLeg.position.set(0.12, 0.24, 0);
+                this.group.add(this.rightLeg);
+
+                // Head & Helmet with Glowing Headlamp Cone (Zero dynamic lights!)
+                const head = new THREE.Mesh(new THREE.SphereGeometry(0.19, 8, 8), sharedMat.skin);
+                head.position.y = 1.42;
+                this.group.add(head);
+
+                const helmet = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.26, 0.2, 8), sharedMat.helmet);
+                helmet.position.y = 1.54;
+                this.group.add(helmet);
+
+                const lampDot = new THREE.Mesh(
+                    new THREE.SphereGeometry(0.06, 6, 6),
+                    new THREE.MeshBasicMaterial({ color: 0xfef08a })
+                );
+                lampDot.position.set(0, 1.53, 0.24);
+                this.group.add(lampDot);
+
+                // Soft volumetric flashlight beam pointing forward (+Z)
+                const cone = new THREE.Mesh(sharedGeo.lampCone, sharedMat.lampCone);
+                cone.position.set(0, 1.48, 0.26);
+                cone.rotation.x = 0.16; // Slightly angled toward ground
+                this.group.add(cone);
+
+                // Water Nozzle Hose in right hand
+                const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.045, 0.55, 6), sharedMat.nozzle);
+                nozzle.rotation.x = Math.PI / 2;
+                nozzle.position.set(0.28, 0.92, 0.34);
+                this.group.add(nozzle);
+
+                // Backpack Water Tank (visually shrinks/changes color with water level!)
+                const tankBack = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.52, 0.18), sharedMat.tankBg);
+                tankBack.position.set(0, 0.92, -0.26);
+                this.group.add(tankBack);
+
+                this.tankFillMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+                const fillGeo = new THREE.BoxGeometry(0.24, 0.44, 0.20);
+                fillGeo.translate(0, 0.22, 0); // Anchor bottom
+                this.tankFill = new THREE.Mesh(fillGeo, this.tankFillMat);
+                this.tankFill.position.set(0, 0.70, -0.27);
+                this.group.add(this.tankFill);
+
+                // Floating sleek overhead water bar (visible when < 99%)
+                this.barGroup = new THREE.Group();
+                this.barGroup.position.set(0, 2.08, 0);
+                const bg = new THREE.Mesh(new THREE.PlaneGeometry(0.76, 0.11), sharedMat.tankBg);
+                this.barGroup.add(bg);
+                const fgGeo = new THREE.PlaneGeometry(0.70, 0.07);
+                fgGeo.translate(0.35, 0, 0);
+                this.barFill = new THREE.Mesh(fgGeo, this.tankFillMat);
+                this.barFill.position.set(-0.35, 0, 0.01);
+                this.barGroup.add(this.barFill);
+                this.group.add(this.barGroup);
+            }
+
+            pickBestBurningTree() {
+                const burning = trees.filter(t => t.state === 'BURNING');
+                if (burning.length === 0) return null;
+
+                let best = null;
+                let bestScore = Infinity;
+                for (const t of burning) {
+                    const dist = Math.hypot(t.x - this.x, t.z - this.z);
+                    // Spread firefighters gently across distinct burning trees
+                    const crowdCount = firefighters.filter(ff => ff !== this && ff.targetTree === t).length;
+                    const score = dist + crowdCount * 7.5;
+                    if (score < bestScore) {
+                        bestScore = score;
+                        best = t;
+                    }
+                }
+                return best;
+            }
+
+            getNearestLakeShorePoint() {
+                const info = getLakeDistanceInfo(this.x, this.z);
+                const shoreDist = info.shoreR + 0.9;
+                return new THREE.Vector2(
+                    LAKE_CENTER.x + Math.cos(info.angle) * shoreDist,
+                    LAKE_CENTER.y + Math.sin(info.angle) * shoreDist
+                );
+            }
+
+            moveToward(tx, tz, speed, dt) {
+                const dx = tx - this.x;
+                const dz = tz - this.z;
+                const dist = Math.hypot(dx, dz);
+                if (dist < 0.08) return 0;
+
+                const dirX = dx / dist;
+                const dirZ = dz / dist;
+
+                // Soft separation from other firefighters so they don't stack
+                let sepX = 0, sepZ = 0;
+                for (const other of firefighters) {
+                    if (other === this) continue;
+                    const odx = this.x - other.x;
+                    const odz = this.z - other.z;
+                    const od = Math.hypot(odx, odz);
+                    if (od > 0.01 && od < 1.25) {
+                        const push = (1.25 - od) * 1.6;
+                        sepX += (odx / od) * push;
+                        sepZ += (odz / od) * push;
+                    }
+                }
+
+                let stepX = dirX * speed + sepX;
+                let stepZ = dirZ * speed + sepZ;
+                const stepLen = Math.hypot(stepX, stepZ);
+                if (stepLen > speed) {
+                    stepX = (stepX / stepLen) * speed;
+                    stepZ = (stepZ / stepLen) * speed;
+                }
+
+                let nx = this.x + stepX * dt;
+                let nz = this.z + stepZ * dt;
+
+                // Prevent walking into deep lake water
+                const lakeInfo = getLakeDistanceInfo(nx, nz);
+                if (lakeInfo.signed < 0.55) {
+                    nx = LAKE_CENTER.x + Math.cos(lakeInfo.angle) * (lakeInfo.shoreR + 0.6);
+                    nz = LAKE_CENTER.y + Math.sin(lakeInfo.angle) * (lakeInfo.shoreR + 0.6);
+                }
+
+                this.x = nx;
+                this.z = nz;
+                this.y = getTerrainHeight(this.x, this.z);
+
+                const desiredHeading = Math.atan2(dirX, dirZ);
+                let diff = desiredHeading - this.heading;
+                while (diff > Math.PI) diff -= Math.PI * 2;
+                while (diff < -Math.PI) diff += Math.PI * 2;
+                this.heading += diff * Math.min(1, dt * 8.5);
+
+                // Walking leg animation
+                this.walkCycle += dt * speed * 3.8;
+                const swing = Math.sin(this.walkCycle) * 0.55;
+                this.leftLeg.rotation.x = swing;
+                this.rightLeg.rotation.x = -swing;
+
+                return dist;
+            }
+
+            facePoint(tx, tz, dt) {
+                const desiredHeading = Math.atan2(tx - this.x, tz - this.z);
+                let diff = desiredHeading - this.heading;
+                while (diff > Math.PI) diff -= Math.PI * 2;
+                while (diff < -Math.PI) diff += Math.PI * 2;
+                this.heading += diff * Math.min(1, dt * 10);
+                this.leftLeg.rotation.x = THREE.MathUtils.lerp(this.leftLeg.rotation.x, 0, dt * 10);
+                this.rightLeg.rotation.x = THREE.MathUtils.lerp(this.rightLeg.rotation.x, 0, dt * 10);
+            }
+
+            update(dt) {
+                // 1. Check tank visuals
+                const ratio = THREE.MathUtils.clamp(this.water / 100, 0, 1);
+                this.tankFill.scale.y = Math.max(0.02, ratio);
+                this.barFill.scale.x = Math.max(0.001, ratio);
+                this.tankFillMat.color.setHex(ratio < 0.22 ? 0xf43f5e : (this.state === 'REFILLING' ? 0x67e8f9 : 0x38bdf8));
+                this.barGroup.visible = ratio < 0.99 || this.state === 'REFILLING';
+                this.barGroup.lookAt(camera.position);
+
+                // 2. Priority check: Empty tank -> MUST run to the lake!
+                if (this.water <= 0.5 && this.state !== 'GOING_TO_LAKE' && this.state !== 'REFILLING') {
+                    this.state = 'GOING_TO_LAKE';
+                    this.targetTree = null;
+                    spawnFloatMsg(new THREE.Vector3(this.x, this.y + 2.1, this.z), '💧 Empty! Refilling...', '#7dd3fc');
+                }
+
+                // 3. State Machine
+                if (this.state === 'GOING_TO_LAKE') {
+                    const shore = this.getNearestLakeShorePoint();
+                    const d = this.moveToward(shore.x, shore.y, 4.9, dt);
+                    if (d < 0.85) {
+                        this.state = 'REFILLING';
+                        this.rippleTimer = 0;
+                        playRefillSplash();
+                    }
+                } else if (this.state === 'REFILLING') {
+                    this.facePoint(LAKE_CENTER.x, LAKE_CENTER.y, dt);
+                    this.water = Math.min(100, this.water + 52 * dt);
+
+                    this.rippleTimer -= dt;
+                    if (this.rippleTimer <= 0) {
+                        const info = getLakeDistanceInfo(this.x, this.z);
+                        spawnWaterRipple(
+                            LAKE_CENTER.x + Math.cos(info.angle) * (info.shoreR - 0.6),
+                            LAKE_CENTER.y + Math.sin(info.angle) * (info.shoreR - 0.6)
+                        );
+                        this.rippleTimer = 0.4;
+                    }
+
+                    if (this.water >= 100) {
+                        this.water = 100;
+                        simState.totalRefills++;
+                        const nextFire = this.pickBestBurningTree();
+                        if (nextFire) {
+                            this.targetTree = nextFire;
+                            this.standAngle = Math.atan2(this.z - nextFire.z, this.x - nextFire.x);
+                            this.state = 'MOVING_TO_FIRE';
+                        } else {
+                            this.state = 'IDLE';
+                        }
+                    }
+                } else if (this.state === 'MOVING_TO_FIRE') {
+                    if (!this.targetTree || this.targetTree.state !== 'BURNING') {
+                        this.targetTree = this.pickBestBurningTree();
+                        if (!this.targetTree) {
+                            this.state = 'IDLE';
+                        }
+                    }
+                    if (this.targetTree) {
+                        const sx = this.targetTree.x + Math.cos(this.standAngle) * 3.1;
+                        const sz = this.targetTree.z + Math.sin(this.standAngle) * 3.1;
+                        const d = this.moveToward(sx, sz, 4.7, dt);
+                        if (d < 0.7 || Math.hypot(this.targetTree.x - this.x, this.targetTree.z - this.z) < 3.6) {
+                            this.state = 'EXTINGUISHING';
+                        }
+                    }
+                } else if (this.state === 'EXTINGUISHING') {
+                    if (!this.targetTree || this.targetTree.state !== 'BURNING') {
+                        this.targetTree = this.pickBestBurningTree();
+                        if (this.targetTree) {
+                            this.standAngle = Math.atan2(this.z - this.targetTree.z, this.x - this.targetTree.x);
+                            this.state = 'MOVING_TO_FIRE';
+                        } else {
+                            this.state = 'IDLE';
+                        }
+                    } else {
+                        this.facePoint(this.targetTree.x, this.targetTree.z, dt);
+                        // Drain water & extinguish fire
+                        const drain = 22.0 * dt;
+                        this.water = Math.max(0, this.water - drain);
+                        this.targetTree.applyWater(0.58 * dt);
+
+                        // Spawn glowing cyan water spray jet into pooled water buffer
+                        const nozzleX = this.x + Math.sin(this.heading) * 0.65;
+                        const nozzleZ = this.z + Math.cos(this.heading) * 0.65;
+                        const nozzleY = this.y + 0.96;
+
+                        const tx = this.targetTree.x;
+                        const tz = this.targetTree.z;
+                        const ty = this.targetTree.y + 2.3 * this.targetTree.scale;
+
+                        this.sprayAccum += dt * 36;
+                        while (this.sprayAccum >= 1) {
+                            this.sprayAccum -= 1;
+                            const flight = 0.42;
+                            const vx = (tx - nozzleX) / flight + (Math.random() - 0.5) * 0.9;
+                            const vz = (tz - nozzleZ) / flight + (Math.random() - 0.5) * 0.9;
+                            const vy = (ty - nozzleY + 0.5 * 9.0 * flight * flight) / flight + (Math.random() - 0.5) * 0.6;
+                            waterPool.spawn(nozzleX, nozzleY, nozzleZ, vx, vy, vz, 0.35, 0.85, 1.0, flight + 0.08, 9.0);
+                        }
+                    }
+                } else {
+                    // IDLE: Check for new fires first
+                    const fire = this.pickBestBurningTree();
+                    if (fire) {
+                        this.targetTree = fire;
+                        this.standAngle = Math.atan2(this.z - fire.z, this.x - fire.x);
+                        this.state = 'MOVING_TO_FIRE';
+                    } else {
+                        // Gentle patrol around the forest near the lake
+                        const d = this.moveToward(this.patrolTarget.x, this.patrolTarget.y, 1.85, dt);
+                        if (d < 0.7) {
+                            const a = Math.random() * Math.PI * 2;
+                            const r = getLakeRadiusAtAngle(a) + 2.5 + Math.random() * 5.0;
+                            this.patrolTarget.set(
+                                THREE.MathUtils.clamp(LAKE_CENTER.x + Math.cos(a) * r, -FOREST_RADIUS + 4, FOREST_RADIUS - 4),
+                                THREE.MathUtils.clamp(LAKE_CENTER.y + Math.sin(a) * r, -FOREST_RADIUS + 4, FOREST_RADIUS - 4)
+                            );
+                        }
+                    }
+                }
+
+                this.group.position.set(this.x, this.y, this.z);
+                this.group.rotation.y = this.heading;
+            }
+
+            dispose() {
+                scene.remove(this.group);
+            }
+        }
+
+        // ============================================================================
+        // FOREST GENERATION, LIGHT POOL ASSIGNMENT & VICTORY CHECK
+        // ============================================================================
+        function populateTreesUpTo(targetCount) {
+            let id = trees.length > 0 ? Math.max(...trees.map(t => t.id)) + 1 : 0;
+            // Scale minimum spacing smoothly so dense forests (up to 100 trees) fit reliably
+            const baseSpacing = Math.max(2.05, 3.55 - Math.max(0, targetCount - 40) * 0.025);
+            const spacings = [baseSpacing, Math.max(1.75, baseSpacing * 0.82)];
+
+            for (const minSpacing of spacings) {
+                const maxAttempts = Math.max(900, targetCount * 40);
+                for (let attempt = 0; attempt < maxAttempts && trees.length < targetCount; attempt++) {
+                    const a = Math.random() * Math.PI * 2;
+                    const r = Math.sqrt(Math.random()) * FOREST_RADIUS;
+                    const x = Math.cos(a) * r;
+                    const z = Math.sin(a) * r;
+
+                    // Keep well clear of the Moonlit Lake
+                    const lakeInfo = getLakeDistanceInfo(x, z);
+                    if (lakeInfo.signed < 2.8) continue;
+
+                    // Enforce healthy tree spacing for clarity & clickability
+                    const tooClose = trees.some(other => Math.hypot(other.x - x, other.z - z) < minSpacing);
+                    if (tooClose) continue;
+
+                    const scale = 0.85 + Math.random() * 0.42;
+                    trees.push(new ForestTree(id++, x, z, scale));
+                }
+                if (trees.length >= targetCount) break;
+            }
+        }
+
+        function generateForest() {
+            trees.forEach(t => t.dispose());
+            trees = [];
+            treeHitboxes = [];
+            hoveredTree = null;
+            if (hoverRingMesh) hoverRingMesh.visible = false;
+
+            populateTreesUpTo(simState.treeCount);
+        }
+
+        function syncTreeCount(targetCount) {
+            if (trees.length < targetCount) {
+                populateTreesUpTo(targetCount);
+            } else {
+                while (trees.length > targetCount) {
+                    // Prefer removing healthy trees first, then burnt, then burning last
+                    let removeIdx = -1;
+                    for (let i = trees.length - 1; i >= 0; i--) {
+                        if (trees[i].state === 'HEALTHY') { removeIdx = i; break; }
+                    }
+                    if (removeIdx === -1) {
+                        for (let i = trees.length - 1; i >= 0; i--) {
+                            if (trees[i].state === 'BURNT') { removeIdx = i; break; }
+                        }
+                    }
+                    if (removeIdx === -1) removeIdx = trees.length - 1;
+
+                    const removed = trees.splice(removeIdx, 1)[0];
+                    const hbIdx = treeHitboxes.indexOf(removed.hitbox);
+                    if (hbIdx !== -1) treeHitboxes.splice(hbIdx, 1);
+
+                    if (hoveredTree === removed) {
+                        hoveredTree = null;
+                        if (hoverRingMesh) hoverRingMesh.visible = false;
+                    }
+
+                    // Release any firefighter currently targeting the removed tree
+                    firefighters.forEach(ff => {
+                        if (ff.targetTree === removed) {
+                            ff.targetTree = null;
+                            if (ff.state === 'MOVING_TO_FIRE' || ff.state === 'EXTINGUISHING') {
+                                ff.state = 'IDLE';
+                            }
+                        }
+                    });
+
+                    removed.dispose();
+                }
+            }
+            checkVictory();
+            updateHUD();
+        }
+
+        function syncFirefighterCount(targetCount) {
+            while (firefighters.length < targetCount) {
+                const a = (firefighters.length / Math.max(1, targetCount)) * Math.PI * 2;
+                const r = getLakeRadiusAtAngle(a) + 2.4;
+                const sx = LAKE_CENTER.x + Math.cos(a) * r;
+                const sz = LAKE_CENTER.y + Math.sin(a) * r;
+                firefighters.push(new Firefighter(firefighters.length, sx, sz));
+            }
+            while (firefighters.length > targetCount) {
+                const removed = firefighters.pop();
+                removed.dispose();
+            }
+        }
+
+        function updateFireLightPool() {
+            // Assign our 4 reusable dynamic PointLights strictly to the 4 hottest active fires
+            const burning = trees.filter(t => t.state === 'BURNING');
+            burning.sort((a, b) => b.fireIntensity - a.fireIntensity);
+
+            for (let i = 0; i < fireLights.length; i++) {
+                const light = fireLights[i];
+                const tree = burning[i];
+                if (tree) {
+                    const flicker = 0.85 + Math.sin(simState.elapsedTime * 15 + i * 2.7) * 0.15;
+                    light.position.set(tree.x, tree.y + 3.2 * tree.scale, tree.z);
+                    light.intensity = (3.8 + tree.fireIntensity * 4.5) * flicker;
+                } else {
+                    light.intensity = 0;
+                }
+            }
+        }
+
+        function checkVictory() {
+            if (simState.isVictory) return;
+            const remaining = trees.filter(t => t.state !== 'BURNT').length;
+            if (trees.length > 0 && remaining === 0) {
+                simState.isVictory = true;
+                playVictoryChime();
+
+                document.getElementById('win-time').textContent = `${simState.elapsedTime.toFixed(1)}s`;
+                document.getElementById('win-trees').textContent = trees.length;
+                document.getElementById('win-ff').textContent = simState.firefighterCount;
+                document.getElementById('win-refills').textContent = simState.totalRefills;
+
+                const ov = document.getElementById('victory-overlay');
+                ov.classList.remove('hidden');
+                ov.classList.add('flex');
+            }
+        }
+
+        function resetGame() {
+            simState.isVictory = false;
+            simState.isPaused = false;
+            simState.elapsedTime = 0;
+            simState.charges = MAX_CHARGES;
+            simState.chargeTimer = 0;
+            simState.totalRefills = 0;
+
+            firePool.clear();
+            waterPool.clear();
+            smokePool.clear();
+
+            firefighters.forEach(ff => ff.dispose());
+            firefighters = [];
+
+            generateForest();
+            syncFirefighterCount(simState.firefighterCount);
+
+            document.getElementById('pause-icon').textContent = '⏸';
+            const ov = document.getElementById('victory-overlay');
+            ov.classList.add('hidden');
+            ov.classList.remove('flex');
+            updateHUD();
+        }
+
+        // ============================================================================
+        // HUD & PROJECTED LABELS
+        // ============================================================================
+        function updateHUD() {
+            const total = trees.length || 1;
+            const healthy = trees.filter(t => t.state === 'HEALTHY').length;
+            const burning = trees.filter(t => t.state === 'BURNING').length;
+            const burnt = trees.filter(t => t.state === 'BURNT').length;
+            const pct = Math.round((burnt / total) * 100);
+
+            document.getElementById('hud-timer').textContent = `${simState.elapsedTime.toFixed(1)}s`;
+            document.getElementById('hud-burn-pct').textContent = `${pct}%`;
+            document.getElementById('hud-burn-bar').style.width = `${pct}%`;
+
+            document.getElementById('stat-healthy').textContent = healthy;
+            document.getElementById('stat-burning').textContent = burning;
+            document.getElementById('stat-burnt').textContent = burnt;
+
+            // Ignition charge pips
+            const dotsEl = document.getElementById('charges-dots');
+            if (simState.unlimitedCharges) {
+                dotsEl.innerHTML = `<span class="text-[10px] font-bold text-amber-300 tracking-wider">∞ UNLIMITED</span>`;
+                document.getElementById('charges-label').textContent = '∞';
+            } else {
+                let html = '';
+                for (let i = 0; i < MAX_CHARGES; i++) {
+                    const active = i < simState.charges;
+                    html += `<span class="w-3 h-3 rounded-full transition-all ${active ? 'bg-orange-400 shadow-[0_0_8px_#fb923c]' : 'bg-white/15'}"></span>`;
+                }
+                dotsEl.innerHTML = html;
+                document.getElementById('charges-label').textContent = `${simState.charges}/${MAX_CHARGES}`;
+            }
+
+            // Firefighter status strip
+            const refilling = firefighters.filter(ff => ff.state === 'REFILLING' || ff.state === 'GOING_TO_LAKE').length;
+            const spraying = firefighters.filter(ff => ff.state === 'EXTINGUISHING').length;
+            document.getElementById('stat-refilling').textContent = refilling;
+            document.getElementById('stat-spraying').textContent = spraying;
+            document.getElementById('stat-refills-total').textContent = simState.totalRefills;
+        }
+
+        function updateLakeLabel() {
+            tempProj.set(LAKE_CENTER.x, 1.35, LAKE_CENTER.y).project(camera);
+            if (tempProj.z > 1) {
+                lakeLabelEl.style.display = 'none';
+                return;
+            }
+            const x = (tempProj.x * 0.5 + 0.5) * window.innerWidth;
+            const y = (-tempProj.y * 0.5 + 0.5) * window.innerHeight;
+            lakeLabelEl.style.display = 'block';
+            lakeLabelEl.style.left = `${x}px`;
+            lakeLabelEl.style.top = `${y}px`;
+        }
+
+        // ============================================================================
+        // INTERACTION: HOVER RING, CLICK-TO-IGNITE & UI BINDINGS
+        // ============================================================================
+        function raycastTree(clientX, clientY) {
+            pointer.x = (clientX / window.innerWidth) * 2 - 1;
+            pointer.y = -(clientY / window.innerHeight) * 2 + 1;
+            raycaster.setFromCamera(pointer, camera);
+            const hits = raycaster.intersectObjects(treeHitboxes, false);
+            return hits.length > 0 ? hits[0].object.userData.tree : null;
+        }
+
+        function setupUI() {
+            // Collapsible controls panel
+            const btnToggle = document.getElementById('btn-toggle-panel');
+            const body = document.getElementById('controls-body');
+            let open = window.innerWidth >= 1024;
+            const syncPanel = () => {
+                body.classList.toggle('hidden', !open);
+                btnToggle.textContent = open ? 'Hide' : 'Show';
+            };
+            syncPanel();
+            btnToggle.addEventListener('click', () => { open = !open; syncPanel(); });
+
+            // Firefighter Count Slider
+            document.getElementById('slider-firefighters').addEventListener('input', (e) => {
+                simState.firefighterCount = parseInt(e.target.value, 10);
+                document.getElementById('val-firefighters').textContent = simState.firefighterCount;
+                syncFirefighterCount(simState.firefighterCount);
+                updateHUD();
+            });
+
+            // Tree Count Slider
+            document.getElementById('slider-trees').addEventListener('input', (e) => {
+                simState.treeCount = parseInt(e.target.value, 10);
+                document.getElementById('val-trees').textContent = simState.treeCount;
+                if (!simState.isVictory) {
+                    syncTreeCount(simState.treeCount);
+                }
+            });
+
+            // Sim Speed Slider
+            document.getElementById('slider-speed').addEventListener('input', (e) => {
+                simState.speed = parseFloat(e.target.value);
+                document.getElementById('val-speed').textContent = `${simState.speed.toFixed(2)}x`;
+            });
+
+            // Rotate Wind Button
+            document.getElementById('btn-wind').addEventListener('click', () => {
+                simState.windIndex = (simState.windIndex + 1) % WIND_DIRS.length;
+                const w = WIND_DIRS[simState.windIndex];
+                const str = w.strength > 1.25 ? 'Strong Gust' : 'Calm Breeze';
+                document.getElementById('wind-label').textContent = `${str} → ${w.name}`;
+            });
+
+            // Unlimited Ignitions toggle
+            document.getElementById('toggle-unlimited').addEventListener('change', (e) => {
+                simState.unlimitedCharges = e.target.checked;
+                updateHUD();
+            });
+
+            // Audio Toggle
+            document.getElementById('btn-audio').addEventListener('click', () => {
+                simState.audioEnabled = !simState.audioEnabled;
+                if (simState.audioEnabled) ensureAudio();
+                document.getElementById('audio-icon').textContent = simState.audioEnabled ? '🔊' : '🔇';
+                document.getElementById('audio-text').textContent = simState.audioEnabled ? 'On' : 'Off';
+                updateFireAudio();
+            });
+
+            // Pause / Play
+            document.getElementById('btn-pause').addEventListener('click', () => {
+                if (simState.isVictory) return;
+                simState.isPaused = !simState.isPaused;
+                document.getElementById('pause-icon').textContent = simState.isPaused ? '▶' : '⏸';
+                updateFireAudio();
+            });
+
+            // Reset buttons
+            document.getElementById('btn-reset').addEventListener('click', resetGame);
+            document.getElementById('btn-win-reset').addEventListener('click', resetGame);
+
+            // Hover tree highlight on desktop pointer move
+            const dom = renderer.domElement;
+            dom.addEventListener('pointermove', (e) => {
+                if (e.pointerType === 'touch') return;
+                const tree = raycastTree(e.clientX, e.clientY);
+                hoveredTree = tree;
+                if (tree && tree.state !== 'BURNT') {
+                    hoverRingMesh.visible = true;
+                    hoverRingMesh.position.set(tree.x, tree.y + 0.14, tree.z);
+                    dom.style.cursor = 'pointer';
+                } else {
+                    hoverRingMesh.visible = false;
+                    dom.style.cursor = 'grab';
+                }
+            });
+
+            // Pointer down -> record coordinates to differentiate click vs orbit drag
+            dom.addEventListener('pointerdown', (e) => {
+                pointerDownPos.x = e.clientX;
+                pointerDownPos.y = e.clientY;
+            });
+
+            // Pointer up -> ignite clicked tree if minimal drag
+            dom.addEventListener('pointerup', (e) => {
+                const moved = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
+                if (moved > 8 || simState.isVictory) return;
+
+                const tree = raycastTree(e.clientX, e.clientY);
+                if (!tree || tree.state === 'BURNT') return;
+
+                if (!simState.unlimitedCharges && simState.charges <= 0) {
+                    spawnFloatMsg(new THREE.Vector3(tree.x, tree.y + 3.2, tree.z), 'Recharging...', '#94a3b8');
+                    return;
+                }
+
+                const ignited = tree.ignite(true);
+                if (ignited) {
+                    if (!simState.unlimitedCharges) {
+                        simState.charges--;
+                    }
+                    spawnFloatMsg(new THREE.Vector3(tree.x, tree.y + 3.6, tree.z), '🔥 Ignited!', '#fb923c');
+                    updateHUD();
+                }
+            });
+        }
+
+        // ============================================================================
+        // INITIALIZATION & MAIN ANIMATION LOOP
+        // ============================================================================
+        function init() {
+            try {
+                const container = document.getElementById('canvas-container');
+                scene = new THREE.Scene();
+
+                camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.1, 220);
+                camera.position.set(16, 22, 32);
+
+                renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+                renderer.setSize(window.innerWidth, window.innerHeight);
+                renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+                // Keep shadow maps disabled for silky-smooth night performance with blob shadows!
+                renderer.shadowMap.enabled = false;
+                container.appendChild(renderer.domElement);
+
+                controls = new OrbitControls(camera, renderer.domElement);
+                controls.enableDamping = true;
+                controls.dampingFactor = 0.06;
+                controls.maxPolarAngle = Math.PI * 0.46;
+                controls.minDistance = 9;
+                controls.maxDistance = 62;
+                controls.target.set(-1.5, 1.0, 1.5);
+
+                clock = new THREE.Clock();
+                glowTexture = createRadialGlowTexture();
+
+                createEnvironment();
+
+                // 3 Single-draw-call particle pools for the whole forest
+                firePool = new ParticlePool(520, 1.45, true);
+                waterPool = new ParticlePool(300, 0.65, true);
+                smokePool = new ParticlePool(220, 2.35, false);
+
+                setupUI();
+                resetGame();
+
+                window.addEventListener('resize', () => {
+                    camera.aspect = window.innerWidth / window.innerHeight;
+                    camera.updateProjectionMatrix();
+                    renderer.setSize(window.innerWidth, window.innerHeight);
+                });
+
+                animate();
+            } catch (err) {
+                console.error('Error initializing Night Forest Fire Simulation:', err);
+            }
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const rawDt = Math.min(clock.getDelta(), 0.05);
+            const dt = simState.isPaused ? 0 : rawDt * simState.speed;
+
+            if (!simState.isPaused && !simState.isVictory) {
+                simState.elapsedTime += dt;
+
+                // Recharge player ignition charges
+                if (!simState.unlimitedCharges && simState.charges < MAX_CHARGES) {
+                    simState.chargeTimer += rawDt;
+                    if (simState.chargeTimer >= CHARGE_RECHARGE_SEC) {
+                        simState.chargeTimer = 0;
+                        simState.charges++;
+                    }
+                }
+
+                const windVec = getWindVector();
+
+                // Update forest trees, firefighters & particle pools
+                for (let i = 0; i < trees.length; i++) {
+                    trees[i].update(dt, windVec);
+                }
+                for (let i = 0; i < firefighters.length; i++) {
+                    firefighters[i].update(dt);
+                }
+
+                firePool.update(dt, windVec);
+                waterPool.update(dt, windVec.clone().multiplyScalar(0.15));
+                smokePool.update(dt, windVec);
+                updateRipples(dt);
+                updateFireLightPool();
+                updateFireAudio();
+
+                // Subtle moonlit shimmer on lake water
+                if (waterMesh) {
+                    waterMesh.material.emissiveIntensity = 0.36 + Math.sin(simState.elapsedTime * 1.8) * 0.07;
+                }
+
+                // Animate hover target ring pulse
+                if (hoverRingMesh && hoverRingMesh.visible) {
+                    const pulse = 1.0 + Math.sin(simState.elapsedTime * 8) * 0.08;
+                    hoverRingMesh.scale.setScalar(pulse);
+                }
+
+                // Refresh HUD ~6x per second
+                simState.uiTimer += rawDt;
+                if (simState.uiTimer >= 0.16) {
+                    simState.uiTimer = 0;
+                    updateHUD();
+                }
+            } else if (simState.isVictory) {
+                // Keep subtle residual smoke/glow drifting on victory screen
+                const windVec = getWindVector();
+                firePool.update(rawDt * 0.5, windVec);
+                smokePool.update(rawDt * 0.5, windVec);
+                updateFireLightPool();
+            }
+
+            controls.update();
+            updateLakeLabel();
+            renderer.render(scene, camera);
+        }
+
+        window.addEventListener('load', init);
+    </script>
+</body>
+</html>

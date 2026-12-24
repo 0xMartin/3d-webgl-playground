@@ -1,0 +1,2144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D City Disease Spread Simulation</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+
+    <!-- Three.js ES Modules via CDN Importmap -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            font-family: 'Inter', sans-serif;
+            background-color: #070b14;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: manipulation;
+        }
+
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+        }
+
+        .font-mono-num {
+            font-family: 'JetBrains Mono', monospace;
+            font-variant-numeric: tabular-nums;
+        }
+
+        /* Plague Inc–inspired dark bio-lab glassmorphism HUD */
+        .glass-panel {
+            background: rgba(10, 16, 28, 0.80);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid rgba(255, 255, 255, 0.13);
+            box-shadow: 0 12px 36px rgba(0, 0, 0, 0.52);
+        }
+
+        /* Subtle 3D-projected landmark badges */
+        .world-badge {
+            position: absolute;
+            transform: translate(-50%, -100%);
+            background: rgba(10, 16, 28, 0.88);
+            border: 1px solid rgba(255, 255, 255, 0.22);
+            color: #e2e8f0;
+            padding: 3px 9px;
+            border-radius: 9999px;
+            font-size: 10px;
+            font-weight: 700;
+            white-space: nowrap;
+            pointer-events: none;
+            box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
+            display: flex;
+            align-items: center;
+            gap: 5px;
+        }
+
+        .world-badge.hospital {
+            border-color: rgba(244, 63, 94, 0.55);
+            color: #fecdd3;
+        }
+
+        .world-badge.lab {
+            border-color: rgba(34, 211, 238, 0.55);
+            color: #a5f3fc;
+        }
+
+        .world-badge.plaza {
+            border-color: rgba(251, 191, 36, 0.45);
+            color: #fde68a;
+        }
+
+        .world-badge.park {
+            border-color: rgba(52, 211, 153, 0.45);
+            color: #a7f3d0;
+        }
+
+        /* Custom sleek range sliders */
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            background: rgba(255, 255, 255, 0.18);
+            height: 6px;
+            border-radius: 9999px;
+            outline: none;
+        }
+
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 14px;
+            height: 14px;
+            border-radius: 50%;
+            background: #ef4444;
+            cursor: pointer;
+            border: 2px solid #0a101c;
+            box-shadow: 0 0 8px rgba(239, 68, 68, 0.7);
+            transition: transform 0.12s ease;
+        }
+
+        input[type="range"].cyan-thumb::-webkit-slider-thumb {
+            background: #38bdf8;
+            box-shadow: 0 0 8px rgba(56, 189, 248, 0.7);
+        }
+
+        input[type="range"]::-webkit-slider-thumb:hover {
+            transform: scale(1.18);
+        }
+
+        /* Custom scrollbars for compact panels on small viewports */
+        .thin-scroll::-webkit-scrollbar {
+            width: 4px;
+        }
+        .thin-scroll::-webkit-scrollbar-thumb {
+            background: rgba(148, 163, 184, 0.35);
+            border-radius: 9999px;
+        }
+
+        @keyframes popIn {
+            0% { transform: scale(0.9); opacity: 0; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+        .animate-pop {
+            animation: popIn 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+
+        /* Floating action feedback (+Infected, +Vaccinated, Outbreak) */
+        .float-msg {
+            position: fixed;
+            transform: translate(-50%, -50%);
+            font-size: 12px;
+            font-weight: 800;
+            pointer-events: none;
+            text-shadow: 0 2px 10px rgba(0, 0, 0, 0.9);
+            animation: floatUpMsg 1.15s ease-out forwards;
+            z-index: 16;
+            white-space: nowrap;
+        }
+
+        @keyframes floatUpMsg {
+            0%   { opacity: 0; transform: translate(-50%, -15%) scale(0.8); }
+            20%  { opacity: 1; transform: translate(-50%, -65%) scale(1.08); }
+            100% { opacity: 0; transform: translate(-50%, -190%) scale(0.95); }
+        }
+    </style>
+</head>
+<body class="text-slate-100">
+
+    <!-- 3D WebGL Canvas -->
+    <div id="canvas-container"></div>
+
+    <!-- Floating World Landmark Labels & Event Popups -->
+    <div id="labels-layer" class="fixed inset-0 pointer-events-none z-10 overflow-hidden"></div>
+    <div id="messages-layer" class="fixed inset-0 pointer-events-none z-15 overflow-hidden"></div>
+
+    <!-- Main HUD Overlay -->
+    <div class="fixed inset-0 pointer-events-none z-20 p-3 sm:p-4 flex flex-col justify-between gap-2.5">
+
+        <!-- Top Row: Live Outbreak Telemetry (Left) & Pathogen Controls (Right) -->
+        <div class="flex flex-col lg:flex-row justify-between items-start gap-2.5">
+
+            <!-- Top-Left: Plague Telemetry, Cure Progress & Live SIR Graph -->
+            <div class="pointer-events-auto glass-panel rounded-2xl p-3.5 w-full lg:w-80 flex flex-col gap-2.5">
+                <!-- Title & Day Counter -->
+                <div class="flex items-center justify-between gap-2">
+                    <div class="flex items-center gap-2.5">
+                        <div class="w-9 h-9 rounded-xl bg-rose-500/20 border border-rose-400/40 flex items-center justify-center text-lg shadow-inner">
+                            🦠
+                        </div>
+                        <div>
+                            <h1 class="text-sm sm:text-base font-extrabold text-white leading-tight tracking-tight">City Outbreak 3D</h1>
+                            <p id="hud-pathogen-name" class="text-[11px] text-rose-300/90 font-semibold">Crimson Plague</p>
+                        </div>
+                    </div>
+                    <div class="text-right">
+                        <div id="hud-day" class="font-mono-num text-xs font-extrabold px-2 py-0.5 rounded-lg bg-black/45 border border-white/10 text-amber-300">
+                            DAY 0
+                        </div>
+                        <div id="hud-r0" class="font-mono-num text-[9px] text-slate-400 mt-0.5">
+                            R₀: 0.0
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 5-State Epidemic Population Counters -->
+                <div class="grid grid-cols-5 gap-1 text-center">
+                    <div class="bg-sky-500/10 rounded-xl p-1.5 border border-sky-400/20">
+                        <div class="text-[8px] uppercase tracking-wider text-sky-300 font-bold">Healthy</div>
+                        <div id="stat-healthy" class="font-mono-num text-sm font-extrabold text-white">0</div>
+                    </div>
+                    <div class="bg-amber-500/10 rounded-xl p-1.5 border border-amber-400/25">
+                        <div class="text-[8px] uppercase tracking-wider text-amber-300 font-bold">Incub.</div>
+                        <div id="stat-incubating" class="font-mono-num text-sm font-extrabold text-amber-300">0</div>
+                    </div>
+                    <div class="bg-rose-500/15 rounded-xl p-1.5 border border-rose-400/30">
+                        <div class="text-[8px] uppercase tracking-wider text-rose-300 font-bold">Infect.</div>
+                        <div id="stat-infected" class="font-mono-num text-sm font-extrabold text-rose-400">0</div>
+                    </div>
+                    <div class="bg-emerald-500/10 rounded-xl p-1.5 border border-emerald-400/25">
+                        <div class="text-[8px] uppercase tracking-wider text-emerald-300 font-bold">Immune</div>
+                        <div id="stat-recovered" class="font-mono-num text-sm font-extrabold text-emerald-300">0</div>
+                    </div>
+                    <div class="bg-slate-500/15 rounded-xl p-1.5 border border-slate-400/25">
+                        <div class="text-[8px] uppercase tracking-wider text-slate-400 font-bold">Dead</div>
+                        <div id="stat-dead" class="font-mono-num text-sm font-extrabold text-slate-300">0</div>
+                    </div>
+                </div>
+
+                <!-- Cure Research Progress Bar -->
+                <div>
+                    <div class="flex justify-between text-[10px] uppercase tracking-wider font-semibold mb-1">
+                        <span class="text-cyan-300 flex items-center gap-1">
+                            <span>🧬</span>
+                            <span>Cure Research</span>
+                        </span>
+                        <span id="hud-cure-pct" class="font-mono-num text-cyan-200 font-bold">0%</span>
+                    </div>
+                    <div class="h-2.5 w-full bg-black/55 rounded-full overflow-hidden border border-white/10 p-0.5">
+                        <div id="hud-cure-bar" class="h-full rounded-full bg-gradient-to-r from-sky-500 via-cyan-400 to-emerald-400 transition-all duration-150" style="width: 0%;"></div>
+                    </div>
+                </div>
+
+                <!-- Live Hospital Load Bar -->
+                <div class="flex items-center justify-between text-[10px] text-slate-300 bg-white/5 px-2.5 py-1.5 rounded-xl border border-white/10">
+                    <span>🏥 Hospital Load:</span>
+                    <span id="hud-hospital" class="font-mono-num font-bold text-rose-200">0 / 28</span>
+                </div>
+
+                <!-- Live SIR Epidemic Curve Canvas -->
+                <div class="bg-black/45 rounded-xl p-2 border border-white/10">
+                    <div class="flex justify-between items-center text-[9px] uppercase tracking-wider text-slate-400 font-bold mb-1">
+                        <span>Epidemic Curve (SIR)</span>
+                        <span id="hud-infected-pct" class="font-mono-num text-rose-300">0% active</span>
+                    </div>
+                    <canvas id="sir-chart" class="w-full h-16 block rounded-lg"></canvas>
+                </div>
+            </div>
+
+            <!-- Top-Right: Collapsible Pathogen & City Countermeasures Panel -->
+            <div class="pointer-events-auto glass-panel rounded-2xl p-3.5 w-full lg:w-80 flex flex-col max-h-[58vh] lg:max-h-[82vh]">
+                <div class="flex items-center justify-between gap-2">
+                    <span class="text-xs font-extrabold uppercase tracking-wider text-white flex items-center gap-1.5">
+                        <span>☣️</span>
+                        <span>Pathogen &amp; City Control</span>
+                    </span>
+                    <button id="btn-toggle-panel" class="text-[11px] px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-slate-200 transition cursor-pointer">
+                        Hide
+                    </button>
+                </div>
+
+                <div id="controls-body" class="thin-scroll overflow-y-auto mt-2.5 pt-2.5 border-t border-white/10 space-y-3 pr-1 text-xs">
+
+                    <!-- Click Action Tool -->
+                    <div>
+                        <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold mb-1">Click / Tap Tool</div>
+                        <div class="grid grid-cols-2 gap-1 bg-black/35 p-1 rounded-xl border border-white/10 text-[11px]">
+                            <button data-tool="infect" class="tool-btn py-1.5 rounded-lg font-bold transition cursor-pointer bg-rose-500 text-white shadow flex items-center justify-center gap-1">
+                                <span>🦠</span><span>Infect Zone</span>
+                            </button>
+                            <button data-tool="vaccinate" class="tool-btn py-1.5 rounded-lg font-semibold transition cursor-pointer text-slate-300 hover:bg-white/10 flex items-center justify-center gap-1">
+                                <span>💉</span><span>Vaccinate</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Pathogen Presets -->
+                    <div>
+                        <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold mb-1">Pathogen Preset</div>
+                        <div class="grid grid-cols-2 gap-1.5 text-[11px]">
+                            <button data-preset="flu" class="preset-btn py-1.5 px-2 rounded-xl bg-white/5 hover:bg-white/15 border border-white/10 text-slate-200 font-semibold transition cursor-pointer">Seasonal Flu</button>
+                            <button data-preset="stealth" class="preset-btn py-1.5 px-2 rounded-xl bg-white/5 hover:bg-white/15 border border-white/10 text-slate-200 font-semibold transition cursor-pointer">Stealth Virus</button>
+                            <button data-preset="plague" class="preset-btn py-1.5 px-2 rounded-xl bg-rose-500/25 border border-rose-400/50 text-rose-200 font-bold transition cursor-pointer">Crimson Plague</button>
+                            <button data-preset="bioweapon" class="preset-btn py-1.5 px-2 rounded-xl bg-white/5 hover:bg-white/15 border border-white/10 text-slate-200 font-semibold transition cursor-pointer">Bio-Weapon</button>
+                        </div>
+                    </div>
+
+                    <!-- Disease Parameters -->
+                    <div class="space-y-2 bg-white/5 rounded-xl p-2.5 border border-white/10">
+                        <div>
+                            <div class="flex justify-between text-[11px] mb-1">
+                                <span class="text-slate-300">Infectivity</span>
+                                <span id="val-infectivity" class="font-mono-num font-bold text-rose-300">68%</span>
+                            </div>
+                            <input type="range" id="slider-infectivity" min="10" max="100" step="2" value="68" class="w-full">
+                        </div>
+                        <div>
+                            <div class="flex justify-between text-[11px] mb-1">
+                                <span class="text-slate-300">Lethality</span>
+                                <span id="val-lethality" class="font-mono-num font-bold text-amber-300">24%</span>
+                            </div>
+                            <input type="range" id="slider-lethality" min="0" max="90" step="2" value="24" class="w-full">
+                        </div>
+                        <div>
+                            <div class="flex justify-between text-[11px] mb-1">
+                                <span class="text-slate-300">Population</span>
+                                <span id="val-pop" class="font-mono-num font-bold text-sky-300">170</span>
+                            </div>
+                            <input type="range" id="slider-pop" min="60" max="280" step="10" value="170" class="w-full cyan-thumb">
+                        </div>
+                        <div>
+                            <div class="flex justify-between text-[11px] mb-1">
+                                <span class="text-slate-300">Sim Speed</span>
+                                <span id="val-speed" class="font-mono-num font-bold text-cyan-300">1.00x</span>
+                            </div>
+                            <input type="range" id="slider-speed" min="0.5" max="3.0" step="0.25" value="1.0" class="w-full cyan-thumb">
+                        </div>
+                    </div>
+
+                    <!-- City Countermeasures (Toggles) -->
+                    <div class="space-y-1.5">
+                        <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">City Policies</div>
+                        <div class="grid grid-cols-2 gap-1.5">
+                            <label class="flex items-center justify-between px-2.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 cursor-pointer transition">
+                                <span class="text-[11px] font-semibold">😷 Masks</span>
+                                <input type="checkbox" id="toggle-masks" class="accent-cyan-400 w-3.5 h-3.5 cursor-pointer">
+                            </label>
+                            <label class="flex items-center justify-between px-2.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 cursor-pointer transition">
+                                <span class="text-[11px] font-semibold">🏠 Lockdown</span>
+                                <input type="checkbox" id="toggle-lockdown" class="accent-amber-400 w-3.5 h-3.5 cursor-pointer">
+                            </label>
+                            <label class="flex items-center justify-between px-2.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 cursor-pointer transition">
+                                <span class="text-[11px] font-semibold">🧬 Cure Lab</span>
+                                <input type="checkbox" id="toggle-cure" class="accent-emerald-400 w-3.5 h-3.5 cursor-pointer" checked>
+                            </label>
+                            <label class="flex items-center justify-between px-2.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 cursor-pointer transition">
+                                <span class="text-[11px] font-semibold">🏷️ Labels</span>
+                                <input type="checkbox" id="toggle-labels" class="accent-sky-400 w-3.5 h-3.5 cursor-pointer" checked>
+                            </label>
+                        </div>
+                    </div>
+
+                    <!-- Quick Outbreak / Mass Vaccinate Actions -->
+                    <div class="grid grid-cols-2 gap-1.5">
+                        <button id="btn-outbreak" class="py-2 px-2.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/40 text-rose-200 font-bold text-[11px] transition cursor-pointer flex items-center justify-center gap-1">
+                            <span>💥</span><span>+3 Infected</span>
+                        </button>
+                        <button id="btn-mass-vax" class="py-2 px-2.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/40 text-emerald-200 font-bold text-[11px] transition cursor-pointer flex items-center justify-center gap-1">
+                            <span>💉</span><span>Vaccinate 15</span>
+                        </button>
+                    </div>
+
+                    <!-- Camera Modes -->
+                    <div>
+                        <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold mb-1">Camera Angle</div>
+                        <div class="grid grid-cols-2 gap-1 bg-black/30 p-1 rounded-xl border border-white/10 text-[11px]">
+                            <button data-cam="free" class="cam-btn py-1.5 rounded-lg font-semibold transition cursor-pointer bg-cyan-400 text-slate-950 shadow">Free Orbit</button>
+                            <button data-cam="overview" class="cam-btn py-1.5 rounded-lg font-medium transition cursor-pointer text-slate-300 hover:bg-white/10">Overview</button>
+                            <button data-cam="street" class="cam-btn py-1.5 rounded-lg font-medium transition cursor-pointer text-slate-300 hover:bg-white/10">Street Flyby</button>
+                            <button data-cam="follow" class="cam-btn py-1.5 rounded-lg font-medium transition cursor-pointer text-slate-300 hover:bg-white/10">Follow Patient</button>
+                        </div>
+                    </div>
+
+                    <!-- Utility Row: Audio, Pause, Reset -->
+                    <div class="grid grid-cols-3 gap-1.5 text-[11px]">
+                        <button id="btn-audio" class="py-2 px-2 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 font-semibold transition border border-white/10 flex items-center justify-center gap-1 cursor-pointer">
+                            <span id="audio-icon">🔇</span>
+                            <span id="audio-text">Off</span>
+                        </button>
+                        <button id="btn-pause" class="py-2 px-2 rounded-xl bg-white/10 hover:bg-white/20 text-white font-semibold transition border border-white/10 flex items-center justify-center gap-1 cursor-pointer">
+                            <span id="pause-icon">⏸</span>
+                        </button>
+                        <button id="btn-reset" class="py-2 px-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/35 text-amber-200 font-semibold transition border border-amber-400/35 flex items-center justify-center gap-1 cursor-pointer">
+                            <span>↺</span><span>Reset</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Bottom Hint Pill & Start Outbreak Trigger -->
+        <div class="flex flex-col items-center gap-2 mt-auto">
+            <button id="btn-start-outbreak" class="pointer-events-auto px-6 py-3 rounded-2xl bg-gradient-to-r from-rose-600 to-orange-500 hover:from-rose-500 hover:to-orange-400 text-white font-extrabold text-sm tracking-wide shadow-[0_0_28px_rgba(244,63,94,0.45)] border border-rose-300/40 transition transform hover:scale-105 active:scale-95 flex items-center gap-2 cursor-pointer">
+                <span>☣️</span>
+                <span>Start Outbreak</span>
+            </button>
+            <div class="glass-panel rounded-full px-4 py-1.5 text-[11px] text-slate-200 flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
+                <span>🖱️ <strong class="text-rose-300">Click / Tap</strong> citizens or streets to Infect / Vaccinate</span>
+                <span class="hidden sm:inline text-white/25">|</span>
+                <span>🔄 <strong class="text-sky-300">Drag</strong> to orbit • Scroll to zoom</span>
+                <span class="hidden sm:inline text-white/25">|</span>
+                <span><strong class="text-emerald-300">Hospital</strong> lowers death rate • <strong class="text-cyan-300">Lab</strong> develops cure</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Outbreak Resolution / Summary Overlay -->
+    <div id="summary-overlay" class="fixed inset-0 z-30 hidden items-center justify-center p-4 bg-slate-950/68 backdrop-blur-sm">
+        <div class="glass-panel rounded-3xl p-6 sm:p-8 max-w-md w-full text-center animate-pop border-2 border-cyan-400/40" id="summary-card">
+            <div id="sum-emoji" class="text-5xl mb-2">🛡️🏙️</div>
+            <h2 id="sum-title" class="text-2xl sm:text-3xl font-black text-emerald-300 tracking-tight mb-1">OUTBREAK CONTAINED</h2>
+            <p id="sum-subtitle" class="text-sm text-slate-200 mb-5">The city survived the epidemic and returned to normal life.</p>
+
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-6">
+                <div class="bg-white/5 rounded-2xl p-3 border border-white/10">
+                    <div class="text-[9px] uppercase tracking-wider text-slate-400 font-bold">Days</div>
+                    <div id="sum-days" class="font-mono-num text-lg font-extrabold text-amber-300 mt-0.5">0</div>
+                </div>
+                <div class="bg-white/5 rounded-2xl p-3 border border-white/10">
+                    <div class="text-[9px] uppercase tracking-wider text-slate-400 font-bold">Total Cases</div>
+                    <div id="sum-cases" class="font-mono-num text-lg font-extrabold text-rose-300 mt-0.5">0</div>
+                </div>
+                <div class="bg-white/5 rounded-2xl p-3 border border-white/10">
+                    <div class="text-[9px] uppercase tracking-wider text-slate-400 font-bold">Survived</div>
+                    <div id="sum-survived" class="font-mono-num text-lg font-extrabold text-emerald-300 mt-0.5">0%</div>
+                </div>
+                <div class="bg-white/5 rounded-2xl p-3 border border-white/10">
+                    <div class="text-[9px] uppercase tracking-wider text-slate-400 font-bold">Deceased</div>
+                    <div id="sum-dead" class="font-mono-num text-lg font-extrabold text-slate-300 mt-0.5">0</div>
+                </div>
+            </div>
+
+            <button id="btn-sum-reset" class="w-full py-3.5 px-6 rounded-2xl bg-gradient-to-r from-cyan-400 to-emerald-400 hover:from-cyan-300 hover:to-emerald-300 text-slate-950 font-extrabold text-sm tracking-wide transition shadow-lg cursor-pointer">
+                ↺ Reset City &amp; Play Again
+            </button>
+        </div>
+    </div>
+
+    <!-- Main 3D City Disease Spread Script -->
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+        /**
+         * ============================================================================
+         * 3D CITY DISEASE SPREAD SIMULATION (Plague Inc–Inspired Architecture)
+         * ============================================================================
+         * Performance highlights:
+         * - All citizens rendered with ONLY 3 InstancedMesh draw calls:
+         *   (bodies, heads, and pulsing ground contagion rings) for silky 60 FPS
+         *   with up to 280 simultaneous animated pedestrians.
+         * - Procedural CanvasTexture skyscrapers & apartments (zero external images).
+         * - Single-draw-call pooled THREE.Points particle system for cough clouds,
+         *   healing bursts & bio-cure waves.
+         * - Real-time sidewalk graph navigation with Hospital triage routing,
+         *   central plaza gathering hotspots, Lockdown slowdown, Masks & Cure Lab.
+         */
+
+        // ============================================================================
+        // CITY GRID & EPIDEMIC CONSTANTS
+        // ============================================================================
+        const MAX_CITIZENS = 280;
+        const GRID_BLOCKS = 4;            // 4x4 city blocks = 16 blocks
+        const BLOCK_SIZE = 10.0;
+        const ROAD_WIDTH = 4.6;
+        const CELL_STRIDE = BLOCK_SIZE + ROAD_WIDTH; // 14.6
+        const CITY_SPAN = GRID_BLOCKS * BLOCK_SIZE + (GRID_BLOCKS + 1) * ROAD_WIDTH; // 63.0
+        const CITY_HALF = CITY_SPAN * 0.5;           // 31.5
+        const SIDEWALK_Y = 0.14;
+        const SIDEWALK_INSET = 3.05;      // Offset from road centerline to center of sidewalk
+
+        // Precompute 5 road centerlines & 10 pedestrian sidewalk lines
+        const ROAD_COORDS = Array.from({ length: GRID_BLOCKS + 1 }, (_, i) => -CITY_HALF + ROAD_WIDTH * 0.5 + i * CELL_STRIDE);
+        const BLOCK_CENTERS = Array.from({ length: GRID_BLOCKS }, (_, i) => -CITY_HALF + ROAD_WIDTH + BLOCK_SIZE * 0.5 + i * CELL_STRIDE);
+
+        // 10 sorted sidewalk lane coordinates (2 per road, cleanly outside all buildings!)
+        const WALK_COORDS = [];
+        ROAD_COORDS.forEach(rc => {
+            WALK_COORDS.push(rc - SIDEWALK_INSET);
+            WALK_COORDS.push(rc + SIDEWALK_INSET);
+        });
+        const WALK_COUNT = WALK_COORDS.length; // 10x10 = 100 graph nodes
+
+        // Special city block indices (bx, bz in 0..3)
+        const SPECIAL_BLOCKS = {
+            plaza:    { bx: 1, bz: 1, x: BLOCK_CENTERS[1], z: BLOCK_CENTERS[1] },
+            lab:      { bx: 2, bz: 1, x: BLOCK_CENTERS[2], z: BLOCK_CENTERS[1] },
+            hospital: { bx: 1, bz: 2, x: BLOCK_CENTERS[1], z: BLOCK_CENTERS[2] },
+            park:     { bx: 2, bz: 2, x: BLOCK_CENTERS[2], z: BLOCK_CENTERS[2] }
+        };
+
+        const HOSPITAL_CAPACITY = 28;
+        const HOSPITAL_NODE_RANGE = { ixMin: 2, ixMax: 4, izMin: 5, izMax: 7 };
+        const PLAZA_NODE_RANGE = { ixMin: 2, ixMax: 4, izMin: 2, izMax: 4 };
+
+        // Citizen health state constants
+        const ST_HEALTHY    = 0;
+        const ST_INCUBATING = 1;
+        const ST_INFECTED   = 2;
+        const ST_RECOVERED  = 3;
+        const ST_DEAD       = 4;
+
+        // Distinct high-contrast color palette (Plague Inc inspired)
+        const STATE_COLORS = {
+            [ST_HEALTHY]:    new THREE.Color(0x38bdf8), // Sky Blue
+            [ST_INCUBATING]: new THREE.Color(0xf59e0b), // Amber (Silent Spreader)
+            [ST_INFECTED]:   new THREE.Color(0xef4444), // Crimson Red (Symptomatic)
+            [ST_RECOVERED]:  new THREE.Color(0x22c55e), // Emerald Green (Immune/Vax)
+            [ST_DEAD]:       new THREE.Color(0x475569)  // Slate Gray
+        };
+
+        // Pathogen Presets
+        const PRESETS = {
+            flu: {
+                name: 'Seasonal Flu',
+                infectivity: 54,
+                lethality: 6,
+                incubationSec: 4.5,
+                recoverySec: 12.0,
+                coughRadius: 3.1
+            },
+            stealth: {
+                name: 'Stealth Virus',
+                infectivity: 64,
+                lethality: 22,
+                incubationSec: 11.5,
+                recoverySec: 16.0,
+                coughRadius: 3.5
+            },
+            plague: {
+                name: 'Crimson Plague',
+                infectivity: 68,
+                lethality: 24,
+                incubationSec: 5.5,
+                recoverySec: 15.0,
+                coughRadius: 3.9
+            },
+            bioweapon: {
+                name: 'Bio-Weapon',
+                infectivity: 84,
+                lethality: 68,
+                incubationSec: 6.8,
+                recoverySec: 18.0,
+                coughRadius: 4.4
+            }
+        };
+
+        // Core Three.js Variables
+        let scene, camera, renderer, controls, clock;
+        let cityBaseMesh, labRingMesh, hospitalCrossMesh, fountainWaterMesh;
+        let citizenBodies, citizenHeads, citizenRings;
+        let particlesPool, glowTexture;
+        let ambulances = [];
+        let cityCars = [];
+        let shockwaves = [];
+        let labelEntries = [];
+
+        // Reusable temporary math objects (zero GC pressure in render loop!)
+        const dummy = new THREE.Object3D();
+        const tmpColor = new THREE.Color();
+        const tmpProj = new THREE.Vector3();
+        const camLerpPos = new THREE.Vector3();
+        const camLerpTarget = new THREE.Vector3();
+        const raycaster = new THREE.Raycaster();
+        const pointer = new THREE.Vector2();
+        let pointerDownPos = { x: 0, y: 0 };
+
+        // Citizens Array
+        let citizens = [];
+
+        // Simulation State
+        const simState = {
+            isPaused: false,
+            isFinished: false,
+            outbreakStarted: false,
+            outbreakTime: 0,
+            speed: 1.0,
+            population: 170,
+            preset: 'plague',
+            infectivity: 68,
+            lethality: 24,
+            incubationSec: 5.5,
+            recoverySec: 15.0,
+            coughRadius: 3.9,
+            masksOn: false,
+            lockdownOn: false,
+            cureEnabled: true,
+            showLabels: true,
+            tool: 'infect',
+            cameraMode: 'free',
+            audioEnabled: false,
+            elapsedTime: 0,
+            day: 0,
+            cureProgress: 0,
+            cureDeployed: false,
+            totalCases: 0,
+            spreadAccum: 0,
+            chartAccum: 0,
+            uiAccum: 0,
+            r0WindowTimer: 0,
+            infectionsLastWindow: 0,
+            lastR0: 0,
+            followedIdx: 0,
+            sirHistory: []
+        };
+
+        // ============================================================================
+        // WEB AUDIO API: SUBTLE EPIDEMIC & UI FEEDBACK TONES
+        // ============================================================================
+        let audioCtx = null;
+
+        function ensureAudio() {
+            if (!simState.audioEnabled) return null;
+            try {
+                if (!audioCtx) {
+                    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                    if (AudioCtx) audioCtx = new AudioCtx();
+                }
+                if (audioCtx && audioCtx.state === 'suspended') {
+                    audioCtx.resume();
+                }
+                return audioCtx;
+            } catch (err) {
+                console.warn('Web Audio unavailable:', err);
+                return null;
+            }
+        }
+
+        function playTone(startFreq, endFreq, duration = 0.16, type = 'sine', volume = 0.05) {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            try {
+                const now = ctx.currentTime;
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.type = type;
+                osc.frequency.setValueAtTime(startFreq, now);
+                osc.frequency.exponentialRampToValueAtTime(Math.max(40, endFreq), now + duration);
+                gain.gain.setValueAtTime(volume, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + duration + 0.02);
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+                osc.start(now);
+                osc.stop(now + duration + 0.03);
+            } catch (_) {
+                // Ignore transient audio scheduling issues
+            }
+        }
+
+        // ============================================================================
+        // PROCEDURAL TEXTURES (ZERO EXTERNAL ASSETS)
+        // ============================================================================
+        function createRadialGlowTexture() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 64;
+            canvas.height = 64;
+            const ctx = canvas.getContext('2d');
+            const grad = ctx.createRadialGradient(32, 32, 2, 32, 32, 32);
+            grad.addColorStop(0.0, 'rgba(255,255,255,1.0)');
+            grad.addColorStop(0.35, 'rgba(255,255,255,0.72)');
+            grad.addColorStop(0.7, 'rgba(255,255,255,0.18)');
+            grad.addColorStop(1.0, 'rgba(255,255,255,0.0)');
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, 64, 64);
+            return new THREE.CanvasTexture(canvas);
+        }
+
+        function createBuildingTexture(wallHex, litHex, rows = 8, cols = 4) {
+            const canvas = document.createElement('canvas');
+            canvas.width = 128;
+            canvas.height = 256;
+            const ctx = canvas.getContext('2d');
+
+            ctx.fillStyle = wallHex;
+            ctx.fillRect(0, 0, 128, 256);
+
+            const padX = 10;
+            const padY = 12;
+            const cellW = (128 - padX * 2) / cols;
+            const cellH = (256 - padY * 2) / rows;
+
+            for (let r = 0; r < rows; r++) {
+                for (let c = 0; c < cols; c++) {
+                    const roll = Math.random();
+                    if (roll < 0.42) {
+                        ctx.fillStyle = litHex;
+                    } else if (roll < 0.65) {
+                        ctx.fillStyle = '#1e293b';
+                    } else {
+                        ctx.fillStyle = '#0f172a';
+                    }
+                    ctx.fillRect(
+                        padX + c * cellW + 3,
+                        padY + r * cellH + 4,
+                        Math.max(4, cellW - 6),
+                        Math.max(4, cellH - 8)
+                    );
+                }
+            }
+
+            const tex = new THREE.CanvasTexture(canvas);
+            tex.colorSpace = THREE.SRGBColorSpace;
+            return tex;
+        }
+
+        // ============================================================================
+        // POOLED PARTICLE SYSTEM (1 Draw Call for Coughs, Healing & Cure Bursts)
+        // ============================================================================
+        class ParticlePool {
+            constructor(maxCount) {
+                this.maxCount = maxCount;
+                this.cursor = 0;
+
+                this.positions = new Float32Array(maxCount * 3);
+                this.colors = new Float32Array(maxCount * 3);
+                this.vx = new Float32Array(maxCount);
+                this.vy = new Float32Array(maxCount);
+                this.vz = new Float32Array(maxCount);
+                this.life = new Float32Array(maxCount);
+                this.maxLife = new Float32Array(maxCount);
+
+                for (let i = 0; i < maxCount; i++) {
+                    this.positions[i * 3 + 1] = -999;
+                    this.life[i] = 0;
+                }
+
+                this.geo = new THREE.BufferGeometry();
+                this.geo.setAttribute('position', new THREE.BufferAttribute(this.positions, 3));
+                this.geo.setAttribute('color', new THREE.BufferAttribute(this.colors, 3));
+
+                const mat = new THREE.PointsMaterial({
+                    size: 1.05,
+                    map: glowTexture,
+                    vertexColors: true,
+                    transparent: true,
+                    opacity: 0.85,
+                    depthWrite: false,
+                    blending: THREE.AdditiveBlending,
+                    sizeAttenuation: true
+                });
+
+                this.points = new THREE.Points(this.geo, mat);
+                this.points.frustumCulled = false;
+                scene.add(this.points);
+            }
+
+            spawn(x, y, z, vx, vy, vz, r, g, b, lifeSec = 0.8) {
+                const i = this.cursor;
+                this.cursor = (this.cursor + 1) % this.maxCount;
+                this.positions[i * 3] = x;
+                this.positions[i * 3 + 1] = y;
+                this.positions[i * 3 + 2] = z;
+                this.colors[i * 3] = r;
+                this.colors[i * 3 + 1] = g;
+                this.colors[i * 3 + 2] = b;
+                this.vx[i] = vx;
+                this.vy[i] = vy;
+                this.vz[i] = vz;
+                this.life[i] = lifeSec;
+                this.maxLife[i] = lifeSec;
+            }
+
+            update(dt) {
+                for (let i = 0; i < this.maxCount; i++) {
+                    if (this.life[i] <= 0) continue;
+                    this.life[i] -= dt;
+                    if (this.life[i] <= 0) {
+                        this.positions[i * 3 + 1] = -999;
+                        continue;
+                    }
+                    this.positions[i * 3] += this.vx[i] * dt;
+                    this.positions[i * 3 + 1] += this.vy[i] * dt;
+                    this.positions[i * 3 + 2] += this.vz[i] * dt;
+                    this.colors[i * 3] *= Math.pow(0.9, dt * 10);
+                    this.colors[i * 3 + 1] *= Math.pow(0.9, dt * 10);
+                    this.colors[i * 3 + 2] *= Math.pow(0.9, dt * 10);
+                }
+                this.geo.attributes.position.needsUpdate = true;
+                this.geo.attributes.color.needsUpdate = true;
+            }
+
+            clear() {
+                for (let i = 0; i < this.maxCount; i++) {
+                    this.life[i] = 0;
+                    this.positions[i * 3 + 1] = -999;
+                }
+                this.geo.attributes.position.needsUpdate = true;
+            }
+        }
+
+        // ============================================================================
+        // VISUAL FEEDBACK: SHOCKWAVE RINGS & FLOATING POPUPS
+        // ============================================================================
+        function spawnRingPulse(x, z, colorHex, maxScale = 5.0, dur = 0.9) {
+            const geo = new THREE.RingGeometry(0.65, 0.95, 28);
+            const mat = new THREE.MeshBasicMaterial({
+                color: colorHex,
+                transparent: true,
+                opacity: 0.85,
+                side: THREE.DoubleSide,
+                depthWrite: false
+            });
+            const mesh = new THREE.Mesh(geo, mat);
+            mesh.rotation.x = -Math.PI / 2;
+            mesh.position.set(x, SIDEWALK_Y + 0.06, z);
+            scene.add(mesh);
+            shockwaves.push({ mesh, age: 0, dur, maxScale });
+        }
+
+        function spawnFloatMsg(worldPos, text, colorHex = '#fde047') {
+            tmpProj.copy(worldPos).project(camera);
+            if (tmpProj.z > 1) return;
+            const sx = (tmpProj.x * 0.5 + 0.5) * window.innerWidth;
+            const sy = (-tmpProj.y * 0.5 + 0.5) * window.innerHeight;
+            if (sx < -40 || sx > window.innerWidth + 40 || sy < -40 || sy > window.innerHeight + 40) return;
+
+            const el = document.createElement('div');
+            el.className = 'float-msg';
+            el.textContent = text;
+            el.style.color = colorHex;
+            el.style.left = `${sx}px`;
+            el.style.top = `${sy}px`;
+            document.getElementById('messages-layer').appendChild(el);
+            setTimeout(() => el.remove(), 1150);
+        }
+
+        // ============================================================================
+        // 3D CITY ENVIRONMENT (Skyscrapers, Hospital, Bio-Lab, Plaza, Park & Traffic)
+        // ============================================================================
+        function addLandmarkLabel(text, styleClass, worldPos) {
+            const el = document.createElement('div');
+            el.className = `world-badge ${styleClass}`;
+            el.textContent = text;
+            document.getElementById('labels-layer').appendChild(el);
+            labelEntries.push({ el, pos: worldPos });
+        }
+
+        function createCityEnvironment() {
+            scene.background = new THREE.Color(0x070b14);
+            scene.fog = new THREE.FogExp2(0x070b14, 0.0085);
+
+            // Soft moody urban lighting
+            const hemi = new THREE.HemisphereLight(0x64748b, 0x0f172a, 0.92);
+            scene.add(hemi);
+
+            const moonLight = new THREE.DirectionalLight(0xbae6fd, 0.85);
+            moonLight.position.set(28, 46, 32);
+            scene.add(moonLight);
+
+            // Base outer ground plane
+            const outerGround = new THREE.Mesh(
+                new THREE.PlaneGeometry(240, 240),
+                new THREE.MeshStandardMaterial({ color: 0x060911, roughness: 0.98 })
+            );
+            outerGround.rotation.x = -Math.PI / 2;
+            outerGround.position.y = -0.05;
+            scene.add(outerGround);
+
+            // Asphalt city grid slab (doubles as reliable raycast surface for zone clicks!)
+            cityBaseMesh = new THREE.Mesh(
+                new THREE.PlaneGeometry(CITY_SPAN + 4, CITY_SPAN + 4),
+                new THREE.MeshStandardMaterial({ color: 0x151b26, roughness: 0.92 })
+            );
+            cityBaseMesh.rotation.x = -Math.PI / 2;
+            cityBaseMesh.position.y = 0.0;
+            scene.add(cityBaseMesh);
+
+            // Road dashed lane lines & crosswalks
+            const dashMat = new THREE.MeshBasicMaterial({ color: 0x475569 });
+            const zebraMat = new THREE.MeshBasicMaterial({ color: 0x94a3b8 });
+
+            ROAD_COORDS.forEach(rc => {
+                // Dashed centerline stripes along X and Z
+                for (let s = -CITY_HALF + 1.5; s < CITY_HALF - 1.5; s += 3.2) {
+                    const d1 = new THREE.Mesh(new THREE.PlaneGeometry(0.14, 1.4), dashMat);
+                    d1.rotation.x = -Math.PI / 2;
+                    d1.position.set(rc, 0.015, s);
+                    scene.add(d1);
+
+                    const d2 = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 0.14), dashMat);
+                    d2.rotation.x = -Math.PI / 2;
+                    d2.position.set(s, 0.015, rc);
+                    scene.add(d2);
+                }
+            });
+
+            // Subtle crosswalk bars at inner intersections
+            for (let ix = 1; ix < ROAD_COORDS.length - 1; ix++) {
+                for (let iz = 1; iz < ROAD_COORDS.length - 1; iz++) {
+                    const rx = ROAD_COORDS[ix];
+                    const rz = ROAD_COORDS[iz];
+                    for (let k = -1.2; k <= 1.2; k += 0.6) {
+                        const zN = new THREE.Mesh(new THREE.PlaneGeometry(0.32, 0.85), zebraMat);
+                        zN.rotation.x = -Math.PI / 2;
+                        zN.position.set(rx + k, 0.018, rz + ROAD_WIDTH * 0.5 + 0.45);
+                        scene.add(zN);
+                    }
+                }
+            }
+
+            // Procedural building facade textures (reused for performance)
+            const facadeTexList = [
+                createBuildingTexture('#1e293b', '#fde68a', 9, 4),
+                createBuildingTexture('#1f2a3d', '#bae6fd', 10, 4),
+                createBuildingTexture('#252f42', '#fed7aa', 7, 3),
+                createBuildingTexture('#172033', '#7dd3fc', 12, 5)
+            ];
+            const facadeMats = facadeTexList.map(tex => new THREE.MeshStandardMaterial({
+                map: tex,
+                roughness: 0.72,
+                metalness: 0.18
+            }));
+            const roofMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.85 });
+            const sidewalkMat = new THREE.MeshStandardMaterial({ color: 0x2c3648, roughness: 0.9 });
+
+            // Build all 16 city blocks
+            for (let bx = 0; bx < GRID_BLOCKS; bx++) {
+                for (let bz = 0; bz < GRID_BLOCKS; bz++) {
+                    const cx = BLOCK_CENTERS[bx];
+                    const cz = BLOCK_CENTERS[bz];
+
+                    // Raised sidewalk slab per block
+                    const slab = new THREE.Mesh(new THREE.BoxGeometry(BLOCK_SIZE, SIDEWALK_Y, BLOCK_SIZE), sidewalkMat);
+                    slab.position.set(cx, SIDEWALK_Y * 0.5, cz);
+                    scene.add(slab);
+
+                    if (bx === SPECIAL_BLOCKS.plaza.bx && bz === SPECIAL_BLOCKS.plaza.bz) {
+                        buildCentralPlaza(cx, cz);
+                    } else if (bx === SPECIAL_BLOCKS.lab.bx && bz === SPECIAL_BLOCKS.lab.bz) {
+                        buildBioLab(cx, cz);
+                    } else if (bx === SPECIAL_BLOCKS.hospital.bx && bz === SPECIAL_BLOCKS.hospital.bz) {
+                        buildHospital(cx, cz);
+                    } else if (bx === SPECIAL_BLOCKS.park.bx && bz === SPECIAL_BLOCKS.park.bz) {
+                        buildCityPark(cx, cz);
+                    } else {
+                        // Residential / Commercial skyscraper block
+                        const isInner = (bx === 1 || bx === 2 || bz === 1 || bz === 2);
+                        const towerConfigs = [
+                            { ox: -2.15, oz: -2.15, w: 3.5, d: 3.5 },
+                            { ox:  2.15, oz: -2.15, w: 3.4, d: 3.5 },
+                            { ox: -2.15, oz:  2.15, w: 3.5, d: 3.4 },
+                            { ox:  2.15, oz:  2.15, w: 3.4, d: 3.4 }
+                        ];
+                        towerConfigs.forEach((tc, idx) => {
+                            const h = (isInner ? 6.5 : 3.8) + Math.random() * (isInner ? 9.5 : 6.2);
+                            const mat = facadeMats[(bx + bz + idx) % facadeMats.length];
+                            const tower = new THREE.Mesh(
+                                new THREE.BoxGeometry(tc.w, h, tc.d),
+                                [mat, mat, roofMat, roofMat, mat, mat]
+                            );
+                            tower.position.set(cx + tc.ox, SIDEWALK_Y + h * 0.5, cz + tc.oz);
+                            scene.add(tower);
+
+                            // Small rooftop penthouse / spire accent on tall buildings
+                            if (h > 10.5) {
+                                const cap = new THREE.Mesh(
+                                    new THREE.BoxGeometry(tc.w * 0.55, 0.9, tc.d * 0.55),
+                                    roofMat
+                                );
+                                cap.position.set(cx + tc.ox, SIDEWALK_Y + h + 0.45, cz + tc.oz);
+                                scene.add(cap);
+                            }
+                        });
+                    }
+                }
+            }
+
+            // Spawn ambient traffic & flashing ambulances along outer & inner roads
+            createCityTraffic();
+        }
+
+        function buildCentralPlaza(cx, cz) {
+            const tile = new THREE.Mesh(
+                new THREE.BoxGeometry(BLOCK_SIZE - 0.6, 0.06, BLOCK_SIZE - 0.6),
+                new THREE.MeshStandardMaterial({ color: 0x3b475e, roughness: 0.78 })
+            );
+            tile.position.set(cx, SIDEWALK_Y + 0.03, cz);
+            scene.add(tile);
+
+            // Central Fountain Basin
+            const basin = new THREE.Mesh(
+                new THREE.CylinderGeometry(2.35, 2.55, 0.45, 16),
+                new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.65 })
+            );
+            basin.position.set(cx, SIDEWALK_Y + 0.25, cz);
+            scene.add(basin);
+
+            fountainWaterMesh = new THREE.Mesh(
+                new THREE.CylinderGeometry(2.05, 2.05, 0.14, 16),
+                new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.72 })
+            );
+            fountainWaterMesh.position.set(cx, SIDEWALK_Y + 0.46, cz);
+            scene.add(fountainWaterMesh);
+
+            const spire = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.18, 0.35, 1.85, 8),
+                new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.5 })
+            );
+            spire.position.set(cx, SIDEWALK_Y + 1.15, cz);
+            scene.add(spire);
+
+            const warmLight = new THREE.PointLight(0xfbbf24, 3.0, 18, 1.4);
+            warmLight.position.set(cx, 3.6, cz);
+            scene.add(warmLight);
+
+            addLandmarkLabel('🏛️ Central Plaza', 'plaza', new THREE.Vector3(cx, 4.0, cz));
+        }
+
+        function buildBioLab(cx, cz) {
+            const base = new THREE.Mesh(
+                new THREE.BoxGeometry(7.6, 4.2, 7.6),
+                new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.42, metalness: 0.35 })
+            );
+            base.position.set(cx, SIDEWALK_Y + 2.1, cz);
+            scene.add(base);
+
+            const dome = new THREE.Mesh(
+                new THREE.SphereGeometry(2.6, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.5),
+                new THREE.MeshStandardMaterial({
+                    color: 0x06b6d4,
+                    emissive: 0x0891b2,
+                    emissiveIntensity: 0.65,
+                    roughness: 0.2,
+                    transparent: true,
+                    opacity: 0.86
+                })
+            );
+            dome.position.set(cx, SIDEWALK_Y + 4.2, cz);
+            scene.add(dome);
+
+            labRingMesh = new THREE.Mesh(
+                new THREE.TorusGeometry(3.2, 0.14, 10, 32),
+                new THREE.MeshBasicMaterial({ color: 0x22d3ee })
+            );
+            labRingMesh.position.set(cx, SIDEWALK_Y + 6.4, cz);
+            labRingMesh.rotation.x = Math.PI * 0.38;
+            scene.add(labRingMesh);
+
+            const labLight = new THREE.PointLight(0x22d3ee, 3.6, 18, 1.4);
+            labLight.position.set(cx, 7.2, cz);
+            scene.add(labLight);
+
+            addLandmarkLabel('🧬 Bio-Lab (Cure)', 'lab', new THREE.Vector3(cx, 8.8, cz));
+        }
+
+        function buildHospital(cx, cz) {
+            const mainMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.55 });
+            const trimMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.5 });
+
+            const wingA = new THREE.Mesh(new THREE.BoxGeometry(7.8, 5.2, 4.4), mainMat);
+            wingA.position.set(cx, SIDEWALK_Y + 2.6, cz);
+            scene.add(wingA);
+
+            const wingB = new THREE.Mesh(new THREE.BoxGeometry(4.4, 5.2, 7.8), mainMat);
+            wingB.position.set(cx, SIDEWALK_Y + 2.6, cz);
+            scene.add(wingB);
+
+            const pad = new THREE.Mesh(new THREE.CylinderGeometry(2.0, 2.0, 0.16, 16), trimMat);
+            pad.position.set(cx, SIDEWALK_Y + 5.25, cz);
+            scene.add(pad);
+
+            // Rotating glowing red medical cross beacon
+            hospitalCrossMesh = new THREE.Group();
+            hospitalCrossMesh.position.set(cx, SIDEWALK_Y + 6.9, cz);
+            const crossMat = new THREE.MeshBasicMaterial({ color: 0xf43f5e });
+            hospitalCrossMesh.add(new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.52, 0.42), crossMat));
+            hospitalCrossMesh.add(new THREE.Mesh(new THREE.BoxGeometry(0.52, 1.9, 0.42), crossMat));
+            scene.add(hospitalCrossMesh);
+
+            const hospLight = new THREE.PointLight(0xf43f5e, 3.4, 18, 1.4);
+            hospLight.position.set(cx, 7.2, cz);
+            scene.add(hospLight);
+
+            addLandmarkLabel('🏥 Hospital', 'hospital', new THREE.Vector3(cx, 9.0, cz));
+        }
+
+        function buildCityPark(cx, cz) {
+            const turf = new THREE.Mesh(
+                new THREE.BoxGeometry(BLOCK_SIZE - 0.5, 0.08, BLOCK_SIZE - 0.5),
+                new THREE.MeshStandardMaterial({ color: 0x1e4a2b, roughness: 0.94 })
+            );
+            turf.position.set(cx, SIDEWALK_Y + 0.04, cz);
+            scene.add(turf);
+
+            const trunkMat = new THREE.MeshStandardMaterial({ color: 0x452b18, roughness: 0.9 });
+            const leafMat = new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.85 });
+
+            const treeOffsets = [
+                [-3.0, -3.0], [3.0, -3.0], [-3.0, 3.0], [3.0, 3.0],
+                [-2.4, 0.0], [2.4, 0.0], [0.0, -2.5], [0.0, 2.5]
+            ];
+            treeOffsets.forEach(([ox, oz]) => {
+                const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.2, 0.9, 6), trunkMat);
+                trunk.position.set(cx + ox, SIDEWALK_Y + 0.45, cz + oz);
+                scene.add(trunk);
+
+                const crown = new THREE.Mesh(new THREE.ConeGeometry(0.85, 2.0, 7), leafMat);
+                crown.position.set(cx + ox, SIDEWALK_Y + 1.75, cz + oz);
+                scene.add(crown);
+            });
+
+            addLandmarkLabel('🌳 City Park', 'park', new THREE.Vector3(cx, 3.9, cz));
+        }
+
+        function createCityTraffic() {
+            const carColors = [0x94a3b8, 0x3b82f6, 0xfbbf24, 0x64748b, 0x10b981];
+            const bodyGeo = new THREE.BoxGeometry(0.85, 0.42, 1.65);
+
+            // Regular civilian cars cruising straight roads
+            for (let i = 0; i < 14; i++) {
+                const isHorizontal = i % 2 === 0;
+                const roadCoord = ROAD_COORDS[i % ROAD_COORDS.length];
+                const dir = i % 4 < 2 ? 1 : -1;
+                const laneOffset = dir * 1.1;
+
+                const grp = new THREE.Group();
+                const mat = new THREE.MeshStandardMaterial({ color: carColors[i % carColors.length], roughness: 0.4, metalness: 0.3 });
+                const body = new THREE.Mesh(bodyGeo, mat);
+                body.position.y = 0.28;
+                grp.add(body);
+
+                const hl = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.12, 0.08), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
+                hl.position.set(0, 0.32, 0.84);
+                grp.add(hl);
+
+                const tl = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.12, 0.08), new THREE.MeshBasicMaterial({ color: 0xef4444 }));
+                tl.position.set(0, 0.32, -0.84);
+                grp.add(tl);
+
+                const posAlong = -CITY_HALF + Math.random() * CITY_SPAN;
+                if (isHorizontal) {
+                    grp.position.set(posAlong, 0.02, roadCoord + laneOffset);
+                    grp.rotation.y = dir > 0 ? Math.PI / 2 : -Math.PI / 2;
+                } else {
+                    grp.position.set(roadCoord - laneOffset, 0.02, posAlong);
+                    grp.rotation.y = dir > 0 ? 0 : Math.PI;
+                }
+                scene.add(grp);
+                cityCars.push({ group: grp, isHorizontal, dir, speed: 6.5 + Math.random() * 4.5 });
+            }
+
+            // 2 Flashing Ambulances near Hospital roads
+            for (let a = 0; a < 2; a++) {
+                const isHorizontal = a === 0;
+                const roadCoord = isHorizontal ? ROAD_COORDS[2] : ROAD_COORDS[1];
+                const dir = a === 0 ? 1 : -1;
+                const grp = new THREE.Group();
+
+                const van = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.95, 0.68, 2.0),
+                    new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.45 })
+                );
+                van.position.y = 0.4;
+                grp.add(van);
+
+                const redBeacon = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.16, 0.26), new THREE.MeshBasicMaterial({ color: 0xef4444 }));
+                redBeacon.position.set(-0.22, 0.82, 0.45);
+                grp.add(redBeacon);
+
+                const blueBeacon = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.16, 0.26), new THREE.MeshBasicMaterial({ color: 0x3b82f6 }));
+                blueBeacon.position.set(0.22, 0.82, 0.45);
+                grp.add(blueBeacon);
+
+                if (isHorizontal) {
+                    grp.position.set(-10, 0.02, roadCoord + 1.15);
+                    grp.rotation.y = Math.PI / 2;
+                } else {
+                    grp.position.set(roadCoord + 1.15, 0.02, 12);
+                    grp.rotation.y = Math.PI;
+                }
+                scene.add(grp);
+                ambulances.push({
+                    group: grp,
+                    isHorizontal,
+                    dir,
+                    speed: 10.5,
+                    redMat: redBeacon.material,
+                    blueMat: blueBeacon.material
+                });
+            }
+        }
+
+        // ============================================================================
+        // CITIZENS (3 InstancedMesh Draw Calls for High Performance)
+        // ============================================================================
+        function initCitizenMeshes() {
+            const bodyGeo = new THREE.CapsuleGeometry(0.22, 0.42, 4, 8);
+            const bodyMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.55 });
+            citizenBodies = new THREE.InstancedMesh(bodyGeo, bodyMat, MAX_CITIZENS);
+            citizenBodies.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+            scene.add(citizenBodies);
+
+            const headGeo = new THREE.SphereGeometry(0.18, 8, 8);
+            const headMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.45 });
+            citizenHeads = new THREE.InstancedMesh(headGeo, headMat, MAX_CITIZENS);
+            citizenHeads.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+            scene.add(citizenHeads);
+
+            const ringGeo = new THREE.RingGeometry(0.32, 0.46, 16);
+            ringGeo.rotateX(-Math.PI / 2);
+            const ringMat = new THREE.MeshBasicMaterial({
+                color: 0xffffff,
+                transparent: true,
+                opacity: 0.72,
+                side: THREE.DoubleSide,
+                depthWrite: false
+            });
+            citizenRings = new THREE.InstancedMesh(ringGeo, ringMat, MAX_CITIZENS);
+            citizenRings.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+            scene.add(citizenRings);
+        }
+
+        function createCitizenEntity(id) {
+            const ix = Math.floor(Math.random() * WALK_COUNT);
+            const iz = Math.floor(Math.random() * WALK_COUNT);
+            const c = {
+                id,
+                ix,
+                iz,
+                tx: ix,
+                tz: iz,
+                x: WALK_COORDS[ix],
+                z: WALK_COORDS[iz],
+                speed: 2.3 + Math.random() * 1.15,
+                phase: Math.random() * Math.PI * 2,
+                state: ST_HEALTHY,
+                stateTimer: 0,
+                hospitalized: false,
+                coughTimer: 0.8 + Math.random() * 1.8
+            };
+            pickNextNode(c);
+            return c;
+        }
+
+        function pickNextNode(c) {
+            // Decide preferred destination bias (Hospital triage if sick, Plaza gathering otherwise)
+            let biasX = null;
+            let biasZ = null;
+
+            if (c.state === ST_INFECTED && c.hospitalized) {
+                biasX = Math.round((HOSPITAL_NODE_RANGE.ixMin + HOSPITAL_NODE_RANGE.ixMax) * 0.5);
+                biasZ = Math.round((HOSPITAL_NODE_RANGE.izMin + HOSPITAL_NODE_RANGE.izMax) * 0.5);
+            } else if (Math.random() < 0.25 && !simState.lockdownOn) {
+                biasX = Math.floor(PLAZA_NODE_RANGE.ixMin + Math.random() * (PLAZA_NODE_RANGE.ixMax - PLAZA_NODE_RANGE.ixMin + 1));
+                biasZ = Math.floor(PLAZA_NODE_RANGE.izMin + Math.random() * (PLAZA_NODE_RANGE.izMax - PLAZA_NODE_RANGE.izMin + 1));
+            }
+
+            const neighbors = [];
+            if (c.ix > 0) neighbors.push({ ix: c.ix - 1, iz: c.iz });
+            if (c.ix < WALK_COUNT - 1) neighbors.push({ ix: c.ix + 1, iz: c.iz });
+            if (c.iz > 0) neighbors.push({ ix: c.ix, iz: c.iz - 1 });
+            if (c.iz < WALK_COUNT - 1) neighbors.push({ ix: c.ix, iz: c.iz + 1 });
+
+            if (biasX !== null && neighbors.length > 0) {
+                neighbors.sort((a, b) =>
+                    (Math.abs(a.ix - biasX) + Math.abs(a.iz - biasZ)) -
+                    (Math.abs(b.ix - biasX) + Math.abs(b.iz - biasZ))
+                );
+                const pick = Math.random() < 0.72 ? neighbors[0] : neighbors[Math.floor(Math.random() * neighbors.length)];
+                c.tx = pick.ix;
+                c.tz = pick.iz;
+            } else if (neighbors.length > 0) {
+                const pick = neighbors[Math.floor(Math.random() * neighbors.length)];
+                c.tx = pick.ix;
+                c.tz = pick.iz;
+            }
+        }
+
+        function infectCitizen(c, showPopup = false) {
+            if (!c || c.state !== ST_HEALTHY) return false;
+            if (!simState.outbreakStarted) {
+                simState.outbreakStarted = true;
+                syncStartButton();
+            }
+            c.state = ST_INCUBATING;
+            c.stateTimer = simState.incubationSec * (0.7 + Math.random() * 0.6);
+            simState.totalCases++;
+            simState.infectionsLastWindow++;
+
+            particlesPool.spawn(c.x, 1.1, c.z, (Math.random() - 0.5) * 0.8, 1.2, (Math.random() - 0.5) * 0.8, 1.0, 0.45, 0.1, 0.65);
+            if (showPopup) {
+                spawnFloatMsg(new THREE.Vector3(c.x, 2.2, c.z), '🦠 Infected!', '#fb7185');
+            }
+            return true;
+        }
+
+        function vaccinateCitizen(c, forceCure = false) {
+            if (!c || c.state === ST_DEAD || c.state === ST_RECOVERED) return false;
+            if (c.state === ST_INFECTED && !forceCure) return false;
+            c.state = ST_RECOVERED;
+            c.hospitalized = false;
+            c.stateTimer = 0;
+
+            particlesPool.spawn(c.x, 1.1, c.z, (Math.random() - 0.5) * 0.7, 1.35, (Math.random() - 0.5) * 0.7, 0.2, 0.95, 0.55, 0.7);
+            return true;
+        }
+
+        // ============================================================================
+        // EPIDEMIC ENGINE, HOSPITAL TRIAGE, CURE LAB & SIR HISTORY
+        // ============================================================================
+        function getCounts() {
+            let h = 0, inc = 0, inf = 0, rec = 0, d = 0, hosp = 0;
+            const n = simState.population;
+            for (let i = 0; i < n; i++) {
+                const c = citizens[i];
+                if (!c) continue;
+                if (c.state === ST_HEALTHY) h++;
+                else if (c.state === ST_INCUBATING) inc++;
+                else if (c.state === ST_INFECTED) {
+                    inf++;
+                    if (c.hospitalized) hosp++;
+                } else if (c.state === ST_RECOVERED) rec++;
+                else if (c.state === ST_DEAD) d++;
+            }
+            return { h, inc, inf, rec, d, hosp };
+        }
+
+        function stepEpidemic(dt) {
+            const n = simState.population;
+            let hospUsed = 0;
+            for (let i = 0; i < n; i++) {
+                if (citizens[i].state === ST_INFECTED && citizens[i].hospitalized) hospUsed++;
+            }
+
+            // 1. State progression (Incubating -> Infected -> Recovered/Dead)
+            for (let i = 0; i < n; i++) {
+                const c = citizens[i];
+                if (c.state === ST_INCUBATING) {
+                    c.stateTimer -= dt;
+                    if (c.stateTimer <= 0) {
+                        c.state = ST_INFECTED;
+                        c.stateTimer = simState.recoverySec * (0.72 + Math.random() * 0.55);
+                        if (hospUsed < HOSPITAL_CAPACITY) {
+                            c.hospitalized = true;
+                            hospUsed++;
+                        }
+                    }
+                } else if (c.state === ST_INFECTED) {
+                    c.stateTimer -= dt * (simState.cureDeployed ? 3.2 : (c.hospitalized ? 1.25 : 1.0));
+
+                    // Cough contagion particle visual
+                    c.coughTimer -= dt;
+                    if (c.coughTimer <= 0) {
+                        c.coughTimer = 0.8 + Math.random() * 1.4;
+                        particlesPool.spawn(
+                            c.x, 1.0, c.z,
+                            (Math.random() - 0.5) * 1.2,
+                            0.65 + Math.random() * 0.6,
+                            (Math.random() - 0.5) * 1.2,
+                            0.95, 0.22, 0.25, 0.72
+                        );
+                    }
+
+                    if (c.stateTimer <= 0) {
+                        const baseLeth = simState.lethality / 100;
+                        const effLeth = simState.cureDeployed
+                            ? baseLeth * 0.08
+                            : (c.hospitalized ? baseLeth * 0.42 : baseLeth);
+
+                        if (Math.random() < effLeth) {
+                            c.state = ST_DEAD;
+                            c.hospitalized = false;
+                        } else {
+                            c.state = ST_RECOVERED;
+                            c.hospitalized = false;
+                        }
+                    }
+                }
+            }
+
+            // 2. Spatial contagion spread tick (~5.5x/s for clean performance)
+            simState.spreadAccum += dt;
+            if (simState.spreadAccum >= 0.18) {
+                const tickDt = simState.spreadAccum;
+                simState.spreadAccum = 0;
+
+                const maskMult = simState.masksOn ? 0.42 : 1.0;
+                const lockMult = simState.lockdownOn ? 0.62 : 1.0;
+                const radius = simState.coughRadius * (simState.masksOn ? 0.78 : 1.0);
+                const radiusSq = radius * radius;
+                const baseProb = (simState.infectivity / 100) * maskMult * lockMult * tickDt * 1.15;
+
+                for (let i = 0; i < n; i++) {
+                    const src = citizens[i];
+                    if (src.state !== ST_INCUBATING && src.state !== ST_INFECTED) continue;
+                    const prob = src.state === ST_INCUBATING ? baseProb * 0.48 : baseProb;
+
+                    for (let j = 0; j < n; j++) {
+                        if (i === j) continue;
+                        const dst = citizens[j];
+                        if (dst.state !== ST_HEALTHY) continue;
+                        const dx = src.x - dst.x;
+                        const dz = src.z - dst.z;
+                        if (dx * dx + dz * dz < radiusSq && Math.random() < prob) {
+                            infectCitizen(dst, false);
+                        }
+                    }
+                }
+            }
+
+            // 3. Bio-Lab Cure Research
+            const counts = getCounts();
+            if (simState.cureEnabled && !simState.cureDeployed && (counts.inf > 0 || counts.inc > 0)) {
+                const urgencyBoost = 1.0 + (counts.inf / Math.max(1, n)) * 2.4;
+                simState.cureProgress = Math.min(100, simState.cureProgress + dt * 2.25 * urgencyBoost);
+
+                if (simState.cureProgress >= 100) {
+                    simState.cureDeployed = true;
+                    spawnRingPulse(SPECIAL_BLOCKS.lab.x, SPECIAL_BLOCKS.lab.z, 0x22d3ee, 28.0, 1.8);
+                    spawnFloatMsg(new THREE.Vector3(SPECIAL_BLOCKS.lab.x, 8.2, SPECIAL_BLOCKS.lab.z), '🧬 CURE DEPLOYED!', '#67e8f9');
+                    playTone(523, 880, 0.35, 'triangle', 0.08);
+                }
+            }
+
+            // Rapidly cure/immunize population once Cure is deployed
+            if (simState.cureDeployed) {
+                for (let i = 0; i < n; i++) {
+                    const c = citizens[i];
+                    if ((c.state === ST_INCUBATING || c.state === ST_INFECTED) && Math.random() < dt * 0.45) {
+                        vaccinateCitizen(c, true);
+                    }
+                }
+            }
+
+            // 4. Rolling R0 Estimate
+            simState.r0WindowTimer += dt;
+            if (simState.r0WindowTimer >= 2.5) {
+                const active = Math.max(1, counts.inf + counts.inc);
+                const rawR0 = (simState.infectionsLastWindow / active) * (simState.recoverySec / simState.r0WindowTimer);
+                simState.lastR0 = simState.lastR0 * 0.55 + Math.min(9.9, rawR0) * 0.45;
+                simState.infectionsLastWindow = 0;
+                simState.r0WindowTimer = 0;
+            }
+        }
+
+        function checkSimulationEnd() {
+            if (!simState.outbreakStarted || simState.isFinished) return;
+            const c = getCounts();
+            if (c.inc === 0 && c.inf === 0) {
+                simState.isFinished = true;
+                syncStartButton();
+
+                const pop = Math.max(1, simState.population);
+                const survivedPct = Math.round(((pop - c.d) / pop) * 100);
+                const emojiEl = document.getElementById('sum-emoji');
+                const titleEl = document.getElementById('sum-title');
+                const subEl = document.getElementById('sum-subtitle');
+                const cardEl = document.getElementById('summary-card');
+
+                if (c.d >= pop * 0.65) {
+                    emojiEl.textContent = '☣️💀';
+                    titleEl.textContent = 'CITY OVERWHELMED';
+                    titleEl.className = 'text-2xl sm:text-3xl font-black text-rose-400 tracking-tight mb-1';
+                    subEl.textContent = 'The pathogen devastated the population before a cure could take hold.';
+                    cardEl.className = 'glass-panel rounded-3xl p-6 sm:p-8 max-w-md w-full text-center animate-pop border-2 border-rose-500/50';
+                } else if (simState.cureDeployed) {
+                    emojiEl.textContent = '🧬🎉';
+                    titleEl.textContent = 'CURE VICTORY!';
+                    titleEl.className = 'text-2xl sm:text-3xl font-black text-cyan-300 tracking-tight mb-1';
+                    subEl.textContent = 'The Bio-Lab successfully developed and distributed a cure to save the city.';
+                    cardEl.className = 'glass-panel rounded-3xl p-6 sm:p-8 max-w-md w-full text-center animate-pop border-2 border-cyan-400/50';
+                } else {
+                    emojiEl.textContent = '🛡️🏙️';
+                    titleEl.textContent = 'OUTBREAK CONTAINED';
+                    titleEl.className = 'text-2xl sm:text-3xl font-black text-emerald-300 tracking-tight mb-1';
+                    subEl.textContent = 'The epidemic burned out and the city returned to normal life.';
+                    cardEl.className = 'glass-panel rounded-3xl p-6 sm:p-8 max-w-md w-full text-center animate-pop border-2 border-emerald-400/45';
+                }
+
+                document.getElementById('sum-days').textContent = simState.day;
+                document.getElementById('sum-cases').textContent = simState.totalCases;
+                document.getElementById('sum-survived').textContent = `${survivedPct}%`;
+                document.getElementById('sum-dead').textContent = c.d;
+
+                const ov = document.getElementById('summary-overlay');
+                ov.classList.remove('hidden');
+                ov.classList.add('flex');
+                playTone(c.d < pop * 0.5 ? 523 : 220, c.d < pop * 0.5 ? 784 : 110, 0.35, 'triangle', 0.08);
+                updateHUD();
+            }
+        }
+
+        // ============================================================================
+        // VISUAL UPDATES: CITIZENS, VEHICLES, LABELS, CHART & HUD
+        // ============================================================================
+        function updateCitizensVisuals(dt) {
+            const speedMult = simState.lockdownOn ? 0.34 : 1.0;
+            const pulseBase = Math.sin(simState.elapsedTime * 5.0) * 0.5 + 0.5;
+
+            for (let i = 0; i < MAX_CITIZENS; i++) {
+                if (i >= simState.population) {
+                    // Hide unused pool instances cleanly
+                    dummy.position.set(0, -100, 0);
+                    dummy.scale.setScalar(0.001);
+                    dummy.updateMatrix();
+                    citizenBodies.setMatrixAt(i, dummy.matrix);
+                    citizenHeads.setMatrixAt(i, dummy.matrix);
+                    citizenRings.setMatrixAt(i, dummy.matrix);
+                    continue;
+                }
+
+                const c = citizens[i];
+                if (c.state !== ST_DEAD && dt > 0) {
+                    const tx = WALK_COORDS[c.tx];
+                    const tz = WALK_COORDS[c.tz];
+                    const dx = tx - c.x;
+                    const dz = tz - c.z;
+                    const dist = Math.hypot(dx, dz);
+                    const step = c.speed * speedMult * dt;
+
+                    if (dist <= step || dist < 0.08) {
+                        c.x = tx;
+                        c.z = tz;
+                        c.ix = c.tx;
+                        c.iz = c.tz;
+                        pickNextNode(c);
+                    } else {
+                        c.x += (dx / dist) * step;
+                        c.z += (dz / dist) * step;
+                    }
+                    c.phase += dt * 7.5 * speedMult;
+                }
+
+                const col = STATE_COLORS[c.state] || STATE_COLORS[ST_HEALTHY];
+
+                if (c.state === ST_DEAD) {
+                    // Fallen subtle gray marker on sidewalk
+                    dummy.position.set(c.x, SIDEWALK_Y + 0.10, c.z);
+                    dummy.rotation.set(Math.PI / 2, c.id, 0);
+                    dummy.scale.set(0.85, 0.85, 0.45);
+                    dummy.updateMatrix();
+                    citizenBodies.setMatrixAt(i, dummy.matrix);
+                    citizenBodies.setColorAt(i, col);
+
+                    dummy.scale.setScalar(0.001);
+                    dummy.updateMatrix();
+                    citizenHeads.setMatrixAt(i, dummy.matrix);
+                    citizenRings.setMatrixAt(i, dummy.matrix);
+                } else {
+                    const bob = Math.abs(Math.sin(c.phase)) * 0.09;
+
+                    // Body
+                    dummy.position.set(c.x, SIDEWALK_Y + 0.46 + bob, c.z);
+                    dummy.rotation.set(0, 0, 0);
+                    dummy.scale.setScalar(1.0);
+                    dummy.updateMatrix();
+                    citizenBodies.setMatrixAt(i, dummy.matrix);
+                    citizenBodies.setColorAt(i, col);
+
+                    // Head
+                    dummy.position.set(c.x, SIDEWALK_Y + 0.98 + bob, c.z);
+                    dummy.scale.setScalar(1.0);
+                    dummy.updateMatrix();
+                    citizenHeads.setMatrixAt(i, dummy.matrix);
+                    tmpColor.copy(col).lerp(new THREE.Color(0xffffff), 0.35);
+                    citizenHeads.setColorAt(i, tmpColor);
+
+                    // Pulsing contagion ring underneath infected/incubating citizens
+                    if (c.state === ST_INFECTED || c.state === ST_INCUBATING) {
+                        const ringScale = c.state === ST_INFECTED
+                            ? (1.35 + pulseBase * 1.45)
+                            : (0.95 + pulseBase * 0.65);
+                        dummy.position.set(c.x, SIDEWALK_Y + 0.04, c.z);
+                        dummy.rotation.set(0, 0, 0);
+                        dummy.scale.set(ringScale, 1, ringScale);
+                        dummy.updateMatrix();
+                        citizenRings.setMatrixAt(i, dummy.matrix);
+                        citizenRings.setColorAt(i, col);
+                    } else {
+                        dummy.position.set(0, -100, 0);
+                        dummy.scale.setScalar(0.001);
+                        dummy.updateMatrix();
+                        citizenRings.setMatrixAt(i, dummy.matrix);
+                    }
+                }
+            }
+
+            citizenBodies.instanceMatrix.needsUpdate = true;
+            citizenHeads.instanceMatrix.needsUpdate = true;
+            citizenRings.instanceMatrix.needsUpdate = true;
+            if (citizenBodies.instanceColor) citizenBodies.instanceColor.needsUpdate = true;
+            if (citizenHeads.instanceColor) citizenHeads.instanceColor.needsUpdate = true;
+            if (citizenRings.instanceColor) citizenRings.instanceColor.needsUpdate = true;
+        }
+
+        function updateVehicles(dt) {
+            const trafficMult = simState.lockdownOn ? 0.35 : 1.0;
+
+            cityCars.forEach(car => {
+                if (car.isHorizontal) {
+                    car.group.position.x += car.dir * car.speed * trafficMult * dt;
+                    if (car.group.position.x > CITY_HALF) car.group.position.x = -CITY_HALF;
+                    if (car.group.position.x < -CITY_HALF) car.group.position.x = CITY_HALF;
+                } else {
+                    car.group.position.z += car.dir * car.speed * trafficMult * dt;
+                    if (car.group.position.z > CITY_HALF) car.group.position.z = -CITY_HALF;
+                    if (car.group.position.z < -CITY_HALF) car.group.position.z = CITY_HALF;
+                }
+            });
+
+            const sirenOn = Math.floor(simState.elapsedTime * 7) % 2 === 0;
+            ambulances.forEach(amb => {
+                const ambMult = simState.outbreakStarted ? 1.25 : 0.7;
+                if (amb.isHorizontal) {
+                    amb.group.position.x += amb.dir * amb.speed * ambMult * dt;
+                    if (amb.group.position.x > CITY_HALF) amb.group.position.x = -CITY_HALF;
+                    if (amb.group.position.x < -CITY_HALF) amb.group.position.x = CITY_HALF;
+                } else {
+                    amb.group.position.z += amb.dir * amb.speed * ambMult * dt;
+                    if (amb.group.position.z > CITY_HALF) amb.group.position.z = -CITY_HALF;
+                    if (amb.group.position.z < -CITY_HALF) amb.group.position.z = CITY_HALF;
+                }
+                amb.redMat.color.setHex(sirenOn ? 0xff2222 : 0x330808);
+                amb.blueMat.color.setHex(!sirenOn ? 0x38bdf8 : 0x082033);
+            });
+        }
+
+        function updateLandmarkLabels() {
+            labelEntries.forEach(entry => {
+                if (!simState.showLabels) {
+                    entry.el.style.display = 'none';
+                    return;
+                }
+                tmpProj.copy(entry.pos).project(camera);
+                if (tmpProj.z > 1) {
+                    entry.el.style.display = 'none';
+                    return;
+                }
+                const sx = (tmpProj.x * 0.5 + 0.5) * window.innerWidth;
+                const sy = (-tmpProj.y * 0.5 + 0.5) * window.innerHeight;
+                if (sx < -80 || sx > window.innerWidth + 80 || sy < -40 || sy > window.innerHeight + 40) {
+                    entry.el.style.display = 'none';
+                    return;
+                }
+                entry.el.style.display = 'flex';
+                entry.el.style.left = `${sx}px`;
+                entry.el.style.top = `${sy}px`;
+            });
+        }
+
+        function drawSIRChart() {
+            const canvas = document.getElementById('sir-chart');
+            if (!canvas) return;
+            const dpr = Math.min(window.devicePixelRatio || 1, 2);
+            const w = canvas.clientWidth || 260;
+            const h = canvas.clientHeight || 64;
+            if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
+                canvas.width = w * dpr;
+                canvas.height = h * dpr;
+            }
+            const ctx = canvas.getContext('2d');
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            ctx.clearRect(0, 0, w, h);
+
+            ctx.fillStyle = 'rgba(2, 6, 23, 0.55)';
+            ctx.fillRect(0, 0, w, h);
+
+            const hist = simState.sirHistory;
+            if (hist.length < 2) {
+                ctx.fillStyle = 'rgba(148, 163, 184, 0.55)';
+                ctx.font = '10px Inter, sans-serif';
+                ctx.fillText('Waiting for outbreak...', 10, h * 0.5 + 3);
+                return;
+            }
+
+            const pop = Math.max(1, simState.population);
+            const drawLine = (getter, color) => {
+                ctx.beginPath();
+                ctx.strokeStyle = color;
+                ctx.lineWidth = 2;
+                for (let i = 0; i < hist.length; i++) {
+                    const x = (i / (hist.length - 1)) * w;
+                    const y = h - 3 - Math.min(1, getter(hist[i]) / pop) * (h - 6);
+                    if (i === 0) ctx.moveTo(x, y);
+                    else ctx.lineTo(x, y);
+                }
+                ctx.stroke();
+            };
+
+            drawLine(s => s.h, '#38bdf8');
+            drawLine(s => s.rec, '#22c55e');
+            drawLine(s => s.inc + s.inf, '#ef4444');
+            drawLine(s => s.d, '#94a3b8');
+        }
+
+        function updateHUD() {
+            const c = getCounts();
+            const pop = Math.max(1, simState.population);
+            const activePct = Math.round(((c.inc + c.inf) / pop) * 100);
+            const curePct = Math.round(simState.cureProgress);
+
+            document.getElementById('hud-day').textContent = `DAY ${simState.day}`;
+            document.getElementById('hud-r0').textContent = `R₀: ${simState.lastR0.toFixed(1)}`;
+            document.getElementById('stat-healthy').textContent = c.h;
+            document.getElementById('stat-incubating').textContent = c.inc;
+            document.getElementById('stat-infected').textContent = c.inf;
+            document.getElementById('stat-recovered').textContent = c.rec;
+            document.getElementById('stat-dead').textContent = c.d;
+
+            document.getElementById('hud-cure-pct').textContent = simState.cureDeployed ? 'DEPLOYED' : `${curePct}%`;
+            document.getElementById('hud-cure-bar').style.width = `${curePct}%`;
+            document.getElementById('hud-hospital').textContent = `${c.hosp} / ${HOSPITAL_CAPACITY}`;
+            document.getElementById('hud-infected-pct').textContent = `${activePct}% active`;
+
+            drawSIRChart();
+        }
+
+        function applyPreset(key) {
+            const p = PRESETS[key];
+            if (!p) return;
+            simState.preset = key;
+            simState.infectivity = p.infectivity;
+            simState.lethality = p.lethality;
+            simState.incubationSec = p.incubationSec;
+            simState.recoverySec = p.recoverySec;
+            simState.coughRadius = p.coughRadius;
+
+            document.getElementById('hud-pathogen-name').textContent = p.name;
+            document.getElementById('slider-infectivity').value = p.infectivity;
+            document.getElementById('val-infectivity').textContent = `${p.infectivity}%`;
+            document.getElementById('slider-lethality').value = p.lethality;
+            document.getElementById('val-lethality').textContent = `${p.lethality}%`;
+
+            document.querySelectorAll('.preset-btn').forEach(btn => {
+                const active = btn.dataset.preset === key;
+                btn.className = active
+                    ? 'preset-btn py-1.5 px-2 rounded-xl bg-rose-500/25 border border-rose-400/50 text-rose-200 font-bold transition cursor-pointer'
+                    : 'preset-btn py-1.5 px-2 rounded-xl bg-white/5 hover:bg-white/15 border border-white/10 text-slate-200 font-semibold transition cursor-pointer';
+            });
+        }
+
+        // ============================================================================
+        // SIMULATION LIFECYCLE (Zero Infected at Start -> Manual Start Outbreak!)
+        // ============================================================================
+        function resetSimulation() {
+            simState.isFinished = false;
+            simState.isPaused = false;
+            simState.outbreakStarted = false;
+            simState.outbreakTime = 0;
+            simState.elapsedTime = 0;
+            simState.day = 0;
+            simState.cureProgress = 0;
+            simState.cureDeployed = false;
+            simState.totalCases = 0;
+            simState.spreadAccum = 0;
+            simState.chartAccum = 0;
+            simState.lastR0 = 0;
+            simState.infectionsLastWindow = 0;
+            simState.r0WindowTimer = 0;
+            simState.sirHistory = [];
+
+            particlesPool.clear();
+            shockwaves.forEach(s => { scene.remove(s.mesh); s.mesh.geometry.dispose(); s.mesh.material.dispose(); });
+            shockwaves = [];
+
+            citizens = [];
+            for (let i = 0; i < MAX_CITIZENS; i++) {
+                citizens.push(createCitizenEntity(i));
+            }
+            simState.followedIdx = 0;
+
+            // Record initial healthy baseline on SIR chart (no infected yet!)
+            const c = getCounts();
+            simState.sirHistory.push({ h: c.h, inc: c.inc, inf: c.inf, rec: c.rec, d: c.d });
+
+            syncStartButton();
+            document.getElementById('pause-icon').textContent = '⏸';
+            const ov = document.getElementById('summary-overlay');
+            ov.classList.add('hidden');
+            ov.classList.remove('flex');
+            updateCitizensVisuals(0);
+            updateHUD();
+        }
+
+        function syncStartButton() {
+            const btn = document.getElementById('btn-start-outbreak');
+            if (btn) btn.classList.toggle('hidden', simState.outbreakStarted || simState.isFinished);
+        }
+
+        function startOutbreak() {
+            if (simState.isFinished) return;
+            simState.outbreakStarted = true;
+            syncStartButton();
+
+            // Seed 2 initial Patient Zero cases near the bustling Central Plaza
+            const nearPlaza = citizens
+                .slice(0, simState.population)
+                .filter(c => c.state === ST_HEALTHY)
+                .sort((a, b) =>
+                    Math.hypot(a.x - SPECIAL_BLOCKS.plaza.x, a.z - SPECIAL_BLOCKS.plaza.z) -
+                    Math.hypot(b.x - SPECIAL_BLOCKS.plaza.x, b.z - SPECIAL_BLOCKS.plaza.z)
+                );
+            if (nearPlaza[0]) {
+                infectCitizen(nearPlaza[0], false);
+                nearPlaza[0].state = ST_INFECTED;
+                nearPlaza[0].stateTimer = simState.recoverySec;
+                simState.followedIdx = nearPlaza[0].id;
+                spawnRingPulse(nearPlaza[0].x, nearPlaza[0].z, 0xef4444, 5.5, 1.2);
+                spawnFloatMsg(new THREE.Vector3(nearPlaza[0].x, 2.4, nearPlaza[0].z), '☣️ Patient Zero!', '#fb7185');
+            }
+            if (nearPlaza[1]) {
+                infectCitizen(nearPlaza[1], false);
+            }
+            playTone(280, 130, 0.25, 'sawtooth', 0.06);
+            updateHUD();
+        }
+
+        function updateCamera(dt) {
+            if (simState.cameraMode === 'free') {
+                controls.enabled = true;
+                controls.update();
+            } else if (simState.cameraMode === 'overview') {
+                controls.enabled = false;
+                camLerpPos.set(0, 56, 48);
+                camLerpTarget.set(0, 0, 1);
+                camera.position.lerp(camLerpPos, Math.min(1, dt * 3.5));
+                controls.target.lerp(camLerpTarget, Math.min(1, dt * 4.5));
+                camera.lookAt(controls.target);
+            } else if (simState.cameraMode === 'street') {
+                controls.enabled = false;
+                const a = simState.elapsedTime * 0.22;
+                camLerpPos.set(Math.cos(a) * 26, 12.5 + Math.sin(a * 1.4) * 2.5, Math.sin(a) * 26);
+                camLerpTarget.set(0, 2.2, 0);
+                camera.position.lerp(camLerpPos, Math.min(1, dt * 3.0));
+                controls.target.lerp(camLerpTarget, Math.min(1, dt * 4.5));
+                camera.lookAt(controls.target);
+            } else if (simState.cameraMode === 'follow') {
+                controls.enabled = false;
+                let p = citizens[simState.followedIdx];
+                if (!p || p.id >= simState.population || p.state === ST_DEAD) {
+                    p = citizens.slice(0, simState.population).find(x => x.state === ST_INFECTED || x.state === ST_INCUBATING) || citizens[0];
+                    if (p) simState.followedIdx = p.id;
+                }
+                if (p) {
+                    camLerpPos.set(p.x + 8.5, 9.2, p.z + 10.5);
+                    camLerpTarget.set(p.x, 1.0, p.z);
+                    camera.position.lerp(camLerpPos, Math.min(1, dt * 4.5));
+                    controls.target.lerp(camLerpTarget, Math.min(1, dt * 6.0));
+                    camera.lookAt(controls.target);
+                }
+            }
+        }
+
+        function handleCanvasClick(clientX, clientY) {
+            pointer.x = (clientX / window.innerWidth) * 2 - 1;
+            pointer.y = -(clientY / window.innerHeight) * 2 + 1;
+            raycaster.setFromCamera(pointer, camera);
+
+            // Intersect city ground plane for reliable zone clicks (works even while zooming out!)
+            const hits = raycaster.intersectObject(cityBaseMesh);
+            if (hits.length === 0) return;
+            const pt = hits[0].point;
+
+            const actionRadius = 4.6;
+            let affected = 0;
+
+            if (simState.tool === 'infect') {
+                for (let i = 0; i < simState.population; i++) {
+                    const c = citizens[i];
+                    if (c.state === ST_HEALTHY && Math.hypot(c.x - pt.x, c.z - pt.z) < actionRadius) {
+                        if (infectCitizen(c, false)) {
+                            affected++;
+                            if (affected >= 4) break;
+                        }
+                    }
+                }
+                spawnRingPulse(pt.x, pt.z, 0xef4444, 5.2, 0.85);
+                if (affected > 0) {
+                    spawnFloatMsg(new THREE.Vector3(pt.x, 2.2, pt.z), `🦠 +${affected} Infected`, '#fb7185');
+                    playTone(300, 140, 0.14, 'sawtooth', 0.05);
+                } else {
+                    spawnFloatMsg(new THREE.Vector3(pt.x, 2.0, pt.z), 'No healthy nearby', '#94a3b8');
+                }
+            } else {
+                for (let i = 0; i < simState.population; i++) {
+                    const c = citizens[i];
+                    if ((c.state === ST_HEALTHY || c.state === ST_INCUBATING || c.state === ST_INFECTED) && Math.hypot(c.x - pt.x, c.z - pt.z) < actionRadius + 1.2) {
+                        if (vaccinateCitizen(c, true)) affected++;
+                    }
+                }
+                spawnRingPulse(pt.x, pt.z, 0x22c55e, 5.8, 0.85);
+                if (affected > 0) {
+                    spawnFloatMsg(new THREE.Vector3(pt.x, 2.2, pt.z), `💉 +${affected} Vaccinated`, '#6ee7b7');
+                    playTone(440, 680, 0.16, 'sine', 0.05);
+                }
+            }
+            updateHUD();
+        }
+
+        function setupUI() {
+            // Collapsible panel
+            const btnToggle = document.getElementById('btn-toggle-panel');
+            const body = document.getElementById('controls-body');
+            let open = window.innerWidth >= 1024;
+            const syncPanel = () => {
+                body.classList.toggle('hidden', !open);
+                btnToggle.textContent = open ? 'Hide' : 'Show';
+            };
+            syncPanel();
+            btnToggle.addEventListener('click', () => { open = !open; syncPanel(); });
+
+            // Tool switcher (Infect / Vaccinate)
+            document.querySelectorAll('.tool-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    simState.tool = btn.dataset.tool;
+                    document.querySelectorAll('.tool-btn').forEach(b => {
+                        const active = b.dataset.tool === simState.tool;
+                        const isInf = b.dataset.tool === 'infect';
+                        b.className = active
+                            ? `tool-btn py-1.5 rounded-lg font-bold transition cursor-pointer ${isInf ? 'bg-rose-500' : 'bg-emerald-500'} text-white shadow flex items-center justify-center gap-1`
+                            : 'tool-btn py-1.5 rounded-lg font-semibold transition cursor-pointer text-slate-300 hover:bg-white/10 flex items-center justify-center gap-1';
+                    });
+                });
+            });
+
+            // Pathogen Preset buttons
+            document.querySelectorAll('.preset-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    applyPreset(btn.dataset.preset);
+                    resetSimulation();
+                });
+            });
+
+            // Sliders
+            document.getElementById('slider-infectivity').addEventListener('input', (e) => {
+                simState.infectivity = parseInt(e.target.value, 10);
+                document.getElementById('val-infectivity').textContent = `${simState.infectivity}%`;
+            });
+            document.getElementById('slider-lethality').addEventListener('input', (e) => {
+                simState.lethality = parseInt(e.target.value, 10);
+                document.getElementById('val-lethality').textContent = `${simState.lethality}%`;
+            });
+            document.getElementById('slider-pop').addEventListener('input', (e) => {
+                simState.population = parseInt(e.target.value, 10);
+                document.getElementById('val-pop').textContent = simState.population;
+                updateHUD();
+            });
+            document.getElementById('slider-speed').addEventListener('input', (e) => {
+                simState.speed = parseFloat(e.target.value);
+                document.getElementById('val-speed').textContent = `${simState.speed.toFixed(2)}x`;
+            });
+
+            // City Policies
+            document.getElementById('toggle-masks').addEventListener('change', (e) => { simState.masksOn = e.target.checked; });
+            document.getElementById('toggle-lockdown').addEventListener('change', (e) => { simState.lockdownOn = e.target.checked; });
+            document.getElementById('toggle-cure').addEventListener('change', (e) => { simState.cureEnabled = e.target.checked; });
+            document.getElementById('toggle-labels').addEventListener('change', (e) => { simState.showLabels = e.target.checked; });
+
+            // Quick Actions
+            document.getElementById('btn-outbreak').addEventListener('click', () => {
+                const healthy = citizens.slice(0, simState.population).filter(c => c.state === ST_HEALTHY);
+                let hits = 0;
+                for (let k = 0; k < 3 && healthy.length > 0; k++) {
+                    const idx = Math.floor(Math.random() * healthy.length);
+                    const picked = healthy.splice(idx, 1)[0];
+                    if (infectCitizen(picked, true)) hits++;
+                }
+                if (hits > 0 && simState.isFinished) {
+                    simState.isFinished = false;
+                    document.getElementById('summary-overlay').classList.add('hidden');
+                    document.getElementById('summary-overlay').classList.remove('flex');
+                }
+                updateHUD();
+            });
+
+            document.getElementById('btn-mass-vax').addEventListener('click', () => {
+                const targets = citizens.slice(0, simState.population).filter(c => c.state === ST_HEALTHY);
+                let vaxed = 0;
+                for (let k = 0; k < 15 && targets.length > 0; k++) {
+                    const idx = Math.floor(Math.random() * targets.length);
+                    const picked = targets.splice(idx, 1)[0];
+                    if (vaccinateCitizen(picked, true)) vaxed++;
+                }
+                if (vaxed > 0) {
+                    spawnRingPulse(SPECIAL_BLOCKS.hospital.x, SPECIAL_BLOCKS.hospital.z, 0x22c55e, 14.0, 1.2);
+                    spawnFloatMsg(new THREE.Vector3(SPECIAL_BLOCKS.hospital.x, 7.2, SPECIAL_BLOCKS.hospital.z), `💉 +${vaxed} Vaccinated`, '#6ee7b7');
+                    playTone(440, 720, 0.18, 'sine', 0.05);
+                }
+                updateHUD();
+            });
+
+            // Camera Mode buttons
+            document.querySelectorAll('.cam-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    simState.cameraMode = btn.dataset.cam;
+                    document.querySelectorAll('.cam-btn').forEach(b => {
+                        const active = b.dataset.cam === simState.cameraMode;
+                        b.className = active
+                            ? 'cam-btn py-1.5 rounded-lg font-semibold transition cursor-pointer bg-cyan-400 text-slate-950 shadow'
+                            : 'cam-btn py-1.5 rounded-lg font-medium transition cursor-pointer text-slate-300 hover:bg-white/10';
+                    });
+                });
+            });
+
+            // Audio / Pause / Reset
+            document.getElementById('btn-audio').addEventListener('click', () => {
+                simState.audioEnabled = !simState.audioEnabled;
+                if (simState.audioEnabled) ensureAudio();
+                document.getElementById('audio-icon').textContent = simState.audioEnabled ? '🔊' : '🔇';
+                document.getElementById('audio-text').textContent = simState.audioEnabled ? 'On' : 'Off';
+            });
+
+            document.getElementById('btn-pause').addEventListener('click', () => {
+                simState.isPaused = !simState.isPaused;
+                document.getElementById('pause-icon').textContent = simState.isPaused ? '▶' : '⏸';
+            });
+
+            // Reset buttons & Start Outbreak trigger
+            document.getElementById('btn-start-outbreak').addEventListener('click', startOutbreak);
+            document.getElementById('btn-reset').addEventListener('click', resetSimulation);
+            document.getElementById('btn-sum-reset').addEventListener('click', resetSimulation);
+
+            // Drag guard so orbiting camera doesn't trigger accidental clicks
+            const dom = renderer.domElement;
+            dom.addEventListener('pointerdown', (e) => {
+                pointerDownPos.x = e.clientX;
+                pointerDownPos.y = e.clientY;
+            });
+            dom.addEventListener('pointerup', (e) => {
+                const moved = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
+                if (moved <= 7) {
+                    handleCanvasClick(e.clientX, e.clientY);
+                }
+            });
+        }
+
+        // ============================================================================
+        // INITIALIZATION & MAIN ANIMATION LOOP
+        // ============================================================================
+        function init() {
+            try {
+                const container = document.getElementById('canvas-container');
+                scene = new THREE.Scene();
+
+                camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.1, 280);
+                camera.position.set(30, 36, 44);
+
+                renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+                renderer.setSize(window.innerWidth, window.innerHeight);
+                renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+                renderer.shadowMap.enabled = false;
+                container.appendChild(renderer.domElement);
+
+                controls = new OrbitControls(camera, renderer.domElement);
+                controls.enableDamping = true;
+                controls.dampingFactor = 0.06;
+                controls.maxPolarAngle = Math.PI * 0.46;
+                controls.minDistance = 12;
+                controls.maxDistance = 95;
+                controls.target.set(0, 1.0, 0);
+
+                clock = new THREE.Clock();
+                glowTexture = createRadialGlowTexture();
+                particlesPool = new ParticlePool(420);
+
+                createCityEnvironment();
+                initCitizenMeshes();
+                setupUI();
+                applyPreset('plague');
+                resetSimulation();
+
+                window.addEventListener('resize', () => {
+                    camera.aspect = window.innerWidth / window.innerHeight;
+                    camera.updateProjectionMatrix();
+                    renderer.setSize(window.innerWidth, window.innerHeight);
+                    drawSIRChart();
+                });
+
+                animate();
+            } catch (err) {
+                console.error('Error initializing 3D City Outbreak Simulation:', err);
+            }
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const rawDt = Math.min(clock.getDelta(), 0.05);
+            const dt = simState.isPaused ? 0 : rawDt * simState.speed;
+
+            if (!simState.isPaused) {
+                simState.elapsedTime += dt;
+
+                if (simState.outbreakStarted && !simState.isFinished) {
+                    simState.outbreakTime += dt;
+                    simState.day = Math.floor(simState.outbreakTime / 1.5);
+                    stepEpidemic(dt);
+                    checkSimulationEnd();
+                }
+
+                updateCitizensVisuals(dt);
+                updateVehicles(dt);
+                particlesPool.update(dt);
+
+                // Animate rotating Landmark beacons
+                if (hospitalCrossMesh) {
+                    hospitalCrossMesh.rotation.y += dt * 1.1;
+                }
+                if (labRingMesh) {
+                    labRingMesh.rotation.z += dt * (simState.cureEnabled ? 1.8 : 0.25);
+                    labRingMesh.material.color.setHex(simState.cureDeployed ? 0x34d399 : 0x22d3ee);
+                }
+                if (fountainWaterMesh) {
+                    fountainWaterMesh.material.opacity = 0.65 + Math.sin(simState.elapsedTime * 3.0) * 0.14;
+                }
+
+                // Update expanding ring waves
+                for (let i = shockwaves.length - 1; i >= 0; i--) {
+                    const sw = shockwaves[i];
+                    sw.age += rawDt;
+                    const t = sw.age / sw.dur;
+                    sw.mesh.scale.setScalar(1 + t * sw.maxScale);
+                    sw.mesh.material.opacity = Math.max(0, (1 - t) * 0.85);
+                    if (t >= 1) {
+                        scene.remove(sw.mesh);
+                        sw.mesh.geometry.dispose();
+                        sw.mesh.material.dispose();
+                        shockwaves.splice(i, 1);
+                    }
+                }
+
+                // Record SIR epidemic chart history every ~0.85s once outbreak starts
+                if (simState.outbreakStarted && !simState.isFinished) {
+                    simState.chartAccum += dt;
+                    if (simState.chartAccum >= 0.85) {
+                        simState.chartAccum = 0;
+                        const c = getCounts();
+                        simState.sirHistory.push({ h: c.h, inc: c.inc, inf: c.inf, rec: c.rec, d: c.d });
+                        if (simState.sirHistory.length > 95) simState.sirHistory.shift();
+                    }
+                }
+
+                // Refresh DOM counters smoothly (~5x/s)
+                simState.uiAccum += rawDt;
+                if (simState.uiAccum >= 0.2) {
+                    simState.uiAccum = 0;
+                    updateHUD();
+                }
+            }
+
+            updateCamera(rawDt);
+            updateLandmarkLabels();
+            renderer.render(scene, camera);
+        }
+
+        window.addEventListener('load', init);
+    </script>
+</body>
+</html>
