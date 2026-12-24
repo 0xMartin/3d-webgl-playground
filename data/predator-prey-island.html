@@ -1,0 +1,1668 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D Predator &amp; Prey — Island Ecosystem</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+
+    <!-- Three.js ES Modules via CDN Importmap -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            font-family: 'Inter', sans-serif;
+            background-color: #0c2d48;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: manipulation;
+        }
+
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+        }
+
+        .font-mono-num {
+            font-family: 'JetBrains Mono', monospace;
+            font-variant-numeric: tabular-nums;
+        }
+
+        /* Sleek dark glassmorphism HUD */
+        .glass-panel {
+            background: rgba(11, 22, 34, 0.78);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            box-shadow: 0 12px 34px rgba(0, 0, 0, 0.42);
+        }
+
+        /* Custom sleek range sliders */
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            background: rgba(255, 255, 255, 0.18);
+            height: 6px;
+            border-radius: 9999px;
+            outline: none;
+        }
+
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 14px;
+            height: 14px;
+            border-radius: 50%;
+            background: #22c55e;
+            cursor: pointer;
+            border: 2px solid #0b1622;
+            box-shadow: 0 0 8px rgba(34, 197, 94, 0.7);
+            transition: transform 0.12s ease;
+        }
+
+        input[type="range"].orange-thumb::-webkit-slider-thumb {
+            background: #f97316;
+            box-shadow: 0 0 8px rgba(249, 115, 22, 0.7);
+        }
+
+        input[type="range"].sky-thumb::-webkit-slider-thumb {
+            background: #38bdf8;
+            box-shadow: 0 0 8px rgba(56, 189, 248, 0.7);
+        }
+
+        input[type="range"]::-webkit-slider-thumb:hover {
+            transform: scale(1.16);
+        }
+
+        .thin-scroll::-webkit-scrollbar {
+            width: 4px;
+        }
+        .thin-scroll::-webkit-scrollbar-thumb {
+            background: rgba(148, 163, 184, 0.35);
+            border-radius: 9999px;
+        }
+
+        /* Floating life event icons */
+        .float-msg {
+            position: fixed;
+            transform: translate(-50%, -50%);
+            font-size: 13px;
+            font-weight: 800;
+            pointer-events: none;
+            text-shadow: 0 2px 10px rgba(0, 0, 0, 0.85);
+            animation: floatUpMsg 1.15s ease-out forwards;
+            z-index: 16;
+            white-space: nowrap;
+        }
+
+        @keyframes floatUpMsg {
+            0%   { opacity: 0; transform: translate(-50%, -15%) scale(0.78); }
+            20%  { opacity: 1; transform: translate(-50%, -65%) scale(1.08); }
+            100% { opacity: 0; transform: translate(-50%, -190%) scale(0.95); }
+        }
+    </style>
+</head>
+<body class="text-slate-100">
+
+    <!-- 3D WebGL Canvas -->
+    <div id="canvas-container"></div>
+
+    <!-- Floating Feedback Layer -->
+    <div id="messages-layer" class="fixed inset-0 pointer-events-none z-16 overflow-hidden"></div>
+
+    <!-- Main HUD Overlay -->
+    <div class="fixed inset-0 pointer-events-none z-20 p-3 sm:p-4 flex flex-col justify-between gap-2.5">
+
+        <!-- Top Row: Live Population Graph (Left) & Ecosystem Controls (Right) -->
+        <div class="flex flex-col lg:flex-row justify-between items-start gap-2.5">
+
+            <!-- Top-Left: Population Telemetry & Live Lotka-Volterra Graph -->
+            <div class="pointer-events-auto glass-panel rounded-2xl p-3.5 w-full lg:w-84 sm:w-80 flex flex-col gap-2.5">
+                <div class="flex items-center justify-between gap-2">
+                    <div class="flex items-center gap-2.5">
+                        <div class="w-9 h-9 rounded-xl bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center text-lg shadow-inner">
+                            🦊
+                        </div>
+                        <div>
+                            <h1 class="text-sm sm:text-base font-extrabold text-white leading-tight tracking-tight">Predator &amp; Prey 3D</h1>
+                            <p class="text-[11px] text-emerald-300/90 font-medium">Lotka–Volterra Island Model</p>
+                        </div>
+                    </div>
+                    <div class="text-right">
+                        <div id="hud-day" class="font-mono-num text-xs font-extrabold px-2 py-0.5 rounded-lg bg-black/45 border border-white/10 text-amber-300">
+                            DAY 0
+                        </div>
+                        <div id="hud-status" class="text-[9px] font-bold text-slate-300 mt-0.5 uppercase tracking-wider">
+                            Empty Island
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 3-Species Live Counters -->
+                <div class="grid grid-cols-3 gap-1.5 text-center">
+                    <div class="bg-emerald-500/10 rounded-xl p-2 border border-emerald-400/25">
+                        <div class="text-[9px] uppercase tracking-wider text-emerald-300 font-bold">🌿 Grass</div>
+                        <div id="stat-grass" class="font-mono-num text-base font-extrabold text-emerald-300">0%</div>
+                    </div>
+                    <div class="bg-sky-500/10 rounded-xl p-2 border border-sky-400/25">
+                        <div class="text-[9px] uppercase tracking-wider text-sky-200 font-bold">🐇 Rabbits</div>
+                        <div id="stat-rabbits" class="font-mono-num text-base font-extrabold text-white">0</div>
+                    </div>
+                    <div class="bg-orange-500/15 rounded-xl p-2 border border-orange-400/30">
+                        <div class="text-[9px] uppercase tracking-wider text-orange-300 font-bold">🦊 Foxes</div>
+                        <div id="stat-foxes" class="font-mono-num text-base font-extrabold text-orange-400">0</div>
+                    </div>
+                </div>
+
+                <!-- Live 3-Population Curve Canvas -->
+                <div class="bg-black/45 rounded-xl p-2 border border-white/10">
+                    <div class="flex justify-between items-center text-[9px] uppercase tracking-wider text-slate-400 font-bold mb-1">
+                        <span>Population Cycles</span>
+                        <div class="flex items-center gap-2 font-sans normal-case text-[9px]">
+                            <span class="text-emerald-400">● Grass</span>
+                            <span class="text-sky-200">● Rabbits</span>
+                            <span class="text-orange-400">● Foxes</span>
+                        </div>
+                    </div>
+                    <canvas id="eco-chart" class="w-full h-20 block rounded-lg"></canvas>
+                </div>
+
+                <!-- Extinction Alert Banner (Hidden while animals are alive) -->
+                <div id="extinction-banner" class="hidden rounded-xl px-3 py-2 bg-rose-500/20 border border-rose-400/45 text-[11px] text-rose-200 flex items-center justify-between gap-2">
+                    <span id="extinction-text" class="font-bold">⚠️ Species Extinct!</span>
+                    <button id="btn-banner-reset" class="px-2 py-0.5 rounded-lg bg-rose-500/35 hover:bg-rose-500/55 text-white font-bold text-[10px] transition cursor-pointer">
+                        Reset
+                    </button>
+                </div>
+            </div>
+
+            <!-- Top-Right: Collapsible Ecosystem Controls -->
+            <div class="pointer-events-auto glass-panel rounded-2xl p-3.5 w-full lg:w-80 flex flex-col max-h-[58vh] lg:max-h-[82vh]">
+                <div class="flex items-center justify-between gap-2">
+                    <span class="text-xs font-extrabold uppercase tracking-wider text-white flex items-center gap-1.5">
+                        <span>🏝️</span>
+                        <span>Island Controls</span>
+                    </span>
+                    <button id="btn-toggle-panel" class="text-[11px] px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-slate-200 transition cursor-pointer">
+                        Hide
+                    </button>
+                </div>
+
+                <div id="controls-body" class="thin-scroll overflow-y-auto mt-2.5 pt-2.5 border-t border-white/10 space-y-3 pr-1 text-xs">
+
+                    <!-- Quick Spawn Buttons -->
+                    <div>
+                        <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold mb-1">Add to Island</div>
+                        <div class="grid grid-cols-3 gap-1.5 text-[11px]">
+                            <button id="btn-add-rabbits" class="py-2 px-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/40 text-sky-100 font-bold transition cursor-pointer flex items-center justify-center gap-1">
+                                <span>🐇</span><span>+5</span>
+                            </button>
+                            <button id="btn-add-foxes" class="py-2 px-1.5 rounded-xl bg-orange-500/20 hover:bg-orange-500/35 border border-orange-400/45 text-orange-200 font-bold transition cursor-pointer flex items-center justify-center gap-1">
+                                <span>🦊</span><span>+2</span>
+                            </button>
+                            <button id="btn-grow-grass" class="py-2 px-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/40 text-emerald-200 font-bold transition cursor-pointer flex items-center justify-center gap-1">
+                                <span>🌿</span><span>Bloom</span>
+                            </button>
+                        </div>
+                        <div class="text-[9px] text-slate-400 text-center mt-1">
+                            Tip: <kbd class="px-1 py-0.5 rounded bg-white/15 text-slate-200 font-mono">Shift + Click</kbd> drops a rabbit • <strong class="text-rose-300">Click animal</strong> to shoot
+                        </div>
+                    </div>
+
+                    <!-- Ecosystem Sliders -->
+                    <div class="space-y-2.5 bg-white/5 rounded-xl p-2.5 border border-white/10">
+                        <div>
+                            <div class="flex justify-between text-[11px] mb-1">
+                                <span class="text-slate-300">Grass Regrowth</span>
+                                <span id="val-grass-rate" class="font-mono-num font-bold text-emerald-300">1.00x</span>
+                            </div>
+                            <input type="range" id="slider-grass-rate" min="0.2" max="2.5" step="0.1" value="1.0" class="w-full">
+                        </div>
+                        <div>
+                            <div class="flex justify-between text-[11px] mb-1">
+                                <span class="text-slate-300">Reproduction Rate</span>
+                                <span id="val-repro-rate" class="font-mono-num font-bold text-sky-300">1.00x</span>
+                            </div>
+                            <input type="range" id="slider-repro-rate" min="0.3" max="2.2" step="0.1" value="1.0" class="w-full sky-thumb">
+                        </div>
+                        <div>
+                            <div class="flex justify-between text-[11px] mb-1">
+                                <span class="text-slate-300">Hunger Speed</span>
+                                <span id="val-hunger-rate" class="font-mono-num font-bold text-orange-300">1.00x</span>
+                            </div>
+                            <input type="range" id="slider-hunger-rate" min="0.4" max="2.2" step="0.1" value="1.0" class="w-full orange-thumb">
+                        </div>
+                        <div>
+                            <div class="flex justify-between text-[11px] mb-1">
+                                <span class="text-slate-300">Sim Speed</span>
+                                <span id="val-speed" class="font-mono-num font-bold text-amber-300">1.00x</span>
+                            </div>
+                            <input type="range" id="slider-speed" min="0.5" max="3.0" step="0.25" value="1.0" class="w-full sky-thumb">
+                        </div>
+                    </div>
+
+                    <!-- Scenario Presets -->
+                    <div>
+                        <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold mb-1">Ecosystem Scenarios</div>
+                        <div class="grid grid-cols-3 gap-1.5 text-[10px]">
+                            <button data-preset="balanced" class="preset-btn py-1.5 px-1.5 rounded-xl bg-white/5 hover:bg-white/15 border border-white/10 text-slate-200 font-semibold transition cursor-pointer">Balanced</button>
+                            <button data-preset="boom" class="preset-btn py-1.5 px-1.5 rounded-xl bg-white/5 hover:bg-white/15 border border-white/10 text-slate-200 font-semibold transition cursor-pointer">Prey Boom</button>
+                            <button data-preset="invasion" class="preset-btn py-1.5 px-1.5 rounded-xl bg-white/5 hover:bg-white/15 border border-white/10 text-slate-200 font-semibold transition cursor-pointer">Fox Pack</button>
+                        </div>
+                    </div>
+
+                    <!-- Camera Mode -->
+                    <div>
+                        <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold mb-1">Camera Mode</div>
+                        <div class="grid grid-cols-3 gap-1 bg-black/35 p-1 rounded-xl border border-white/10 text-[10px]">
+                            <button data-cam="free" class="cam-btn py-1.5 rounded-lg font-bold transition cursor-pointer bg-emerald-400 text-slate-950 shadow">Free Orbit</button>
+                            <button data-cam="fox" class="cam-btn py-1.5 rounded-lg font-semibold transition cursor-pointer text-slate-300 hover:bg-white/10">Follow Fox</button>
+                            <button data-cam="rabbit" class="cam-btn py-1.5 rounded-lg font-semibold transition cursor-pointer text-slate-300 hover:bg-white/10">Follow Prey</button>
+                        </div>
+                    </div>
+
+                    <!-- Audio, Pause & Reset -->
+                    <div class="grid grid-cols-3 gap-1.5 text-[11px]">
+                        <button id="btn-audio" class="py-2 px-2 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 font-semibold transition border border-white/10 flex items-center justify-center gap-1 cursor-pointer" title="Toggle Sound">
+                            <span id="audio-icon">🔊</span>
+                            <span id="audio-text">On</span>
+                        </button>
+                        <button id="btn-pause" class="py-2 px-2 rounded-xl bg-white/10 hover:bg-white/20 text-white font-semibold transition border border-white/10 flex items-center justify-center gap-1 cursor-pointer">
+                            <span id="pause-icon">⏸</span>
+                            <span id="pause-text">Pause</span>
+                        </button>
+                        <button id="btn-reset" class="py-2 px-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/35 text-amber-200 font-semibold transition border border-amber-400/35 flex items-center justify-center gap-1 cursor-pointer" title="Clear Island">
+                            <span>↺</span>
+                            <span>Reset</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Bottom Hint Pill -->
+        <div class="flex justify-center mt-auto">
+            <div class="glass-panel rounded-full px-4 py-1.5 text-[11px] text-slate-200 flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
+                <span>🌿 Rabbits graze tall grass</span>
+                <span class="hidden sm:inline text-white/25">|</span>
+                <span>🦊 Foxes hunt rabbits to survive</span>
+                <span class="hidden sm:inline text-white/25">|</span>
+                <span>🎯 <strong class="text-rose-300">Click</strong> any rabbit or fox to shoot it</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Main 3D Predator & Prey Island Script -->
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+        /**
+         * ============================================================================
+         * 3D PREDATOR & PREY ISLAND (Lotka–Volterra Ecosystem)
+         * ============================================================================
+         * - Sunlit 3D island surrounded by shimmering ocean water.
+         * - 360 InstancedMesh grass tufts that regrow smoothly and shrink when grazed.
+         * - Hopping 3D Rabbits (graze, flee foxes, reproduce, separate from each other).
+         * - Prowling 3D Foxes (hunt rabbits, reproduce, separate from each other).
+         * - Starts empty (0 rabbits, 0 foxes), Web Audio API sound effects, and
+         *   direct click-to-shoot interaction on any animal.
+         */
+
+        const ISLAND_RADIUS = 23.0;
+        const WALKABLE_RADIUS = 19.6;
+        const GRASS_COUNT = 360;
+        const MAX_RABBITS = 75;
+        const MAX_FOXES = 28;
+
+        // Core Three.js Variables
+        let scene, camera, renderer, controls, clock;
+        let islandMesh, oceanMesh, grassInstancedMesh;
+        let grassPatches = [];
+        let rabbits = [];
+        let foxes = [];
+        let particles = [];
+
+        // Raycaster for Shift + Click spawning & Click-to-Shoot
+        const raycaster = new THREE.Raycaster();
+        const pointer = new THREE.Vector2();
+        let pointerDownPos = { x: 0, y: 0 };
+
+        // Reusable math helpers
+        const dummy = new THREE.Object3D();
+        const tmpColor = new THREE.Color();
+        const colGrassTall = new THREE.Color(0x4ade80);
+        const colGrassShort = new THREE.Color(0x84cc16);
+        const colGrassDry = new THREE.Color(0xa16207);
+        const tmpProj = new THREE.Vector3();
+        const camLerpPos = new THREE.Vector3();
+        const camLerpTarget = new THREE.Vector3();
+
+        // Simulation State
+        const simState = {
+            isPaused: false,
+            speed: 1.0,
+            grassRegrowthRate: 1.0,
+            reproRate: 1.0,
+            hungerRate: 1.0,
+            cameraMode: 'free', // 'free' | 'fox' | 'rabbit'
+            audioEnabled: true,
+            elapsedTime: 0,
+            day: 0,
+            hadAnimals: false,
+            chartTimer: 0,
+            uiTimer: 0,
+            history: []
+        };
+
+        // Shared Geometries & Materials
+        const sharedGeo = {
+            rabbitBody: new THREE.SphereGeometry(0.32, 10, 8),
+            rabbitHead: new THREE.SphereGeometry(0.21, 9, 8),
+            rabbitEar: new THREE.CapsuleGeometry(0.05, 0.24, 4, 6),
+            rabbitTail: new THREE.SphereGeometry(0.11, 7, 7),
+            foxBody: new THREE.BoxGeometry(0.54, 0.44, 1.08),
+            foxHead: new THREE.BoxGeometry(0.42, 0.36, 0.48),
+            foxSnout: new THREE.ConeGeometry(0.16, 0.42, 6),
+            foxEar: new THREE.ConeGeometry(0.11, 0.26, 4),
+            foxTail: new THREE.ConeGeometry(0.18, 0.92, 6),
+            foxLeg: new THREE.CylinderGeometry(0.065, 0.055, 0.44, 6),
+            particle: new THREE.SphereGeometry(0.09, 6, 6)
+        };
+
+        const sharedMat = {
+            rabbitFur: new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.72 }),
+            rabbitFurWarm: new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.72 }),
+            rabbitInnerEar: new THREE.MeshStandardMaterial({ color: 0xfda4af, roughness: 0.6 }),
+            eyeDark: new THREE.MeshBasicMaterial({ color: 0x0f172a }),
+            foxFur: new THREE.MeshStandardMaterial({ color: 0xea580c, roughness: 0.62 }),
+            foxBelly: new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.7 }),
+            foxPaws: new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.8 })
+        };
+
+        // ============================================================================
+        // WEB AUDIO API: PROCEDURAL ECOSYSTEM & GUNSHOT SOUND EFFECTS
+        // ============================================================================
+        let audioCtx = null;
+        const soundCooldowns = {};
+
+        function ensureAudio() {
+            if (!simState.audioEnabled) return null;
+            try {
+                if (!audioCtx) {
+                    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                    if (AudioCtx) audioCtx = new AudioCtx();
+                }
+                if (audioCtx && audioCtx.state === 'suspended') {
+                    audioCtx.resume();
+                }
+                return audioCtx;
+            } catch (_) {
+                return null;
+            }
+        }
+
+        function canPlaySound(key, minGapMs) {
+            const now = performance.now();
+            if (soundCooldowns[key] && (now - soundCooldowns[key]) < minGapMs) return false;
+            soundCooldowns[key] = now;
+            return true;
+        }
+
+        function playTone(startFreq, endFreq, duration = 0.14, type = 'sine', volume = 0.06, delay = 0) {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            try {
+                const t0 = ctx.currentTime + delay;
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.type = type;
+                osc.frequency.setValueAtTime(startFreq, t0);
+                osc.frequency.exponentialRampToValueAtTime(Math.max(40, endFreq), t0 + duration);
+                gain.gain.setValueAtTime(0.001, t0);
+                gain.gain.linearRampToValueAtTime(volume, t0 + 0.015);
+                gain.gain.exponentialRampToValueAtTime(0.001, t0 + duration + 0.02);
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+                osc.start(t0);
+                osc.stop(t0 + duration + 0.03);
+            } catch (_) {
+                // Ignore transient audio context errors
+            }
+        }
+
+        function playEatGrassSound() {
+            if (!canPlaySound('eat', 240)) return;
+            playTone(320 + Math.random() * 90, 520, 0.07, 'triangle', 0.035);
+        }
+
+        function playHuntSound() {
+            if (!canPlaySound('hunt', 220)) return;
+            playTone(210, 78, 0.16, 'sawtooth', 0.075);
+        }
+
+        function playBirthSound(isFox = false) {
+            if (!canPlaySound('birth', 260)) return;
+            const base = isFox ? 390 : 540;
+            playTone(base, base * 1.25, 0.09, 'sine', 0.055, 0);
+            playTone(base * 1.25, base * 1.5, 0.11, 'sine', 0.055, 0.06);
+        }
+
+        function playStarveSound() {
+            if (!canPlaySound('starve', 300)) return;
+            playTone(230, 95, 0.22, 'triangle', 0.05);
+        }
+
+        function playShootSound() {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            try {
+                const now = ctx.currentTime;
+                // Crisp punchy shot crack (filtered noise burst)
+                const bufLen = Math.floor(ctx.sampleRate * 0.14);
+                const buf = ctx.createBuffer(1, bufLen, ctx.sampleRate);
+                const data = buf.getChannelData(0);
+                for (let i = 0; i < bufLen; i++) {
+                    data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufLen * 0.22));
+                }
+                const noise = ctx.createBufferSource();
+                noise.buffer = buf;
+                const filter = ctx.createBiquadFilter();
+                filter.type = 'bandpass';
+                filter.frequency.setValueAtTime(1150, now);
+                filter.frequency.exponentialRampToValueAtTime(280, now + 0.13);
+                const nGain = ctx.createGain();
+                nGain.gain.setValueAtTime(0.24, now);
+                nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+                noise.connect(filter);
+                filter.connect(nGain);
+                nGain.connect(ctx.destination);
+                noise.start(now);
+
+                // Low recoil thump
+                playTone(190, 52, 0.12, 'sawtooth', 0.12);
+            } catch (_) {
+                // Ignore transient audio context errors
+            }
+        }
+
+        function playSpawnSound(isFox = false) {
+            if (isFox) {
+                playTone(260, 390, 0.12, 'triangle', 0.06);
+            } else {
+                playTone(480, 740, 0.10, 'sine', 0.055);
+            }
+        }
+
+        function playBloomSound() {
+            [440, 554.37, 659.25].forEach((freq, idx) => {
+                playTone(freq, freq * 1.06, 0.14, 'sine', 0.045, idx * 0.045);
+            });
+        }
+
+        // ============================================================================
+        // ISLAND TERRAIN HEIGHT FUNCTION
+        // ============================================================================
+        function getIslandHeight(x, z) {
+            const r = Math.hypot(x, z);
+            if (r >= ISLAND_RADIUS + 4.0) return -2.2;
+            const norm = THREE.MathUtils.clamp(1.0 - r / ISLAND_RADIUS, 0, 1);
+            const dome = Math.pow(norm, 0.55) * 2.45;
+            const hills = Math.sin(x * 0.17) * Math.cos(z * 0.17) * 0.52 + Math.sin(x * 0.09 + z * 0.12) * 0.3;
+            const shoreSlope = r > ISLAND_RADIUS ? -(r - ISLAND_RADIUS) * 0.65 : 0;
+            return dome + hills * norm + shoreSlope - 0.15;
+        }
+
+        // ============================================================================
+        // VISUAL FEEDBACK: PARTICLES & FLOATING TEXT
+        // ============================================================================
+        function spawnParticles(origin, count, colorHex, speed = 2.4) {
+            const mat = new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.95 });
+            for (let i = 0; i < count; i++) {
+                const m = new THREE.Mesh(sharedGeo.particle, mat.clone());
+                m.position.copy(origin);
+                m.scale.setScalar(0.6 + Math.random() * 0.8);
+                scene.add(m);
+                const a = Math.random() * Math.PI * 2;
+                const spd = (0.4 + Math.random() * 1.1) * speed;
+                particles.push({
+                    mesh: m,
+                    vel: new THREE.Vector3(Math.cos(a) * spd, (0.7 + Math.random() * 1.2) * speed, Math.sin(a) * spd),
+                    life: 0.6 + Math.random() * 0.45,
+                    maxLife: 1.05
+                });
+            }
+        }
+
+        function spawnFloatMsg(worldPos, text, colorHex = '#fde047') {
+            tmpProj.copy(worldPos).project(camera);
+            if (tmpProj.z > 1) return;
+            const sx = (tmpProj.x * 0.5 + 0.5) * window.innerWidth;
+            const sy = (-tmpProj.y * 0.5 + 0.5) * window.innerHeight;
+            if (sx < -40 || sx > window.innerWidth + 40 || sy < -40 || sy > window.innerHeight + 40) return;
+
+            const el = document.createElement('div');
+            el.className = 'float-msg';
+            el.textContent = text;
+            el.style.color = colorHex;
+            el.style.left = `${sx}px`;
+            el.style.top = `${sy}px`;
+            document.getElementById('messages-layer').appendChild(el);
+            setTimeout(() => el.remove(), 1150);
+        }
+
+        // ============================================================================
+        // 3D ISLAND ENVIRONMENT, OCEAN, TREES & INSTANCED GRASS TUFTS
+        // ============================================================================
+        function createEnvironment() {
+            // Sky Gradient Dome
+            const skyGeo = new THREE.SphereGeometry(140, 32, 24);
+            const skyMat = new THREE.ShaderMaterial({
+                side: THREE.BackSide,
+                uniforms: {
+                    topColor: { value: new THREE.Color(0x0284c7) },
+                    horizonColor: { value: new THREE.Color(0xbae6fd) },
+                    bottomColor: { value: new THREE.Color(0x0c4a6e) }
+                },
+                vertexShader: `
+                    varying vec3 vWorldPos;
+                    void main() {
+                        vec4 wp = modelMatrix * vec4(position, 1.0);
+                        vWorldPos = wp.xyz;
+                        gl_Position = projectionMatrix * viewMatrix * wp;
+                    }
+                `,
+                fragmentShader: `
+                    uniform vec3 topColor;
+                    uniform vec3 horizonColor;
+                    uniform vec3 bottomColor;
+                    varying vec3 vWorldPos;
+                    void main() {
+                        float h = normalize(vWorldPos).y;
+                        vec3 col = mix(horizonColor, topColor, pow(max(h, 0.0), 0.6));
+                        col = mix(col, bottomColor, smoothstep(0.0, -0.18, h));
+                        gl_FragColor = vec4(col, 1.0);
+                    }
+                `
+            });
+            scene.add(new THREE.Mesh(skyGeo, skyMat));
+            scene.fog = new THREE.FogExp2(0x93c5fd, 0.0075);
+
+            // Warm Daylight Lighting
+            const hemi = new THREE.HemisphereLight(0xf0f9ff, 0x365314, 0.85);
+            scene.add(hemi);
+
+            const sun = new THREE.DirectionalLight(0xfffbeb, 1.45);
+            sun.position.set(22, 34, 18);
+            sun.castShadow = true;
+            sun.shadow.mapSize.width = 2048;
+            sun.shadow.mapSize.height = 2048;
+            sun.shadow.camera.near = 2;
+            sun.shadow.camera.far = 95;
+            const d = 26;
+            sun.shadow.camera.left = -d;
+            sun.shadow.camera.right = d;
+            sun.shadow.camera.top = d;
+            sun.shadow.camera.bottom = -d;
+            sun.shadow.bias = -0.0005;
+            scene.add(sun);
+
+            // Shimmering Ocean Surface
+            oceanMesh = new THREE.Mesh(
+                new THREE.PlaneGeometry(240, 240),
+                new THREE.MeshStandardMaterial({
+                    color: 0x0284c7,
+                    emissive: 0x0369a1,
+                    emissiveIntensity: 0.2,
+                    roughness: 0.16,
+                    metalness: 0.35
+                })
+            );
+            oceanMesh.rotation.x = -Math.PI / 2;
+            oceanMesh.position.y = -0.18;
+            oceanMesh.receiveShadow = true;
+            scene.add(oceanMesh);
+
+            // Vertex-Colored Sculpted 3D Island (Sandy Beach -> Lush Meadow -> Hilltop)
+            const islandGeo = new THREE.PlaneGeometry(54, 54, 72, 72);
+            islandGeo.rotateX(-Math.PI / 2);
+            const pos = islandGeo.attributes.position;
+            const colors = new Float32Array(pos.count * 3);
+
+            const sandCol = new THREE.Color(0xe7d3a3);
+            const meadowCol = new THREE.Color(0x4d8b31);
+            const hillCol = new THREE.Color(0x65a30d);
+            const tmpC = new THREE.Color();
+
+            for (let i = 0; i < pos.count; i++) {
+                const x = pos.getX(i);
+                const z = pos.getZ(i);
+                const y = getIslandHeight(x, z);
+                pos.setY(i, y);
+
+                const r = Math.hypot(x, z);
+                if (r > ISLAND_RADIUS - 3.6) {
+                    const t = THREE.MathUtils.clamp((r - (ISLAND_RADIUS - 3.6)) / 3.2, 0, 1);
+                    tmpC.copy(meadowCol).lerp(sandCol, t);
+                } else {
+                    const hFactor = THREE.MathUtils.clamp(y / 2.8, 0, 1);
+                    tmpC.copy(meadowCol).lerp(hillCol, hFactor);
+                }
+                colors[i * 3] = tmpC.r;
+                colors[i * 3 + 1] = tmpC.g;
+                colors[i * 3 + 2] = tmpC.b;
+            }
+            islandGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+            islandGeo.computeVertexNormals();
+
+            islandMesh = new THREE.Mesh(
+                islandGeo,
+                new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92 })
+            );
+            islandMesh.receiveShadow = true;
+            scene.add(islandMesh);
+
+            // Scenic Pine Trees & Rocks around the island perimeter
+            const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.9 });
+            const leafMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.8 });
+            const rockMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.88, flatShading: true });
+
+            for (let i = 0; i < 16; i++) {
+                const angle = (i / 16) * Math.PI * 2 + Math.random() * 0.25;
+                const rad = 14.5 + Math.random() * 4.2;
+                const tx = Math.cos(angle) * rad;
+                const tz = Math.sin(angle) * rad;
+                const ty = getIslandHeight(tx, tz);
+
+                const tree = new THREE.Group();
+                tree.position.set(tx, ty - 0.1, tz);
+                const s = 0.78 + Math.random() * 0.55;
+                tree.scale.setScalar(s);
+
+                const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.28, 1.3, 6), trunkMat);
+                trunk.position.y = 0.65;
+                trunk.castShadow = true;
+                tree.add(trunk);
+
+                const c1 = new THREE.Mesh(new THREE.ConeGeometry(1.25, 2.1, 7), leafMat);
+                c1.position.y = 2.05; c1.castShadow = true; tree.add(c1);
+                const c2 = new THREE.Mesh(new THREE.ConeGeometry(0.92, 1.8, 7), leafMat);
+                c2.position.y = 3.2; c2.castShadow = true; tree.add(c2);
+                scene.add(tree);
+            }
+
+            for (let i = 0; i < 10; i++) {
+                const a = Math.random() * Math.PI * 2;
+                const r = 17.0 + Math.random() * 4.5;
+                const rx = Math.cos(a) * r;
+                const rz = Math.sin(a) * r;
+                const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.65 + Math.random() * 0.6, 0), rockMat);
+                rock.position.set(rx, getIslandHeight(rx, rz) + 0.15, rz);
+                rock.scale.set(1.2, 0.65, 1.0);
+                rock.rotation.y = Math.random() * Math.PI;
+                rock.castShadow = true;
+                scene.add(rock);
+            }
+
+            // Instanced Edible Grass Tufts across the Island Meadow
+            const tuftGeo = new THREE.ConeGeometry(0.24, 0.78, 5);
+            tuftGeo.translate(0, 0.39, 0);
+            const tuftMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.78 });
+            grassInstancedMesh = new THREE.InstancedMesh(tuftGeo, tuftMat, GRASS_COUNT);
+            grassInstancedMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+            scene.add(grassInstancedMesh);
+
+            grassPatches = [];
+            for (let i = 0; i < GRASS_COUNT; i++) {
+                const a = Math.random() * Math.PI * 2;
+                const r = Math.sqrt(Math.random()) * (WALKABLE_RADIUS - 0.8);
+                const x = Math.cos(a) * r;
+                const z = Math.sin(a) * r;
+                const y = getIslandHeight(x, z);
+                grassPatches.push({
+                    x, y, z,
+                    rotY: Math.random() * Math.PI * 2,
+                    growth: 0.55 + Math.random() * 0.45
+                });
+            }
+            syncGrassMeshes();
+        }
+
+        function syncGrassMeshes() {
+            for (let i = 0; i < GRASS_COUNT; i++) {
+                const g = grassPatches[i];
+                const sY = 0.08 + g.growth * 1.15;
+                const sXZ = 0.45 + g.growth * 0.75;
+                dummy.position.set(g.x, g.y - 0.03, g.z);
+                dummy.rotation.set(0, g.rotY, 0);
+                dummy.scale.set(sXZ, sY, sXZ);
+                dummy.updateMatrix();
+                grassInstancedMesh.setMatrixAt(i, dummy.matrix);
+
+                if (g.growth > 0.5) {
+                    tmpColor.copy(colGrassShort).lerp(colGrassTall, (g.growth - 0.5) * 2);
+                } else {
+                    tmpColor.copy(colGrassDry).lerp(colGrassShort, g.growth * 2);
+                }
+                grassInstancedMesh.setColorAt(i, tmpColor);
+            }
+            grassInstancedMesh.instanceMatrix.needsUpdate = true;
+            if (grassInstancedMesh.instanceColor) grassInstancedMesh.instanceColor.needsUpdate = true;
+        }
+
+        // ============================================================================
+        // RABBIT (PREY) CLASS
+        // ============================================================================
+        class Rabbit {
+            constructor(x, z, energy = 72) {
+                this.x = x;
+                this.z = z;
+                this.y = getIslandHeight(x, z);
+                this.heading = Math.random() * Math.PI * 2;
+                this.energy = energy;
+                this.alive = true;
+                this.hopPhase = Math.random() * Math.PI * 2;
+                this.reproCooldown = 7.0 + Math.random() * 5.0;
+                this.wanderTimer = 0;
+
+                this.group = new THREE.Group();
+                this.bodyPivot = new THREE.Group();
+                this.group.add(this.bodyPivot);
+
+                const furMat = Math.random() < 0.65 ? sharedMat.rabbitFur : sharedMat.rabbitFurWarm;
+
+                const body = new THREE.Mesh(sharedGeo.rabbitBody, furMat);
+                body.position.set(0, 0.26, 0);
+                body.scale.set(0.95, 0.9, 1.2);
+                body.castShadow = true;
+                this.bodyPivot.add(body);
+
+                const head = new THREE.Mesh(sharedGeo.rabbitHead, furMat);
+                head.position.set(0, 0.42, 0.25);
+                head.castShadow = true;
+                this.bodyPivot.add(head);
+
+                [-0.08, 0.08].forEach(ex => {
+                    const ear = new THREE.Mesh(sharedGeo.rabbitEar, furMat);
+                    ear.position.set(ex, 0.65, 0.22);
+                    ear.rotation.x = -0.18;
+                    ear.rotation.z = ex * -1.4;
+                    this.bodyPivot.add(ear);
+                });
+
+                const tail = new THREE.Mesh(sharedGeo.rabbitTail, sharedMat.rabbitFur);
+                tail.position.set(0, 0.24, -0.35);
+                this.bodyPivot.add(tail);
+
+                [-0.11, 0.11].forEach(ex => {
+                    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.032, 6, 6), sharedMat.eyeDark);
+                    eye.position.set(ex, 0.44, 0.39);
+                    this.bodyPivot.add(eye);
+                });
+
+                // Generous invisible hitbox for responsive clicking/shooting
+                this.hitbox = new THREE.Mesh(
+                    new THREE.SphereGeometry(0.62, 8, 8),
+                    new THREE.MeshBasicMaterial({ visible: false })
+                );
+                this.hitbox.position.set(0, 0.38, 0.05);
+                this.hitbox.userData.animal = this;
+                this.group.add(this.hitbox);
+
+                this.group.position.set(this.x, this.y, this.z);
+                scene.add(this.group);
+            }
+
+            update(dt) {
+                if (!this.alive) return;
+
+                this.energy -= dt * 3.8 * simState.hungerRate;
+                this.reproCooldown = Math.max(0, this.reproCooldown - dt * simState.reproRate);
+
+                if (this.energy <= 0) {
+                    this.die('starved');
+                    return;
+                }
+
+                // 1. Check for nearby foxes to flee
+                let nearestFox = null;
+                let minFoxDistSq = 49.0; // 7m danger radius
+                for (let i = 0; i < foxes.length; i++) {
+                    const f = foxes[i];
+                    if (!f.alive) continue;
+                    const dSq = (f.x - this.x) ** 2 + (f.z - this.z) ** 2;
+                    if (dSq < minFoxDistSq) {
+                        minFoxDistSq = dSq;
+                        nearestFox = f;
+                    }
+                }
+
+                let moveSpeed = 2.6;
+                if (nearestFox) {
+                    const awayAngle = Math.atan2(this.x - nearestFox.x, this.z - nearestFox.z);
+                    this.turnToward(awayAngle, dt * 8.0);
+                    moveSpeed = 4.65;
+                } else {
+                    // 2. Look for nearest edible grass patch when hungry
+                    let bestGrass = null;
+                    let bestDistSq = this.energy < 85 ? 81.0 : 16.0;
+                    for (let i = 0; i < GRASS_COUNT; i++) {
+                        const g = grassPatches[i];
+                        if (g.growth < 0.38) continue;
+                        const dSq = (g.x - this.x) ** 2 + (g.z - this.z) ** 2;
+                        if (dSq < bestDistSq) {
+                            bestDistSq = dSq;
+                            bestGrass = g;
+                        }
+                    }
+
+                    if (bestGrass) {
+                        const toGrass = Math.atan2(bestGrass.x - this.x, bestGrass.z - this.z);
+                        this.turnToward(toGrass, dt * 5.2);
+                        moveSpeed = 3.1;
+
+                        if (bestDistSq < 0.75) {
+                            bestGrass.growth = Math.max(0.02, bestGrass.growth - 0.65);
+                            this.energy = Math.min(100, this.energy + 34);
+                            spawnParticles(new THREE.Vector3(bestGrass.x, bestGrass.y + 0.3, bestGrass.z), 5, 0x4ade80, 1.4);
+                            playEatGrassSound();
+                        }
+                    } else {
+                        this.wanderTimer -= dt;
+                        if (this.wanderTimer <= 0) {
+                            this.heading += (Math.random() - 0.5) * 1.6;
+                            this.wanderTimer = 1.0 + Math.random() * 1.5;
+                        }
+                    }
+                }
+
+                // Softly turn back from ocean shoreline
+                const distCenter = Math.hypot(this.x, this.z);
+                if (distCenter > WALKABLE_RADIUS - 2.0) {
+                    const toCenter = Math.atan2(-this.x, -this.z);
+                    this.turnToward(toCenter, dt * 7.5);
+                }
+
+                this.x += Math.sin(this.heading) * moveSpeed * dt;
+                this.z += Math.cos(this.heading) * moveSpeed * dt;
+
+                // Soft separation from other rabbits so they don't stack on top of each other
+                let sepX = 0, sepZ = 0;
+                const minSep = 1.15;
+                const minSepSq = minSep * minSep;
+                for (let i = 0; i < rabbits.length; i++) {
+                    const other = rabbits[i];
+                    if (other === this || !other.alive) continue;
+                    const dx = this.x - other.x;
+                    const dz = this.z - other.z;
+                    const dSq = dx * dx + dz * dz;
+                    if (dSq < minSepSq) {
+                        if (dSq < 0.0001) {
+                            const randA = (this.hopPhase + i) * 1.7;
+                            sepX += Math.cos(randA);
+                            sepZ += Math.sin(randA);
+                        } else {
+                            const d = Math.sqrt(dSq);
+                            const push = (minSep - d) / minSep;
+                            sepX += (dx / d) * push;
+                            sepZ += (dz / d) * push;
+                        }
+                    }
+                }
+                if (sepX !== 0 || sepZ !== 0) {
+                    const sepLen = Math.hypot(sepX, sepZ);
+                    const cap = Math.min(sepLen, 1.5);
+                    this.x += (sepX / sepLen) * cap * 3.4 * dt;
+                    this.z += (sepZ / sepLen) * cap * 3.4 * dt;
+                }
+
+                const r = Math.hypot(this.x, this.z);
+                if (r > WALKABLE_RADIUS) {
+                    this.x *= WALKABLE_RADIUS / r;
+                    this.z *= WALKABLE_RADIUS / r;
+                }
+                this.y = getIslandHeight(this.x, this.z);
+
+                // Hopping animation
+                this.hopPhase += dt * (moveSpeed * 3.2);
+                const hop = Math.abs(Math.sin(this.hopPhase)) * 0.24;
+                this.bodyPivot.position.y = hop;
+                this.bodyPivot.rotation.x = Math.cos(this.hopPhase) * 0.16;
+
+                this.group.position.set(this.x, this.y, this.z);
+                this.group.rotation.y = this.heading;
+
+                // Reproduce when well-fed
+                if (this.energy > 80 && this.reproCooldown <= 0 && rabbits.length < MAX_RABBITS) {
+                    this.energy -= 36;
+                    this.reproCooldown = 9.0;
+                    const ox = this.x + (Math.random() - 0.5) * 1.2;
+                    const oz = this.z + (Math.random() - 0.5) * 1.2;
+                    rabbits.push(new Rabbit(ox, oz, 58));
+                    spawnParticles(new THREE.Vector3(this.x, this.y + 0.5, this.z), 7, 0xbae6fd, 1.6);
+                    playBirthSound(false);
+                }
+            }
+
+            turnToward(targetAngle, rate) {
+                let diff = targetAngle - this.heading;
+                while (diff > Math.PI) diff -= Math.PI * 2;
+                while (diff < -Math.PI) diff += Math.PI * 2;
+                this.heading += diff * Math.min(1, rate);
+            }
+
+            die(reason) {
+                if (!this.alive) return;
+                this.alive = false;
+                if (reason === 'starved') {
+                    spawnParticles(new THREE.Vector3(this.x, this.y + 0.3, this.z), 6, 0x94a3b8, 1.3);
+                    playStarveSound();
+                } else if (reason === 'shot') {
+                    spawnParticles(new THREE.Vector3(this.x, this.y + 0.4, this.z), 14, 0xf43f5e, 2.5);
+                    spawnFloatMsg(new THREE.Vector3(this.x, this.y + 1.0, this.z), '🎯 Shot!', '#fb7185');
+                    playShootSound();
+                }
+                scene.remove(this.group);
+            }
+        }
+
+        // ============================================================================
+        // FOX (PREDATOR) CLASS
+        // ============================================================================
+        class Fox {
+            constructor(x, z, energy = 78) {
+                this.x = x;
+                this.z = z;
+                this.y = getIslandHeight(x, z);
+                this.heading = Math.random() * Math.PI * 2;
+                this.energy = energy;
+                this.alive = true;
+                this.runPhase = Math.random() * Math.PI * 2;
+                this.reproCooldown = 14.0 + Math.random() * 6.0;
+                this.wanderTimer = 0;
+
+                this.group = new THREE.Group();
+                this.bodyPivot = new THREE.Group();
+                this.group.add(this.bodyPivot);
+
+                const body = new THREE.Mesh(sharedGeo.foxBody, sharedMat.foxFur);
+                body.position.set(0, 0.52, 0);
+                body.castShadow = true;
+                this.bodyPivot.add(body);
+
+                const chest = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.28, 0.45), sharedMat.foxBelly);
+                chest.position.set(0, 0.42, 0.36);
+                this.bodyPivot.add(chest);
+
+                const head = new THREE.Mesh(sharedGeo.foxHead, sharedMat.foxFur);
+                head.position.set(0, 0.76, 0.62);
+                head.castShadow = true;
+                this.bodyPivot.add(head);
+
+                const snout = new THREE.Mesh(sharedGeo.foxSnout, sharedMat.foxFur);
+                snout.rotation.x = Math.PI / 2;
+                snout.position.set(0, 0.72, 0.98);
+                this.bodyPivot.add(snout);
+
+                const nose = new THREE.Mesh(new THREE.SphereGeometry(0.055, 6, 6), sharedMat.eyeDark);
+                nose.position.set(0, 0.73, 1.18);
+                this.bodyPivot.add(nose);
+
+                [-0.14, 0.14].forEach(ex => {
+                    const ear = new THREE.Mesh(sharedGeo.foxEar, sharedMat.foxFur);
+                    ear.position.set(ex, 1.02, 0.56);
+                    this.bodyPivot.add(ear);
+
+                    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.04, 6, 6), sharedMat.eyeDark);
+                    eye.position.set(ex * 1.15, 0.80, 0.84);
+                    this.bodyPivot.add(eye);
+                });
+
+                const tail = new THREE.Mesh(sharedGeo.foxTail, sharedMat.foxFur);
+                tail.rotation.x = -Math.PI * 0.38;
+                tail.position.set(0, 0.62, -0.82);
+                tail.castShadow = true;
+                this.bodyPivot.add(tail);
+
+                const tailTip = new THREE.Mesh(new THREE.SphereGeometry(0.11, 7, 7), sharedMat.foxBelly);
+                tailTip.position.set(0, 0.75, -1.22);
+                this.bodyPivot.add(tailTip);
+
+                this.legs = [];
+                [
+                    { x: -0.16, z:  0.26 }, { x: 0.16, z:  0.26 },
+                    { x: -0.16, z: -0.26 }, { x: 0.16, z: -0.26 }
+                ].forEach((pos, idx) => {
+                    const leg = new THREE.Mesh(sharedGeo.foxLeg, sharedMat.foxPaws);
+                    leg.position.set(pos.x, 0.22, pos.z);
+                    leg.castShadow = true;
+                    this.bodyPivot.add(leg);
+                    this.legs.push({ mesh: leg, offset: idx % 2 === 0 ? 0 : Math.PI });
+                });
+
+                // Generous invisible hitbox for responsive clicking/shooting
+                this.hitbox = new THREE.Mesh(
+                    new THREE.SphereGeometry(0.88, 8, 8),
+                    new THREE.MeshBasicMaterial({ visible: false })
+                );
+                this.hitbox.position.set(0, 0.55, 0.05);
+                this.hitbox.userData.animal = this;
+                this.group.add(this.hitbox);
+
+                this.group.position.set(this.x, this.y, this.z);
+                scene.add(this.group);
+            }
+
+            update(dt) {
+                if (!this.alive) return;
+
+                this.energy -= dt * 3.1 * simState.hungerRate;
+                this.reproCooldown = Math.max(0, this.reproCooldown - dt * simState.reproRate);
+
+                if (this.energy <= 0) {
+                    this.die('starved');
+                    return;
+                }
+
+                // Hunt nearest living rabbit when hungry
+                let targetRabbit = null;
+                let minDistSq = this.energy < 88 ? 225.0 : 42.0;
+                for (let i = 0; i < rabbits.length; i++) {
+                    const rb = rabbits[i];
+                    if (!rb.alive) continue;
+                    const dSq = (rb.x - this.x) ** 2 + (rb.z - this.z) ** 2;
+                    if (dSq < minDistSq) {
+                        minDistSq = dSq;
+                        targetRabbit = rb;
+                    }
+                }
+
+                let moveSpeed = 3.2;
+                if (targetRabbit) {
+                    const chaseAngle = Math.atan2(targetRabbit.x - this.x, targetRabbit.z - this.z);
+                    this.turnToward(chaseAngle, dt * 6.5);
+                    moveSpeed = this.energy < 65 ? 5.65 : 4.95;
+
+                    if (minDistSq < 1.05) {
+                        targetRabbit.die('hunted');
+                        this.energy = Math.min(100, this.energy + 48);
+                        spawnParticles(new THREE.Vector3(targetRabbit.x, targetRabbit.y + 0.4, targetRabbit.z), 12, 0xf97316, 2.2);
+                        playHuntSound();
+                    }
+                } else {
+                    this.wanderTimer -= dt;
+                    if (this.wanderTimer <= 0) {
+                        this.heading += (Math.random() - 0.5) * 1.4;
+                        this.wanderTimer = 1.4 + Math.random() * 1.6;
+                    }
+                }
+
+                const distCenter = Math.hypot(this.x, this.z);
+                if (distCenter > WALKABLE_RADIUS - 2.2) {
+                    const toCenter = Math.atan2(-this.x, -this.z);
+                    this.turnToward(toCenter, dt * 7.0);
+                }
+
+                this.x += Math.sin(this.heading) * moveSpeed * dt;
+                this.z += Math.cos(this.heading) * moveSpeed * dt;
+
+                // Strong soft separation from other foxes so packs spread out instead of stacking
+                let sepX = 0, sepZ = 0;
+                const minSep = 1.95;
+                const minSepSq = minSep * minSep;
+                for (let i = 0; i < foxes.length; i++) {
+                    const other = foxes[i];
+                    if (other === this || !other.alive) continue;
+                    const dx = this.x - other.x;
+                    const dz = this.z - other.z;
+                    const dSq = dx * dx + dz * dz;
+                    if (dSq < minSepSq) {
+                        if (dSq < 0.0001) {
+                            const randA = (this.runPhase + i) * 2.1;
+                            sepX += Math.cos(randA);
+                            sepZ += Math.sin(randA);
+                        } else {
+                            const d = Math.sqrt(dSq);
+                            const push = (minSep - d) / minSep;
+                            sepX += (dx / d) * push;
+                            sepZ += (dz / d) * push;
+                        }
+                    }
+                }
+                if (sepX !== 0 || sepZ !== 0) {
+                    const sepLen = Math.hypot(sepX, sepZ);
+                    const cap = Math.min(sepLen, 1.8);
+                    this.x += (sepX / sepLen) * cap * 4.8 * dt;
+                    this.z += (sepZ / sepLen) * cap * 4.8 * dt;
+                }
+
+                const r = Math.hypot(this.x, this.z);
+                if (r > WALKABLE_RADIUS) {
+                    this.x *= WALKABLE_RADIUS / r;
+                    this.z *= WALKABLE_RADIUS / r;
+                }
+                this.y = getIslandHeight(this.x, this.z);
+
+                // Animated galloping legs
+                this.runPhase += dt * (moveSpeed * 2.6);
+                for (const l of this.legs) {
+                    l.mesh.rotation.x = Math.sin(this.runPhase + l.offset) * 0.58;
+                }
+                this.bodyPivot.position.y = Math.abs(Math.sin(this.runPhase)) * 0.09;
+
+                this.group.position.set(this.x, this.y, this.z);
+                this.group.rotation.y = this.heading;
+
+                // Reproduce when well-fed
+                if (this.energy > 86 && this.reproCooldown <= 0 && foxes.length < MAX_FOXES) {
+                    this.energy -= 44;
+                    this.reproCooldown = 16.0;
+                    const ox = this.x + (Math.random() - 0.5) * 1.5;
+                    const oz = this.z + (Math.random() - 0.5) * 1.5;
+                    foxes.push(new Fox(ox, oz, 62));
+                    spawnParticles(new THREE.Vector3(this.x, this.y + 0.8, this.z), 10, 0xfb923c, 2.0);
+                    spawnFloatMsg(new THREE.Vector3(this.x, this.y + 1.3, this.z), '🦊 +1 Pup', '#fdba74');
+                    playBirthSound(true);
+                }
+            }
+
+            turnToward(targetAngle, rate) {
+                let diff = targetAngle - this.heading;
+                while (diff > Math.PI) diff -= Math.PI * 2;
+                while (diff < -Math.PI) diff += Math.PI * 2;
+                this.heading += diff * Math.min(1, rate);
+            }
+
+            die(reason = 'starved') {
+                if (!this.alive) return;
+                this.alive = false;
+                if (reason === 'shot') {
+                    spawnParticles(new THREE.Vector3(this.x, this.y + 0.5, this.z), 16, 0xf43f5e, 2.8);
+                    spawnFloatMsg(new THREE.Vector3(this.x, this.y + 1.2, this.z), '🎯 Shot!', '#fb7185');
+                    playShootSound();
+                } else {
+                    spawnParticles(new THREE.Vector3(this.x, this.y + 0.4, this.z), 10, 0x94a3b8, 1.6);
+                    spawnFloatMsg(new THREE.Vector3(this.x, this.y + 1.1, this.z), '💀 Starved', '#fca5a5');
+                    playStarveSound();
+                }
+                scene.remove(this.group);
+            }
+        }
+
+        // ============================================================================
+        // SPAWNERS, SCENARIOS, LIVE 3-POPULATION CHART & HUD
+        // ============================================================================
+        function randomIslandPoint(maxR = WALKABLE_RADIUS - 3.0) {
+            const a = Math.random() * Math.PI * 2;
+            const r = Math.sqrt(Math.random()) * maxR;
+            return { x: Math.cos(a) * r, z: Math.sin(a) * r };
+        }
+
+        function addRabbits(count, fixedX = null, fixedZ = null, withSound = false) {
+            let spawned = 0;
+            for (let i = 0; i < count && rabbits.length < MAX_RABBITS; i++) {
+                const pt = fixedX !== null ? { x: fixedX, z: fixedZ } : randomIslandPoint();
+                rabbits.push(new Rabbit(pt.x, pt.z, 70 + Math.random() * 18));
+                spawned++;
+            }
+            if (spawned > 0) {
+                simState.hadAnimals = true;
+                if (withSound) playSpawnSound(false);
+            }
+            updateHUD();
+        }
+
+        function addFoxes(count, withSound = false) {
+            let spawned = 0;
+            for (let i = 0; i < count && foxes.length < MAX_FOXES; i++) {
+                const pt = randomIslandPoint();
+                foxes.push(new Fox(pt.x, pt.z, 76 + Math.random() * 16));
+                spawned++;
+            }
+            if (spawned > 0) {
+                simState.hadAnimals = true;
+                if (withSound) playSpawnSound(true);
+            }
+            updateHUD();
+        }
+
+        function getGrassPercentage() {
+            let sum = 0;
+            for (let i = 0; i < GRASS_COUNT; i++) sum += grassPatches[i].growth;
+            return Math.round((sum / GRASS_COUNT) * 100);
+        }
+
+        function loadScenario(name, withSound = false) {
+            rabbits.forEach(r => scene.remove(r.group));
+            foxes.forEach(f => scene.remove(f.group));
+            rabbits = [];
+            foxes = [];
+
+            simState.elapsedTime = 0;
+            simState.day = 0;
+            simState.history = [];
+            simState.hadAnimals = name !== 'empty';
+
+            grassPatches.forEach(g => { g.growth = 0.65 + Math.random() * 0.35; });
+            syncGrassMeshes();
+
+            if (name === 'balanced') {
+                addRabbits(20);
+                addFoxes(5);
+            } else if (name === 'boom') {
+                addRabbits(38);
+                addFoxes(2);
+            } else if (name === 'invasion') {
+                addRabbits(16);
+                addFoxes(11);
+            }
+
+            if (withSound && name !== 'empty') playSpawnSound(false);
+
+            recordHistoryPoint();
+            updateHUD();
+        }
+
+        function recordHistoryPoint() {
+            simState.history.push({
+                grass: getGrassPercentage(),
+                rabbits: rabbits.length,
+                foxes: foxes.length
+            });
+            if (simState.history.length > 100) simState.history.shift();
+        }
+
+        function drawEcoChart() {
+            const canvas = document.getElementById('eco-chart');
+            if (!canvas) return;
+            const dpr = Math.min(window.devicePixelRatio || 1, 2);
+            const w = canvas.clientWidth || 260;
+            const h = canvas.clientHeight || 80;
+            if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
+                canvas.width = w * dpr;
+                canvas.height = h * dpr;
+            }
+            const ctx = canvas.getContext('2d');
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            ctx.clearRect(0, 0, w, h);
+
+            ctx.fillStyle = 'rgba(2, 6, 23, 0.55)';
+            ctx.fillRect(0, 0, w, h);
+
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.06)';
+            ctx.lineWidth = 1;
+            [0.25, 0.5, 0.75].forEach(frac => {
+                const y = h * frac;
+                ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+            });
+
+            const hist = simState.history;
+            if (hist.length < 2) return;
+
+            const drawCurve = (getter, maxVal, color) => {
+                ctx.beginPath();
+                ctx.strokeStyle = color;
+                ctx.lineWidth = 2;
+                for (let i = 0; i < hist.length; i++) {
+                    const x = (i / (hist.length - 1)) * w;
+                    const norm = Math.min(1, getter(hist[i]) / maxVal);
+                    const y = h - 4 - norm * (h - 8);
+                    if (i === 0) ctx.moveTo(x, y);
+                    else ctx.lineTo(x, y);
+                }
+                ctx.stroke();
+            };
+
+            drawCurve(p => p.grass, 100, '#34d399');
+            drawCurve(p => p.rabbits, MAX_RABBITS, '#e0f2fe');
+            drawCurve(p => p.foxes, MAX_FOXES, '#fb923c');
+        }
+
+        function updateHUD() {
+            const gPct = getGrassPercentage();
+            const rCount = rabbits.length;
+            const fCount = foxes.length;
+
+            document.getElementById('hud-day').textContent = `DAY ${simState.day}`;
+            document.getElementById('stat-grass').textContent = `${gPct}%`;
+            document.getElementById('stat-rabbits').textContent = rCount;
+            document.getElementById('stat-foxes').textContent = fCount;
+
+            const statusEl = document.getElementById('hud-status');
+            const banner = document.getElementById('extinction-banner');
+            const bannerTxt = document.getElementById('extinction-text');
+
+            if (!simState.hadAnimals && rCount === 0 && fCount === 0) {
+                statusEl.textContent = 'Empty Island';
+                statusEl.className = 'text-[9px] font-bold text-slate-300 mt-0.5 uppercase tracking-wider';
+                banner.classList.add('hidden');
+            } else if (rCount === 0 && fCount === 0) {
+                statusEl.textContent = 'Total Extinction';
+                statusEl.className = 'text-[9px] font-bold text-rose-400 mt-0.5 uppercase tracking-wider';
+                bannerTxt.textContent = '💀 Island Collapsed — All animals extinct!';
+                banner.classList.remove('hidden');
+            } else if (fCount === 0) {
+                statusEl.textContent = 'Foxes Extinct';
+                statusEl.className = 'text-[9px] font-bold text-amber-300 mt-0.5 uppercase tracking-wider';
+                bannerTxt.textContent = '⚠️ Predators extinct — Rabbits overgrazing!';
+                banner.classList.remove('hidden');
+            } else if (rCount === 0) {
+                statusEl.textContent = 'Rabbits Extinct';
+                statusEl.className = 'text-[9px] font-bold text-orange-400 mt-0.5 uppercase tracking-wider';
+                bannerTxt.textContent = '⚠️ Prey extinct — Foxes starving!';
+                banner.classList.remove('hidden');
+            } else {
+                statusEl.textContent = 'Active Cycle';
+                statusEl.className = 'text-[9px] font-bold text-emerald-300 mt-0.5 uppercase tracking-wider';
+                banner.classList.add('hidden');
+            }
+
+            drawEcoChart();
+        }
+
+        // ============================================================================
+        // CAMERA & UI INTERACTIONS
+        // ============================================================================
+        function updateCamera(dt) {
+            if (simState.cameraMode === 'free') {
+                controls.enabled = true;
+                controls.update();
+            } else if (simState.cameraMode === 'fox' && foxes.length > 0) {
+                controls.enabled = false;
+                const f = foxes[0];
+                const backX = f.x - Math.sin(f.heading) * 6.2;
+                const backZ = f.z - Math.cos(f.heading) * 6.2;
+                camLerpPos.set(backX, f.y + 3.8, backZ);
+                camLerpTarget.set(f.x, f.y + 0.7, f.z);
+                camera.position.lerp(camLerpPos, Math.min(1, dt * 4.5));
+                controls.target.lerp(camLerpTarget, Math.min(1, dt * 6.0));
+                camera.lookAt(controls.target);
+            } else if (simState.cameraMode === 'rabbit' && rabbits.length > 0) {
+                controls.enabled = false;
+                const r = rabbits[0];
+                const backX = r.x - Math.sin(r.heading) * 5.0;
+                const backZ = r.z - Math.cos(r.heading) * 5.0;
+                camLerpPos.set(backX, r.y + 3.2, backZ);
+                camLerpTarget.set(r.x, r.y + 0.4, r.z);
+                camera.position.lerp(camLerpPos, Math.min(1, dt * 4.5));
+                controls.target.lerp(camLerpTarget, Math.min(1, dt * 6.0));
+                camera.lookAt(controls.target);
+            } else {
+                controls.enabled = true;
+                controls.update();
+            }
+        }
+
+        function setupUI() {
+            const btnToggle = document.getElementById('btn-toggle-panel');
+            const body = document.getElementById('controls-body');
+            let open = window.innerWidth >= 1024;
+            const syncPanel = () => {
+                body.classList.toggle('hidden', !open);
+                btnToggle.textContent = open ? 'Hide' : 'Show';
+            };
+            syncPanel();
+            btnToggle.addEventListener('click', () => { open = !open; syncPanel(); });
+
+            // Spawn Buttons
+            document.getElementById('btn-add-rabbits').addEventListener('click', () => addRabbits(5, null, null, true));
+            document.getElementById('btn-add-foxes').addEventListener('click', () => addFoxes(2, true));
+            document.getElementById('btn-grow-grass').addEventListener('click', () => {
+                grassPatches.forEach(g => { g.growth = Math.min(1.0, g.growth + 0.45); });
+                syncGrassMeshes();
+                playBloomSound();
+                updateHUD();
+            });
+
+            // Sliders
+            document.getElementById('slider-grass-rate').addEventListener('input', (e) => {
+                simState.grassRegrowthRate = parseFloat(e.target.value);
+                document.getElementById('val-grass-rate').textContent = `${simState.grassRegrowthRate.toFixed(2)}x`;
+            });
+            document.getElementById('slider-repro-rate').addEventListener('input', (e) => {
+                simState.reproRate = parseFloat(e.target.value);
+                document.getElementById('val-repro-rate').textContent = `${simState.reproRate.toFixed(2)}x`;
+            });
+            document.getElementById('slider-hunger-rate').addEventListener('input', (e) => {
+                simState.hungerRate = parseFloat(e.target.value);
+                document.getElementById('val-hunger-rate').textContent = `${simState.hungerRate.toFixed(2)}x`;
+            });
+            document.getElementById('slider-speed').addEventListener('input', (e) => {
+                simState.speed = parseFloat(e.target.value);
+                document.getElementById('val-speed').textContent = `${simState.speed.toFixed(2)}x`;
+            });
+
+            // Presets
+            document.querySelectorAll('.preset-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    loadScenario(btn.dataset.preset, true);
+                    document.querySelectorAll('.preset-btn').forEach(b => {
+                        const active = b.dataset.preset === btn.dataset.preset;
+                        b.className = active
+                            ? 'preset-btn py-1.5 px-1.5 rounded-xl bg-emerald-500/25 border border-emerald-400/50 text-emerald-200 font-bold transition cursor-pointer'
+                            : 'preset-btn py-1.5 px-1.5 rounded-xl bg-white/5 hover:bg-white/15 border border-white/10 text-slate-200 font-semibold transition cursor-pointer';
+                    });
+                });
+            });
+
+            // Camera Modes
+            document.querySelectorAll('.cam-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    simState.cameraMode = btn.dataset.cam;
+                    document.querySelectorAll('.cam-btn').forEach(b => {
+                        const active = b.dataset.cam === simState.cameraMode;
+                        b.className = active
+                            ? 'cam-btn py-1.5 rounded-lg font-bold transition cursor-pointer bg-emerald-400 text-slate-950 shadow'
+                            : 'cam-btn py-1.5 rounded-lg font-semibold transition cursor-pointer text-slate-300 hover:bg-white/10';
+                    });
+                });
+            });
+
+            // Audio, Pause & Reset (clears island back to 0 rabbits & 0 foxes)
+            document.getElementById('btn-audio').addEventListener('click', () => {
+                simState.audioEnabled = !simState.audioEnabled;
+                if (simState.audioEnabled) ensureAudio();
+                document.getElementById('audio-icon').textContent = simState.audioEnabled ? '🔊' : '🔇';
+                document.getElementById('audio-text').textContent = simState.audioEnabled ? 'On' : 'Off';
+            });
+
+            document.getElementById('btn-pause').addEventListener('click', () => {
+                simState.isPaused = !simState.isPaused;
+                document.getElementById('pause-icon').textContent = simState.isPaused ? '▶' : '⏸';
+                document.getElementById('pause-text').textContent = simState.isPaused ? 'Play' : 'Pause';
+            });
+
+            const clearToEmpty = () => {
+                document.querySelectorAll('.preset-btn').forEach(b => {
+                    b.className = 'preset-btn py-1.5 px-1.5 rounded-xl bg-white/5 hover:bg-white/15 border border-white/10 text-slate-200 font-semibold transition cursor-pointer';
+                });
+                loadScenario('empty', false);
+            };
+            document.getElementById('btn-reset').addEventListener('click', clearToEmpty);
+            document.getElementById('btn-banner-reset').addEventListener('click', clearToEmpty);
+
+            // Shift + Click on Island to drop a Rabbit, or normal Click on an animal to shoot it
+            renderer.domElement.addEventListener('pointerdown', (e) => {
+                pointerDownPos.x = e.clientX;
+                pointerDownPos.y = e.clientY;
+                if (!e.shiftKey) return;
+                pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
+                pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
+                raycaster.setFromCamera(pointer, camera);
+                const hits = raycaster.intersectObject(islandMesh);
+                if (hits.length > 0) {
+                    const pt = hits[0].point;
+                    if (Math.hypot(pt.x, pt.z) <= WALKABLE_RADIUS) {
+                        addRabbits(1, pt.x, pt.z, true);
+                        spawnFloatMsg(pt.clone().add(new THREE.Vector3(0, 1.0, 0)), '🐇 +1 Rabbit', '#bae6fd');
+                    }
+                }
+            });
+
+            renderer.domElement.addEventListener('pointerup', (e) => {
+                if (e.shiftKey || e.button !== 0) return;
+                const moved = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
+                if (moved > 7) return; // Ignore camera orbit drags
+
+                pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
+                pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
+                raycaster.setFromCamera(pointer, camera);
+
+                const hitboxes = [];
+                for (let i = 0; i < foxes.length; i++) if (foxes[i].alive) hitboxes.push(foxes[i].hitbox);
+                for (let i = 0; i < rabbits.length; i++) if (rabbits[i].alive) hitboxes.push(rabbits[i].hitbox);
+
+                const hits = raycaster.intersectObjects(hitboxes, false);
+                if (hits.length > 0) {
+                    const target = hits[0].object.userData.animal;
+                    if (target && target.alive) {
+                        target.die('shot');
+                        if (target instanceof Fox) {
+                            const idx = foxes.indexOf(target);
+                            if (idx !== -1) foxes.splice(idx, 1);
+                        } else {
+                            const idx = rabbits.indexOf(target);
+                            if (idx !== -1) rabbits.splice(idx, 1);
+                        }
+                        updateHUD();
+                    }
+                }
+            });
+        }
+
+        // ============================================================================
+        // INITIALIZATION & MAIN ANIMATION LOOP
+        // ============================================================================
+        function init() {
+            try {
+                const container = document.getElementById('canvas-container');
+                scene = new THREE.Scene();
+
+                camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.1, 260);
+                camera.position.set(0, 24, 34);
+
+                renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+                renderer.setSize(window.innerWidth, window.innerHeight);
+                renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+                renderer.shadowMap.enabled = true;
+                renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+                container.appendChild(renderer.domElement);
+
+                controls = new OrbitControls(camera, renderer.domElement);
+                controls.enableDamping = true;
+                controls.dampingFactor = 0.06;
+                controls.maxPolarAngle = Math.PI * 0.46;
+                controls.minDistance = 10;
+                controls.maxDistance = 68;
+                controls.target.set(0, 0.6, 0);
+
+                clock = new THREE.Clock();
+
+                createEnvironment();
+                setupUI();
+                // Start with an empty island (0 rabbits & 0 foxes)
+                loadScenario('empty', false);
+
+                window.addEventListener('resize', () => {
+                    camera.aspect = window.innerWidth / window.innerHeight;
+                    camera.updateProjectionMatrix();
+                    renderer.setSize(window.innerWidth, window.innerHeight);
+                    drawEcoChart();
+                });
+
+                animate();
+            } catch (err) {
+                console.error('Error initializing 3D Predator & Prey Island:', err);
+            }
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const rawDt = Math.min(clock.getDelta(), 0.05);
+            const dt = simState.isPaused ? 0 : rawDt * simState.speed;
+
+            if (!simState.isPaused) {
+                simState.elapsedTime += dt;
+                if (simState.hadAnimals) {
+                    simState.day = Math.floor(simState.elapsedTime / 2.0);
+                }
+
+                // Subtle ocean shimmer
+                if (oceanMesh) {
+                    oceanMesh.material.emissiveIntensity = 0.18 + Math.sin(simState.elapsedTime * 1.6) * 0.05;
+                }
+
+                // Regrow grass smoothly across island
+                const regrow = 0.042 * simState.grassRegrowthRate * dt;
+                for (let i = 0; i < GRASS_COUNT; i++) {
+                    if (grassPatches[i].growth < 1.0) {
+                        grassPatches[i].growth = Math.min(1.0, grassPatches[i].growth + regrow);
+                    }
+                }
+                syncGrassMeshes();
+
+                // Update rabbits
+                for (let i = rabbits.length - 1; i >= 0; i--) {
+                    rabbits[i].update(dt);
+                    if (!rabbits[i].alive) rabbits.splice(i, 1);
+                }
+
+                // Update foxes
+                for (let i = foxes.length - 1; i >= 0; i--) {
+                    foxes[i].update(dt);
+                    if (!foxes[i].alive) foxes.splice(i, 1);
+                }
+
+                // Update particles
+                for (let i = particles.length - 1; i >= 0; i--) {
+                    const p = particles[i];
+                    p.life -= rawDt;
+                    p.vel.y -= 6.5 * rawDt;
+                    p.mesh.position.addScaledVector(p.vel, rawDt);
+                    p.mesh.material.opacity = Math.max(0, p.life / p.maxLife);
+                    if (p.life <= 0) {
+                        scene.remove(p.mesh);
+                        p.mesh.material.dispose();
+                        particles.splice(i, 1);
+                    }
+                }
+
+                // Sample 3-population chart every ~0.65s
+                simState.chartTimer += dt;
+                if (simState.chartTimer >= 0.65) {
+                    simState.chartTimer = 0;
+                    recordHistoryPoint();
+                }
+
+                // Refresh HUD ~5x per second
+                simState.uiTimer += rawDt;
+                if (simState.uiTimer >= 0.2) {
+                    simState.uiTimer = 0;
+                    updateHUD();
+                }
+            }
+
+            updateCamera(rawDt);
+            renderer.render(scene, camera);
+        }
+
+        window.addEventListener('load', init);
+    </script>
+</body>
+</html>
