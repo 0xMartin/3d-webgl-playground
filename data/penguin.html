@@ -62,6 +62,15 @@
             box-shadow: 0 0 24px rgba(56, 189, 248, 0.65), inset 0 2px 8px rgba(0, 0, 0, 0.3);
         }
 
+        .jump-btn {
+            transition: transform 0.08s ease, box-shadow 0.08s ease, background 0.1s ease;
+        }
+        .jump-btn.active,
+        .jump-btn:active {
+            transform: scale(0.94);
+            box-shadow: 0 0 24px rgba(52, 211, 153, 0.7), inset 0 2px 8px rgba(0, 0, 0, 0.3);
+        }
+
         /* Hit red screen flash */
         #damage-flash {
             position: fixed;
@@ -182,20 +191,10 @@
             </div>
         </div>
 
-        <!-- Bottom Bar: On-Screen Left/Right Controls & Keyboard Hint -->
+        <!-- Bottom Bar: Compact Controls Hint Box Only -->
         <div class="flex flex-col items-center gap-2 mt-auto">
-            <div class="pointer-events-auto flex items-center justify-center gap-4 w-full max-w-md">
-                <button id="btn-left" class="move-btn flex-1 py-3.5 sm:py-4 px-5 rounded-2xl glass-panel hover:bg-sky-500/25 border border-sky-300/35 text-white font-extrabold text-sm sm:text-base tracking-wider flex items-center justify-center gap-2 cursor-pointer">
-                    <span class="text-sky-300 text-lg">◀</span>
-                    <span>LEFT</span>
-                </button>
-                <button id="btn-right" class="move-btn flex-1 py-3.5 sm:py-4 px-5 rounded-2xl glass-panel hover:bg-sky-500/25 border border-sky-300/35 text-white font-extrabold text-sm sm:text-base tracking-wider flex items-center justify-center gap-2 cursor-pointer">
-                    <span>RIGHT</span>
-                    <span class="text-sky-300 text-lg">▶</span>
-                </button>
-            </div>
-            <div class="text-[11px] text-sky-100/80 bg-slate-950/45 px-3 py-1 rounded-full backdrop-blur-sm border border-white/10">
-                Use <kbd class="px-1.5 py-0.5 rounded bg-white/15 text-white font-mono text-[10px]">←</kbd> <kbd class="px-1.5 py-0.5 rounded bg-white/15 text-white font-mono text-[10px]">→</kbd> or <kbd class="px-1.5 py-0.5 rounded bg-white/15 text-white font-mono text-[10px]">A</kbd> <kbd class="px-1.5 py-0.5 rounded bg-white/15 text-white font-mono text-[10px]">D</kbd> or drag/tap buttons to dodge sliding penguins
+            <div class="text-[11px] text-sky-100/80 bg-slate-950/45 px-3 py-1 rounded-full backdrop-blur-sm border border-white/10 text-center">
+                Use <kbd class="px-1.5 py-0.5 rounded bg-white/15 text-white font-mono text-[10px]">←</kbd> <kbd class="px-1.5 py-0.5 rounded bg-white/15 text-white font-mono text-[10px]">→</kbd> or <kbd class="px-1.5 py-0.5 rounded bg-white/15 text-white font-mono text-[10px]">A</kbd> <kbd class="px-1.5 py-0.5 rounded bg-white/15 text-white font-mono text-[10px]">D</kbd> to move • <kbd class="px-1.5 py-0.5 rounded bg-white/15 text-white font-mono text-[10px]">Space</kbd> / <kbd class="px-1.5 py-0.5 rounded bg-white/15 text-white font-mono text-[10px]">W</kbd> to jump over penguins • Drag to slide
             </div>
         </div>
     </div>
@@ -281,6 +280,8 @@
         const SPAWN_Z = -48.0;               // Far horizon where penguins launch
         const DESPAWN_Z = 15.0;              // Behind player where penguins vanish
         const PLAYER_SPEED = 12.2;           // Responsive lateral dodging speed
+        const JUMP_VELOCITY = 11.4;          // Crisp jump impulse to clear sliding penguins
+        const JUMP_GRAVITY = 29.0;           // Snappy vertical gravity for responsive arc control
         const MAX_LIVES = 3;
 
         // Core Three.js variables
@@ -308,9 +309,13 @@
             spawnTimer: 0.6,
             playerX: 0,
             playerVelX: 0,
+            playerY: 0,
+            playerVelY: 0,
+            isGrounded: true,
             walkCycle: 0,
             moveLeft: false,
             moveRight: false,
+            jumpPressed: false,
             dragActive: false,
             dragTargetX: null,
             cameraMode: 'action',  // 'action' | 'high'
@@ -386,6 +391,25 @@
             osc.frequency.exponentialRampToValueAtTime(1040, now + 0.14);
             gain.gain.setValueAtTime(0.08, now);
             gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(now);
+            osc.stop(now + 0.16);
+        }
+
+        function playJumpSound(isBounce = false) {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'sine';
+            const startF = isBounce ? 360 : 250;
+            const endF = isBounce ? 780 : 540;
+            osc.frequency.setValueAtTime(startF, now);
+            osc.frequency.exponentialRampToValueAtTime(endF, now + 0.14);
+            gain.gain.setValueAtTime(0.09, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
             osc.connect(gain);
             gain.connect(ctx.destination);
             osc.start(now);
@@ -832,8 +856,25 @@
                 // Collision check with player (when near PLAYER_Z)
                 const dz = Math.abs(this.z - PLAYER_Z);
                 const dx = Math.abs(this.x - gameState.playerX);
+                const penguinTopY = 0.92 * this.scale;
+                const playerFeetY = gameState.playerY;
 
-                if (dz < 0.95 * this.scale && dx < (this.hitRadius + 0.42)) {
+                // Cleanly vaulted over in mid-air -> bounce off top of penguin with bonus points!
+                if (dz < 0.72 * this.scale && dx < (this.hitRadius + 0.35) && playerFeetY >= penguinTopY - 0.18 && gameState.playerVelY <= 0.5) {
+                    gameState.playerY = penguinTopY + 0.05;
+                    gameState.playerVelY = JUMP_VELOCITY * 0.92;
+                    gameState.isGrounded = false;
+                    this.dodgedAwarded = true;
+                    gameState.penguinsDodged++;
+                    gameState.score += 50;
+                    playJumpSound(true);
+                    spawnSnowSpray(this.x, penguinTopY, this.z, 5);
+                    spawnBonusPopup('+50 HOP!', this.x, PLAYER_Z);
+                    return;
+                }
+
+                // Hit only if player is low enough to intersect the sliding penguin
+                if (dz < 0.95 * this.scale && dx < (this.hitRadius + 0.42) && playerFeetY < penguinTopY - 0.18) {
                     if (gameState.invulnTimer <= 0) {
                         handlePlayerHit(this);
                     }
@@ -1053,6 +1094,10 @@
             gameState.spawnTimer = 0.45;
             gameState.playerX = 0;
             gameState.playerVelX = 0;
+            gameState.playerY = 0;
+            gameState.playerVelY = 0;
+            gameState.isGrounded = true;
+            gameState.jumpPressed = false;
             gameState.dragTargetX = null;
 
             playerGroup.position.set(0, 0, PLAYER_Z);
@@ -1108,7 +1153,28 @@
             );
             playerGroup.position.x = gameState.playerX;
 
-            // Expressive strafe tilt & walking leg/arm animation
+            // Vertical jump physics
+            if (gameState.jumpPressed && gameState.isGrounded) {
+                gameState.playerVelY = JUMP_VELOCITY;
+                gameState.isGrounded = false;
+                playJumpSound(false);
+                spawnSnowSpray(gameState.playerX, 0.08, PLAYER_Z, 4);
+            }
+
+            if (!gameState.isGrounded || gameState.playerY > 0) {
+                gameState.playerVelY -= JUMP_GRAVITY * dt;
+                gameState.playerY += gameState.playerVelY * dt;
+
+                if (gameState.playerY <= 0) {
+                    gameState.playerY = 0;
+                    gameState.playerVelY = 0;
+                    gameState.isGrounded = true;
+                    spawnSnowSpray(gameState.playerX, 0.08, PLAYER_Z, 3);
+                }
+            }
+            playerGroup.position.y = gameState.playerY;
+
+            // Expressive strafe tilt & walking/jumping limb animation
             const speedNorm = Math.abs(gameState.playerVelX) / PLAYER_SPEED;
             playerBodyPivot.rotation.z = THREE.MathUtils.lerp(
                 playerBodyPivot.rotation.z,
@@ -1116,7 +1182,14 @@
                 Math.min(1, dt * 14)
             );
 
-            if (speedNorm > 0.08) {
+            if (!gameState.isGrounded) {
+                // Tuck knees and raise arms while airborne over a penguin
+                leftLeg.rotation.x = -0.65;
+                rightLeg.rotation.x = -0.45;
+                leftArm.rotation.x = 2.35;
+                rightArm.rotation.x = 2.35;
+                playerBodyPivot.position.y = 0.04;
+            } else if (speedNorm > 0.08) {
                 gameState.walkCycle += dt * 16 * speedNorm;
                 const swing = Math.sin(gameState.walkCycle) * 0.55;
                 leftLeg.rotation.x = swing;
@@ -1188,11 +1261,9 @@
         // INPUT & UI BINDINGS
         // ============================================================================
         function setupControls() {
-            const btnLeft = document.getElementById('btn-left');
-            const btnRight = document.getElementById('btn-right');
-
-            const setLeft = (v) => { gameState.moveLeft = v; btnLeft.classList.toggle('active', v); };
-            const setRight = (v) => { gameState.moveRight = v; btnRight.classList.toggle('active', v); };
+            const setLeft = (v) => { gameState.moveLeft = v; };
+            const setRight = (v) => { gameState.moveRight = v; };
+            const setJump = (v) => { gameState.jumpPressed = v; };
 
             window.addEventListener('keydown', (e) => {
                 if (e.code === 'ArrowLeft' || e.code === 'KeyA') {
@@ -1201,9 +1272,17 @@
                 } else if (e.code === 'ArrowRight' || e.code === 'KeyD') {
                     e.preventDefault();
                     setRight(true);
+                } else if (e.code === 'Space' || e.code === 'KeyW' || e.code === 'ArrowUp') {
+                    if (gameState.phase === 'PLAYING') {
+                        e.preventDefault();
+                        setJump(true);
+                    } else if (e.code === 'Space' && (gameState.phase === 'START' || gameState.phase === 'GAMEOVER')) {
+                        e.preventDefault();
+                        startGame();
+                    }
                 } else if (e.code === 'KeyP' || e.code === 'Escape') {
                     togglePause();
-                } else if (e.code === 'Enter' || e.code === 'Space') {
+                } else if (e.code === 'Enter') {
                     if (gameState.phase === 'START' || gameState.phase === 'GAMEOVER') {
                         e.preventDefault();
                         startGame();
@@ -1214,18 +1293,8 @@
             window.addEventListener('keyup', (e) => {
                 if (e.code === 'ArrowLeft' || e.code === 'KeyA') setLeft(false);
                 else if (e.code === 'ArrowRight' || e.code === 'KeyD') setRight(false);
+                else if (e.code === 'Space' || e.code === 'KeyW' || e.code === 'ArrowUp') setJump(false);
             });
-
-            // On-screen hold buttons
-            btnLeft.addEventListener('pointerdown', (e) => { e.preventDefault(); setLeft(true); });
-            btnLeft.addEventListener('pointerup', () => setLeft(false));
-            btnLeft.addEventListener('pointerleave', () => setLeft(false));
-            btnLeft.addEventListener('pointercancel', () => setLeft(false));
-
-            btnRight.addEventListener('pointerdown', (e) => { e.preventDefault(); setRight(true); });
-            btnRight.addEventListener('pointerup', () => setRight(false));
-            btnRight.addEventListener('pointerleave', () => setRight(false));
-            btnRight.addEventListener('pointercancel', () => setRight(false));
 
             // Direct horizontal touch/mouse drag on canvas
             const dom = renderer.domElement;
@@ -1246,6 +1315,7 @@
                 gameState.dragTargetX = null;
                 setLeft(false);
                 setRight(false);
+                setJump(false);
             });
 
             // Start & Restart
