@@ -4,7 +4,7 @@
     "items": [
         {
             "id": "racing",
-            "title": "3D Slot Car Racing Track",
+            "title": "Slot Car Racing Track",
             "category": "Arcade Game",
             "description": "High-speed tabletop slot car racing with real 2D centrifugal force physics, active electromagnetic braking, AI opponents, and synthesized Web Audio motor sound.",
             "htmlPath": "animation/racing.html",
@@ -90,7 +90,7 @@
         },
         {
             "id": "train",
-            "title": "3D Model Railway Layout",
+            "title": "Model Railway Layout",
             "category": "Simulation",
             "description": "Manage a miniature 3D railway tabletop with two double-track stations, a hollow mountain tunnel, and a steel river bridge. Toggle turnout switches and station signals to guide Express and Freight trains safely without colliding.",
             "htmlPath": "animation/train.html",
@@ -108,7 +108,7 @@
         },
         {
             "id": "bird",
-            "title": "3D Bird Ecosystem Simulation",
+            "title": "Bird Ecosystem Simulation",
             "category": "Simulation",
             "description": "Observe an interactive 3D meadow with four fixed trees, foraging birds, and wriggling worms. Birds find mates to build nests in semi-transparent canopies, lay eggs, hatch and feed chicks, age naturally, or starve without food—tracked in a live Flock Registry.",
             "htmlPath": "animation/bird.html",
@@ -126,7 +126,7 @@
         },
         {
             "id": "fire",
-            "title": "3D Night Forest Fire",
+            "title": "Night Forest Fire",
             "category": "Simulation",
             "description": "A nocturnal 3D forest fire simulation with optimized pooled dynamic lighting and particle effects. Click trees to ignite the woods and shift the wind while adjustable firefighters with headlamp cones battle the blaze and sprint to the moonlit lake to refill their water tanks.",
             "htmlPath": "animation/fire.html",
@@ -144,7 +144,7 @@
         },
         {
             "id": "city-disease",
-            "title": "3D City Disease Spread",
+            "title": "City Disease Spread",
             "category": "Simulation",
             "description": "A Plague Inc–inspired 3D nocturnal city outbreak simulation powered by InstancedMesh citizens. Launch an epidemic from Central Plaza, monitor a live SIR curve and hospital load, adjust pathogen infectivity and lethality, and deploy masks, lockdown, vaccination zones, or Bio-Lab cure research.",
             "htmlPath": "animation/city-disease.html",
@@ -162,7 +162,7 @@
         },
         {
             "id": "orbit-sandbox",
-            "title": "3D Orbit Sandbox",
+            "title": "Orbit Sandbox",
             "category": "Simulation",
             "description": "A 3D space gravity playground featuring a glowing Sun and four orbiting planets. Click and drag like a slingshot to launch comets, asteroids, and moonlets with live gravity-curved trajectory previews, glowing orbital trails, meteor showers, and permanent impact craters on spinning planets.",
             "htmlPath": "animation/orbit-sandbox.html",
@@ -180,7 +180,7 @@
         },
         {
             "id": "fish",
-            "title": "3D Coral Reef & Boids Fish School",
+            "title": "Coral Reef & Boids Fish School",
             "category": "Simulation",
             "description": "Explore a sunlit 3D coral reef with swaying kelp, light shafts, and up to 320 schooling fish driven by the Boids algorithm via InstancedMesh. Click in the water to drop food or release multiple sharks that dynamically split the school.",
             "htmlPath": "animation/fish.html",
@@ -198,7 +198,7 @@
         },
         {
             "id": "domino",
-            "title": "3D Domino Builder & Chain Reaction",
+            "title": "Domino Builder & Chain Reaction",
             "category": "Simulation",
             "description": "Draw straight paths, smooth curves, and branching forks on a large wooden table to lay classic ivory-white domino tiles with black dividers and pips on both sides. Click any tile to topple it in the matching direction with realistic Cannon.js rigid-body physics, Undo/Redo history, and WASD free-fly camera.",
             "htmlPath": "animation/domino.html",
@@ -216,7 +216,7 @@
         },
         {
             "id": "factory",
-            "title": "3D Factory Conveyor & Parcel Sorter",
+            "title": "Factory Conveyor & Parcel Sorter",
             "category": "Arcade Game",
             "description": "Operate an accelerating 3D factory conveyor line with color-coded parcels of four distinct shapes. Toggle three movable diverter gates and animated robotic pusher arms to route every package into its matching storage bin before mis-sorts jam the line.",
             "htmlPath": "animation/factory.html",
