@@ -177,6 +177,24 @@
             ],
             "controls": "Drag to Slingshot • Right-Drag Orbit • Scroll Zoom",
             "featured": true
+        },
+        {
+            "id": "fish",
+            "title": "3D Coral Reef & Boids Fish School",
+            "category": "Simulation",
+            "description": "Explore a sunlit 3D coral reef with swaying kelp, light shafts, and up to 320 schooling fish driven by the Boids algorithm via InstancedMesh. Click in the water to drop food or release multiple sharks that dynamically split the school.",
+            "htmlPath": "animation/fish.html",
+            "imagePath": "image/fish.png",
+            "emoji": "🐠",
+            "accentColor": "#22d3ee",
+            "tags": [
+                "Three.js",
+                "Boids",
+                "InstancedMesh",
+                "Underwater"
+            ],
+            "controls": "Click to Drop Food • + Shark • Follow Shark Camera",
+            "featured": true
         }
     ]
 }
