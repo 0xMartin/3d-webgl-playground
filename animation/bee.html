@@ -136,12 +136,12 @@
                     <div class="flex items-center gap-2.5">
                         <span class="text-xl" aria-hidden="true">🐝</span>
                         <div>
-                            <h1 class="text-sm sm:text-base font-bold tracking-tight text-white leading-tight">Opylování včelami</h1>
-                            <p class="text-[11px] text-amber-300/90 font-medium">Interaktivní 3D simulace</p>
+                            <h1 class="text-sm sm:text-base font-bold tracking-tight text-white leading-tight">Bee Pollination</h1>
+                            <p class="text-[11px] text-amber-300/90 font-medium">Interactive 3D Simulation</p>
                         </div>
                     </div>
-                    <button id="toggle-info-btn" class="text-xs px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-slate-200 transition flex items-center gap-1 cursor-pointer" title="Zobrazit/skrýt postup opylování">
-                        <span>Jak to funguje</span>
+                    <button id="toggle-info-btn" class="text-xs px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-slate-200 transition flex items-center gap-1 cursor-pointer" title="Show/Hide Pollination Steps">
+                        <span>How it Works</span>
                         <svg id="info-chevron" class="w-3.5 h-3.5 transition-transform duration-200" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path>
                         </svg>
@@ -153,19 +153,19 @@
                     <div class="flex gap-2.5 items-start">
                         <span class="flex-shrink-0 w-5 h-5 rounded-full bg-amber-400/20 text-amber-300 border border-amber-400/40 flex items-center justify-center font-bold text-[11px]">1</span>
                         <div>
-                            <strong class="text-white">Sběr pylu:</strong> Včela přistane na květu a při hledání nektaru se na její tělo a pylové košíčky zachytí zlatá pylová zrna z prašníků.
+                            <strong class="text-white">Pollen Collection:</strong> The bee lands on a flower and while searching for nectar, golden pollen grains from the stamens stick to its body and pollen baskets.
                         </div>
                     </div>
                     <div class="flex gap-2.5 items-start">
                         <span class="flex-shrink-0 w-5 h-5 rounded-full bg-amber-400/20 text-amber-300 border border-amber-400/40 flex items-center justify-center font-bold text-[11px]">2</span>
                         <div>
-                            <strong class="text-white">Přenos mezi květy:</strong> S plnými košíčky pylu včela přeletí na jiný květ téhož druhu na louce.
+                            <strong class="text-white">Transfer Between Flowers:</strong> With full pollen baskets, the bee flies to another flower of the same species in the meadow.
                         </div>
                     </div>
                     <div class="flex gap-2.5 items-start">
                         <span class="flex-shrink-0 w-5 h-5 rounded-full bg-amber-400/20 text-amber-300 border border-amber-400/40 flex items-center justify-center font-bold text-[11px]">3</span>
                         <div>
-                            <strong class="text-white">Zachycení na blizně:</strong> Pyl se přenese na lepkavou bliznu pestíku. Květ je úspěšně opylen (zlatý záblesk) a může vytvořit semena.
+                            <strong class="text-white">Captured on the Stigma:</strong> The pollen is transferred to the sticky stigma of the pistil. The flower is successfully pollinated (golden flash) and can produce seeds.
                         </div>
                     </div>
                 </div>
@@ -173,20 +173,20 @@
 
             <!-- Pravý horní panel: Statistiky v reálném čase -->
             <div class="pointer-events-auto hud-panel rounded-2xl p-3.5 w-full md:w-72">
-                <div class="text-[11px] uppercase tracking-wider text-slate-400 font-semibold mb-2">Statistiky v reálném čase</div>
+                <div class="text-[11px] uppercase tracking-wider text-slate-400 font-semibold mb-2">Real-Time Statistics</div>
                 <div class="grid grid-cols-2 gap-2.5 mb-2.5">
                     <div class="bg-white/5 rounded-xl p-2.5 border border-white/10">
-                        <div class="text-[11px] text-slate-300">Opylené květy</div>
+                        <div class="text-[11px] text-slate-300">Pollinated Flowers</div>
                         <div class="text-lg font-bold text-amber-300 mt-0.5"><span id="stat-pollinated">0</span> <span class="text-xs text-slate-400 font-normal">/ 7</span></div>
                     </div>
                     <div class="bg-white/5 rounded-xl p-2.5 border border-white/10">
-                        <div class="text-[11px] text-slate-300">Přenesený pyl</div>
+                        <div class="text-[11px] text-slate-300">Transferred Pollen</div>
                         <div class="text-lg font-bold text-emerald-300 mt-0.5"><span id="stat-pollen">0</span> <span class="text-[11px] text-slate-400 font-normal">zrn</span></div>
                     </div>
                 </div>
                 <div class="bg-white/5 rounded-xl px-3 py-2 border border-white/10 flex items-center justify-between">
-                    <span class="text-[11px] text-slate-300">Vybraná včela #1:</span>
-                    <span id="stat-bee-state" class="text-xs font-semibold px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300 border border-sky-400/30">Hledá květ</span>
+                    <span class="text-[11px] text-slate-300">Selected Bee #1:</span>
+                    <span id="stat-bee-state" class="text-xs font-semibold px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300 border border-sky-400/30">Searching for Flower</span>
                 </div>
             </div>
         </div>
@@ -197,9 +197,9 @@
             <!-- Režimy kamery a přepínač popisků -->
             <div class="pointer-events-auto hud-panel rounded-2xl p-3 flex flex-wrap items-center gap-2">
                 <div class="flex items-center gap-1 bg-black/25 p-1 rounded-xl border border-white/10">
-                    <button data-cam="free" class="cam-btn px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer bg-amber-400 text-slate-950 shadow">Volný pohled</button>
-                    <button data-cam="bee" class="cam-btn px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer text-slate-200 hover:bg-white/10">Sledovat včelu</button>
-                    <button data-cam="flower" class="cam-btn px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer text-slate-200 hover:bg-white/10">Detail květu</button>
+                    <button data-cam="free" class="cam-btn px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer bg-amber-400 text-slate-950 shadow">Free View</button>
+                    <button data-cam="bee" class="cam-btn px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer text-slate-200 hover:bg-white/10">Follow Bee</button>
+                    <button data-cam="flower" class="cam-btn px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer text-slate-200 hover:bg-white/10">Flower Detail</button>
                 </div>
 
                 <div class="h-6 w-px bg-white/15 hidden sm:block"></div>
@@ -207,7 +207,7 @@
                 <!-- Přepínač Popisky anatomie -->
                 <label class="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 cursor-pointer transition text-xs font-medium">
                     <input type="checkbox" id="toggle-labels" class="accent-amber-400 w-3.5 h-3.5 cursor-pointer" checked>
-                    <span>Popisky anatomie</span>
+                    <span>Anatomy Labels</span>
                 </label>
             </div>
 
@@ -217,17 +217,17 @@
                 <div class="flex items-center gap-2">
                     <button id="btn-play-pause" class="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-semibold text-xs transition shadow flex items-center gap-1.5 cursor-pointer">
                         <span id="play-icon">⏸</span>
-                        <span id="play-text">Pozastavit</span>
+                        <span id="play-text">Pause</span>
                     </button>
-                    <button id="btn-reset" class="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white font-medium text-xs transition border border-white/10 cursor-pointer" title="Resetovat simulaci">
-                        ↺ Resetovat
+                    <button id="btn-reset" class="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white font-medium text-xs transition border border-white/10 cursor-pointer" title="Reset Simulation">
+                        ↺ Reset
                     </button>
                 </div>
 
                 <!-- Posuvník Rychlost simulace -->
                 <div class="flex flex-col min-w-[120px]">
                     <div class="flex justify-between text-[11px] mb-1">
-                        <span class="text-slate-300">Rychlost</span>
+                        <span class="text-slate-300">Simulation Speed</span>
                         <span id="val-speed" class="font-semibold text-amber-300">1.00x</span>
                     </div>
                     <input type="range" id="slider-speed" min="0.25" max="3" step="0.25" value="1">
@@ -236,7 +236,7 @@
                 <!-- Posuvník Počet včel -->
                 <div class="flex flex-col min-w-[115px]">
                     <div class="flex justify-between text-[11px] mb-1">
-                        <span class="text-slate-300">Počet včel</span>
+                        <span class="text-slate-300">Bee Count</span>
                         <span id="val-bees" class="font-semibold text-amber-300">5</span>
                     </div>
                     <input type="range" id="slider-bees" min="1" max="12" step="1" value="5">
@@ -1032,10 +1032,10 @@
         // 3D POPISKY ANATOMIE (Promítání 3D -> 2D)
         // ============================================================================
         const anatomyLabelsData = [
-            { id: 'lbl-anthers', text: 'Prašníky s pylem' },
-            { id: 'lbl-stigma',  text: 'Blizna / pestík' },
-            { id: 'lbl-baskets', text: 'Pylové košíčky' },
-            { id: 'lbl-pollinated', text: 'Opylený květ' }
+            { id: 'lbl-anthers', text: 'Anthers with Pollen' },
+            { id: 'lbl-stigma',  text: 'Stigma / Pistil' },
+            { id: 'lbl-baskets', text: 'Pollen Baskets' },
+            { id: 'lbl-pollinated', text: 'Pollinated Flower' }
         ];
         const labelElements = {};
         const tempProjVec = new THREE.Vector3();
