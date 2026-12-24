@@ -4,7 +4,6 @@
 
 > [!NOTE]
 > **Live Demo (GitHub Pages):** [https://0xMartin.github.io/3d-webgl-playground/](https://0xMartin.github.io/3d-webgl-playground/)  
-> **Repository:** [https://github.com/0xMartin/3d-webgl-playground](https://github.com/0xMartin/3d-webgl-playground)
 
 ![3D WebGL Playground Preview](doc/page.png)
 
