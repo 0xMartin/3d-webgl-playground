@@ -40,6 +40,9 @@ The goal of this repository is to provide responsive, visually engaging, and imm
 | `data/chess.html` | 3D Chess | Player vs player chess with interactive pieces and dynamic camera |
 | `data/logic-gate-sandbox.html` | Logic Gate Sandbox 3D | Experiment with 3D logic gates and sequential circuits in an interactive sandbox |
 | `data/shitting-pigeon.html` | Shitting Pigeon City Sniper | Pigeon sniper gameplay in a bustling city |
+| `data/l-system.html` | L-System | Procedural plant growth using L-Systems in 3D |
+| `data/wave-tank-interference.html` | Wave Tank Interference | Wave interference patterns in a 3D wave tank |
+| `data/nuclear-reactor.html` | Nuclear Reactor | Operation of a nuclear reactor with interactive 3D elements |
 
 ---
 
