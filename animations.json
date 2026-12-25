@@ -373,6 +373,23 @@
             ],
             "controls": "Launch ball • Tilt table • Activate flippers",
             "featured": true
+        },
+        {
+            "id": "tower-defense",
+            "title": "Tower Defense",
+            "category": "Strategy Game",
+            "description": "Defend your base from waves of enemies by strategically placing towers with different abilities in a 3D environment.",
+            "htmlPath": "data/tower-defense.html",
+            "imagePath": "image/tower-defense.png",
+            "emoji": "🏰",
+            "accentColor": "#10b981",
+            "tags": [
+                "Three.js",
+                "Strategy Game",
+                "Web Audio"
+            ],
+            "controls": "Place towers • Upgrade towers • Manage resources",
+            "featured": true
         }
     ]
 }
