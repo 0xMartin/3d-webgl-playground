@@ -339,6 +339,23 @@
             ],
             "controls": "Place gates • Connect wires • Test circuits",
             "featured": true
+        },
+        {
+            "id": "shitting-pigeon",
+            "title": "Shitting Pigeon City Sniper",
+            "category": "Arcade Game",
+            "description": "Take on the role of a pigeon sniper in a bustling city. Aim and shoot with precision while avoiding obstacles and civilians.",
+            "htmlPath": "data/shitting-pigeon.html",
+            "imagePath": "image/shitting-pigeon.png",
+            "emoji": "🕊️",
+            "accentColor": "#f59e0b",
+            "tags": [
+                "Three.js",
+                "Arcade Game",
+                "Web Audio"
+            ],
+            "controls": "Aim • Shoot • Reload",
+            "featured": true    
         }
     ]
 }
