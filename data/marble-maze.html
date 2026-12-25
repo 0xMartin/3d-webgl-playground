@@ -1,0 +1,1468 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Marble Maze — 3D Tilt Labyrinth</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- Three.js r128 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+    <style>
+        * {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            font-family: 'Inter', sans-serif;
+            background-color: #141210;
+            color: #f8fafc;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: none;
+        }
+
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+            cursor: grab;
+        }
+
+        #canvas-container:active {
+            cursor: grabbing;
+        }
+
+        /* Glassmorphism HUD panels matching 3D WebGL Playground style */
+        .hud-panel {
+            background: rgba(15, 23, 42, 0.72);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.35);
+        }
+
+        /* Custom range slider */
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            background: rgba(255, 255, 255, 0.18);
+            height: 6px;
+            border-radius: 9999px;
+            outline: none;
+        }
+
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            background: #f59e0b;
+            cursor: pointer;
+            border: 2px solid #0f172a;
+            box-shadow: 0 0 8px rgba(245, 158, 11, 0.65);
+            transition: transform 0.15s ease;
+        }
+
+        input[type="range"]::-webkit-slider-thumb:hover {
+            transform: scale(1.15);
+        }
+
+        /* Virtual Tilt Pad */
+        #tilt-pad {
+            position: relative;
+            width: 78px;
+            height: 78px;
+            border-radius: 9999px;
+            background: radial-gradient(circle at center, rgba(255,255,255,0.08) 0%, rgba(15,23,42,0.75) 100%);
+            border: 1px solid rgba(255, 255, 255, 0.22);
+            touch-action: none;
+            cursor: pointer;
+        }
+
+        #tilt-pad::before, #tilt-pad::after {
+            content: '';
+            position: absolute;
+            background: rgba(255, 255, 255, 0.12);
+            pointer-events: none;
+        }
+
+        #tilt-pad::before {
+            left: 50%;
+            top: 8px;
+            bottom: 8px;
+            width: 1px;
+            transform: translateX(-50%);
+        }
+
+        #tilt-pad::after {
+            top: 50%;
+            left: 8px;
+            right: 8px;
+            height: 1px;
+            transform: translateY(-50%);
+        }
+
+        #tilt-knob {
+            position: absolute;
+            width: 24px;
+            height: 24px;
+            border-radius: 50%;
+            background: radial-gradient(circle at 35% 35%, #fcd34d, #d97706);
+            border: 2px solid #0f172a;
+            box-shadow: 0 2px 10px rgba(245, 158, 11, 0.55);
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            pointer-events: none;
+        }
+
+        .seg-btn-active {
+            background: #f59e0b;
+            color: #0f172a;
+            font-weight: 600;
+            box-shadow: 0 2px 8px rgba(245, 158, 11, 0.35);
+        }
+
+        .seg-btn-inactive {
+            color: #cbd5e1;
+        }
+
+        .seg-btn-inactive:hover {
+            background: rgba(255, 255, 255, 0.1);
+            color: #ffffff;
+        }
+
+        /* Modal animation */
+        .modal-fade {
+            animation: modalIn 0.22s ease-out forwards;
+        }
+
+        @keyframes modalIn {
+            from { opacity: 0; transform: scale(0.95) translateY(8px); }
+            to   { opacity: 1; transform: scale(1) translateY(0); }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Full-viewport 3D Canvas Container -->
+    <div id="canvas-container"></div>
+
+    <!-- HUD Overlay -->
+    <div class="fixed inset-0 pointer-events-none z-20 p-3 sm:p-4 flex flex-col justify-between gap-2">
+
+        <!-- TOP ROW -->
+        <div class="flex flex-col sm:flex-row justify-between items-start gap-2.5">
+
+            <!-- Top-Left: Title & Collapsible How to Play -->
+            <div class="pointer-events-auto hud-panel rounded-2xl p-3.5 w-full sm:w-80 max-w-sm">
+                <div class="flex items-center justify-between gap-2">
+                    <div class="flex items-center gap-2.5">
+                        <span class="text-xl" aria-hidden="true">🔮</span>
+                        <div>
+                            <h1 class="text-sm sm:text-base font-bold tracking-tight text-white leading-tight">Marble Maze</h1>
+                            <p class="text-[11px] text-amber-400 font-medium">3D Tilt Labyrinth</p>
+                        </div>
+                    </div>
+                    <button id="btn-toggle-info" class="text-xs px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-slate-200 transition flex items-center gap-1 cursor-pointer">
+                        <span>How to Play</span>
+                        <svg id="info-chevron" class="w-3.5 h-3.5 transition-transform duration-200" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path>
+                        </svg>
+                    </button>
+                </div>
+
+                <div id="info-content" class="mt-3 pt-3 border-t border-white/15 space-y-2 text-[11px] text-slate-200 leading-relaxed">
+                    <p><strong class="text-white">Tilt the Board:</strong> Use <kbd class="px-1.5 py-0.5 rounded bg-white/15 text-amber-300 font-mono">WASD</kbd> / <kbd class="px-1.5 py-0.5 rounded bg-white/15 text-amber-300 font-mono">Arrows</kbd>, drag anywhere on the canvas, or use the virtual tilt pad.</p>
+                    <p><strong class="text-emerald-300">Checkpoints &amp; Goal:</strong> Pass through all 3 glowing checkpoints in order (1 → 2 → 3), then roll into the emerald Finish Goal before time runs out.</p>
+                    <p><strong class="text-rose-300">Holes &amp; Trenches:</strong> Avoid circular drop holes and open rectangular abyss trenches replacing interior walls! Falling costs <span class="text-rose-300 font-semibold">-3s</span> and respawns you at your last checkpoint.</p>
+                    <p class="text-slate-400 pt-1">Shortcuts: <kbd class="px-1 rounded bg-white/10">Space</kbd> Pause · <kbd class="px-1 rounded bg-white/10">R</kbd> Reset Ball · <kbd class="px-1 rounded bg-white/10">N</kbd> New Maze</p>
+                </div>
+            </div>
+
+            <!-- Top-Right: Real-Time Stats Grid -->
+            <div class="pointer-events-auto hud-panel rounded-2xl p-3.5 w-full sm:w-72">
+                <div class="flex items-center justify-between mb-2">
+                    <span class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Telemetry &amp; Progress</span>
+                    <span id="status-badge" class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">ACTIVE</span>
+                </div>
+                <div class="grid grid-cols-2 gap-2">
+                    <div class="bg-white/5 rounded-xl p-2 border border-white/10">
+                        <div class="text-[10px] text-slate-400">Time Remaining</div>
+                        <div id="stat-timer" class="text-lg font-bold text-white tabular-nums mt-0.5">01:30</div>
+                    </div>
+                    <div class="bg-white/5 rounded-xl p-2 border border-white/10">
+                        <div class="text-[10px] text-slate-400">Checkpoints</div>
+                        <div class="text-lg font-bold text-amber-400 tabular-nums mt-0.5"><span id="stat-cp">0</span> <span class="text-xs text-slate-400 font-normal">/ 3</span></div>
+                    </div>
+                    <div class="bg-white/5 rounded-xl p-2 border border-white/10">
+                        <div class="text-[10px] text-slate-400">Falls</div>
+                        <div id="stat-falls" class="text-base font-bold text-rose-400 tabular-nums mt-0.5">0</div>
+                    </div>
+                    <div class="bg-white/5 rounded-xl p-2 border border-white/10">
+                        <div class="text-[10px] text-slate-400">Board Tilt (X / Z)</div>
+                        <div id="stat-tilt" class="text-xs font-semibold text-sky-300 tabular-nums mt-1.5">0.0° / 0.0°</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- BOTTOM ROW -->
+        <div class="flex flex-col lg:flex-row justify-between items-stretch lg:items-end gap-2.5 mt-auto">
+
+            <!-- Bottom-Left: Camera, Material & Difficulty -->
+            <div class="pointer-events-auto hud-panel rounded-2xl p-3 flex flex-wrap items-center gap-2.5">
+                <!-- Camera View -->
+                <div class="flex flex-col gap-1">
+                    <span class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold px-1">Camera</span>
+                    <div class="flex items-center gap-1 bg-black/30 p-1 rounded-xl border border-white/10">
+                        <button data-cam="angled" class="cam-btn seg-btn-active px-2.5 py-1 rounded-lg text-[11px] transition cursor-pointer">Angled</button>
+                        <button data-cam="top" class="cam-btn seg-btn-inactive px-2.5 py-1 rounded-lg text-[11px] transition cursor-pointer">Top-Down</button>
+                        <button data-cam="follow" class="cam-btn seg-btn-inactive px-2.5 py-1 rounded-lg text-[11px] transition cursor-pointer">Follow Ball</button>
+                    </div>
+                </div>
+
+                <!-- Board Material -->
+                <div class="flex flex-col gap-1">
+                    <span class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold px-1">Material</span>
+                    <div class="flex items-center gap-1 bg-black/30 p-1 rounded-xl border border-white/10">
+                        <button data-mat="wood" class="mat-btn seg-btn-active px-2.5 py-1 rounded-lg text-[11px] transition cursor-pointer">Wood</button>
+                        <button data-mat="metal" class="mat-btn seg-btn-inactive px-2.5 py-1 rounded-lg text-[11px] transition cursor-pointer">Metal</button>
+                    </div>
+                </div>
+
+                <!-- Difficulty -->
+                <div class="flex flex-col gap-1">
+                    <span class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold px-1">Difficulty</span>
+                    <div class="flex items-center gap-1 bg-black/30 p-1 rounded-xl border border-white/10">
+                        <button data-diff="easy" class="diff-btn seg-btn-inactive px-2.5 py-1 rounded-lg text-[11px] transition cursor-pointer">7×7</button>
+                        <button data-diff="medium" class="diff-btn seg-btn-active px-2.5 py-1 rounded-lg text-[11px] transition cursor-pointer">9×9</button>
+                        <button data-diff="hard" class="diff-btn seg-btn-inactive px-2.5 py-1 rounded-lg text-[11px] transition cursor-pointer">11×11</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Bottom-Right: Actions, Sensitivity & Virtual Tilt Pad -->
+            <div class="pointer-events-auto hud-panel rounded-2xl p-3 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3">
+                <div class="flex flex-col gap-2.5">
+                    <div class="flex items-center gap-1.5">
+                        <button id="btn-pause" class="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs transition shadow cursor-pointer flex items-center gap-1">
+                            <span id="pause-icon">⏸</span>
+                            <span id="pause-text">Pause</span>
+                        </button>
+                        <button id="btn-reset-ball" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-slate-100 font-medium text-xs transition border border-white/10 cursor-pointer" title="Reset Ball (R)">
+                            ↺ Ball
+                        </button>
+                        <button id="btn-new-maze" class="px-2.5 py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/35 text-sky-200 font-medium text-xs transition border border-sky-400/30 cursor-pointer" title="Generate New Maze (N)">
+                            ✦ New Maze
+                        </button>
+                    </div>
+
+                    <div class="flex flex-col min-w-[140px]">
+                        <div class="flex justify-between text-[10px] mb-1">
+                            <span class="text-slate-300">Tilt Sensitivity</span>
+                            <span id="val-sens" class="font-semibold text-amber-400">1.0x</span>
+                        </div>
+                        <input type="range" id="slider-sens" min="0.5" max="1.8" step="0.1" value="1.0">
+                    </div>
+                </div>
+
+                <!-- Interactive Virtual Tilt Pad -->
+                <div class="flex flex-col items-center gap-1">
+                    <div id="tilt-pad" title="Drag to tilt board">
+                        <div id="tilt-knob"></div>
+                    </div>
+                    <span class="text-[9px] uppercase tracking-wider text-slate-400 font-semibold">Tilt Pad</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Victory / Time-Up Modal Overlay -->
+    <div id="game-modal" class="fixed inset-0 z-30 hidden items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+        <div class="hud-panel modal-fade rounded-3xl p-6 max-w-sm w-full text-center border border-white/20">
+            <div id="modal-emoji" class="text-5xl mb-3">🏆</div>
+            <h2 id="modal-title" class="text-2xl font-extrabold text-white tracking-tight">Maze Cleared!</h2>
+            <p id="modal-subtitle" class="text-xs text-slate-300 mt-1.5 mb-5">You guided the marble through every checkpoint and reached the finish.</p>
+
+            <div class="grid grid-cols-3 gap-2 mb-6">
+                <div class="bg-white/5 rounded-xl p-2.5 border border-white/10">
+                    <div class="text-[10px] text-slate-400">Time Left</div>
+                    <div id="modal-time" class="text-sm font-bold text-emerald-300 mt-0.5 tabular-nums">00:42</div>
+                </div>
+                <div class="bg-white/5 rounded-xl p-2.5 border border-white/10">
+                    <div class="text-[10px] text-slate-400">Falls</div>
+                    <div id="modal-falls" class="text-sm font-bold text-rose-300 mt-0.5 tabular-nums">0</div>
+                </div>
+                <div class="bg-white/5 rounded-xl p-2.5 border border-white/10">
+                    <div class="text-[10px] text-slate-400">Grid</div>
+                    <div id="modal-grid" class="text-sm font-bold text-amber-300 mt-0.5">9×9</div>
+                </div>
+            </div>
+
+            <div class="flex gap-2.5">
+                <button id="modal-btn-replay" class="flex-1 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-semibold text-xs transition border border-white/15 cursor-pointer">
+                    ↺ Replay Same
+                </button>
+                <button id="modal-btn-new" class="flex-1 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs transition shadow-lg cursor-pointer">
+                    ✦ New Maze
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * ============================================================================
+         * MARBLE MAZE — 3D TILT LABYRINTH (Three.js r128)
+         * ============================================================================
+         * Standalone single-file game designed for 3D WebGL Playground (data/marble-maze.html).
+         * Features:
+         * - Lowered tabletop (y = -7.3) & slim gimbal pivot pedestal so board corners never clip.
+         * - Procedural solvable mazes (DFS recursive backtracking + BFS shortest path).
+         * - 3 ordered glowing checkpoints along the solution path + emerald finish goal.
+         * - Circular drop holes + rectangular abyss trenches replacing interior walls.
+         * - Wood & Brushed Steel procedural CanvasTexture materials with instant switching.
+         * - WASD / Arrows, canvas drag, and virtual tilt pad controls.
+         */
+
+        const DIFFICULTIES = {
+            easy:   { gridSize: 7,  boardSize: 12.6, timeLimit: 90,  holeCount: 5,  trenchCount: 8 },
+            medium: { gridSize: 9,  boardSize: 14.4, timeLimit: 110, holeCount: 8,  trenchCount: 14 },
+            hard:   { gridSize: 11, boardSize: 16.5, timeLimit: 135, holeCount: 12, trenchCount: 22 }
+        };
+
+        const MAX_TILT_RAD = 0.28; // ~16 degrees max tilt
+        const GRAVITY_ACCEL = 26.0;
+        const WALL_HEIGHT = 0.68;
+        const WALL_THICK_RATIO = 0.14;
+        const BALL_RADIUS_RATIO = 0.22;
+
+        // Global Three.js objects
+        let scene, camera, renderer, clock;
+        let gimbalOuter, boardGroup, mazeDynamicGroup, ballMesh;
+        let materials = {};
+        let envFloorTexture = null;
+
+        // Particle burst pool
+        let burstParticles = [];
+        const burstGeo = new THREE.SphereGeometry(0.06, 6, 6);
+
+        // Input state
+        const keys = {};
+        let pointerTilt = { x: 0, z: 0, active: false, startX: 0, startY: 0 };
+        let padTilt = { x: 0, z: 0, active: false };
+
+        // Game state
+        const gameState = {
+            difficulty: 'medium',
+            materialMode: 'wood',
+            cameraMode: 'angled',
+            sensitivity: 1.0,
+            paused: false,
+            ended: false,
+
+            gridSize: 9,
+            boardSize: 14.4,
+            cellSize: 1.6,
+            wallThick: 0.22,
+            ballRadius: 0.35,
+
+            timeLeft: 110,
+            checkpointsReached: 0,
+            falls: 0,
+
+            tiltX: 0, // Current pitch (forward/back)
+            tiltZ: 0, // Current roll (left/right)
+
+            ballPos: { x: 0, y: 0.35, z: 0 },
+            ballVel: { x: 0, z: 0 },
+            spawnPos: { x: 0, z: 0 },
+            ballFalling: false,
+            fallTimer: 0,
+
+            walls: [],       // AABB { minX, maxX, minZ, maxZ }
+            holes: [],       // Circular { x, z, r }
+            rectHoles: [],   // Rectangular trenches { minX, maxX, minZ, maxZ, cx, cz }
+            checkpoints: [], // { x, z, r, index, reached, ringMesh, padMesh }
+            goal: null,      // { x, z, r, ringMesh, beaconMesh }
+
+            elapsed: 0
+        };
+
+        // ============================================================================
+        // PROCEDURAL TEXTURES (Wood Grain & Brushed Metal)
+        // ============================================================================
+        function createWoodTexture(baseHex, grainHex, repeat = 2) {
+            const canvas = document.createElement('canvas');
+            canvas.width = 512;
+            canvas.height = 512;
+            const ctx = canvas.getContext('2d');
+
+            ctx.fillStyle = baseHex;
+            ctx.fillRect(0, 0, 512, 512);
+
+            ctx.strokeStyle = grainHex;
+            ctx.globalAlpha = 0.28;
+            for (let i = 0; i < 140; i++) {
+                ctx.lineWidth = 1 + Math.random() * 2.5;
+                ctx.beginPath();
+                const yBase = (i / 140) * 512;
+                ctx.moveTo(0, yBase);
+                for (let x = 0; x <= 512; x += 32) {
+                    const wave = Math.sin(x * 0.015 + i * 0.4) * (3 + Math.random() * 2);
+                    ctx.lineTo(x, yBase + wave);
+                }
+                ctx.stroke();
+            }
+
+            const tex = new THREE.CanvasTexture(canvas);
+            tex.wrapS = THREE.RepeatWrapping;
+            tex.wrapT = THREE.RepeatWrapping;
+            tex.repeat.set(repeat, repeat);
+            return tex;
+        }
+
+        function createBrushedMetalTexture(baseHex, lineHex) {
+            const canvas = document.createElement('canvas');
+            canvas.width = 512;
+            canvas.height = 512;
+            const ctx = canvas.getContext('2d');
+
+            ctx.fillStyle = baseHex;
+            ctx.fillRect(0, 0, 512, 512);
+
+            for (let i = 0; i < 520; i++) {
+                ctx.fillStyle = i % 2 === 0 ? lineHex : '#ffffff';
+                ctx.globalAlpha = 0.04 + Math.random() * 0.05;
+                ctx.fillRect(0, Math.random() * 512, 512, 1 + Math.random() * 1.5);
+            }
+
+            const tex = new THREE.CanvasTexture(canvas);
+            tex.wrapS = THREE.RepeatWrapping;
+            tex.wrapT = THREE.RepeatWrapping;
+            tex.repeat.set(2, 2);
+            return tex;
+        }
+
+        function initMaterials() {
+            const woodFloorTex = createWoodTexture('#b07d4f', '#5c3a1e', 2);
+            const woodWallTex  = createWoodTexture('#7c4d25', '#3d220d', 1);
+            const metalFloorTex = createBrushedMetalTexture('#64748b', '#334155');
+            const metalWallTex  = createBrushedMetalTexture('#334155', '#0f172a');
+
+            materials = {
+                wood: {
+                    floor: new THREE.MeshStandardMaterial({ map: woodFloorTex, roughness: 0.72, metalness: 0.06 }),
+                    wall:  new THREE.MeshStandardMaterial({ map: woodWallTex, roughness: 0.62, metalness: 0.08 }),
+                    frame: new THREE.MeshStandardMaterial({ color: 0x452710, roughness: 0.55, metalness: 0.12 })
+                },
+                metal: {
+                    floor: new THREE.MeshStandardMaterial({ map: metalFloorTex, roughness: 0.34, metalness: 0.78 }),
+                    wall:  new THREE.MeshStandardMaterial({ map: metalWallTex, roughness: 0.28, metalness: 0.85 }),
+                    frame: new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.3, metalness: 0.9 })
+                },
+                shared: {
+                    holePit: new THREE.MeshBasicMaterial({ color: 0x050507 }),
+                    holeRim: new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.3, metalness: 0.85 }),
+                    trenchRim: new THREE.MeshStandardMaterial({
+                        color: 0x991b1b,
+                        emissive: 0x450a0a,
+                        emissiveIntensity: 0.45,
+                        roughness: 0.45,
+                        metalness: 0.45
+                    }),
+                    marble: new THREE.MeshStandardMaterial({
+                        color: 0xe2e8f0,
+                        roughness: 0.12,
+                        metalness: 0.92,
+                        emissive: 0x0f172a,
+                        emissiveIntensity: 0.15
+                    })
+                }
+            };
+        }
+
+        // ============================================================================
+        // SCENE, LIGHTING, LOWERED TABLETOP & GIMBAL PEDESTAL
+        // ============================================================================
+        function createScene() {
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x181512);
+            scene.fog = new THREE.FogExp2(0x181512, 0.015);
+
+            camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.1, 150);
+            camera.position.set(0, 16.5, 16.5);
+            camera.lookAt(0, 0, 0);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer.toneMappingExposure = 1.1;
+
+            document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+            // Lighting
+            const ambient = new THREE.AmbientLight(0xfff7ed, 0.35);
+            scene.add(ambient);
+
+            const hemi = new THREE.HemisphereLight(0xf8fafc, 0x292524, 0.65);
+            scene.add(hemi);
+
+            const sun = new THREE.DirectionalLight(0xfffbeb, 1.15);
+            sun.position.set(12, 24, 14);
+            sun.castShadow = true;
+            sun.shadow.mapSize.width = 2048;
+            sun.shadow.mapSize.height = 2048;
+            sun.shadow.camera.near = 4;
+            sun.shadow.camera.far = 55;
+            const d = 14;
+            sun.shadow.camera.left = -d;
+            sun.shadow.camera.right = d;
+            sun.shadow.camera.top = d;
+            sun.shadow.camera.bottom = -d;
+            sun.shadow.bias = -0.0005;
+            scene.add(sun);
+
+            const rim = new THREE.DirectionalLight(0xbae6fd, 0.4);
+            rim.position.set(-14, 10, -12);
+            scene.add(rim);
+
+            // Lowered Tabletop Surface (y = -7.3 guarantees NO corner clipping even on 11x11 at max tilt)
+            envFloorTexture = createWoodTexture('#3b2f26', '#1f1813', 4);
+            const tableGeo = new THREE.CylinderGeometry(32, 32, 1, 48);
+            const tableMat = new THREE.MeshStandardMaterial({ map: envFloorTexture, roughness: 0.85, metalness: 0.05 });
+            const table = new THREE.Mesh(tableGeo, tableMat);
+            table.position.y = -7.3;
+            table.receiveShadow = true;
+            scene.add(table);
+
+            // Slim Central Gimbal / Pivot Pedestal connecting board underside to lowered table
+            const pedestalMat = new THREE.MeshStandardMaterial({ color: 0x292524, roughness: 0.45, metalness: 0.72 });
+            const accentMat   = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.35, metalness: 0.85 });
+
+            const basePlate = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 3.2, 0.45, 32), pedestalMat);
+            basePlate.position.y = -6.58;
+            basePlate.receiveShadow = true;
+            scene.add(basePlate);
+
+            const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.58, 5.9, 24), pedestalMat);
+            shaft.position.y = -3.45;
+            shaft.castShadow = true;
+            scene.add(shaft);
+
+            const pivotBall = new THREE.Mesh(new THREE.SphereGeometry(0.68, 24, 18), accentMat);
+            pivotBall.position.y = -0.45;
+            scene.add(pivotBall);
+
+            // Tilt Rig Hierarchy
+            gimbalOuter = new THREE.Group();
+            scene.add(gimbalOuter);
+
+            boardGroup = new THREE.Group();
+            gimbalOuter.add(boardGroup);
+
+            mazeDynamicGroup = new THREE.Group();
+            boardGroup.add(mazeDynamicGroup);
+        }
+
+        // ============================================================================
+        // PROCEDURAL MAZE GENERATION (DFS + BFS Shortest Path)
+        // ============================================================================
+        function generateMazeData(n) {
+            const cells = Array.from({ length: n }, (_, r) =>
+                Array.from({ length: n }, (_, c) => ({
+                    r, c,
+                    visited: false,
+                    walls: { top: true, right: true, bottom: true, left: true }
+                }))
+            );
+
+            // Recursive backtracking DFS
+            const stack = [];
+            const start = cells[0][0];
+            start.visited = true;
+            stack.push(start);
+
+            const dirs = [
+                { dr: -1, dc: 0, wall: 'top', opp: 'bottom' },
+                { dr: 0, dc: 1, wall: 'right', opp: 'left' },
+                { dr: 1, dc: 0, wall: 'bottom', opp: 'top' },
+                { dr: 0, dc: -1, wall: 'left', opp: 'right' }
+            ];
+
+            while (stack.length > 0) {
+                const cur = stack[stack.length - 1];
+                const unvisited = [];
+                for (const d of dirs) {
+                    const nr = cur.r + d.dr;
+                    const nc = cur.c + d.dc;
+                    if (nr >= 0 && nr < n && nc >= 0 && nc < n && !cells[nr][nc].visited) {
+                        unvisited.push({ cell: cells[nr][nc], dir: d });
+                    }
+                }
+                if (unvisited.length > 0) {
+                    const pick = unvisited[Math.floor(Math.random() * unvisited.length)];
+                    cur.walls[pick.dir.wall] = false;
+                    pick.cell.walls[pick.dir.opp] = false;
+                    pick.cell.visited = true;
+                    stack.push(pick.cell);
+                } else {
+                    stack.pop();
+                }
+            }
+
+            // BFS shortest path from (0,0) to (n-1,n-1)
+            const queue = [[cells[0][0]]];
+            const seen = new Set(['0,0']);
+            let solutionPath = [];
+
+            while (queue.length > 0) {
+                const path = queue.shift();
+                const last = path[path.length - 1];
+                if (last.r === n - 1 && last.c === n - 1) {
+                    solutionPath = path;
+                    break;
+                }
+                for (const d of dirs) {
+                    if (!last.walls[d.wall]) {
+                        const nr = last.r + d.dr;
+                        const nc = last.c + d.dc;
+                        const key = `${nr},${nc}`;
+                        if (nr >= 0 && nr < n && nc >= 0 && nc < n && !seen.has(key)) {
+                            seen.add(key);
+                            queue.push([...path, cells[nr][nc]]);
+                        }
+                    }
+                }
+            }
+
+            return { cells, solutionPath };
+        }
+
+        function disposeDynamicMaze() {
+            while (mazeDynamicGroup.children.length > 0) {
+                const obj = mazeDynamicGroup.children[0];
+                mazeDynamicGroup.remove(obj);
+                if (obj.geometry) obj.geometry.dispose();
+                // Keep shared materials alive; dispose only per-instance cloned materials
+                if (obj.userData && obj.userData.disposeMaterial && obj.material) {
+                    obj.material.dispose();
+                }
+            }
+            if (ballMesh) {
+                boardGroup.remove(ballMesh);
+                ballMesh.geometry.dispose();
+                ballMesh = null;
+            }
+        }
+
+        function buildNewMaze() {
+            disposeDynamicMaze();
+
+            const preset = DIFFICULTIES[gameState.difficulty];
+            gameState.gridSize = preset.gridSize;
+            gameState.boardSize = preset.boardSize;
+            gameState.cellSize = preset.boardSize / preset.gridSize;
+            gameState.wallThick = gameState.cellSize * WALL_THICK_RATIO;
+            gameState.ballRadius = gameState.cellSize * BALL_RADIUS_RATIO;
+            gameState.timeLeft = preset.timeLimit;
+            gameState.checkpointsReached = 0;
+            gameState.falls = 0;
+            gameState.ended = false;
+            gameState.paused = false;
+            gameState.tiltX = 0;
+            gameState.tiltZ = 0;
+            gameState.walls = [];
+            gameState.holes = [];
+            gameState.rectHoles = [];
+            gameState.checkpoints = [];
+            gameState.goal = null;
+
+            const n = gameState.gridSize;
+            const bs = gameState.boardSize;
+            const cs = gameState.cellSize;
+            const wt = gameState.wallThick;
+            const half = bs / 2;
+            const matSet = materials[gameState.materialMode];
+
+            const cellToLocal = (r, c) => ({
+                x: -half + (c + 0.5) * cs,
+                z: -half + (r + 0.5) * cs
+            });
+
+            // 1. Board Base Slab
+            const floorMesh = new THREE.Mesh(new THREE.BoxGeometry(bs + wt * 2, 0.42, bs + wt * 2), matSet.floor);
+            floorMesh.position.y = -0.21;
+            floorMesh.receiveShadow = true;
+            floorMesh.castShadow = true;
+            floorMesh.userData.role = 'floor';
+            mazeDynamicGroup.add(floorMesh);
+
+            // Outer Decorative Frame Walls
+            const addFrameWall = (cx, cz, wx, wz) => {
+                const m = new THREE.Mesh(new THREE.BoxGeometry(wx, WALL_HEIGHT * 1.15, wz), matSet.frame);
+                m.position.set(cx, WALL_HEIGHT * 0.575, cz);
+                m.castShadow = true;
+                m.receiveShadow = true;
+                m.userData.role = 'frame';
+                mazeDynamicGroup.add(m);
+            };
+            addFrameWall(0, -half - wt / 2, bs + wt * 2, wt);
+            addFrameWall(0,  half + wt / 2, bs + wt * 2, wt);
+            addFrameWall(-half - wt / 2, 0, wt, bs);
+            addFrameWall( half + wt / 2, 0, wt, bs);
+
+            // Physics outer bounds
+            gameState.walls.push({ minX: -half - wt, maxX: half + wt, minZ: -half - wt, maxZ: -half });
+            gameState.walls.push({ minX: -half - wt, maxX: half + wt, minZ:  half,      maxZ:  half + wt });
+            gameState.walls.push({ minX: -half - wt, maxX: -half,     minZ: -half - wt, maxZ:  half + wt });
+            gameState.walls.push({ minX:  half,      maxX:  half + wt, minZ: -half - wt, maxZ:  half + wt });
+
+            // Helper: Interior Solid Wall
+            const addWall = (cx, cz, wx, wz) => {
+                const m = new THREE.Mesh(new THREE.BoxGeometry(wx, WALL_HEIGHT, wz), matSet.wall);
+                m.position.set(cx, WALL_HEIGHT / 2, cz);
+                m.castShadow = true;
+                m.receiveShadow = true;
+                m.userData.role = 'wall';
+                mazeDynamicGroup.add(m);
+                gameState.walls.push({
+                    minX: cx - wx / 2,
+                    maxX: cx + wx / 2,
+                    minZ: cz - wz / 2,
+                    maxZ: cz + wz / 2
+                });
+            };
+
+            // Helper: Rectangular Abyss Trench (replaces an interior wall)
+            const addRectTrench = (cx, cz, wx, wz) => {
+                const pit = new THREE.Mesh(new THREE.BoxGeometry(wx, 0.08, wz), materials.shared.holePit);
+                pit.position.set(cx, 0.015, cz);
+                mazeDynamicGroup.add(pit);
+
+                const bThick = 0.048;
+                const borders = [
+                    { w: wx + bThick * 2, d: bThick, x: cx, z: cz - wz / 2 },
+                    { w: wx + bThick * 2, d: bThick, x: cx, z: cz + wz / 2 },
+                    { w: bThick, d: wz, x: cx - wx / 2, z: cz },
+                    { w: bThick, d: wz, x: cx + wx / 2, z: cz }
+                ];
+                borders.forEach(b => {
+                    const bm = new THREE.Mesh(new THREE.BoxGeometry(b.w, 0.055, b.d), materials.shared.trenchRim);
+                    bm.position.set(b.x, 0.024, b.z);
+                    mazeDynamicGroup.add(bm);
+                });
+
+                gameState.rectHoles.push({
+                    cx, cz,
+                    minX: cx - wx / 2,
+                    maxX: cx + wx / 2,
+                    minZ: cz - wz / 2,
+                    maxZ: cz + wz / 2
+                });
+            };
+
+            // 2. Generate DFS Maze & BFS Solution Path
+            const { cells, solutionPath } = generateMazeData(n);
+
+            const wallSegments = [];
+            for (let r = 0; r < n; r++) {
+                for (let c = 0; c < n; c++) {
+                    const cell = cells[r][c];
+                    const pos = cellToLocal(r, c);
+                    if (cell.walls.right && c < n - 1) {
+                        const isSafeEdge = (r === 0 && c === 0) || (r === n - 1 && c === n - 2);
+                        wallSegments.push({ cx: pos.x + cs / 2, cz: pos.z, wx: wt, wz: cs + wt, isVertical: true, safe: isSafeEdge });
+                    }
+                    if (cell.walls.bottom && r < n - 1) {
+                        const isSafeEdge = (r === 0 && c === 0) || (r === n - 2 && c === n - 1);
+                        wallSegments.push({ cx: pos.x, cz: pos.z + cs / 2, wx: cs + wt, wz: wt, isVertical: false, safe: isSafeEdge });
+                    }
+                }
+            }
+
+            // Randomly convert selected interior walls into rectangular drop trenches
+            const trenchCandidates = wallSegments.filter(s => !s.safe);
+            for (let i = trenchCandidates.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [trenchCandidates[i], trenchCandidates[j]] = [trenchCandidates[j], trenchCandidates[i]];
+            }
+            const trenchSet = new Set(trenchCandidates.slice(0, preset.trenchCount));
+
+            wallSegments.forEach(seg => {
+                if (trenchSet.has(seg)) {
+                    const trenchW = seg.isVertical ? wt * 1.45 : cs * 0.90;
+                    const trenchD = seg.isVertical ? cs * 0.90 : wt * 1.45;
+                    addRectTrench(seg.cx, seg.cz, trenchW, trenchD);
+                } else {
+                    addWall(seg.cx, seg.cz, seg.wx, seg.wz);
+                }
+            });
+
+            // 3. Place 3 Ordered Checkpoints along Solution Path
+            const reservedKeys = new Set(['0,0', `${n - 1},${n - 1}`]);
+            const pathLen = solutionPath.length;
+            const cpIndices = [
+                Math.floor(pathLen * 0.28),
+                Math.floor(pathLen * 0.56),
+                Math.floor(pathLen * 0.80)
+            ];
+
+            cpIndices.forEach((pIdx, idx) => {
+                const cell = solutionPath[Math.max(1, Math.min(pathLen - 2, pIdx))];
+                reservedKeys.add(`${cell.r},${cell.c}`);
+                const pos = cellToLocal(cell.r, cell.c);
+
+                const padMat = new THREE.MeshStandardMaterial({
+                    color: 0xf59e0b,
+                    emissive: 0xd97706,
+                    emissiveIntensity: 0.45,
+                    roughness: 0.35
+                });
+                const pad = new THREE.Mesh(new THREE.CylinderGeometry(cs * 0.28, cs * 0.31, 0.05, 24), padMat);
+                pad.position.set(pos.x, 0.025, pos.z);
+                pad.userData.disposeMaterial = true;
+                mazeDynamicGroup.add(pad);
+
+                const ringMat = new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.85, side: THREE.DoubleSide });
+                const ring = new THREE.Mesh(new THREE.RingGeometry(cs * 0.29, cs * 0.36, 28), ringMat);
+                ring.rotation.x = -Math.PI / 2;
+                ring.position.set(pos.x, 0.04, pos.z);
+                ring.userData.disposeMaterial = true;
+                mazeDynamicGroup.add(ring);
+
+                gameState.checkpoints.push({
+                    x: pos.x,
+                    z: pos.z,
+                    r: cs * 0.34,
+                    index: idx,
+                    reached: false,
+                    padMesh: pad,
+                    ringMesh: ring
+                });
+            });
+
+            // 4. Finish Goal at (n-1, n-1)
+            const goalPos = cellToLocal(n - 1, n - 1);
+            const goalRingMat = new THREE.MeshBasicMaterial({ color: 0x10b981, side: THREE.DoubleSide, transparent: true, opacity: 0.9 });
+            const goalRing = new THREE.Mesh(new THREE.RingGeometry(cs * 0.26, cs * 0.38, 32), goalRingMat);
+            goalRing.rotation.x = -Math.PI / 2;
+            goalRing.position.set(goalPos.x, 0.035, goalPos.z);
+            goalRing.userData.disposeMaterial = true;
+            mazeDynamicGroup.add(goalRing);
+
+            const beaconMat = new THREE.MeshBasicMaterial({ color: 0x34d399, transparent: true, opacity: 0.22, side: THREE.DoubleSide });
+            const beacon = new THREE.Mesh(new THREE.CylinderGeometry(cs * 0.28, cs * 0.28, 1.4, 24, 1, true), beaconMat);
+            beacon.position.set(goalPos.x, 0.7, goalPos.z);
+            beacon.userData.disposeMaterial = true;
+            mazeDynamicGroup.add(beacon);
+
+            gameState.goal = { x: goalPos.x, z: goalPos.z, r: cs * 0.36, ringMesh: goalRing, beaconMesh: beacon };
+
+            // 5. Circular Drop Holes in off-path / dead-end cells
+            const pathKeys = new Set(solutionPath.map(c => `${c.r},${c.c}`));
+            const offPathCells = [];
+            for (let r = 0; r < n; r++) {
+                for (let c = 0; c < n; c++) {
+                    const key = `${r},${c}`;
+                    if (!reservedKeys.has(key) && !pathKeys.has(key)) {
+                        offPathCells.push(cells[r][c]);
+                    }
+                }
+            }
+
+            // Shuffle off-path cells
+            for (let i = offPathCells.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [offPathCells[i], offPathCells[j]] = [offPathCells[j], offPathCells[i]];
+            }
+
+            const holeRadius = gameState.ballRadius * 1.18;
+            offPathCells.slice(0, preset.holeCount).forEach(cell => {
+                const pos = cellToLocal(cell.r, cell.c);
+
+                const pit = new THREE.Mesh(new THREE.CylinderGeometry(holeRadius, holeRadius * 0.85, 0.08, 24), materials.shared.holePit);
+                pit.position.set(pos.x, 0.015, pos.z);
+                mazeDynamicGroup.add(pit);
+
+                const rim = new THREE.Mesh(new THREE.TorusGeometry(holeRadius, 0.045, 10, 28), materials.shared.holeRim);
+                rim.rotation.x = Math.PI / 2;
+                rim.position.set(pos.x, 0.032, pos.z);
+                mazeDynamicGroup.add(rim);
+
+                gameState.holes.push({ x: pos.x, z: pos.z, r: holeRadius });
+            });
+
+            // 6. Start Pad & Metallic Rolling Marble
+            const startPos = cellToLocal(0, 0);
+            gameState.spawnPos = { x: startPos.x, z: startPos.z };
+
+            const startPadMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.3, roughness: 0.4 });
+            const startPad = new THREE.Mesh(new THREE.RingGeometry(cs * 0.20, cs * 0.28, 24), startPadMat);
+            startPad.rotation.x = -Math.PI / 2;
+            startPad.position.set(startPos.x, 0.025, startPos.z);
+            startPad.userData.disposeMaterial = true;
+            mazeDynamicGroup.add(startPad);
+
+            ballMesh = new THREE.Mesh(new THREE.SphereGeometry(gameState.ballRadius, 32, 24), materials.shared.marble);
+            ballMesh.castShadow = true;
+            ballMesh.receiveShadow = true;
+            boardGroup.add(ballMesh);
+
+            resetBallToSpawn();
+            updateUI();
+            hideModal();
+        }
+
+        function applyMaterialTheme() {
+            const matSet = materials[gameState.materialMode];
+            mazeDynamicGroup.children.forEach(obj => {
+                if (obj.userData.role === 'floor') obj.material = matSet.floor;
+                else if (obj.userData.role === 'wall') obj.material = matSet.wall;
+                else if (obj.userData.role === 'frame') obj.material = matSet.frame;
+            });
+        }
+
+        function resetBallToSpawn() {
+            gameState.ballPos.x = gameState.spawnPos.x;
+            gameState.ballPos.y = gameState.ballRadius;
+            gameState.ballPos.z = gameState.spawnPos.z;
+            gameState.ballVel.x = 0;
+            gameState.ballVel.z = 0;
+            gameState.ballFalling = false;
+            gameState.fallTimer = 0;
+            if (ballMesh) {
+                ballMesh.position.set(gameState.ballPos.x, gameState.ballPos.y, gameState.ballPos.z);
+            }
+        }
+
+        // ============================================================================
+        // PARTICLES
+        // ============================================================================
+        function spawnBurst(x, y, z, colorHex, count = 12) {
+            const mat = new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 1 });
+            for (let i = 0; i < count; i++) {
+                const mesh = new THREE.Mesh(burstGeo, mat.clone());
+                mesh.position.set(x, y, z);
+                const angle = Math.random() * Math.PI * 2;
+                const spd = 1.5 + Math.random() * 2.5;
+                boardGroup.add(mesh);
+                burstParticles.push({
+                    mesh,
+                    vx: Math.cos(angle) * spd,
+                    vy: 2.2 + Math.random() * 2.5,
+                    vz: Math.sin(angle) * spd,
+                    life: 0.65
+                });
+            }
+        }
+
+        function updateParticles(dt) {
+            for (let i = burstParticles.length - 1; i >= 0; i--) {
+                const p = burstParticles[i];
+                p.life -= dt;
+                p.vy -= 9.8 * dt;
+                p.mesh.position.x += p.vx * dt;
+                p.mesh.position.y += p.vy * dt;
+                p.mesh.position.z += p.vz * dt;
+                p.mesh.material.opacity = Math.max(0, p.life / 0.65);
+                if (p.life <= 0) {
+                    boardGroup.remove(p.mesh);
+                    p.mesh.material.dispose();
+                    burstParticles.splice(i, 1);
+                }
+            }
+        }
+
+        // ============================================================================
+        // PHYSICS, COLLISIONS & GAMEPLAY LOOP
+        // ============================================================================
+        function updatePhysics(dt) {
+            if (gameState.paused || gameState.ended) return;
+
+            // Countdown Timer
+            gameState.timeLeft = Math.max(0, gameState.timeLeft - dt);
+            if (gameState.timeLeft <= 0) {
+                endGame(false);
+                return;
+            }
+
+            // Compute target tilt from Keyboard + Canvas Pointer Drag + Virtual Pad
+            let targetX = 0;
+            let targetZ = 0;
+
+            if (keys['ArrowUp'] || keys['KeyW'])    targetX -= 1;
+            if (keys['ArrowDown'] || keys['KeyS'])  targetX += 1;
+            if (keys['ArrowLeft'] || keys['KeyA'])  targetZ += 1;
+            if (keys['ArrowRight'] || keys['KeyD']) targetZ -= 1;
+
+            if (pointerTilt.active) {
+                targetX += pointerTilt.x;
+                targetZ += pointerTilt.z;
+            }
+            if (padTilt.active) {
+                targetX += padTilt.x;
+                targetZ += padTilt.z;
+            }
+
+            targetX = THREE.MathUtils.clamp(targetX * gameState.sensitivity, -1, 1) * MAX_TILT_RAD;
+            targetZ = THREE.MathUtils.clamp(targetZ * gameState.sensitivity, -1, 1) * MAX_TILT_RAD;
+
+            // Smooth tilt interpolation
+            const tiltLerp = Math.min(1, dt * 8.5);
+            gameState.tiltX = THREE.MathUtils.lerp(gameState.tiltX, targetX, tiltLerp);
+            gameState.tiltZ = THREE.MathUtils.lerp(gameState.tiltZ, targetZ, tiltLerp);
+
+            gimbalOuter.rotation.x = gameState.tiltX;
+            boardGroup.rotation.z = gameState.tiltZ;
+
+            // Ball falling animation
+            if (gameState.ballFalling) {
+                gameState.fallTimer += dt;
+                gameState.ballPos.y -= (3.8 + gameState.fallTimer * 12) * dt;
+                ballMesh.position.set(gameState.ballPos.x, gameState.ballPos.y, gameState.ballPos.z);
+                if (gameState.fallTimer > 0.65) {
+                    resetBallToSpawn();
+                }
+                return;
+            }
+
+            // Gravity acceleration proportional to tilt angle
+            const ax = -Math.sin(gameState.tiltZ) * GRAVITY_ACCEL;
+            const az =  Math.sin(gameState.tiltX) * GRAVITY_ACCEL;
+
+            gameState.ballVel.x += ax * dt;
+            gameState.ballVel.z += az * dt;
+
+            // Rolling friction damping
+            const damping = Math.pow(0.28, dt);
+            gameState.ballVel.x *= damping;
+            gameState.ballVel.z *= damping;
+
+            // Integrate position
+            gameState.ballPos.x += gameState.ballVel.x * dt;
+            gameState.ballPos.z += gameState.ballVel.z * dt;
+
+            // Wall Collisions (circle vs AABB)
+            const r = gameState.ballRadius;
+            for (const w of gameState.walls) {
+                const closestX = THREE.MathUtils.clamp(gameState.ballPos.x, w.minX, w.maxX);
+                const closestZ = THREE.MathUtils.clamp(gameState.ballPos.z, w.minZ, w.maxZ);
+                const dx = gameState.ballPos.x - closestX;
+                const dz = gameState.ballPos.z - closestZ;
+                const distSq = dx * dx + dz * dz;
+
+                if (distSq < r * r) {
+                    const dist = Math.sqrt(distSq);
+                    if (dist > 0.0001) {
+                        const nx = dx / dist;
+                        const nz = dz / dist;
+                        const overlap = r - dist;
+                        gameState.ballPos.x += nx * overlap;
+                        gameState.ballPos.z += nz * overlap;
+
+                        const vn = gameState.ballVel.x * nx + gameState.ballVel.z * nz;
+                        if (vn < 0) {
+                            const bounce = 0.35;
+                            gameState.ballVel.x -= (1 + bounce) * vn * nx;
+                            gameState.ballVel.z -= (1 + bounce) * vn * nz;
+                        }
+                    }
+                }
+            }
+
+            // Circular Hole Drop Check
+            for (const h of gameState.holes) {
+                const dx = gameState.ballPos.x - h.x;
+                const dz = gameState.ballPos.z - h.z;
+                if (dx * dx + dz * dz < (h.r * 0.85) * (h.r * 0.85)) {
+                    gameState.ballFalling = true;
+                    gameState.fallTimer = 0;
+                    gameState.falls++;
+                    gameState.timeLeft = Math.max(0, gameState.timeLeft - 3);
+                    gameState.ballPos.x = h.x;
+                    gameState.ballPos.z = h.z;
+                    spawnBurst(h.x, 0.08, h.z, 0xf87171, 12);
+                    return;
+                }
+            }
+
+            // Rectangular Trench Abyss Drop Check
+            for (const rh of gameState.rectHoles) {
+                const margin = r * 0.25;
+                if (gameState.ballPos.x > rh.minX - margin && gameState.ballPos.x < rh.maxX + margin &&
+                    gameState.ballPos.z > rh.minZ - margin && gameState.ballPos.z < rh.maxZ + margin) {
+                    gameState.ballFalling = true;
+                    gameState.fallTimer = 0;
+                    gameState.falls++;
+                    gameState.timeLeft = Math.max(0, gameState.timeLeft - 3);
+                    spawnBurst(gameState.ballPos.x, 0.08, gameState.ballPos.z, 0xf87171, 12);
+                    return;
+                }
+            }
+
+            // Ordered Checkpoints Check
+            const nextCp = gameState.checkpoints[gameState.checkpointsReached];
+            if (nextCp && !nextCp.reached) {
+                const dx = gameState.ballPos.x - nextCp.x;
+                const dz = gameState.ballPos.z - nextCp.z;
+                if (dx * dx + dz * dz < (nextCp.r + r * 0.5) * (nextCp.r + r * 0.5)) {
+                    nextCp.reached = true;
+                    gameState.checkpointsReached++;
+                    gameState.spawnPos = { x: nextCp.x, z: nextCp.z };
+                    nextCp.padMesh.material.color.setHex(0x10b981);
+                    nextCp.padMesh.material.emissive.setHex(0x059669);
+                    nextCp.ringMesh.material.color.setHex(0x34d399);
+                    spawnBurst(nextCp.x, 0.15, nextCp.z, 0xfde047, 16);
+                }
+            }
+
+            // Finish Goal Check
+            if (gameState.goal && gameState.checkpointsReached >= gameState.checkpoints.length) {
+                const dx = gameState.ballPos.x - gameState.goal.x;
+                const dz = gameState.ballPos.z - gameState.goal.z;
+                if (dx * dx + dz * dz < (gameState.goal.r + r * 0.4) * (gameState.goal.r + r * 0.4)) {
+                    spawnBurst(gameState.goal.x, 0.25, gameState.goal.z, 0x34d399, 26);
+                    endGame(true);
+                    return;
+                }
+            }
+
+            // Apply marble position & rolling rotation
+            ballMesh.position.set(gameState.ballPos.x, gameState.ballPos.y, gameState.ballPos.z);
+            ballMesh.rotation.z -= (gameState.ballVel.x * dt) / r;
+            ballMesh.rotation.x += (gameState.ballVel.z * dt) / r;
+        }
+
+        function updateVisuals(dt) {
+            // Pulse active checkpoint ring & goal beacon
+            gameState.checkpoints.forEach((cp, idx) => {
+                if (!cp.reached) {
+                    const isNext = idx === gameState.checkpointsReached;
+                    const s = isNext ? 1 + Math.sin(gameState.elapsed * 5) * 0.12 : 0.92;
+                    cp.ringMesh.scale.set(s, s, 1);
+                    cp.ringMesh.material.opacity = isNext ? 0.95 : 0.35;
+                } else {
+                    cp.ringMesh.scale.set(1, 1, 1);
+                    cp.ringMesh.material.opacity = 0.6;
+                }
+            });
+
+            if (gameState.goal) {
+                const unlocked = gameState.checkpointsReached >= gameState.checkpoints.length;
+                gameState.goal.beaconMesh.material.opacity = unlocked ? 0.28 + Math.sin(gameState.elapsed * 4) * 0.1 : 0.08;
+                gameState.goal.ringMesh.material.opacity = unlocked ? 0.95 : 0.45;
+            }
+        }
+
+        function updateCamera(dt) {
+            const targetPos = new THREE.Vector3();
+            const targetLook = new THREE.Vector3(0, 0, 0);
+            const scale = gameState.boardSize / 14.4;
+
+            if (gameState.cameraMode === 'angled') {
+                targetPos.set(0, 15.8 * scale, 14.5 * scale);
+            } else if (gameState.cameraMode === 'top') {
+                targetPos.set(0, 22.5 * scale, 0.1);
+            } else if (gameState.cameraMode === 'follow' && ballMesh) {
+                const worldBall = new THREE.Vector3();
+                ballMesh.getWorldPosition(worldBall);
+                targetPos.set(worldBall.x, worldBall.y + 8.5, worldBall.z + 7.2);
+                targetLook.copy(worldBall);
+            }
+
+            const lerpFactor = Math.min(1, dt * 5.0);
+            camera.position.lerp(targetPos, lerpFactor);
+            camera.lookAt(targetLook);
+        }
+
+        // ============================================================================
+        // UI & MODALS
+        // ============================================================================
+        function formatTime(sec) {
+            const s = Math.ceil(sec);
+            const m = Math.floor(s / 60);
+            const r = s % 60;
+            return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+        }
+
+        function updateUI() {
+            const timerEl = document.getElementById('stat-timer');
+            timerEl.textContent = formatTime(gameState.timeLeft);
+            timerEl.className = gameState.timeLeft <= 15
+                ? 'text-lg font-bold text-rose-400 tabular-nums mt-0.5'
+                : 'text-lg font-bold text-white tabular-nums mt-0.5';
+
+            document.getElementById('stat-cp').textContent = gameState.checkpointsReached;
+            document.getElementById('stat-falls').textContent = gameState.falls;
+
+            const degX = THREE.MathUtils.radToDeg(gameState.tiltX).toFixed(1);
+            const degZ = THREE.MathUtils.radToDeg(gameState.tiltZ).toFixed(1);
+            document.getElementById('stat-tilt').textContent = `${degX}° / ${degZ}°`;
+
+            const badge = document.getElementById('status-badge');
+            if (gameState.ended) {
+                badge.textContent = 'FINISHED';
+                badge.className = 'text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-400/30';
+            } else if (gameState.paused) {
+                badge.textContent = 'PAUSED';
+                badge.className = 'text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-500/30 text-slate-200 border border-white/20';
+            } else {
+                badge.textContent = 'ACTIVE';
+                badge.className = 'text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/30';
+            }
+        }
+
+        function endGame(won) {
+            gameState.ended = true;
+            const modal = document.getElementById('game-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+
+            document.getElementById('modal-emoji').textContent = won ? '🏆' : '⏰';
+            document.getElementById('modal-title').textContent = won ? 'Maze Cleared!' : 'Time’s Up!';
+            document.getElementById('modal-subtitle').textContent = won
+                ? 'You navigated all checkpoints and abyss trenches safely to the finish.'
+                : 'The countdown reached zero. Give this labyrinth another try or generate a new one.';
+            document.getElementById('modal-time').textContent = formatTime(gameState.timeLeft);
+            document.getElementById('modal-falls').textContent = gameState.falls;
+            document.getElementById('modal-grid').textContent = `${gameState.gridSize}×${gameState.gridSize}`;
+            updateUI();
+        }
+
+        function hideModal() {
+            const modal = document.getElementById('game-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function togglePause() {
+            if (gameState.ended) return;
+            gameState.paused = !gameState.paused;
+            document.getElementById('pause-icon').textContent = gameState.paused ? '▶' : '⏸';
+            document.getElementById('pause-text').textContent = gameState.paused ? 'Resume' : 'Pause';
+            updateUI();
+        }
+
+        function replaySameMaze() {
+            gameState.timeLeft = DIFFICULTIES[gameState.difficulty].timeLimit;
+            gameState.checkpointsReached = 0;
+            gameState.falls = 0;
+            gameState.ended = false;
+            gameState.paused = false;
+
+            const half = gameState.boardSize / 2;
+            const cs = gameState.cellSize;
+            gameState.spawnPos = { x: -half + 0.5 * cs, z: -half + 0.5 * cs };
+
+            gameState.checkpoints.forEach(cp => {
+                cp.reached = false;
+                cp.padMesh.material.color.setHex(0xf59e0b);
+                cp.padMesh.material.emissive.setHex(0xd97706);
+                cp.ringMesh.material.color.setHex(0xfde047);
+            });
+
+            resetBallToSpawn();
+            hideModal();
+            updateUI();
+        }
+
+        // ============================================================================
+        // CONTROLS & EVENT LISTENERS
+        // ============================================================================
+        function setupControls() {
+            // Keyboard
+            window.addEventListener('keydown', e => {
+                keys[e.code] = true;
+                if (e.code === 'Space') { e.preventDefault(); togglePause(); }
+                if (e.code === 'KeyR')  resetBallToSpawn();
+                if (e.code === 'KeyN')  buildNewMaze();
+            });
+            window.addEventListener('keyup', e => { keys[e.code] = false; });
+
+            // Canvas Pointer/Touch Drag Tilt
+            const container = document.getElementById('canvas-container');
+            container.addEventListener('pointerdown', e => {
+                pointerTilt.active = true;
+                pointerTilt.startX = e.clientX;
+                pointerTilt.startY = e.clientY;
+                pointerTilt.x = 0;
+                pointerTilt.z = 0;
+            });
+            window.addEventListener('pointermove', e => {
+                if (!pointerTilt.active) return;
+                const dx = e.clientX - pointerTilt.startX;
+                const dy = e.clientY - pointerTilt.startY;
+                pointerTilt.z = THREE.MathUtils.clamp(-dx / 110, -1, 1);
+                pointerTilt.x = THREE.MathUtils.clamp(dy / 110, -1, 1);
+            });
+            window.addEventListener('pointerup', () => {
+                pointerTilt.active = false;
+                pointerTilt.x = 0;
+                pointerTilt.z = 0;
+            });
+
+            // Virtual Tilt Pad
+            const pad = document.getElementById('tilt-pad');
+            const knob = document.getElementById('tilt-knob');
+            const updatePad = (clientX, clientY) => {
+                const rect = pad.getBoundingClientRect();
+                const cx = rect.left + rect.width / 2;
+                const cy = rect.top + rect.height / 2;
+                const maxR = rect.width / 2 - 12;
+                let dx = clientX - cx;
+                let dy = clientY - cy;
+                const dist = Math.hypot(dx, dy);
+                if (dist > maxR) {
+                    dx = (dx / dist) * maxR;
+                    dy = (dy / dist) * maxR;
+                }
+                knob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
+                padTilt.z = -dx / maxR;
+                padTilt.x = dy / maxR;
+            };
+
+            pad.addEventListener('pointerdown', e => {
+                e.stopPropagation();
+                padTilt.active = true;
+                pad.setPointerCapture(e.pointerId);
+                updatePad(e.clientX, e.clientY);
+            });
+            pad.addEventListener('pointermove', e => {
+                if (!padTilt.active) return;
+                e.stopPropagation();
+                updatePad(e.clientX, e.clientY);
+            });
+            const endPad = () => {
+                padTilt.active = false;
+                padTilt.x = 0;
+                padTilt.z = 0;
+                knob.style.transform = 'translate(-50%, -50%)';
+            };
+            pad.addEventListener('pointerup', endPad);
+            pad.addEventListener('pointercancel', endPad);
+
+            // How to Play toggle
+            const infoBtn = document.getElementById('btn-toggle-info');
+            const infoContent = document.getElementById('info-content');
+            const chevron = document.getElementById('info-chevron');
+            let infoOpen = window.innerWidth >= 768;
+            if (!infoOpen) {
+                infoContent.classList.add('hidden');
+                chevron.style.transform = 'rotate(-90deg)';
+            }
+            infoBtn.addEventListener('click', () => {
+                infoOpen = !infoOpen;
+                infoContent.classList.toggle('hidden', !infoOpen);
+                chevron.style.transform = infoOpen ? 'rotate(0deg)' : 'rotate(-90deg)';
+            });
+
+            // Camera Switcher
+            document.querySelectorAll('.cam-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    gameState.cameraMode = btn.dataset.cam;
+                    document.querySelectorAll('.cam-btn').forEach(b => {
+                        b.className = b.dataset.cam === gameState.cameraMode
+                            ? 'cam-btn seg-btn-active px-2.5 py-1 rounded-lg text-[11px] transition cursor-pointer'
+                            : 'cam-btn seg-btn-inactive px-2.5 py-1 rounded-lg text-[11px] transition cursor-pointer';
+                    });
+                });
+            });
+
+            // Material Toggle
+            document.querySelectorAll('.mat-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    gameState.materialMode = btn.dataset.mat;
+                    document.querySelectorAll('.mat-btn').forEach(b => {
+                        b.className = b.dataset.mat === gameState.materialMode
+                            ? 'mat-btn seg-btn-active px-2.5 py-1 rounded-lg text-[11px] transition cursor-pointer'
+                            : 'mat-btn seg-btn-inactive px-2.5 py-1 rounded-lg text-[11px] transition cursor-pointer';
+                    });
+                    applyMaterialTheme();
+                });
+            });
+
+            // Difficulty Selector
+            document.querySelectorAll('.diff-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    gameState.difficulty = btn.dataset.diff;
+                    document.querySelectorAll('.diff-btn').forEach(b => {
+                        b.className = b.dataset.diff === gameState.difficulty
+                            ? 'diff-btn seg-btn-active px-2.5 py-1 rounded-lg text-[11px] transition cursor-pointer'
+                            : 'diff-btn seg-btn-inactive px-2.5 py-1 rounded-lg text-[11px] transition cursor-pointer';
+                    });
+                    buildNewMaze();
+                });
+            });
+
+            // Buttons & Slider
+            document.getElementById('btn-pause').addEventListener('click', togglePause);
+            document.getElementById('btn-reset-ball').addEventListener('click', resetBallToSpawn);
+            document.getElementById('btn-new-maze').addEventListener('click', buildNewMaze);
+            document.getElementById('modal-btn-replay').addEventListener('click', replaySameMaze);
+            document.getElementById('modal-btn-new').addEventListener('click', buildNewMaze);
+
+            const sliderSens = document.getElementById('slider-sens');
+            const valSens = document.getElementById('val-sens');
+            sliderSens.addEventListener('input', e => {
+                gameState.sensitivity = parseFloat(e.target.value);
+                valSens.textContent = `${gameState.sensitivity.toFixed(1)}x`;
+            });
+
+            // Responsive Resize
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            });
+        }
+
+        // ============================================================================
+        // INIT & ANIMATION LOOP
+        // ============================================================================
+        function init() {
+            try {
+                clock = new THREE.Clock();
+                initMaterials();
+                createScene();
+                buildNewMaze();
+                setupControls();
+                animate();
+            } catch (err) {
+                console.error('Failed to initialize Marble Maze:', err);
+            }
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const dt = Math.min(clock.getDelta(), 0.05);
+            gameState.elapsed += dt;
+
+            updatePhysics(dt);
+            updateParticles(dt);
+            updateVisuals(dt);
+            updateCamera(dt);
+            updateUI();
+
+            renderer.render(scene, camera);
+        }
+
+        window.onload = init;
+    </script>
+</body>
+</html>

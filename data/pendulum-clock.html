@@ -1,0 +1,1031 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Grandfather Clock — 3D Mechanical Simulation</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Three.js r128 & OrbitControls -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+
+    <style>
+        * {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            font-family: 'Inter', sans-serif;
+            background-color: #120f0d;
+            color: #f8fafc;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+        }
+
+        /* Clean dark glassmorphism HUD matching 3D WebGL Playground */
+        .hud-panel {
+            background: rgba(15, 20, 30, 0.72);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.38);
+        }
+
+        .seg-btn-active {
+            background: #f59e0b;
+            color: #0f172a;
+            font-weight: 600;
+            box-shadow: 0 2px 8px rgba(245, 158, 11, 0.35);
+        }
+
+        .seg-btn-inactive {
+            color: #cbd5e1;
+        }
+
+        .seg-btn-inactive:hover {
+            background: rgba(255, 255, 255, 0.1);
+            color: #ffffff;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Full-viewport 3D Canvas -->
+    <div id="canvas-container"></div>
+
+    <!-- Minimalist HUD Overlay (No bloat panels) -->
+    <div class="fixed inset-0 pointer-events-none z-20 p-3 sm:p-4 flex flex-col justify-between">
+
+        <!-- Top-Left: Compact Title & Live Digital Readout -->
+        <div class="flex items-start justify-between">
+            <div class="pointer-events-auto hud-panel rounded-2xl px-4 py-2.5 flex items-center gap-3.5">
+                <span class="text-xl" aria-hidden="true">🕰️</span>
+                <div>
+                    <h1 class="text-sm font-bold tracking-tight text-white leading-tight">Grandfather Clock</h1>
+                    <div class="flex items-center gap-2 mt-0.5">
+                        <span id="digital-time" class="text-xs font-mono font-semibold text-amber-400 tabular-nums">00:00:00</span>
+                        <span id="time-mode-badge" class="text-[9px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">Live</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Bottom Center: Sleek Minimal Control Bar -->
+        <div class="flex justify-center w-full mt-auto">
+            <div class="pointer-events-auto hud-panel rounded-2xl p-2 sm:p-2.5 flex flex-wrap items-center justify-center gap-2 sm:gap-2.5 max-w-full">
+
+                <!-- 1. Sound / Chime Controls -->
+                <div class="flex items-center gap-1.5">
+                    <button id="btn-audio" class="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 text-xs font-medium transition border border-white/10 cursor-pointer flex items-center gap-1.5" title="Toggle Tick-Tock & Chime Audio">
+                        <span id="audio-icon">🔇</span>
+                        <span id="audio-label">Audio Off</span>
+                    </button>
+                    <button id="btn-test-chime" class="px-2.5 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/35 text-amber-300 text-xs font-medium transition border border-amber-400/30 cursor-pointer" title="Play Westminster Chime & Hour Strike">
+                        ♪ Test Chime
+                    </button>
+                </div>
+
+                <div class="h-6 w-px bg-white/15 hidden sm:block"></div>
+
+                <!-- 2. Camera View Switcher -->
+                <div class="flex items-center gap-1 bg-black/30 p-1 rounded-xl border border-white/10">
+                    <button data-cam="front" class="cam-btn seg-btn-active px-2.5 py-1 rounded-lg text-[11px] transition cursor-pointer">Front</button>
+                    <button data-cam="mechanism" class="cam-btn seg-btn-inactive px-2.5 py-1 rounded-lg text-[11px] transition cursor-pointer">Mechanism</button>
+                    <button data-cam="pendulum" class="cam-btn seg-btn-inactive px-2.5 py-1 rounded-lg text-[11px] transition cursor-pointer">Pendulum</button>
+                    <button data-cam="free" class="cam-btn seg-btn-inactive px-2.5 py-1 rounded-lg text-[11px] transition cursor-pointer">Free</button>
+                </div>
+
+                <div class="h-6 w-px bg-white/15 hidden sm:block"></div>
+
+                <!-- 3. Glass Door Toggle -->
+                <button id="btn-door" class="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-slate-100 text-xs font-medium transition border border-white/10 cursor-pointer flex items-center gap-1.5">
+                    <span id="door-label">Open Glass Door</span>
+                </button>
+
+                <div class="h-6 w-px bg-white/15 hidden sm:block"></div>
+
+                <!-- 4. Time Override Controls -->
+                <div class="flex items-center gap-1.5">
+                    <button id="btn-sync-time" class="px-2.5 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/35 text-emerald-300 text-[11px] font-medium transition border border-emerald-400/30 cursor-pointer">
+                        Sync Real Time
+                    </button>
+                    <button id="btn-set-5955" class="px-2.5 py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/35 text-sky-300 text-[11px] font-medium transition border border-sky-400/30 cursor-pointer" title="Jump to :59:55 to hear the upcoming hourly chime">
+                        Set :59:55
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * ============================================================================
+         * 3D MECHANICAL GRANDFATHER CLOCK (Three.js r128 + Web Audio API)
+         * ============================================================================
+         * Standalone simulation featuring:
+         * - Handcrafted walnut/mahogany cabinet with fluted columns & molded crown
+         * - Opening beveled glass front door with brass hinges and handle
+         * - Procedural porcelain dial with Roman numerals I-XII & filigree brass hands
+         * - Visible brass clockwork: escape wheel, anchor pallet fork, drive gears, weights
+         * - Harmonic swinging brass pendulum (1s half-period tick-tock / 2s full period)
+         * - Procedural Web Audio API tick-tock, Westminster chimes & deep gong strikes
+         */
+
+        // Global Three.js references
+        let scene, camera, renderer, controls, clock;
+        let doorPivot, pendulumPivot, anchorForkPivot;
+        let hourHand, minuteHand, secondHand;
+        let gears = [];
+        let weights = [];
+
+        // State
+        const state = {
+            audioEnabled: false,
+            doorOpen: false,
+            doorAngle: 0,
+            cameraMode: 'front', // 'front' | 'mechanism' | 'pendulum' | 'free'
+            timeOffsetMs: 0,     // 0 when synced with real system clock
+            isCustomTime: false,
+            lastTickIndex: -1,
+            lastChimeKey: '',
+            isChiming: false
+        };
+
+        // Camera presets (Target & Position)
+        const CAM_PRESETS = {
+            front:     { pos: new THREE.Vector3(0, 3.6, 10.6), target: new THREE.Vector3(0, 3.3, 0) },
+            mechanism: { pos: new THREE.Vector3(0.45, 5.18, 2.75), target: new THREE.Vector3(0, 5.05, 0.05) },
+            pendulum:  { pos: new THREE.Vector3(0.5, 2.55, 4.1), target: new THREE.Vector3(0, 2.35, 0) }
+        };
+
+        // ============================================================================
+        // PROCEDURAL WEB AUDIO ENGINE (Tick-Tock + Westminster Chime + Hour Gong)
+        // ============================================================================
+        let audioCtx = null;
+
+        function ensureAudioContext() {
+            if (!audioCtx) {
+                const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+                if (AudioContextClass) {
+                    audioCtx = new AudioContextClass();
+                }
+            }
+            if (audioCtx && audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+            return audioCtx;
+        }
+
+        function playTickSound(isTick) {
+            if (!state.audioEnabled) return;
+            const ctx = ensureAudioContext();
+            if (!ctx) return;
+
+            const now = ctx.currentTime;
+            // Short woody/metallic escapement impulse
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            const filter = ctx.createBiquadFilter();
+
+            osc.type = 'triangle';
+            const baseFreq = isTick ? 1180 : 940;
+            osc.frequency.setValueAtTime(baseFreq, now);
+            osc.frequency.exponentialRampToValueAtTime(220, now + 0.032);
+
+            filter.type = 'bandpass';
+            filter.frequency.setValueAtTime(isTick ? 1400 : 1100, now);
+            filter.Q.setValueAtTime(3.2, now);
+
+            gain.gain.setValueAtTime(0.001, now);
+            gain.gain.linearRampToValueAtTime(0.14, now + 0.003);
+            gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.045);
+
+            osc.connect(filter);
+            filter.connect(gain);
+            gain.connect(ctx.destination);
+
+            osc.start(now);
+            osc.stop(now + 0.05);
+        }
+
+        // Resonant tubular bell note for Westminster chime
+        function playChimeNote(freq, startTime, duration = 2.6, volume = 0.12) {
+            const ctx = ensureAudioContext();
+            if (!ctx) return;
+
+            const partials = [
+                { ratio: 1.0,  amp: 1.0,  decay: 1.0 },
+                { ratio: 2.0,  amp: 0.45, decay: 0.7 },
+                { ratio: 2.76, amp: 0.25, decay: 0.55 },
+                { ratio: 4.07, amp: 0.12, decay: 0.35 }
+            ];
+
+            partials.forEach(p => {
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(freq * p.ratio, startTime);
+
+                gain.gain.setValueAtTime(0.0001, startTime);
+                gain.gain.linearRampToValueAtTime(volume * p.amp, startTime + 0.015);
+                gain.gain.exponentialRampToValueAtTime(0.0001, startTime + duration * p.decay);
+
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+                osc.start(startTime);
+                osc.stop(startTime + duration * p.decay + 0.05);
+            });
+        }
+
+        // Deep resonant gong strike for counting the hour
+        function playHourGong(startTime, volume = 0.22) {
+            const ctx = ensureAudioContext();
+            if (!ctx) return;
+
+            const base = 110; // A2 deep cathedral gong
+            const partials = [
+                { ratio: 1.0,  amp: 1.0,  decay: 3.8 },
+                { ratio: 1.5,  amp: 0.42, decay: 2.8 },
+                { ratio: 2.0,  amp: 0.38, decay: 2.4 },
+                { ratio: 2.98, amp: 0.16, decay: 1.4 }
+            ];
+
+            partials.forEach(p => {
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(base * p.ratio, startTime);
+
+                gain.gain.setValueAtTime(0.0001, startTime);
+                gain.gain.linearRampToValueAtTime(volume * p.amp, startTime + 0.025);
+                gain.gain.exponentialRampToValueAtTime(0.0001, startTime + p.decay);
+
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+                osc.start(startTime);
+                osc.stop(startTime + p.decay + 0.08);
+            });
+        }
+
+        // Westminster Quarters melody (E4, D4, C4, G3)
+        const WESTMINSTER_PHRASES = {
+            1: [329.63, 293.66, 261.63, 196.00], // :15
+            2: [261.63, 329.63, 293.66, 196.00, 261.63, 293.66, 329.63, 261.63], // :30
+            3: [329.63, 261.63, 293.66, 196.00, 196.00, 293.66, 329.63, 261.63, 329.63, 293.66, 261.63, 196.00], // :45
+            4: [
+                261.63, 329.63, 293.66, 196.00,
+                261.63, 293.66, 329.63, 261.63,
+                329.63, 261.63, 293.66, 196.00,
+                196.00, 293.66, 329.63, 261.63
+            ] // :00 full hour
+        };
+
+        function triggerChimeSequence(quarter, hour12, forcePlay = false) {
+            if (!forcePlay && !state.audioEnabled) return;
+            const ctx = ensureAudioContext();
+            if (!ctx) return;
+
+            const phrase = WESTMINSTER_PHRASES[quarter] || WESTMINSTER_PHRASES[4];
+            let t = ctx.currentTime + 0.08;
+            const noteStep = 0.62;
+
+            phrase.forEach((freq, idx) => {
+                playChimeNote(freq, t, 2.5, 0.11);
+                t += noteStep;
+                if ((idx + 1) % 4 === 0 && idx < phrase.length - 1) {
+                    t += 0.45; // pause between Westminster phrases
+                }
+            });
+
+            if (quarter === 4) {
+                t += 0.8;
+                const strikes = Math.max(1, Math.min(12, hour12));
+                for (let i = 0; i < strikes; i++) {
+                    playHourGong(t + i * 2.1, 0.22);
+                }
+            }
+        }
+
+        // ============================================================================
+        // PROCEDURAL TEXTURES (Walnut Wood Grain & Porcelain Roman Numeral Dial)
+        // ============================================================================
+        function createWalnutTexture(base = '#4a2914', grain = '#241207', repeatY = 2) {
+            const canvas = document.createElement('canvas');
+            canvas.width = 512;
+            canvas.height = 512;
+            const ctx = canvas.getContext('2d');
+
+            ctx.fillStyle = base;
+            ctx.fillRect(0, 0, 512, 512);
+
+            ctx.strokeStyle = grain;
+            ctx.globalAlpha = 0.32;
+            for (let i = 0; i < 160; i++) {
+                ctx.lineWidth = 1 + Math.random() * 2.8;
+                ctx.beginPath();
+                const xBase = (i / 160) * 512;
+                ctx.moveTo(xBase, 0);
+                for (let y = 0; y <= 512; y += 24) {
+                    const wave = Math.sin(y * 0.015 + i * 0.35) * (3 + Math.random() * 2.5);
+                    ctx.lineTo(xBase + wave, y);
+                }
+                ctx.stroke();
+            }
+
+            const tex = new THREE.CanvasTexture(canvas);
+            tex.wrapS = THREE.RepeatWrapping;
+            tex.wrapT = THREE.RepeatWrapping;
+            tex.repeat.set(1, repeatY);
+            return tex;
+        }
+
+        function createClockDialTexture() {
+            const size = 1024;
+            const canvas = document.createElement('canvas');
+            canvas.width = size;
+            canvas.height = size;
+            const ctx = canvas.getContext('2d');
+            const cx = size / 2;
+            const cy = size / 2;
+
+            // Warm cream porcelain enamel background
+            const grad = ctx.createRadialGradient(cx, cy, 40, cx, cy, size * 0.49);
+            grad.addColorStop(0, '#fdfbf3');
+            grad.addColorStop(0.82, '#f2e8d0');
+            grad.addColorStop(1, '#d4c19c');
+            ctx.fillStyle = grad;
+            ctx.beginPath();
+            ctx.arc(cx, cy, size * 0.49, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Outer ornate gilt border rings
+            ctx.strokeStyle = '#9a7122';
+            ctx.lineWidth = 12;
+            ctx.beginPath();
+            ctx.arc(cx, cy, size * 0.465, 0, Math.PI * 2);
+            ctx.stroke();
+
+            ctx.strokeStyle = '#1f1812';
+            ctx.lineWidth = 4;
+            ctx.beginPath();
+            ctx.arc(cx, cy, size * 0.435, 0, Math.PI * 2);
+            ctx.stroke();
+
+            ctx.lineWidth = 2.5;
+            ctx.beginPath();
+            ctx.arc(cx, cy, size * 0.40, 0, Math.PI * 2);
+            ctx.stroke();
+
+            // Minute track ticks
+            for (let m = 0; m < 60; m++) {
+                const angle = (m / 60) * Math.PI * 2 - Math.PI / 2;
+                const isHour = m % 5 === 0;
+                const rOut = size * 0.435;
+                const rIn = isHour ? size * 0.392 : size * 0.405;
+                ctx.strokeStyle = '#1c1510';
+                ctx.lineWidth = isHour ? 6 : 2.5;
+                ctx.beginPath();
+                ctx.moveTo(cx + Math.cos(angle) * rIn, cy + Math.sin(angle) * rIn);
+                ctx.lineTo(cx + Math.cos(angle) * rOut, cy + Math.sin(angle) * rOut);
+                ctx.stroke();
+            }
+
+            // Crisp Roman Numerals I - XII
+            const numerals = ['XII', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI'];
+            ctx.fillStyle = '#18120d';
+            ctx.font = 'bold 78px Georgia, "Times New Roman", serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+
+            numerals.forEach((num, idx) => {
+                const angle = (idx / 12) * Math.PI * 2 - Math.PI / 2;
+                const r = size * 0.32;
+                ctx.save();
+                ctx.translate(cx + Math.cos(angle) * r, cy + Math.sin(angle) * r);
+                ctx.rotate(angle + Math.PI / 2);
+                ctx.fillText(num, 0, 0);
+                ctx.restore();
+            });
+
+            // Inner brass filigree circle
+            ctx.strokeStyle = 'rgba(154, 113, 34, 0.55)';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.arc(cx, cy, size * 0.21, 0, Math.PI * 2);
+            ctx.stroke();
+
+            // Subtle maker inscription
+            ctx.fillStyle = '#3f2e1d';
+            ctx.font = 'italic 26px Georgia, serif';
+            ctx.fillText('LONDON · EST. 1894', cx, cy + size * 0.14);
+
+            // Transparent subtle cutout feel at very center for brass arbors
+            ctx.fillStyle = '#1e1610';
+            ctx.beginPath();
+            ctx.arc(cx, cy, 18, 0, Math.PI * 2);
+            ctx.fill();
+
+            return new THREE.CanvasTexture(canvas);
+        }
+
+        // Helper: create spoked brass gear
+        function createBrassGear(radius, teeth, thickness, mat) {
+            const group = new THREE.Group();
+
+            // Outer toothed rim
+            const shape = new THREE.Shape();
+            const toothDepth = Math.min(radius * 0.14, 0.045);
+            const innerR = radius - toothDepth;
+            const step = (Math.PI * 2) / teeth;
+
+            for (let i = 0; i < teeth; i++) {
+                const a0 = i * step;
+                const a1 = a0 + step * 0.22;
+                const a2 = a0 + step * 0.50;
+                const a3 = a0 + step * 0.72;
+                if (i === 0) shape.moveTo(Math.cos(a0) * innerR, Math.sin(a0) * innerR);
+                else shape.lineTo(Math.cos(a0) * innerR, Math.sin(a0) * innerR);
+                shape.lineTo(Math.cos(a1) * radius, Math.sin(a1) * radius);
+                shape.lineTo(Math.cos(a2) * radius, Math.sin(a2) * radius);
+                shape.lineTo(Math.cos(a3) * innerR, Math.sin(a3) * innerR);
+            }
+            shape.closePath();
+
+            // Center cutout hole for spokes
+            const hole = new THREE.Path();
+            hole.absarc(0, 0, innerR * 0.74, 0, Math.PI * 2, true);
+            shape.holes.push(hole);
+
+            const geo = new THREE.ExtrudeGeometry(shape, { depth: thickness, bevelEnabled: false });
+            geo.translate(0, 0, -thickness / 2);
+            const rimMesh = new THREE.Mesh(geo, mat);
+            rimMesh.castShadow = true;
+            group.add(rimMesh);
+
+            // 5 spokes + central hub
+            const hub = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.2, radius * 0.2, thickness * 1.4, 16), mat);
+            hub.rotation.x = Math.PI / 2;
+            group.add(hub);
+
+            for (let s = 0; s < 5; s++) {
+                const spoke = new THREE.Mesh(new THREE.BoxGeometry(innerR * 1.48, radius * 0.085, thickness * 0.75), mat);
+                spoke.rotation.z = (s / 5) * Math.PI * 2;
+                group.add(spoke);
+            }
+
+            return group;
+        }
+
+        // ============================================================================
+        // BUILD SCENE & GRANDFATHER CLOCK
+        // ============================================================================
+        function buildScene() {
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x16120f);
+            scene.fog = new THREE.FogExp2(0x16120f, 0.025);
+
+            camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 100);
+            camera.position.copy(CAM_PRESETS.front.pos);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer.toneMappingExposure = 1.15;
+            document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+            controls = new THREE.OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.06;
+            controls.maxPolarAngle = Math.PI * 0.495;
+            controls.minDistance = 1.8;
+            controls.maxDistance = 18;
+            controls.target.copy(CAM_PRESETS.front.target);
+
+            // Warm Atmospheric Study Lighting
+            scene.add(new THREE.AmbientLight(0xfff1dc, 0.32));
+            scene.add(new THREE.HemisphereLight(0xffe7c2, 0x1e1610, 0.55));
+
+            const keyLight = new THREE.DirectionalLight(0xfff5e4, 1.25);
+            keyLight.position.set(5.5, 9.5, 7.5);
+            keyLight.castShadow = true;
+            keyLight.shadow.mapSize.width = 2048;
+            keyLight.shadow.mapSize.height = 2048;
+            keyLight.shadow.camera.near = 2;
+            keyLight.shadow.camera.far = 26;
+            const d = 6;
+            keyLight.shadow.camera.left = -d;
+            keyLight.shadow.camera.right = d;
+            keyLight.shadow.camera.top = d * 1.4;
+            keyLight.shadow.camera.bottom = -1;
+            scene.add(keyLight);
+
+            const rimLight = new THREE.DirectionalLight(0x93c5fd, 0.38);
+            rimLight.position.set(-6, 6, -5);
+            scene.add(rimLight);
+
+            // Warm interior cabinet light to illuminate brass gears & pendulum
+            const innerLight = new THREE.PointLight(0xffcf86, 1.45, 7.5, 1.6);
+            innerLight.position.set(0, 4.1, 0.35);
+            scene.add(innerLight);
+
+            // Study Room Floor & Backdrop Wall
+            const floorTex = createWalnutTexture('#2a1d14', '#140c07', 4);
+            const floor = new THREE.Mesh(
+                new THREE.CircleGeometry(18, 48),
+                new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.78, metalness: 0.05 })
+            );
+            floor.rotation.x = -Math.PI / 2;
+            floor.receiveShadow = true;
+            scene.add(floor);
+
+            const backWall = new THREE.Mesh(
+                new THREE.PlaneGeometry(28, 16),
+                new THREE.MeshStandardMaterial({ color: 0x1e1815, roughness: 0.92 })
+            );
+            backWall.position.set(0, 8, -3.6);
+            backWall.receiveShadow = true;
+            scene.add(backWall);
+
+            // Materials
+            const walnutTex = createWalnutTexture('#522d16', '#261308', 2);
+            const walnutMat = new THREE.MeshStandardMaterial({ map: walnutTex, roughness: 0.48, metalness: 0.08 });
+            const darkTrimMat = new THREE.MeshStandardMaterial({ color: 0x2a160a, roughness: 0.42, metalness: 0.12 });
+            const interiorMat = new THREE.MeshStandardMaterial({ color: 0x21130b, roughness: 0.85 });
+            const brassMat = new THREE.MeshStandardMaterial({ color: 0xd9a74a, roughness: 0.22, metalness: 0.94 });
+            const darkBrassMat = new THREE.MeshStandardMaterial({ color: 0xb0822d, roughness: 0.32, metalness: 0.88 });
+            const steelMat = new THREE.MeshStandardMaterial({ color: 0x1a1a1d, roughness: 0.25, metalness: 0.9 });
+            const glassMat = new THREE.MeshPhysicalMaterial({
+                color: 0xeef6ff,
+                transparent: true,
+                opacity: 0.16,
+                roughness: 0.05,
+                metalness: 0.1,
+                reflectivity: 0.9,
+                side: THREE.DoubleSide
+            });
+
+            const clockGroup = new THREE.Group();
+            scene.add(clockGroup);
+
+            // 1. BASE PLINTH (y = 0 to 1.2)
+            const baseFoot = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.22, 1.48), darkTrimMat);
+            baseFoot.position.y = 0.11;
+            baseFoot.castShadow = true;
+            baseFoot.receiveShadow = true;
+            clockGroup.add(baseFoot);
+
+            const baseBody = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.88, 1.32), walnutMat);
+            baseBody.position.y = 0.66;
+            baseBody.castShadow = true;
+            baseBody.receiveShadow = true;
+            clockGroup.add(baseBody);
+
+            const baseCap = new THREE.Mesh(new THREE.BoxGeometry(2.02, 0.14, 1.42), darkTrimMat);
+            baseCap.position.y = 1.15;
+            baseCap.castShadow = true;
+            clockGroup.add(baseCap);
+
+            // 2. WAIST CABINET (Hollow box housing pendulum & weights, y = 1.2 to 4.1)
+            const backPanel = new THREE.Mesh(new THREE.BoxGeometry(1.62, 5.1, 0.14), interiorMat);
+            backPanel.position.set(0, 3.75, -0.52);
+            backPanel.receiveShadow = true;
+            clockGroup.add(backPanel);
+
+            [-0.76, 0.76].forEach(x => {
+                const sidePanel = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.95, 1.06), walnutMat);
+                sidePanel.position.set(x, 2.68, -0.02);
+                sidePanel.castShadow = true;
+                sidePanel.receiveShadow = true;
+                clockGroup.add(sidePanel);
+
+                // Fluted front side columns
+                const col = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.09, 2.88, 16), darkTrimMat);
+                col.position.set(x * 1.04, 2.68, 0.53);
+                col.castShadow = true;
+                clockGroup.add(col);
+            });
+
+            // 3. HOOD / DIAL COMPARTMENT (y = 4.1 to 6.25)
+            const hoodFloor = new THREE.Mesh(new THREE.BoxGeometry(1.98, 0.16, 1.38), darkTrimMat);
+            hoodFloor.position.y = 4.18;
+            hoodFloor.castShadow = true;
+            clockGroup.add(hoodFloor);
+
+            [-0.86, 0.86].forEach(x => {
+                const hSide = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.98, 1.18), walnutMat);
+                hSide.position.set(x, 5.22, -0.01);
+                hSide.castShadow = true;
+                clockGroup.add(hSide);
+
+                const hCol = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.095, 1.95, 16), darkTrimMat);
+                hCol.position.set(x * 1.03, 5.22, 0.58);
+                hCol.castShadow = true;
+                clockGroup.add(hCol);
+            });
+
+            // Molded Crown & Finials
+            const crownBase = new THREE.Mesh(new THREE.BoxGeometry(2.14, 0.18, 1.50), darkTrimMat);
+            crownBase.position.y = 6.26;
+            crownBase.castShadow = true;
+            clockGroup.add(crownBase);
+
+            const crownTop = new THREE.Mesh(new THREE.BoxGeometry(2.26, 0.16, 1.58), walnutMat);
+            crownTop.position.y = 6.43;
+            crownTop.castShadow = true;
+            clockGroup.add(crownTop);
+
+            // Arch pediment
+            const arch = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, 0.35, 32, 1, false, 0, Math.PI), darkTrimMat);
+            arch.rotation.z = Math.PI / 2;
+            arch.rotation.y = Math.PI / 2;
+            arch.position.set(0, 6.50, 0.32);
+            clockGroup.add(arch);
+
+            // Brass finials on crown
+            [-0.82, 0, 0.82].forEach((x, idx) => {
+                const yOff = idx === 1 ? 7.28 : 6.72;
+                const finialStem = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.07, 0.28, 12), brassMat);
+                finialStem.position.set(x, yOff - 0.14, 0.45);
+                clockGroup.add(finialStem);
+                const finialBall = new THREE.Mesh(new THREE.SphereGeometry(idx === 1 ? 0.12 : 0.08, 16, 12), brassMat);
+                finialBall.position.set(x, yOff, 0.45);
+                clockGroup.add(finialBall);
+            });
+
+            // 4. OPENING GLASS FRONT DOOR (hinged on left side)
+            doorPivot = new THREE.Group();
+            doorPivot.position.set(-0.76, 3.7, 0.56);
+            clockGroup.add(doorPivot);
+
+            const frameTop = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.12, 0.08), darkTrimMat);
+            frameTop.position.set(0.76, 2.38, 0);
+            doorPivot.add(frameTop);
+
+            const frameMid = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.10, 0.08), darkTrimMat);
+            frameMid.position.set(0.76, 0.48, 0);
+            doorPivot.add(frameMid);
+
+            const frameBot = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.12, 0.08), darkTrimMat);
+            frameBot.position.set(0.76, -2.42, 0);
+            doorPivot.add(frameBot);
+
+            const frameL = new THREE.Mesh(new THREE.BoxGeometry(0.11, 4.92, 0.08), darkTrimMat);
+            frameL.position.set(0.055, -0.02, 0);
+            doorPivot.add(frameL);
+
+            const frameR = new THREE.Mesh(new THREE.BoxGeometry(0.11, 4.92, 0.08), darkTrimMat);
+            frameR.position.set(1.465, -0.02, 0);
+            doorPivot.add(frameR);
+
+            // Glass panes
+            const upperGlass = new THREE.Mesh(new THREE.PlaneGeometry(1.30, 1.82), glassMat);
+            upperGlass.position.set(0.76, 1.43, 0);
+            doorPivot.add(upperGlass);
+
+            const lowerGlass = new THREE.Mesh(new THREE.PlaneGeometry(1.30, 2.80), glassMat);
+            lowerGlass.position.set(0.76, -0.97, 0);
+            doorPivot.add(lowerGlass);
+
+            // Brass door handle & hinges
+            const handle = new THREE.Mesh(new THREE.SphereGeometry(0.048, 16, 12), brassMat);
+            handle.position.set(1.44, -0.1, 0.08);
+            doorPivot.add(handle);
+
+            [-1.5, 1.2].forEach(hy => {
+                const hinge = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.18, 10), brassMat);
+                hinge.position.set(0, hy, 0.02);
+                doorPivot.add(hinge);
+            });
+
+            // 5. CLOCK DIAL & HANDS (y = 5.18)
+            const dialCenterY = 5.18;
+            const dialZ = 0.28;
+
+            const bezel = new THREE.Mesh(new THREE.TorusGeometry(0.71, 0.042, 14, 48), brassMat);
+            bezel.position.set(0, dialCenterY, dialZ);
+            clockGroup.add(bezel);
+
+            // Semi-transparent dial so brass movement subtly shows around/behind when inspected
+            const dialTex = createClockDialTexture();
+            const dialMat = new THREE.MeshStandardMaterial({
+                map: dialTex,
+                roughness: 0.35,
+                metalness: 0.04,
+                transparent: true,
+                opacity: 0.90
+            });
+            const dialMesh = new THREE.Mesh(new THREE.CircleGeometry(0.70, 48), dialMat);
+            dialMesh.position.set(0, dialCenterY, dialZ - 0.01);
+            clockGroup.add(dialMesh);
+
+            // Hands
+            hourHand = new THREE.Group();
+            hourHand.position.set(0, dialCenterY, dialZ + 0.025);
+            const hBlade = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.38, 0.014), steelMat);
+            hBlade.position.y = 0.15;
+            hourHand.add(hBlade);
+            const hTip = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.11, 4), steelMat);
+            hTip.position.y = 0.36;
+            hourHand.add(hTip);
+            clockGroup.add(hourHand);
+
+            minuteHand = new THREE.Group();
+            minuteHand.position.set(0, dialCenterY, dialZ + 0.045);
+            const mBlade = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.56, 0.012), steelMat);
+            mBlade.position.y = 0.24;
+            minuteHand.add(mBlade);
+            const mTip = new THREE.Mesh(new THREE.ConeGeometry(0.032, 0.09, 4), steelMat);
+            mTip.position.y = 0.54;
+            minuteHand.add(mTip);
+            clockGroup.add(minuteHand);
+
+            secondHand = new THREE.Group();
+            secondHand.position.set(0, dialCenterY, dialZ + 0.065);
+            const sBlade = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.68, 0.008), brassMat);
+            sBlade.position.y = 0.22;
+            secondHand.add(sBlade);
+            clockGroup.add(secondHand);
+
+            const capPin = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.08, 16), brassMat);
+            capPin.rotation.x = Math.PI / 2;
+            capPin.position.set(0, dialCenterY, dialZ + 0.05);
+            clockGroup.add(capPin);
+
+            // 6. INTERNAL BRASS CLOCKWORK MECHANISM (behind dial, z = -0.15 to 0.15)
+            const mechGroup = new THREE.Group();
+            mechGroup.position.set(0, dialCenterY, -0.05);
+            clockGroup.add(mechGroup);
+
+            // Brass movement plates
+            [-0.22, 0.14].forEach(zOff => {
+                const plate = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.92, 0.025), darkBrassMat);
+                plate.position.z = zOff;
+                plate.material = new THREE.MeshStandardMaterial({ color: 0xb0822d, roughness: 0.32, metalness: 0.86, transparent: true, opacity: 0.32 });
+                mechGroup.add(plate);
+            });
+
+            // Interlocking gears
+            const gearConfigs = [
+                { x: 0,     y: 0,     z: -0.05, r: 0.34, t: 28, speed: 0.12 }, // Main drive wheel
+                { x: 0.36,  y: 0.14,  z: 0.02,  r: 0.20, t: 18, speed: -0.22 },
+                { x: -0.34, y: 0.10,  z: -0.02, r: 0.22, t: 20, speed: -0.20 },
+                { x: 0.0,   y: 0.38,  z: 0.04,  r: 0.18, t: 24, speed: 1.0 }   // Escape wheel
+            ];
+            gearConfigs.forEach(cfg => {
+                const g = createBrassGear(cfg.r, cfg.t, 0.042, brassMat);
+                g.position.set(cfg.x, cfg.y, cfg.z);
+                g.userData.speed = cfg.speed;
+                mechGroup.add(g);
+                gears.push(g);
+            });
+
+            // Anchor Escapement Pallet Fork above escape wheel
+            anchorForkPivot = new THREE.Group();
+            anchorForkPivot.position.set(0, 0.62, 0.04);
+            const forkBar = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.036, 0.035), brassMat);
+            forkBar.position.y = -0.06;
+            anchorForkPivot.add(forkBar);
+            [-0.14, 0.14].forEach(fx => {
+                const pallet = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.12, 0.032), steelMat);
+                pallet.position.set(fx, -0.12, 0);
+                pallet.rotation.z = fx < 0 ? 0.4 : -0.4;
+                anchorForkPivot.add(pallet);
+            });
+            mechGroup.add(anchorForkPivot);
+
+            // 7. HANGING BRASS WEIGHTS ON CABLES
+            [-0.36, 0, 0.36].forEach((wx, idx) => {
+                const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 2.2, 8), darkBrassMat);
+                cable.position.set(wx, 3.65, -0.22);
+                clockGroup.add(cable);
+
+                const wHeight = 0.72;
+                const wMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, wHeight, 24), brassMat);
+                wMesh.position.set(wx, 2.5 + idx * 0.28, -0.22);
+                wMesh.castShadow = true;
+                clockGroup.add(wMesh);
+                weights.push({ mesh: wMesh, baseY: 2.5 + idx * 0.28 });
+            });
+
+            // 8. SWINGING BRASS PENDULUM (pivot at y = 4.6)
+            pendulumPivot = new THREE.Group();
+            pendulumPivot.position.set(0, 4.6, 0.08);
+            clockGroup.add(pendulumPivot);
+
+            const rod = new THREE.Mesh(new THREE.BoxGeometry(0.045, 2.65, 0.025), darkTrimMat);
+            rod.position.y = -1.325;
+            pendulumPivot.add(rod);
+
+            // Lenticular brass bob
+            const bobGeo = new THREE.SphereGeometry(0.32, 32, 24);
+            bobGeo.scale(1.0, 1.0, 0.34);
+            const bob = new THREE.Mesh(bobGeo, brassMat);
+            bob.position.y = -2.62;
+            bob.castShadow = true;
+            pendulumPivot.add(bob);
+
+            const bobTip = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.005, 0.18, 12), brassMat);
+            bobTip.position.y = -2.96;
+            pendulumPivot.add(bobTip);
+        }
+
+        // ============================================================================
+        // REAL-TIME CLOCK SYNC & ANIMATION LOOP
+        // ============================================================================
+        function getCurrentClockDate() {
+            return new Date(Date.now() + state.timeOffsetMs);
+        }
+
+        function pad2(n) {
+            return String(n).padStart(2, '0');
+        }
+
+        function updateClockAndAnimation(dt) {
+            const now = getCurrentClockDate();
+            const h = now.getHours();
+            const m = now.getMinutes();
+            const s = now.getSeconds();
+            const ms = now.getMilliseconds();
+
+            // Update minimal digital readout
+            document.getElementById('digital-time').textContent = `${pad2(h)}:${pad2(m)}:${pad2(s)}`;
+
+            // Accurate real-time hand angles
+            const secTotal = s + ms / 1000;
+            const minTotal = m + secTotal / 60;
+            const hrTotal  = (h % 12) + minTotal / 60;
+
+            hourHand.rotation.z   = -hrTotal * ((Math.PI * 2) / 12);
+            minuteHand.rotation.z = -minTotal * ((Math.PI * 2) / 60);
+            secondHand.rotation.z = -s * ((Math.PI * 2) / 60); // crisp mechanical 1-second tick
+
+            // Pendulum harmonic motion (2-second full period = 1-second tick/tock)
+            const tSec = now.getTime() / 1000;
+            const pendulumAngle = Math.sin(tSec * Math.PI) * 0.21;
+            pendulumPivot.rotation.z = pendulumAngle;
+
+            // Anchor escapement fork ticks in sync with pendulum
+            anchorForkPivot.rotation.z = -pendulumAngle * 0.65;
+
+            // Rotate visible brass gears continuously
+            gears.forEach(g => {
+                g.rotation.z += g.userData.speed * dt * 0.55;
+            });
+
+            // Sound: Tick-Tock every second
+            const tickIndex = Math.floor(tSec);
+            if (tickIndex !== state.lastTickIndex) {
+                state.lastTickIndex = tickIndex;
+                playTickSound(tickIndex % 2 === 0);
+            }
+
+            // Sound: Westminster quarter/hour chime
+            if (s === 0 && (m === 0 || m === 15 || m === 30 || m === 45)) {
+                const chimeKey = `${h}:${m}`;
+                if (state.lastChimeKey !== chimeKey) {
+                    state.lastChimeKey = chimeKey;
+                    const quarter = m === 0 ? 4 : m / 15;
+                    const hour12 = h % 12 === 0 ? 12 : h % 12;
+                    triggerChimeSequence(quarter, hour12, false);
+                }
+            }
+
+            // Smooth Glass Door open/close animation
+            const targetDoor = state.doorOpen ? -Math.PI * 0.56 : 0;
+            state.doorAngle = THREE.MathUtils.lerp(state.doorAngle, targetDoor, Math.min(1, dt * 6));
+            doorPivot.rotation.y = state.doorAngle;
+
+            // Smooth camera preset transitions (except in Free mode)
+            if (state.cameraMode !== 'free' && CAM_PRESETS[state.cameraMode]) {
+                const preset = CAM_PRESETS[state.cameraMode];
+                camera.position.lerp(preset.pos, Math.min(1, dt * 4.5));
+                controls.target.lerp(preset.target, Math.min(1, dt * 5.0));
+                controls.update();
+            } else {
+                controls.update();
+            }
+        }
+
+        // ============================================================================
+        // UI EVENTS
+        // ============================================================================
+        function setupUI() {
+            // Audio Toggle
+            const btnAudio = document.getElementById('btn-audio');
+            const audioIcon = document.getElementById('audio-icon');
+            const audioLabel = document.getElementById('audio-label');
+            btnAudio.addEventListener('click', () => {
+                state.audioEnabled = !state.audioEnabled;
+                if (state.audioEnabled) {
+                    ensureAudioContext();
+                    audioIcon.textContent = '🔊';
+                    audioLabel.textContent = 'Audio On';
+                    btnAudio.className = 'px-3 py-1.5 rounded-xl bg-amber-500 text-slate-950 text-xs font-semibold transition shadow cursor-pointer flex items-center gap-1.5';
+                } else {
+                    audioIcon.textContent = '🔇';
+                    audioLabel.textContent = 'Audio Off';
+                    btnAudio.className = 'px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 text-xs font-medium transition border border-white/10 cursor-pointer flex items-center gap-1.5';
+                }
+            });
+
+            // Test Chime button
+            document.getElementById('btn-test-chime').addEventListener('click', () => {
+                const now = getCurrentClockDate();
+                const hour12 = now.getHours() % 12 === 0 ? 12 : now.getHours() % 12;
+                triggerChimeSequence(4, hour12, true);
+            });
+
+            // Camera Switcher
+            document.querySelectorAll('.cam-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    state.cameraMode = btn.dataset.cam;
+                    document.querySelectorAll('.cam-btn').forEach(b => {
+                        b.className = b.dataset.cam === state.cameraMode
+                            ? 'cam-btn seg-btn-active px-2.5 py-1 rounded-lg text-[11px] transition cursor-pointer'
+                            : 'cam-btn seg-btn-inactive px-2.5 py-1 rounded-lg text-[11px] transition cursor-pointer';
+                    });
+                });
+            });
+
+            // Glass Door Toggle
+            const btnDoor = document.getElementById('btn-door');
+            const doorLabel = document.getElementById('door-label');
+            btnDoor.addEventListener('click', () => {
+                state.doorOpen = !state.doorOpen;
+                doorLabel.textContent = state.doorOpen ? 'Close Glass Door' : 'Open Glass Door';
+                btnDoor.className = state.doorOpen
+                    ? 'px-3 py-1.5 rounded-xl bg-amber-500/25 text-amber-300 text-xs font-semibold transition border border-amber-400/40 cursor-pointer flex items-center gap-1.5'
+                    : 'px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-slate-100 text-xs font-medium transition border border-white/10 cursor-pointer flex items-center gap-1.5';
+            });
+
+            // Time Override Controls
+            const badge = document.getElementById('time-mode-badge');
+            document.getElementById('btn-sync-time').addEventListener('click', () => {
+                state.timeOffsetMs = 0;
+                state.isCustomTime = false;
+                badge.textContent = 'Live';
+                badge.className = 'text-[9px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-400/30';
+            });
+
+            document.getElementById('btn-set-5955').addEventListener('click', () => {
+                const real = new Date();
+                const target = new Date(real);
+                target.setMinutes(59, 55, 0);
+                state.timeOffsetMs = target.getTime() - real.getTime();
+                state.isCustomTime = true;
+                state.lastChimeKey = '';
+                badge.textContent = 'Preview';
+                badge.className = 'text-[9px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 border border-sky-400/30';
+            });
+
+            // Responsive Resize
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            });
+        }
+
+        // ============================================================================
+        // INIT & LOOP
+        // ============================================================================
+        function init() {
+            try {
+                clock = new THREE.Clock();
+                buildScene();
+                setupUI();
+                animate();
+            } catch (err) {
+                console.error('Failed to initialize Grandfather Clock:', err);
+            }
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const dt = Math.min(clock.getDelta(), 0.05);
+            updateClockAndAnimation(dt);
+            renderer.render(scene, camera);
+        }
+
+        window.onload = init;
+    </script>
+</body>
+</html>

@@ -1,0 +1,1388 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>3D Chess — Player vs Player</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- Three.js r128 & OrbitControls -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+
+    <style>
+        * {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            font-family: 'Inter', sans-serif;
+            background-color: #141416;
+            color: #f8fafc;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+        }
+
+        .hud-panel {
+            background: rgba(15, 20, 30, 0.74);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.38);
+        }
+
+        .seg-btn-active {
+            background: #f59e0b;
+            color: #0f172a;
+            font-weight: 600;
+            box-shadow: 0 2px 8px rgba(245, 158, 11, 0.35);
+        }
+
+        .seg-btn-inactive {
+            color: #cbd5e1;
+        }
+
+        .seg-btn-inactive:hover {
+            background: rgba(255, 255, 255, 0.1);
+            color: #ffffff;
+        }
+
+        .modal-fade {
+            animation: modalIn 0.2s ease-out forwards;
+        }
+
+        @keyframes modalIn {
+            from { opacity: 0; transform: scale(0.95) translateY(8px); }
+            to   { opacity: 1; transform: scale(1) translateY(0); }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Full-viewport 3D Canvas -->
+    <div id="canvas-container"></div>
+
+    <!-- Minimalist HUD Overlay -->
+    <div class="fixed inset-0 pointer-events-none z-20 p-3 sm:p-4 flex flex-col justify-between">
+
+        <!-- TOP BAR: Turn Indicator, Status & Material Advantage -->
+        <div class="flex items-start justify-between gap-2">
+            <div class="pointer-events-auto hud-panel rounded-2xl px-4 py-2.5 flex items-center gap-3.5">
+                <div id="turn-dot" class="w-3.5 h-3.5 rounded-full bg-amber-50 border-2 border-amber-400 shadow-[0_0_10px_rgba(251,191,36,0.7)] transition-colors"></div>
+                <div>
+                    <div class="flex items-center gap-2">
+                        <h1 id="turn-label" class="text-sm font-bold tracking-tight text-white leading-tight">White's Turn</h1>
+                        <span id="status-badge" class="hidden text-[10px] uppercase tracking-wider font-bold px-2 py-0.5 rounded-full bg-rose-500/25 text-rose-300 border border-rose-400/40">Check</span>
+                    </div>
+                    <div class="flex items-center gap-2.5 mt-0.5 text-[11px] text-slate-300">
+                        <span id="move-count" class="font-mono text-slate-400">Move 1</span>
+                        <span class="text-white/20">•</span>
+                        <span id="material-adv" class="font-semibold text-amber-300">Even</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Compact Captured Pieces Counter -->
+            <div class="pointer-events-auto hud-panel rounded-2xl px-3.5 py-2 hidden sm:flex items-center gap-4 text-xs">
+                <div class="flex items-center gap-1.5">
+                    <span class="w-2.5 h-2.5 rounded-full bg-slate-100 border border-white/40 inline-block"></span>
+                    <span class="text-slate-400">Captured:</span>
+                    <span id="cap-white-count" class="font-bold text-white tabular-nums">0</span>
+                </div>
+                <div class="h-4 w-px bg-white/15"></div>
+                <div class="flex items-center gap-1.5">
+                    <span class="w-2.5 h-2.5 rounded-full bg-slate-900 border border-amber-400/50 inline-block"></span>
+                    <span class="text-slate-400">Captured:</span>
+                    <span id="cap-black-count" class="font-bold text-white tabular-nums">0</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- BOTTOM BAR: Essential Controls Only -->
+        <div class="flex justify-center w-full mt-auto">
+            <div class="pointer-events-auto hud-panel rounded-2xl p-2 sm:p-2.5 flex flex-wrap items-center justify-center gap-2 max-w-full">
+
+                <!-- Camera Presets -->
+                <div class="flex items-center gap-1 bg-black/30 p-1 rounded-xl border border-white/10">
+                    <button data-cam="white" class="cam-btn seg-btn-active px-2.5 py-1 rounded-lg text-[11px] transition cursor-pointer">White</button>
+                    <button data-cam="black" class="cam-btn seg-btn-inactive px-2.5 py-1 rounded-lg text-[11px] transition cursor-pointer">Black</button>
+                    <button data-cam="top" class="cam-btn seg-btn-inactive px-2.5 py-1 rounded-lg text-[11px] transition cursor-pointer">Top-Down</button>
+                    <button data-cam="free" class="cam-btn seg-btn-inactive px-2.5 py-1 rounded-lg text-[11px] transition cursor-pointer">Free</button>
+                </div>
+
+                <div class="h-6 w-px bg-white/15 hidden sm:block"></div>
+
+                <!-- Auto-Flip Toggle -->
+                <button id="btn-autoflip" class="px-2.5 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/35 text-amber-300 text-xs font-medium transition border border-amber-400/30 cursor-pointer flex items-center gap-1.5">
+                    <span>↻</span>
+                    <span id="autoflip-label">Auto-Flip: On</span>
+                </button>
+
+                <!-- Undo Move -->
+                <button id="btn-undo" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 text-xs font-medium transition border border-white/10 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed">
+                    ↶ Undo
+                </button>
+
+                <!-- New Game -->
+                <button id="btn-new-game" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-medium transition border border-white/10 cursor-pointer">
+                    ✦ New Game
+                </button>
+
+                <!-- Sound Toggle -->
+                <button id="btn-sound" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 text-xs font-medium transition border border-white/10 cursor-pointer" title="Toggle Wood Sound Effects">
+                    <span id="sound-icon">🔊</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Pawn Promotion Modal -->
+    <div id="promo-modal" class="fixed inset-0 z-30 hidden items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+        <div class="hud-panel modal-fade rounded-3xl p-5 max-w-xs w-full text-center border border-white/20">
+            <h2 class="text-base font-bold text-white mb-1">Pawn Promotion</h2>
+            <p class="text-xs text-slate-400 mb-4">Choose a piece to promote to:</p>
+            <div class="grid grid-cols-2 gap-2.5">
+                <button data-promo="q" class="promo-btn py-3 rounded-xl bg-white/10 hover:bg-amber-500 hover:text-slate-950 text-white font-semibold text-sm transition border border-white/15 cursor-pointer flex items-center justify-center gap-2">
+                    <span class="text-lg">♛</span> Queen
+                </button>
+                <button data-promo="r" class="promo-btn py-3 rounded-xl bg-white/10 hover:bg-amber-500 hover:text-slate-950 text-white font-semibold text-sm transition border border-white/15 cursor-pointer flex items-center justify-center gap-2">
+                    <span class="text-lg">♜</span> Rook
+                </button>
+                <button data-promo="b" class="promo-btn py-3 rounded-xl bg-white/10 hover:bg-amber-500 hover:text-slate-950 text-white font-semibold text-sm transition border border-white/15 cursor-pointer flex items-center justify-center gap-2">
+                    <span class="text-lg">♝</span> Bishop
+                </button>
+                <button data-promo="n" class="promo-btn py-3 rounded-xl bg-white/10 hover:bg-amber-500 hover:text-slate-950 text-white font-semibold text-sm transition border border-white/15 cursor-pointer flex items-center justify-center gap-2">
+                    <span class="text-lg">♞</span> Knight
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Victory / Draw Modal -->
+    <div id="gameover-modal" class="fixed inset-0 z-30 hidden items-center justify-center bg-black/65 backdrop-blur-sm p-4">
+        <div class="hud-panel modal-fade rounded-3xl p-6 max-w-sm w-full text-center border border-white/20">
+            <div id="go-emoji" class="text-5xl mb-3">🏆</div>
+            <h2 id="go-title" class="text-2xl font-extrabold text-white tracking-tight">Checkmate!</h2>
+            <p id="go-subtitle" class="text-xs text-slate-300 mt-1.5 mb-5">White wins the game.</p>
+            <button id="go-btn-new" class="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm transition shadow-lg cursor-pointer">
+                ✦ New Game
+            </button>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * ============================================================================
+         * 3D CHESS — PLAYER VS PLAYER (Three.js r128 + Self-Contained Chess Engine)
+         * ============================================================================
+         * File: data/3d-chess.html
+         * Features:
+         * - Distinct alternating ivory/cream (#f1ede4) and dark ebony/charcoal (#262422)
+         *   squares with subtle procedural grain, low metalness, and zero z-fighting.
+         * - Thin decorative brass trim placed strictly around the OUTER perimeter.
+         * - Neutral crisp studio lighting so colors remain true and high-contrast.
+         * - Complete legal chess rules (en passant, castling, promotion, check/mate/stalemate).
+         * - Staunton-style 3D pieces crafted via LatheGeometry & sculpted knight head.
+         * - Smooth parabolic hop/slide animations & side captured piece trays.
+         * - Web Audio API wooden piece clack & capture sounds.
+         */
+
+        const SQUARE_SIZE = 1.0;
+        const PIECE_VALUES = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
+
+        // Three.js Globals
+        let scene, camera, renderer, controls, clock;
+        let raycaster, pointer;
+        let boardSquaresGroup, highlightsGroup, piecesGroup, capturedGroup;
+        let squareMeshes = []; // 8x8 array of pickable square meshes
+        let pieceMeshes = new Map(); // id -> THREE.Group
+        let whiteMat, blackMat, whiteAccentMat, blackAccentMat;
+
+        // Animation State
+        let activeAnimations = [];
+        let cameraTransition = null;
+
+        // Audio State
+        let soundEnabled = true;
+        let audioCtx = null;
+
+        // Camera Presets
+        const CAM_PRESETS = {
+            white: { pos: new THREE.Vector3(0, 7.6, 8.8), target: new THREE.Vector3(0, 0, 0) },
+            black: { pos: new THREE.Vector3(0, 7.6, -8.8), target: new THREE.Vector3(0, 0, 0) },
+            top:   { pos: new THREE.Vector3(0, 12.2, 0.01), target: new THREE.Vector3(0, 0, 0) }
+        };
+
+        // UI & Game State
+        let game = null;
+        let selectedSquare = null; // { r, c }
+        let legalMovesForSelected = [];
+        let pendingPromotion = null;
+        let autoFlip = true;
+        let cameraMode = 'white';
+
+        // ============================================================================
+        // WEB AUDIO API (Subtle Wooden Clack & Capture Sound)
+        // ============================================================================
+        function ensureAudio() {
+            if (!audioCtx) {
+                const AC = window.AudioContext || window.webkitAudioContext;
+                if (AC) audioCtx = new AC();
+            }
+            if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+            return audioCtx;
+        }
+
+        function playWoodClack(isCapture = false, isCheck = false) {
+            if (!soundEnabled) return;
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            const filter = ctx.createBiquadFilter();
+
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(isCapture ? 460 : 320, now);
+            osc.frequency.exponentialRampToValueAtTime(isCapture ? 120 : 95, now + (isCapture ? 0.09 : 0.06));
+
+            filter.type = 'bandpass';
+            filter.frequency.setValueAtTime(isCapture ? 950 : 620, now);
+            filter.Q.setValueAtTime(2.5, now);
+
+            gain.gain.setValueAtTime(0.001, now);
+            gain.gain.linearRampToValueAtTime(isCapture ? 0.22 : 0.14, now + 0.004);
+            gain.gain.exponentialRampToValueAtTime(0.0001, now + (isCapture ? 0.11 : 0.07));
+
+            osc.connect(filter);
+            filter.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(now);
+            osc.stop(now + 0.12);
+
+            if (isCheck) {
+                const chime = ctx.createOscillator();
+                const cg = ctx.createGain();
+                chime.type = 'sine';
+                chime.frequency.setValueAtTime(660, now + 0.03);
+                chime.frequency.exponentialRampToValueAtTime(520, now + 0.35);
+                cg.gain.setValueAtTime(0.001, now + 0.03);
+                cg.gain.linearRampToValueAtTime(0.09, now + 0.05);
+                cg.gain.exponentialRampToValueAtTime(0.0001, now + 0.38);
+                chime.connect(cg);
+                cg.connect(ctx.destination);
+                chime.start(now + 0.03);
+                chime.stop(now + 0.4);
+            }
+        }
+
+        // ============================================================================
+        // FULL LEGAL CHESS RULES ENGINE (Self-Contained Vanilla JS)
+        // ============================================================================
+        class ChessEngine {
+            constructor() {
+                this.reset();
+            }
+
+            reset() {
+                this.nextPieceId = 1;
+                this.board = Array.from({ length: 8 }, () => Array(8).fill(null));
+                this.turn = 'w';
+                this.castling = { wK: true, wQ: true, bK: true, bQ: true };
+                this.enPassant = null;
+                this.halfMoveClock = 0;
+                this.fullMoveNumber = 1;
+                this.history = [];
+                this.captured = { w: [], b: [] };
+
+                const backRank = ['r', 'n', 'b', 'q', 'k', 'b', 'n', 'r'];
+                for (let c = 0; c < 8; c++) {
+                    this.board[0][c] = this.makePiece(backRank[c], 'b');
+                    this.board[1][c] = this.makePiece('p', 'b');
+                    this.board[6][c] = this.makePiece('p', 'w');
+                    this.board[7][c] = this.makePiece(backRank[c], 'w');
+                }
+            }
+
+            makePiece(type, color) {
+                return { id: this.nextPieceId++, type, color };
+            }
+
+            cloneBoard(b) {
+                return b.map(row => row.map(cell => (cell ? { ...cell } : null)));
+            }
+
+            inBounds(r, c) {
+                return r >= 0 && r < 8 && c >= 0 && c < 8;
+            }
+
+            findKing(board, color) {
+                for (let r = 0; r < 8; r++) {
+                    for (let c = 0; c < 8; c++) {
+                        const p = board[r][c];
+                        if (p && p.type === 'k' && p.color === color) return { r, c };
+                    }
+                }
+                return null;
+            }
+
+            isSquareAttacked(board, targetR, targetC, byColor) {
+                const pDir = byColor === 'w' ? 1 : -1;
+                for (const dc of [-1, 1]) {
+                    const pr = targetR + pDir, pc = targetC + dc;
+                    if (this.inBounds(pr, pc)) {
+                        const p = board[pr][pc];
+                        if (p && p.color === byColor && p.type === 'p') return true;
+                    }
+                }
+                const knightMoves = [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]];
+                for (const [dr, dc] of knightMoves) {
+                    const nr = targetR + dr, nc = targetC + dc;
+                    if (this.inBounds(nr, nc)) {
+                        const p = board[nr][nc];
+                        if (p && p.color === byColor && p.type === 'n') return true;
+                    }
+                }
+                for (let dr = -1; dr <= 1; dr++) {
+                    for (let dc = -1; dc <= 1; dc++) {
+                        if (dr === 0 && dc === 0) continue;
+                        const kr = targetR + dr, kc = targetC + dc;
+                        if (this.inBounds(kr, kc)) {
+                            const p = board[kr][kc];
+                            if (p && p.color === byColor && p.type === 'k') return true;
+                        }
+                    }
+                }
+                const ortho = [[-1,0],[1,0],[0,-1],[0,1]];
+                for (const [dr, dc] of ortho) {
+                    let r = targetR + dr, c = targetC + dc;
+                    while (this.inBounds(r, c)) {
+                        const p = board[r][c];
+                        if (p) {
+                            if (p.color === byColor && (p.type === 'r' || p.type === 'q')) return true;
+                            break;
+                        }
+                        r += dr; c += dc;
+                    }
+                }
+                const diag = [[-1,-1],[-1,1],[1,-1],[1,1]];
+                for (const [dr, dc] of diag) {
+                    let r = targetR + dr, c = targetC + dc;
+                    while (this.inBounds(r, c)) {
+                        const p = board[r][c];
+                        if (p) {
+                            if (p.color === byColor && (p.type === 'b' || p.type === 'q')) return true;
+                            break;
+                        }
+                        r += dr; c += dc;
+                    }
+                }
+                return false;
+            }
+
+            isInCheck(board, color) {
+                const k = this.findKing(board, color);
+                if (!k) return false;
+                return this.isSquareAttacked(board, k.r, k.c, color === 'w' ? 'b' : 'w');
+            }
+
+            generatePseudoMoves(r, c) {
+                const p = this.board[r][c];
+                if (!p) return [];
+                const moves = [];
+                const enemy = p.color === 'w' ? 'b' : 'w';
+
+                if (p.type === 'p') {
+                    const dir = p.color === 'w' ? -1 : 1;
+                    const startRow = p.color === 'w' ? 6 : 1;
+                    const promoRow = p.color === 'w' ? 0 : 7;
+
+                    const r1 = r + dir;
+                    if (this.inBounds(r1, c) && !this.board[r1][c]) {
+                        moves.push({ fromR: r, fromC: c, toR: r1, toC: c, promotion: r1 === promoRow });
+                        const r2 = r + dir * 2;
+                        if (r === startRow && !this.board[r2][c]) {
+                            moves.push({ fromR: r, fromC: c, toR: r2, toC: c, doublePush: true });
+                        }
+                    }
+                    for (const dc of [-1, 1]) {
+                        const tc = c + dc;
+                        if (!this.inBounds(r1, tc)) continue;
+                        const target = this.board[r1][tc];
+                        if (target && target.color === enemy) {
+                            moves.push({ fromR: r, fromC: c, toR: r1, toC: tc, capture: true, promotion: r1 === promoRow });
+                        } else if (this.enPassant && this.enPassant.r === r1 && this.enPassant.c === tc) {
+                            moves.push({ fromR: r, fromC: c, toR: r1, toC: tc, capture: true, enPassant: true });
+                        }
+                    }
+                } else if (p.type === 'n') {
+                    const jumps = [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]];
+                    for (const [dr, dc] of jumps) {
+                        const tr = r + dr, tc = c + dc;
+                        if (!this.inBounds(tr, tc)) continue;
+                        const target = this.board[tr][tc];
+                        if (!target || target.color === enemy) {
+                            moves.push({ fromR: r, fromC: c, toR: tr, toC: tc, capture: !!target });
+                        }
+                    }
+                } else if (p.type === 'b' || p.type === 'r' || p.type === 'q') {
+                    const dirs = [];
+                    if (p.type === 'b' || p.type === 'q') dirs.push([-1,-1],[-1,1],[1,-1],[1,1]);
+                    if (p.type === 'r' || p.type === 'q') dirs.push([-1,0],[1,0],[0,-1],[0,1]);
+                    for (const [dr, dc] of dirs) {
+                        let tr = r + dr, tc = c + dc;
+                        while (this.inBounds(tr, tc)) {
+                            const target = this.board[tr][tc];
+                            if (!target) {
+                                moves.push({ fromR: r, fromC: c, toR: tr, toC: tc });
+                            } else {
+                                if (target.color === enemy) {
+                                    moves.push({ fromR: r, fromC: c, toR: tr, toC: tc, capture: true });
+                                }
+                                break;
+                            }
+                            tr += dr; tc += dc;
+                        }
+                    }
+                } else if (p.type === 'k') {
+                    for (let dr = -1; dr <= 1; dr++) {
+                        for (let dc = -1; dc <= 1; dc++) {
+                            if (dr === 0 && dc === 0) continue;
+                            const tr = r + dr, tc = c + dc;
+                            if (!this.inBounds(tr, tc)) continue;
+                            const target = this.board[tr][tc];
+                            if (!target || target.color === enemy) {
+                                moves.push({ fromR: r, fromC: c, toR: tr, toC: tc, capture: !!target });
+                            }
+                        }
+                    }
+                    const homeRow = p.color === 'w' ? 7 : 0;
+                    if (r === homeRow && c === 4 && !this.isInCheck(this.board, p.color)) {
+                        const kRight = p.color === 'w' ? this.castling.wK : this.castling.bK;
+                        const qRight = p.color === 'w' ? this.castling.wQ : this.castling.bQ;
+                        if (kRight && !this.board[homeRow][5] && !this.board[homeRow][6] &&
+                            !this.isSquareAttacked(this.board, homeRow, 5, enemy) &&
+                            !this.isSquareAttacked(this.board, homeRow, 6, enemy)) {
+                            moves.push({ fromR: r, fromC: c, toR: homeRow, toC: 6, castle: 'K' });
+                        }
+                        if (qRight && !this.board[homeRow][3] && !this.board[homeRow][2] && !this.board[homeRow][1] &&
+                            !this.isSquareAttacked(this.board, homeRow, 3, enemy) &&
+                            !this.isSquareAttacked(this.board, homeRow, 2, enemy)) {
+                            moves.push({ fromR: r, fromC: c, toR: homeRow, toC: 2, castle: 'Q' });
+                        }
+                    }
+                }
+                return moves;
+            }
+
+            getLegalMovesForSquare(r, c) {
+                const p = this.board[r][c];
+                if (!p || p.color !== this.turn) return [];
+                const pseudo = this.generatePseudoMoves(r, c);
+                return pseudo.filter(m => {
+                    const sim = this.cloneBoard(this.board);
+                    const moving = sim[m.fromR][m.fromC];
+                    sim[m.fromR][m.fromC] = null;
+                    if (m.enPassant) {
+                        const capRow = p.color === 'w' ? m.toR + 1 : m.toR - 1;
+                        sim[capRow][m.toC] = null;
+                    }
+                    sim[m.toR][m.toC] = moving;
+                    return !this.isInCheck(sim, p.color);
+                });
+            }
+
+            getAllLegalMoves() {
+                const all = [];
+                for (let r = 0; r < 8; r++) {
+                    for (let c = 0; c < 8; c++) {
+                        const p = this.board[r][c];
+                        if (p && p.color === this.turn) {
+                            all.push(...this.getLegalMovesForSquare(r, c));
+                        }
+                    }
+                }
+                return all;
+            }
+
+            applyMove(move, promoType = 'q') {
+                this.history.push({
+                    board: this.cloneBoard(this.board),
+                    turn: this.turn,
+                    castling: { ...this.castling },
+                    enPassant: this.enPassant ? { ...this.enPassant } : null,
+                    halfMoveClock: this.halfMoveClock,
+                    fullMoveNumber: this.fullMoveNumber,
+                    captured: { w: this.captured.w.map(p => ({ ...p })), b: this.captured.b.map(p => ({ ...p })) }
+                });
+
+                const piece = this.board[move.fromR][move.fromC];
+                let capturedPiece = this.board[move.toR][move.toC];
+                this.board[move.fromR][move.fromC] = null;
+
+                if (move.enPassant) {
+                    const capRow = piece.color === 'w' ? move.toR + 1 : move.toR - 1;
+                    capturedPiece = this.board[capRow][move.toC];
+                    this.board[capRow][move.toC] = null;
+                }
+
+                if (capturedPiece) {
+                    this.captured[piece.color].push(capturedPiece);
+                }
+
+                if (move.castle) {
+                    const row = move.fromR;
+                    if (move.castle === 'K') {
+                        this.board[row][5] = this.board[row][7];
+                        this.board[row][7] = null;
+                    } else {
+                        this.board[row][3] = this.board[row][0];
+                        this.board[row][0] = null;
+                    }
+                }
+
+                if (move.promotion) {
+                    piece.type = promoType;
+                }
+
+                this.board[move.toR][move.toC] = piece;
+
+                if (piece.type === 'k') {
+                    if (piece.color === 'w') { this.castling.wK = false; this.castling.wQ = false; }
+                    else { this.castling.bK = false; this.castling.bQ = false; }
+                }
+                if (piece.type === 'r') {
+                    if (move.fromR === 7 && move.fromC === 0) this.castling.wQ = false;
+                    if (move.fromR === 7 && move.fromC === 7) this.castling.wK = false;
+                    if (move.fromR === 0 && move.fromC === 0) this.castling.bQ = false;
+                    if (move.fromR === 0 && move.fromC === 7) this.castling.bK = false;
+                }
+                if (capturedPiece && capturedPiece.type === 'r') {
+                    if (move.toR === 7 && move.toC === 0) this.castling.wQ = false;
+                    if (move.toR === 7 && move.toC === 7) this.castling.wK = false;
+                    if (move.toR === 0 && move.toC === 0) this.castling.bQ = false;
+                    if (move.toR === 0 && move.toC === 7) this.castling.bK = false;
+                }
+
+                if (move.doublePush) {
+                    this.enPassant = { r: (move.fromR + move.toR) / 2, c: move.fromC };
+                } else {
+                    this.enPassant = null;
+                }
+
+                if (piece.type === 'p' || capturedPiece) this.halfMoveClock = 0;
+                else this.halfMoveClock++;
+
+                if (this.turn === 'b') this.fullMoveNumber++;
+                this.turn = this.turn === 'w' ? 'b' : 'w';
+
+                return { piece, capturedPiece };
+            }
+
+            undo() {
+                if (this.history.length === 0) return false;
+                const snap = this.history.pop();
+                this.board = snap.board;
+                this.turn = snap.turn;
+                this.castling = snap.castling;
+                this.enPassant = snap.enPassant;
+                this.halfMoveClock = snap.halfMoveClock;
+                this.fullMoveNumber = snap.fullMoveNumber;
+                this.captured = snap.captured;
+                return true;
+            }
+
+            getStatus() {
+                const inCheck = this.isInCheck(this.board, this.turn);
+                const legal = this.getAllLegalMoves();
+                if (legal.length === 0) {
+                    if (inCheck) return 'checkmate';
+                    return 'stalemate';
+                }
+                if (inCheck) return 'check';
+                return 'playing';
+            }
+
+            getMaterialDiff() {
+                let w = 0, b = 0;
+                for (let r = 0; r < 8; r++) {
+                    for (let c = 0; c < 8; c++) {
+                        const p = this.board[r][c];
+                        if (!p) continue;
+                        if (p.color === 'w') w += PIECE_VALUES[p.type];
+                        else b += PIECE_VALUES[p.type];
+                    }
+                }
+                return w - b;
+            }
+        }
+
+        // ============================================================================
+        // PROCEDURAL TEXTURES (Subtle Marble/Wood Grain + Coordinate Strips)
+        // ============================================================================
+        function createTileTexture(baseHex, veinHex, alpha = 0.14) {
+            const canvas = document.createElement('canvas');
+            canvas.width = 256;
+            canvas.height = 256;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = baseHex;
+            ctx.fillRect(0, 0, 256, 256);
+
+            ctx.strokeStyle = veinHex;
+            ctx.globalAlpha = alpha;
+            for (let i = 0; i < 48; i++) {
+                ctx.lineWidth = 1 + Math.random() * 2;
+                ctx.beginPath();
+                const yBase = (i / 48) * 256;
+                ctx.moveTo(0, yBase);
+                for (let x = 0; x <= 256; x += 24) {
+                    ctx.lineTo(x, yBase + Math.sin(x * 0.025 + i * 0.5) * 4);
+                }
+                ctx.stroke();
+            }
+            const tex = new THREE.CanvasTexture(canvas);
+            tex.wrapS = THREE.RepeatWrapping;
+            tex.wrapT = THREE.RepeatWrapping;
+            return tex;
+        }
+
+        function createWoodTexture(baseHex, grainHex, repeat = 1) {
+            const canvas = document.createElement('canvas');
+            canvas.width = 512;
+            canvas.height = 512;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = baseHex;
+            ctx.fillRect(0, 0, 512, 512);
+            ctx.strokeStyle = grainHex;
+            ctx.globalAlpha = 0.24;
+            for (let i = 0; i < 120; i++) {
+                ctx.lineWidth = 1 + Math.random() * 2.5;
+                ctx.beginPath();
+                const yBase = (i / 120) * 512;
+                ctx.moveTo(0, yBase);
+                for (let x = 0; x <= 512; x += 32) {
+                    ctx.lineTo(x, yBase + Math.sin(x * 0.014 + i * 0.4) * 3.5);
+                }
+                ctx.stroke();
+            }
+            const tex = new THREE.CanvasTexture(canvas);
+            tex.wrapS = THREE.RepeatWrapping;
+            tex.wrapT = THREE.RepeatWrapping;
+            tex.repeat.set(repeat, repeat);
+            return tex;
+        }
+
+        function createCoordStripTexture(labels, isHorizontal) {
+            const canvas = document.createElement('canvas');
+            canvas.width = isHorizontal ? 1024 : 96;
+            canvas.height = isHorizontal ? 96 : 1024;
+            const ctx = canvas.getContext('2d');
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            ctx.fillStyle = '#e5c17d';
+            ctx.font = 'bold 42px Inter, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+
+            for (let i = 0; i < 8; i++) {
+                if (isHorizontal) {
+                    ctx.fillText(labels[i], (i + 0.5) * (1024 / 8), 48);
+                } else {
+                    ctx.fillText(labels[i], 48, (i + 0.5) * (1024 / 8));
+                }
+            }
+            return new THREE.CanvasTexture(canvas);
+        }
+
+        // ============================================================================
+        // STAUNTON-STYLE 3D CHESS PIECE BUILDER (LatheGeometry + Sculpted Knight)
+        // ============================================================================
+        function createPieceGeometryGroup(type, color) {
+            const mat = color === 'w' ? whiteMat : blackMat;
+            const accent = color === 'w' ? whiteAccentMat : blackAccentMat;
+            const g = new THREE.Group();
+
+            const addLathe = (pts, segs = 24) => {
+                const vecs = pts.map(([x, y]) => new THREE.Vector2(x, y));
+                const geo = new THREE.LatheGeometry(vecs, segs);
+                const m = new THREE.Mesh(geo, mat);
+                m.castShadow = true;
+                m.receiveShadow = true;
+                g.add(m);
+            };
+
+            // Subtle gold base ring for crisp elegance against matching squares
+            const baseRing = new THREE.Mesh(
+                new THREE.TorusGeometry(type === 'p' ? 0.295 : type === 'k' ? 0.385 : type === 'q' ? 0.365 : 0.335, 0.016, 10, 28),
+                accent
+            );
+            baseRing.rotation.x = Math.PI / 2;
+            baseRing.position.y = 0.018;
+            g.add(baseRing);
+
+            if (type === 'p') {
+                addLathe([[0,0],[0.30,0],[0.30,0.08],[0.24,0.14],[0.14,0.44],[0.19,0.48],[0.16,0.52],[0.09,0.56],[0.10,0.62]]);
+                const head = new THREE.Mesh(new THREE.SphereGeometry(0.155, 22, 18), mat);
+                head.position.y = 0.72;
+                head.castShadow = true;
+                g.add(head);
+            } else if (type === 'r') {
+                addLathe([[0,0],[0.34,0],[0.34,0.10],[0.28,0.18],[0.22,0.72],[0.28,0.80],[0.28,0.96],[0.19,0.96],[0.19,0.88],[0,0.88]]);
+                for (let i = 0; i < 6; i++) {
+                    const a = (i / 6) * Math.PI * 2;
+                    const merlon = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 0.10), mat);
+                    merlon.position.set(Math.cos(a) * 0.23, 1.01, Math.sin(a) * 0.23);
+                    merlon.rotation.y = -a;
+                    merlon.castShadow = true;
+                    g.add(merlon);
+                }
+            } else if (type === 'n') {
+                addLathe([[0,0],[0.34,0],[0.34,0.10],[0.27,0.18],[0.21,0.34],[0,0.34]]);
+                const shape = new THREE.Shape();
+                shape.moveTo(-0.18, 0.30);
+                shape.quadraticCurveTo(-0.22, 0.62, -0.05, 0.94);
+                shape.lineTo(-0.08, 1.08);
+                shape.lineTo(0.06, 0.98);
+                shape.quadraticCurveTo(0.28, 0.92, 0.31, 0.66);
+                shape.quadraticCurveTo(0.24, 0.56, 0.10, 0.60);
+                shape.quadraticCurveTo(0.20, 0.42, 0.16, 0.30);
+                shape.closePath();
+                const geo = new THREE.ExtrudeGeometry(shape, { depth: 0.24, bevelEnabled: true, bevelThickness: 0.04, bevelSize: 0.03, bevelSegments: 3 });
+                geo.translate(0, 0, -0.12);
+                const headMesh = new THREE.Mesh(geo, mat);
+                headMesh.castShadow = true;
+                headMesh.receiveShadow = true;
+                headMesh.rotation.y = color === 'w' ? Math.PI / 2 : -Math.PI / 2;
+                g.add(headMesh);
+            } else if (type === 'b') {
+                addLathe([[0,0],[0.33,0],[0.33,0.09],[0.26,0.17],[0.15,0.68],[0.21,0.72],[0.13,0.78],[0.18,0.92],[0.14,1.08],[0.05,1.20],[0,1.22]]);
+                const finial = new THREE.Mesh(new THREE.SphereGeometry(0.06, 14, 12), accent);
+                finial.position.y = 1.26;
+                g.add(finial);
+            } else if (type === 'q') {
+                addLathe([[0,0],[0.37,0],[0.37,0.10],[0.30,0.18],[0.17,0.82],[0.25,0.88],[0.16,0.94],[0.26,1.18],[0.20,1.24],[0,1.24]]);
+                const crown = new THREE.Mesh(new THREE.TorusGeometry(0.21, 0.03, 10, 20), accent);
+                crown.rotation.x = Math.PI / 2;
+                crown.position.y = 1.21;
+                g.add(crown);
+                const orb = new THREE.Mesh(new THREE.SphereGeometry(0.09, 16, 14), accent);
+                orb.position.y = 1.32;
+                g.add(orb);
+            } else if (type === 'k') {
+                addLathe([[0,0],[0.39,0],[0.39,0.11],[0.31,0.20],[0.18,0.92],[0.26,0.98],[0.17,1.05],[0.27,1.26],[0.18,1.32],[0,1.32]]);
+                const crossV = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.28, 0.06), accent);
+                crossV.position.y = 1.46;
+                crossV.castShadow = true;
+                g.add(crossV);
+                const crossH = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.06, 0.06), accent);
+                crossH.position.y = 1.50;
+                crossH.castShadow = true;
+                g.add(crossH);
+            }
+
+            return g;
+        }
+
+        function boardToWorld(r, c) {
+            return {
+                x: (c - 3.5) * SQUARE_SIZE,
+                z: (r - 3.5) * SQUARE_SIZE
+            };
+        }
+
+        // ============================================================================
+        // SCENE SETUP (Neutral Studio Lighting, Crisp Black/White Squares, Outer Trim)
+        // ============================================================================
+        function initScene() {
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x141416);
+            scene.fog = new THREE.FogExp2(0x141416, 0.02);
+
+            camera = new THREE.PerspectiveCamera(44, window.innerWidth / window.innerHeight, 0.1, 100);
+            camera.position.copy(CAM_PRESETS.white.pos);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer.toneMappingExposure = 1.08;
+            document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+            controls = new THREE.OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.06;
+            controls.maxPolarAngle = Math.PI * 0.47;
+            controls.minDistance = 4.5;
+            controls.maxDistance = 18;
+            controls.target.set(0, 0, 0);
+            controls.addEventListener('start', () => {
+                cameraTransition = null;
+            });
+
+            // Neutral, crisp studio lighting (prevents warm yellow/gold cast on ivory & ebony squares)
+            scene.add(new THREE.AmbientLight(0xffffff, 0.36));
+            scene.add(new THREE.HemisphereLight(0xf8fafc, 0x1e293b, 0.55));
+
+            const keyLight = new THREE.DirectionalLight(0xffffff, 1.15);
+            keyLight.position.set(8, 15, 9);
+            keyLight.castShadow = true;
+            keyLight.shadow.mapSize.width = 2048;
+            keyLight.shadow.mapSize.height = 2048;
+            keyLight.shadow.camera.near = 2;
+            keyLight.shadow.camera.far = 35;
+            const d = 8.5;
+            keyLight.shadow.camera.left = -d;
+            keyLight.shadow.camera.right = d;
+            keyLight.shadow.camera.top = d;
+            keyLight.shadow.camera.bottom = -d;
+            keyLight.shadow.bias = -0.0005;
+            scene.add(keyLight);
+
+            const fillLight = new THREE.DirectionalLight(0xe2e8f0, 0.42);
+            fillLight.position.set(-9, 9, -8);
+            scene.add(fillLight);
+
+            // High-contrast piece materials
+            whiteMat = new THREE.MeshStandardMaterial({ color: 0xf6f2ea, roughness: 0.28, metalness: 0.05 });
+            blackMat = new THREE.MeshStandardMaterial({ color: 0x1b1c20, roughness: 0.25, metalness: 0.18 });
+            whiteAccentMat = new THREE.MeshStandardMaterial({ color: 0xd4a853, roughness: 0.26, metalness: 0.85 });
+            blackAccentMat = new THREE.MeshStandardMaterial({ color: 0xb8860b, roughness: 0.28, metalness: 0.85 });
+
+            // Dark Wooden Tabletop well below board
+            const tableTex = createWoodTexture('#241d18', '#120e0b', 3);
+            const table = new THREE.Mesh(
+                new THREE.CylinderGeometry(18, 18, 0.6, 48),
+                new THREE.MeshStandardMaterial({ map: tableTex, roughness: 0.85, metalness: 0.04 })
+            );
+            table.position.y = -0.82;
+            table.receiveShadow = true;
+            scene.add(table);
+
+            // Dark Walnut Board Base Slab strictly BELOW the 64 squares (top surface at y = -0.08)
+            const frameTex = createWoodTexture('#3a2515', '#1d1108', 2);
+            const frameMat = new THREE.MeshStandardMaterial({ map: frameTex, roughness: 0.56, metalness: 0.05 });
+            const frameBase = new THREE.Mesh(new THREE.BoxGeometry(9.2, 0.42, 9.2), frameMat);
+            frameBase.position.y = -0.29;
+            frameBase.receiveShadow = true;
+            frameBase.castShadow = true;
+            scene.add(frameBase);
+
+            // Decorative Brass Trim: 4 SEPARATE thin strips strictly around the OUTSIDE perimeter of the 8x8 grid
+            const trimMat = new THREE.MeshStandardMaterial({ color: 0xc9a24b, roughness: 0.30, metalness: 0.82 });
+            const trimThick = 0.055;
+            const trimHeight = 0.08;
+            const trimLen = 8.0 + trimThick * 2;
+            const trimY = -0.04;
+
+            const addTrim = (w, d, x, z) => {
+                const t = new THREE.Mesh(new THREE.BoxGeometry(w, trimHeight, d), trimMat);
+                t.position.set(x, trimY, z);
+                scene.add(t);
+            };
+            addTrim(trimLen, trimThick, 0, -(4.0 + trimThick / 2)); // Back edge
+            addTrim(trimLen, trimThick, 0,  (4.0 + trimThick / 2)); // Front edge
+            addTrim(trimThick, 8.0, -(4.0 + trimThick / 2), 0);     // Left edge
+            addTrim(trimThick, 8.0,  (4.0 + trimThick / 2), 0);     // Right edge
+
+            // Carved Algebraic Coordinates (A-H, 1-8) on the outer walnut rim
+            const filesTex = createCoordStripTexture(['A','B','C','D','E','F','G','H'], true);
+            const ranksTex = createCoordStripTexture(['8','7','6','5','4','3','2','1'], false);
+            const coordMatH = new THREE.MeshBasicMaterial({ map: filesTex, transparent: true });
+            const coordMatV = new THREE.MeshBasicMaterial({ map: ranksTex, transparent: true });
+
+            const stripGeoH = new THREE.PlaneGeometry(8.0, 0.48);
+            const stripFront = new THREE.Mesh(stripGeoH, coordMatH);
+            stripFront.rotation.x = -Math.PI / 2;
+            stripFront.position.set(0, -0.075, 4.34);
+            scene.add(stripFront);
+
+            const stripBack = new THREE.Mesh(stripGeoH, coordMatH);
+            stripBack.rotation.x = -Math.PI / 2;
+            stripBack.rotation.z = Math.PI;
+            stripBack.position.set(0, -0.075, -4.34);
+            scene.add(stripBack);
+
+            const stripGeoV = new THREE.PlaneGeometry(0.48, 8.0);
+            const stripLeft = new THREE.Mesh(stripGeoV, coordMatV);
+            stripLeft.rotation.x = -Math.PI / 2;
+            stripLeft.position.set(-4.34, -0.075, 0);
+            scene.add(stripLeft);
+
+            const stripRight = new THREE.Mesh(stripGeoV, coordMatV);
+            stripRight.rotation.x = -Math.PI / 2;
+            stripRight.rotation.z = Math.PI;
+            stripRight.position.set(4.34, -0.075, 0);
+            scene.add(stripRight);
+
+            // 64 DISTINCT Alternating Light Ivory (#f1ede4) and Dark Charcoal/Ebony (#262422) Squares
+            // Top face of every square sits cleanly at y = 0.0 (thickness 0.08, center y = -0.04)
+            boardSquaresGroup = new THREE.Group();
+            scene.add(boardSquaresGroup);
+
+            const ivoryTex = createTileTexture('#f1ede4', '#cfc8b8', 0.14);
+            const ebonyTex = createTileTexture('#262422', '#141312', 0.22);
+
+            const lightSqMat = new THREE.MeshStandardMaterial({
+                map: ivoryTex,
+                color: 0xffffff,
+                roughness: 0.48,
+                metalness: 0.04
+            });
+            const darkSqMat = new THREE.MeshStandardMaterial({
+                map: ebonyTex,
+                color: 0xffffff,
+                roughness: 0.48,
+                metalness: 0.04
+            });
+            const sqGeo = new THREE.BoxGeometry(SQUARE_SIZE, 0.08, SQUARE_SIZE);
+
+            for (let r = 0; r < 8; r++) {
+                squareMeshes[r] = [];
+                for (let c = 0; c < 8; c++) {
+                    const isLight = (r + c) % 2 === 0;
+                    const sq = new THREE.Mesh(sqGeo, isLight ? lightSqMat : darkSqMat);
+                    const pos = boardToWorld(r, c);
+                    sq.position.set(pos.x, -0.04, pos.z);
+                    sq.receiveShadow = true;
+                    sq.userData = { r, c };
+                    boardSquaresGroup.add(sq);
+                    squareMeshes[r][c] = sq;
+                }
+            }
+
+            highlightsGroup = new THREE.Group();
+            scene.add(highlightsGroup);
+
+            piecesGroup = new THREE.Group();
+            scene.add(piecesGroup);
+
+            capturedGroup = new THREE.Group();
+            scene.add(capturedGroup);
+
+            raycaster = new THREE.Raycaster();
+            pointer = new THREE.Vector2();
+        }
+
+        // ============================================================================
+        // SYNC 3D PIECES, HIGHLIGHTS & CAPTURED TRAYS
+        // ============================================================================
+        function rebuildAllPieces() {
+            while (piecesGroup.children.length > 0) piecesGroup.remove(piecesGroup.children[0]);
+            pieceMeshes.clear();
+
+            for (let r = 0; r < 8; r++) {
+                for (let c = 0; c < 8; c++) {
+                    const p = game.board[r][c];
+                    if (p) {
+                        const mesh = createPieceGeometryGroup(p.type, p.color);
+                        const pos = boardToWorld(r, c);
+                        mesh.position.set(pos.x, 0, pos.z);
+                        mesh.userData = { id: p.id, r, c, type: p.type, color: p.color };
+                        piecesGroup.add(mesh);
+                        pieceMeshes.set(p.id, mesh);
+                    }
+                }
+            }
+            rebuildCapturedTrays();
+            refreshHighlights();
+        }
+
+        function rebuildCapturedTrays() {
+            while (capturedGroup.children.length > 0) capturedGroup.remove(capturedGroup.children[0]);
+
+            game.captured.w.forEach((p, i) => {
+                const m = createPieceGeometryGroup(p.type, p.color);
+                m.scale.setScalar(0.58);
+                const col = Math.floor(i / 8);
+                const row = i % 8;
+                m.position.set(5.45 + col * 0.65, -0.52, -2.6 + row * 0.72);
+                capturedGroup.add(m);
+            });
+
+            game.captured.b.forEach((p, i) => {
+                const m = createPieceGeometryGroup(p.type, p.color);
+                m.scale.setScalar(0.58);
+                const col = Math.floor(i / 8);
+                const row = i % 8;
+                m.position.set(-5.45 - col * 0.65, -0.52, 2.6 - row * 0.72);
+                capturedGroup.add(m);
+            });
+        }
+
+        function refreshHighlights() {
+            while (highlightsGroup.children.length > 0) {
+                const obj = highlightsGroup.children[0];
+                highlightsGroup.remove(obj);
+                if (obj.geometry) obj.geometry.dispose();
+                if (obj.material) obj.material.dispose();
+            }
+
+            if (game.isInCheck(game.board, game.turn)) {
+                const k = game.findKing(game.board, game.turn);
+                if (k) {
+                    const pos = boardToWorld(k.r, k.c);
+                    const checkSq = new THREE.Mesh(
+                        new THREE.PlaneGeometry(0.96, 0.96),
+                        new THREE.MeshBasicMaterial({ color: 0xef4444, transparent: true, opacity: 0.55, side: THREE.DoubleSide })
+                    );
+                    checkSq.rotation.x = -Math.PI / 2;
+                    checkSq.position.set(pos.x, 0.012, pos.z);
+                    highlightsGroup.add(checkSq);
+                }
+            }
+
+            if (selectedSquare) {
+                const pos = boardToWorld(selectedSquare.r, selectedSquare.c);
+                const sel = new THREE.Mesh(
+                    new THREE.PlaneGeometry(0.96, 0.96),
+                    new THREE.MeshBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.45, side: THREE.DoubleSide })
+                );
+                sel.rotation.x = -Math.PI / 2;
+                sel.position.set(pos.x, 0.01, pos.z);
+                highlightsGroup.add(sel);
+
+                legalMovesForSelected.forEach(m => {
+                    const tp = boardToWorld(m.toR, m.toC);
+                    if (m.capture) {
+                        const ring = new THREE.Mesh(
+                            new THREE.RingGeometry(0.32, 0.44, 28),
+                            new THREE.MeshBasicMaterial({ color: 0xfb7185, transparent: true, opacity: 0.88, side: THREE.DoubleSide })
+                        );
+                        ring.rotation.x = -Math.PI / 2;
+                        ring.position.set(tp.x, 0.018, tp.z);
+                        highlightsGroup.add(ring);
+                    } else {
+                        const dot = new THREE.Mesh(
+                            new THREE.CircleGeometry(0.16, 20),
+                            new THREE.MeshBasicMaterial({ color: 0xfbbf24, transparent: true, opacity: 0.85, side: THREE.DoubleSide })
+                        );
+                        dot.rotation.x = -Math.PI / 2;
+                        dot.position.set(tp.x, 0.018, tp.z);
+                        highlightsGroup.add(dot);
+                    }
+                });
+            }
+        }
+
+        function animatePieceMove(pieceId, toR, toC, isHop = false, onComplete = null) {
+            const mesh = pieceMeshes.get(pieceId);
+            if (!mesh) {
+                if (onComplete) onComplete();
+                return;
+            }
+            const start = mesh.position.clone();
+            const target = boardToWorld(toR, toC);
+            activeAnimations.push({
+                mesh,
+                start,
+                end: new THREE.Vector3(target.x, 0, target.z),
+                progress: 0,
+                duration: 0.28,
+                hopHeight: isHop ? 0.95 : 0.42,
+                onComplete
+            });
+        }
+
+        // ============================================================================
+        // INTERACTION & MOVE EXECUTION
+        // ============================================================================
+        function onCanvasPointerDown(e) {
+            if (pendingPromotion || game.getStatus() === 'checkmate' || game.getStatus() === 'stalemate') return;
+            if (e.button !== undefined && e.button !== 0) return;
+
+            const rect = renderer.domElement.getBoundingClientRect();
+            pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+            pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+
+            raycaster.setFromCamera(pointer, camera);
+
+            const squareList = squareMeshes.flat();
+            const hits = raycaster.intersectObjects(squareList, false);
+            if (hits.length === 0) return;
+
+            const { r, c } = hits[0].object.userData;
+            handleSquareClick(r, c);
+        }
+
+        function handleSquareClick(r, c) {
+            if (selectedSquare) {
+                const match = legalMovesForSelected.find(m => m.toR === r && m.toC === c);
+                if (match) {
+                    if (match.promotion) {
+                        pendingPromotion = match;
+                        const pm = document.getElementById('promo-modal');
+                        pm.classList.remove('hidden');
+                        pm.classList.add('flex');
+                        return;
+                    }
+                    executeMove(match, 'q');
+                    return;
+                }
+            }
+
+            const piece = game.board[r][c];
+            if (piece && piece.color === game.turn) {
+                selectedSquare = { r, c };
+                legalMovesForSelected = game.getLegalMovesForSquare(r, c);
+                refreshHighlights();
+            } else {
+                selectedSquare = null;
+                legalMovesForSelected = [];
+                refreshHighlights();
+            }
+        }
+
+        function executeMove(move, promoType = 'q') {
+            const movingPiece = game.board[move.fromR][move.fromC];
+            const isHop = movingPiece.type === 'n';
+            const result = game.applyMove(move, promoType);
+
+            selectedSquare = null;
+            legalMovesForSelected = [];
+
+            const status = game.getStatus();
+            playWoodClack(!!result.capturedPiece, status === 'check' || status === 'checkmate');
+
+            if (result.capturedPiece) {
+                const capMesh = pieceMeshes.get(result.capturedPiece.id);
+                if (capMesh) {
+                    piecesGroup.remove(capMesh);
+                    pieceMeshes.delete(result.capturedPiece.id);
+                }
+            }
+
+            if (move.promotion) {
+                rebuildAllPieces();
+            } else {
+                animatePieceMove(movingPiece.id, move.toR, move.toC, isHop);
+                if (move.castle) {
+                    const row = move.fromR;
+                    const rookToC = move.castle === 'K' ? 5 : 3;
+                    const rookPiece = game.board[row][rookToC];
+                    if (rookPiece) animatePieceMove(rookPiece.id, row, rookToC, false);
+                }
+                rebuildCapturedTrays();
+                refreshHighlights();
+            }
+
+            updateHUD(status);
+
+            if (status === 'checkmate' || status === 'stalemate') {
+                showGameOver(status);
+            } else if (autoFlip) {
+                setCameraPreset(game.turn === 'w' ? 'white' : 'black', true);
+            }
+        }
+
+        // ============================================================================
+        // HUD & MODALS
+        // ============================================================================
+        function updateHUD(status = game.getStatus()) {
+            const isWhite = game.turn === 'w';
+            document.getElementById('turn-label').textContent = isWhite ? "White's Turn" : "Black's Turn";
+
+            const dot = document.getElementById('turn-dot');
+            dot.className = isWhite
+                ? 'w-3.5 h-3.5 rounded-full bg-amber-50 border-2 border-amber-400 shadow-[0_0_10px_rgba(251,191,36,0.7)] transition-colors'
+                : 'w-3.5 h-3.5 rounded-full bg-slate-900 border-2 border-amber-400 shadow-[0_0_8px_rgba(245,158,11,0.5)] transition-colors';
+
+            document.getElementById('move-count').textContent = `Move ${game.fullMoveNumber}`;
+
+            const diff = game.getMaterialDiff();
+            const matEl = document.getElementById('material-adv');
+            if (diff === 0) matEl.textContent = 'Even';
+            else if (diff > 0) matEl.textContent = `White +${diff}`;
+            else matEl.textContent = `Black +${Math.abs(diff)}`;
+
+            document.getElementById('cap-white-count').textContent = game.captured.w.length;
+            document.getElementById('cap-black-count').textContent = game.captured.b.length;
+
+            const badge = document.getElementById('status-badge');
+            if (status === 'check') {
+                badge.textContent = 'Check';
+                badge.classList.remove('hidden');
+            } else if (status === 'checkmate') {
+                badge.textContent = 'Checkmate';
+                badge.classList.remove('hidden');
+            } else if (status === 'stalemate') {
+                badge.textContent = 'Stalemate';
+                badge.classList.remove('hidden');
+            } else {
+                badge.classList.add('hidden');
+            }
+
+            document.getElementById('btn-undo').disabled = game.history.length === 0;
+        }
+
+        function showGameOver(status) {
+            const modal = document.getElementById('gameover-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+
+            if (status === 'checkmate') {
+                const winner = game.turn === 'w' ? 'Black' : 'White';
+                document.getElementById('go-emoji').textContent = '🏆';
+                document.getElementById('go-title').textContent = 'Checkmate!';
+                document.getElementById('go-subtitle').textContent = `${winner} wins the match in ${game.fullMoveNumber} moves.`;
+            } else {
+                document.getElementById('go-emoji').textContent = '🤝';
+                document.getElementById('go-title').textContent = 'Stalemate!';
+                document.getElementById('go-subtitle').textContent = 'The game ends in a draw — no legal moves remaining.';
+            }
+        }
+
+        function setCameraPreset(mode) {
+            cameraMode = mode;
+            document.querySelectorAll('.cam-btn').forEach(b => {
+                b.className = b.dataset.cam === mode
+                    ? 'cam-btn seg-btn-active px-2.5 py-1 rounded-lg text-[11px] transition cursor-pointer'
+                    : 'cam-btn seg-btn-inactive px-2.5 py-1 rounded-lg text-[11px] transition cursor-pointer';
+            });
+            if (mode !== 'free' && CAM_PRESETS[mode]) {
+                cameraTransition = {
+                    targetPos: CAM_PRESETS[mode].pos.clone(),
+                    targetLook: CAM_PRESETS[mode].target.clone()
+                };
+            }
+        }
+
+        function startNewGame() {
+            game.reset();
+            selectedSquare = null;
+            legalMovesForSelected = [];
+            pendingPromotion = null;
+            document.getElementById('promo-modal').classList.add('hidden');
+            document.getElementById('promo-modal').classList.remove('flex');
+            document.getElementById('gameover-modal').classList.add('hidden');
+            document.getElementById('gameover-modal').classList.remove('flex');
+            rebuildAllPieces();
+            updateHUD();
+            if (autoFlip) setCameraPreset('white');
+        }
+
+        function setupUI() {
+            renderer.domElement.addEventListener('pointerdown', onCanvasPointerDown);
+
+            document.querySelectorAll('.cam-btn').forEach(btn => {
+                btn.addEventListener('click', () => setCameraPreset(btn.dataset.cam));
+            });
+
+            const btnAutoFlip = document.getElementById('btn-autoflip');
+            const flipLabel = document.getElementById('autoflip-label');
+            btnAutoFlip.addEventListener('click', () => {
+                autoFlip = !autoFlip;
+                flipLabel.textContent = autoFlip ? 'Auto-Flip: On' : 'Auto-Flip: Off';
+                btnAutoFlip.className = autoFlip
+                    ? 'px-2.5 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/35 text-amber-300 text-xs font-medium transition border border-amber-400/30 cursor-pointer flex items-center gap-1.5'
+                    : 'px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-slate-300 text-xs font-medium transition border border-white/10 cursor-pointer flex items-center gap-1.5';
+            });
+
+            document.getElementById('btn-undo').addEventListener('click', () => {
+                if (game.undo()) {
+                    selectedSquare = null;
+                    legalMovesForSelected = [];
+                    document.getElementById('gameover-modal').classList.add('hidden');
+                    document.getElementById('gameover-modal').classList.remove('flex');
+                    rebuildAllPieces();
+                    updateHUD();
+                    if (autoFlip) setCameraPreset(game.turn === 'w' ? 'white' : 'black');
+                }
+            });
+
+            document.getElementById('btn-new-game').addEventListener('click', startNewGame);
+            document.getElementById('go-btn-new').addEventListener('click', startNewGame);
+
+            document.getElementById('btn-sound').addEventListener('click', () => {
+                soundEnabled = !soundEnabled;
+                document.getElementById('sound-icon').textContent = soundEnabled ? '🔊' : '🔇';
+            });
+
+            document.querySelectorAll('.promo-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    if (!pendingPromotion) return;
+                    const choice = btn.dataset.promo;
+                    const move = pendingPromotion;
+                    pendingPromotion = null;
+                    const pm = document.getElementById('promo-modal');
+                    pm.classList.add('hidden');
+                    pm.classList.remove('flex');
+                    executeMove(move, choice);
+                });
+            });
+
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            });
+        }
+
+        // ============================================================================
+        // INIT & ANIMATION LOOP
+        // ============================================================================
+        function init() {
+            try {
+                clock = new THREE.Clock();
+                game = new ChessEngine();
+                initScene();
+                rebuildAllPieces();
+                updateHUD();
+                setupUI();
+                animate();
+            } catch (err) {
+                console.error('Failed to initialize 3D Chess:', err);
+            }
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const dt = Math.min(clock.getDelta(), 0.05);
+
+            for (let i = activeAnimations.length - 1; i >= 0; i--) {
+                const a = activeAnimations[i];
+                a.progress += dt / a.duration;
+                const t = Math.min(1, a.progress);
+                const ease = t * t * (3 - 2 * t);
+                a.mesh.position.lerpVectors(a.start, a.end, ease);
+                a.mesh.position.y = Math.sin(t * Math.PI) * a.hopHeight;
+
+                if (t >= 1) {
+                    a.mesh.position.copy(a.end);
+                    if (a.onComplete) a.onComplete();
+                    activeAnimations.splice(i, 1);
+                }
+            }
+
+            if (cameraTransition) {
+                camera.position.lerp(cameraTransition.targetPos, Math.min(1, dt * 4.5));
+                controls.target.lerp(cameraTransition.targetLook, Math.min(1, dt * 5.0));
+                if (camera.position.distanceTo(cameraTransition.targetPos) < 0.04) {
+                    cameraTransition = null;
+                }
+            }
+
+            controls.update();
+            renderer.render(scene, camera);
+        }
+
+        window.onload = init;
+    </script>
+</body>
+</html>

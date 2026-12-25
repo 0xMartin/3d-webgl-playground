@@ -1,0 +1,1297 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>3D Logic Gate & Digital Circuit Sandbox</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- Three.js r128 & OrbitControls -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+
+    <style>
+        * {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            font-family: 'Inter', sans-serif;
+            background-color: #0b0f17;
+            color: #f8fafc;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+        }
+
+        .hud-panel {
+            background: rgba(15, 20, 30, 0.78);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45);
+        }
+
+        .seg-btn-active {
+            background: #10b981;
+            color: #052e16;
+            font-weight: 700;
+            box-shadow: 0 2px 8px rgba(16, 185, 129, 0.35);
+        }
+
+        .seg-btn-inactive {
+            color: #cbd5e1;
+        }
+
+        .seg-btn-inactive:hover {
+            background: rgba(255, 255, 255, 0.1);
+            color: #ffffff;
+        }
+
+        .gate-btn {
+            transition: all 0.14s ease;
+        }
+        .gate-btn-selected {
+            background: rgba(16, 185, 129, 0.25);
+            border-color: rgba(52, 211, 153, 0.85);
+            color: #6ee7b7;
+            box-shadow: 0 0 10px rgba(16, 185, 129, 0.3);
+        }
+
+        /* Floating 3D-to-2D pin/component labels */
+        .comp-label {
+            position: absolute;
+            transform: translate(-50%, -100%);
+            background: rgba(10, 15, 24, 0.82);
+            color: #e2e8f0;
+            border: 1px solid rgba(148, 163, 184, 0.35);
+            padding: 1px 6px;
+            border-radius: 9999px;
+            font-size: 9px;
+            font-weight: 700;
+            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+            white-space: nowrap;
+            pointer-events: none;
+            letter-spacing: 0.03em;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Full-viewport 3D Canvas -->
+    <div id="canvas-container"></div>
+
+    <!-- Floating Labels Layer -->
+    <div id="labels-layer" class="fixed inset-0 pointer-events-none z-10 overflow-hidden"></div>
+
+    <!-- Minimalist HUD Overlay -->
+    <div class="fixed inset-0 pointer-events-none z-20 p-3 flex flex-col justify-between gap-2">
+
+        <!-- TOP BAR: Title, Mode, Undo/Redo, Board Size, Save/Load, Examples -->
+        <div class="flex flex-wrap items-start justify-between gap-2">
+
+            <!-- Left: Title & Board Size -->
+            <div class="pointer-events-auto hud-panel rounded-2xl px-3.5 py-2 flex items-center gap-3">
+                <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]"></span>
+                <div>
+                    <h1 class="text-sm font-bold tracking-tight text-white leading-tight">3D Logic Sandbox</h1>
+                    <p id="mode-hint" class="text-[10px] text-emerald-300/90 font-medium">Click switches, drag components</p>
+                </div>
+                <div class="h-6 w-px bg-white/15 hidden sm:block"></div>
+                <div class="flex items-center gap-1.5">
+                    <span class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold hidden md:inline">Board</span>
+                    <select id="select-board-size" class="bg-slate-900/80 border border-white/15 rounded-lg px-2 py-1 text-[11px] font-medium text-emerald-300 outline-none cursor-pointer hover:border-emerald-400/50 transition" title="Resize PCB Build Area">
+                        <option value="12x8">12×8</option>
+                        <option value="16x10" selected>16×10</option>
+                        <option value="20x12">20×12</option>
+                        <option value="24x16">24×16</option>
+                        <option value="32x20">32×20</option>
+                        <option value="40x24">40×24</option>
+                        <option value="48x30">48×30</option>
+                        <option value="64x40">64×40</option>
+                    </select>
+                </div>
+            </div>
+
+            <!-- Center: Tool Mode Switcher -->
+            <div class="pointer-events-auto hud-panel rounded-2xl p-1.5 flex items-center gap-1">
+                <button data-mode="interact" class="mode-btn seg-btn-active px-2.5 py-1.5 rounded-xl text-[11px] transition cursor-pointer flex items-center gap-1" title="Toggle Switches, Press Buttons & Move Components">
+                    <span>✋</span><span class="hidden sm:inline">Interact / Move</span>
+                </button>
+                <button data-mode="place" class="mode-btn seg-btn-inactive px-2.5 py-1.5 rounded-xl text-[11px] transition cursor-pointer flex items-center gap-1" title="Place Selected Component on PCB">
+                    <span>➕</span><span class="hidden sm:inline">Place</span>
+                </button>
+                <button data-mode="wire" class="mode-btn seg-btn-inactive px-2.5 py-1.5 rounded-xl text-[11px] transition cursor-pointer flex items-center gap-1" title="Click Output Pin then Input Pin to Connect">
+                    <span>🔌</span><span class="hidden sm:inline">Wire</span>
+                </button>
+                <button data-mode="delete" class="mode-btn seg-btn-inactive px-2.5 py-1.5 rounded-xl text-[11px] transition cursor-pointer flex items-center gap-1" title="Click Component or Wire to Delete">
+                    <span>🗑️</span><span class="hidden sm:inline">Delete</span>
+                </button>
+            </div>
+
+            <!-- Right: Undo/Redo, Save/Load, Clear, Examples & Camera -->
+            <div class="pointer-events-auto hud-panel rounded-2xl p-1.5 flex flex-wrap items-center gap-1">
+                <button id="btn-undo" class="px-2 py-1.5 rounded-lg bg-white/5 hover:bg-white/15 text-slate-200 text-[11px] font-medium transition disabled:opacity-35 cursor-pointer" title="Undo (Ctrl+Z)">↶</button>
+                <button id="btn-redo" class="px-2 py-1.5 rounded-lg bg-white/5 hover:bg-white/15 text-slate-200 text-[11px] font-medium transition disabled:opacity-35 cursor-pointer" title="Redo (Ctrl+Y)">↷</button>
+                <div class="h-4 w-px bg-white/15 mx-0.5"></div>
+                <button id="btn-save" class="px-2 py-1.5 rounded-lg bg-sky-500/20 hover:bg-sky-500/35 text-sky-300 text-[11px] font-medium transition cursor-pointer" title="Save Circuit (.json)">💾 Save</button>
+                <button id="btn-load" class="px-2 py-1.5 rounded-lg bg-sky-500/20 hover:bg-sky-500/35 text-sky-300 text-[11px] font-medium transition cursor-pointer" title="Load Circuit (.json)">📂 Load</button>
+                <input type="file" id="file-load-input" accept=".json,application/json" class="hidden">
+                <div class="h-4 w-px bg-white/15 mx-0.5"></div>
+                <button id="btn-ex-adder" class="px-2 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/30 text-emerald-300 text-[11px] font-medium transition cursor-pointer" title="Load Half Adder Example">Half Adder</button>
+                <button id="btn-ex-xor" class="px-2 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/30 text-emerald-300 text-[11px] font-medium transition cursor-pointer" title="Load XOR Demo">XOR Demo</button>
+                <button id="btn-clear" class="px-2 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/30 text-rose-300 text-[11px] font-medium transition cursor-pointer" title="Clear Board">Clear</button>
+                <div class="h-4 w-px bg-white/15 mx-0.5"></div>
+                <button data-cam="iso" class="cam-btn seg-btn-active px-2 py-1 rounded-lg text-[10px] transition cursor-pointer">ISO</button>
+                <button data-cam="top" class="cam-btn seg-btn-inactive px-2 py-1 rounded-lg text-[10px] transition cursor-pointer">TOP</button>
+                <label class="flex items-center gap-1 px-1.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 cursor-pointer text-[10px] text-slate-300">
+                    <input type="checkbox" id="toggle-labels" class="accent-emerald-400 w-3 h-3 cursor-pointer" checked>
+                    <span>Labels</span>
+                </label>
+                <button id="btn-sound" class="px-2 py-1 rounded-lg bg-white/5 hover:bg-white/15 text-xs transition cursor-pointer" title="Toggle Sound">
+                    <span id="sound-icon">🔊</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- BOTTOM PALETTE: Logic Gates & I/O Units -->
+        <div class="flex justify-center w-full mt-auto">
+            <div class="pointer-events-auto hud-panel rounded-2xl p-2 flex flex-wrap items-center justify-center gap-1.5 max-w-full">
+                <!-- I/O Units -->
+                <div class="flex items-center gap-1 pr-1.5 border-r border-white/15">
+                    <button data-type="SWITCH" class="gate-btn px-2.5 py-1.5 rounded-xl bg-white/5 border border-white/10 text-[11px] font-semibold text-amber-300 hover:bg-white/10 cursor-pointer">Switch</button>
+                    <button data-type="BUTTON" class="gate-btn px-2.5 py-1.5 rounded-xl bg-white/5 border border-white/10 text-[11px] font-semibold text-amber-300 hover:bg-white/10 cursor-pointer">Button</button>
+                    <button data-type="LED" class="gate-btn px-2.5 py-1.5 rounded-xl bg-white/5 border border-white/10 text-[11px] font-semibold text-sky-300 hover:bg-white/10 cursor-pointer">LED</button>
+                    <button data-type="SEVENSEG" class="gate-btn px-2.5 py-1.5 rounded-xl bg-white/5 border border-white/10 text-[11px] font-semibold text-rose-300 hover:bg-white/10 cursor-pointer">7-Seg</button>
+                </div>
+
+                <!-- Basic Logic Gates -->
+                <div class="flex flex-wrap items-center justify-center gap-1">
+                    <button data-type="NOT" class="gate-btn px-2.5 py-1.5 rounded-xl bg-white/5 border border-white/10 text-[11px] font-mono font-bold text-slate-200 hover:bg-white/10 cursor-pointer">NOT</button>
+                    <button data-type="BUF" class="gate-btn px-2.5 py-1.5 rounded-xl bg-white/5 border border-white/10 text-[11px] font-mono font-bold text-slate-200 hover:bg-white/10 cursor-pointer">BUF</button>
+                    <button data-type="AND" class="gate-btn gate-btn-selected px-2.5 py-1.5 rounded-xl bg-white/5 border border-white/10 text-[11px] font-mono font-bold text-slate-200 hover:bg-white/10 cursor-pointer">AND</button>
+                    <button data-type="OR" class="gate-btn px-2.5 py-1.5 rounded-xl bg-white/5 border border-white/10 text-[11px] font-mono font-bold text-slate-200 hover:bg-white/10 cursor-pointer">OR</button>
+                    <button data-type="NAND" class="gate-btn px-2.5 py-1.5 rounded-xl bg-white/5 border border-white/10 text-[11px] font-mono font-bold text-slate-200 hover:bg-white/10 cursor-pointer">NAND</button>
+                    <button data-type="NOR" class="gate-btn px-2.5 py-1.5 rounded-xl bg-white/5 border border-white/10 text-[11px] font-mono font-bold text-slate-200 hover:bg-white/10 cursor-pointer">NOR</button>
+                    <button data-type="XOR" class="gate-btn px-2.5 py-1.5 rounded-xl bg-white/5 border border-white/10 text-[11px] font-mono font-bold text-slate-200 hover:bg-white/10 cursor-pointer">XOR</button>
+                    <button data-type="XNOR" class="gate-btn px-2.5 py-1.5 rounded-xl bg-white/5 border border-white/10 text-[11px] font-mono font-bold text-slate-200 hover:bg-white/10 cursor-pointer">XNOR</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * ============================================================================
+         * 3D LOGIC GATE & DIGITAL CIRCUIT SANDBOX (Three.js r128)
+         * ============================================================================
+         * Standalone single-file HTML5/WebGL sandbox for 3D WebGL Playground.
+         * - Configurable PCB build area: 12x8 up to 64x40
+         * - Save / Load .json circuit files with validation & Undo history
+         * - Gates: NOT, BUF, AND, OR, NAND, NOR, XOR, XNOR
+         * - I/O: Switch, Button (momentary), LED, 7-Segment BCD Display (0-F)
+         * - Real-time signal propagation with glowing wire traces & traveling pulses
+         */
+
+        let BOARD_W = 16;
+        let BOARD_D = 10;
+
+        // Component definitions (pin offsets relative to component center)
+        const COMP_DEFS = {
+            SWITCH:   { label: 'SW',   w: 1.0, d: 1.0, inputs: [], outputs: [{ x: 0.62, z: 0 }] },
+            BUTTON:   { label: 'BTN',  w: 1.0, d: 1.0, inputs: [], outputs: [{ x: 0.62, z: 0 }] },
+            LED:      { label: 'LED',  w: 0.9, d: 0.9, inputs: [{ x: -0.58, z: 0 }], outputs: [] },
+            SEVENSEG: { label: '7SEG', w: 1.7, d: 2.3, inputs: [
+                { x: -1.0, z: -0.75 }, { x: -1.0, z: -0.25 }, { x: -1.0, z: 0.25 }, { x: -1.0, z: 0.75 }
+            ], outputs: [] },
+            NOT:      { label: 'NOT',  w: 1.3, d: 1.0, inputs: [{ x: -0.82, z: 0 }], outputs: [{ x: 0.82, z: 0 }] },
+            BUF:      { label: 'BUF',  w: 1.3, d: 1.0, inputs: [{ x: -0.82, z: 0 }], outputs: [{ x: 0.82, z: 0 }] },
+            AND:      { label: 'AND',  w: 1.5, d: 1.2, inputs: [{ x: -0.92, z: -0.32 }, { x: -0.92, z: 0.32 }], outputs: [{ x: 0.92, z: 0 }] },
+            OR:       { label: 'OR',   w: 1.5, d: 1.2, inputs: [{ x: -0.92, z: -0.32 }, { x: -0.92, z: 0.32 }], outputs: [{ x: 0.92, z: 0 }] },
+            NAND:     { label: 'NAND', w: 1.5, d: 1.2, inputs: [{ x: -0.92, z: -0.32 }, { x: -0.92, z: 0.32 }], outputs: [{ x: 0.92, z: 0 }] },
+            NOR:      { label: 'NOR',  w: 1.5, d: 1.2, inputs: [{ x: -0.92, z: -0.32 }, { x: -0.92, z: 0.32 }], outputs: [{ x: 0.92, z: 0 }] },
+            XOR:      { label: 'XOR',  w: 1.5, d: 1.2, inputs: [{ x: -0.92, z: -0.32 }, { x: -0.92, z: 0.32 }], outputs: [{ x: 0.92, z: 0 }] },
+            XNOR:     { label: 'XNOR', w: 1.5, d: 1.2, inputs: [{ x: -0.92, z: -0.32 }, { x: -0.92, z: 0.32 }], outputs: [{ x: 0.92, z: 0 }] }
+        };
+
+        const HEX_SEGMENTS = [
+            [1,1,1,1,1,1,0],[0,1,1,0,0,0,0],[1,1,0,1,1,0,1],[1,1,1,1,0,0,1],
+            [0,1,1,0,0,1,1],[1,0,1,1,0,1,1],[1,0,1,1,1,1,1],[1,1,1,0,0,0,0],
+            [1,1,1,1,1,1,1],[1,1,1,1,0,1,1],[1,1,1,0,1,1,1],[0,0,1,1,1,1,1],
+            [1,0,0,1,1,1,0],[0,1,1,1,1,0,1],[1,0,0,1,1,1,1],[1,0,0,0,1,1,1]
+        ];
+
+        // Three.js Globals
+        let scene, camera, renderer, controls, clock;
+        let raycaster, pointer;
+        let pcbPlaneMesh, boardStructureGroup, componentsGroup, wiresGroup, pulsesGroup;
+        let previewWireLine = null;
+        let cameraTransition = null;
+
+        // Shared Materials
+        let icBodyMat, icPinMat, socketMat, brassMat;
+        let wireLowMat, wireHighMat;
+        let pinLowMat, pinHighMat;
+
+        // Editor State
+        let mode = 'interact'; // 'interact' | 'place' | 'wire' | 'delete'
+        let selectedType = 'AND';
+        let showLabels = true;
+        let soundEnabled = true;
+        let audioCtx = null;
+
+        // Circuit Data Model
+        let nextId = 1;
+        let components = []; // { id, type, x, z, state, outVal, meshRef, ... }
+        let wires = [];      // { id, fromId, fromPin, toId, toPin, meshRef, curve, value }
+        let undoStack = [];
+        let redoStack = [];
+
+        // Active interaction state
+        let wireStart = null; // { compId, pinIdx, worldPos }
+        let draggingComp = null;
+        let selectedCompId = null; // Currently selected component for Delete key
+        let hoveredDeleteObj = null; // Highlighted mesh in delete mode
+        let hoveredDeleteOrigMat = null;
+        let deleteHighlightMat = null;
+        let activePulses = []; // { mesh, curve, t, speed }
+        let labelElements = {};
+
+        const CAM_PRESETS = {
+            iso: { pos: new THREE.Vector3(0, 11.5, 11.8), target: new THREE.Vector3(0, 0, 0) },
+            top: { pos: new THREE.Vector3(0, 16.5, 0.05), target: new THREE.Vector3(0, 0, 0) }
+        };
+
+        // ============================================================================
+        // AUDIO
+        // ============================================================================
+        function playClick(freq = 520, dur = 0.04, vol = 0.08) {
+            if (!soundEnabled) return;
+            try {
+                if (!audioCtx) {
+                    const AC = window.AudioContext || window.webkitAudioContext;
+                    if (AC) audioCtx = new AC();
+                }
+                if (audioCtx.state === 'suspended') audioCtx.resume();
+                const now = audioCtx.currentTime;
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(freq, now);
+                osc.frequency.exponentialRampToValueAtTime(freq * 0.5, now + dur);
+                gain.gain.setValueAtTime(0.001, now);
+                gain.gain.linearRampToValueAtTime(vol, now + 0.004);
+                gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.start(now);
+                osc.stop(now + dur + 0.01);
+            } catch (e) {}
+        }
+
+        // ============================================================================
+        // PROCEDURAL TEXTURES
+        // ============================================================================
+        function createPCBTexture(w, d) {
+            const canvas = document.createElement('canvas');
+            canvas.width = 1024;
+            canvas.height = Math.max(256, Math.round(1024 * (d / w)));
+            const ctx = canvas.getContext('2d');
+
+            ctx.fillStyle = '#0d472a';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // Grid matching 1.0 world unit cells
+            ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+            ctx.lineWidth = 2;
+            const stepX = canvas.width / w;
+            const stepY = canvas.height / d;
+            for (let i = 0; i <= w; i++) {
+                ctx.beginPath(); ctx.moveTo(i * stepX, 0); ctx.lineTo(i * stepX, canvas.height); ctx.stroke();
+            }
+            for (let j = 0; j <= d; j++) {
+                ctx.beginPath(); ctx.moveTo(0, j * stepY); ctx.lineTo(canvas.width, j * stepY); ctx.stroke();
+            }
+
+            ctx.strokeStyle = 'rgba(241,245,249,0.5)';
+            ctx.lineWidth = 6;
+            ctx.strokeRect(4, 4, canvas.width - 8, canvas.height - 8);
+
+            const tex = new THREE.CanvasTexture(canvas);
+            tex.anisotropy = 4;
+            return tex;
+        }
+
+        function createICTopTexture(label) {
+            const canvas = document.createElement('canvas');
+            canvas.width = 256;
+            canvas.height = 160;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#181b22';
+            ctx.fillRect(0, 0, 256, 160);
+            ctx.fillStyle = '#e2e8f0';
+            ctx.font = 'bold 64px monospace';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(label, 128, 82);
+            return new THREE.CanvasTexture(canvas);
+        }
+
+        // ============================================================================
+        // SCENE SETUP & DYNAMIC BOARD REBUILDING
+        // ============================================================================
+        function initScene() {
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x0b0f17);
+            scene.fog = new THREE.FogExp2(0x0b0f17, 0.0055);
+
+            camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 300);
+            camera.position.copy(CAM_PRESETS.iso.pos);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer.toneMappingExposure = 1.1;
+            document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+            controls = new THREE.OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.06;
+            controls.maxPolarAngle = Math.PI * 0.47;
+            controls.minDistance = 4.0;
+            controls.maxDistance = 60.0;
+            controls.target.set(0, 0, 0);
+            controls.addEventListener('start', () => { cameraTransition = null; });
+
+            scene.add(new THREE.AmbientLight(0xffffff, 0.36));
+            scene.add(new THREE.HemisphereLight(0xf1f5f9, 0x1e293b, 0.56));
+
+            const key = new THREE.DirectionalLight(0xffffff, 1.15);
+            key.position.set(10, 22, 12);
+            key.castShadow = true;
+            key.shadow.mapSize.width = 2048;
+            key.shadow.mapSize.height = 2048;
+            key.shadow.camera.near = 2;
+            key.shadow.camera.far = 80;
+            const sd = 20;
+            key.shadow.camera.left = -sd;
+            key.shadow.camera.right = sd;
+            key.shadow.camera.top = sd;
+            key.shadow.camera.bottom = -sd;
+            scene.add(key);
+
+            const rim = new THREE.DirectionalLight(0x93c5fd, 0.38);
+            rim.position.set(-12, 10, -10);
+            scene.add(rim);
+
+            // Shared materials
+            icBodyMat = new THREE.MeshStandardMaterial({ color: 0x181b22, roughness: 0.45, metalness: 0.14 });
+            icPinMat = new THREE.MeshStandardMaterial({ color: 0xd1d5db, roughness: 0.25, metalness: 0.9 });
+            socketMat = new THREE.MeshStandardMaterial({ color: 0x262930, roughness: 0.5 });
+            brassMat = new THREE.MeshStandardMaterial({ color: 0xd4a853, roughness: 0.28, metalness: 0.88 });
+            wireLowMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.5 });
+            wireHighMat = new THREE.MeshStandardMaterial({ color: 0x34d399, emissive: 0x10b981, emissiveIntensity: 1.1, roughness: 0.2 });
+            pinLowMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.3, metalness: 0.8 });
+            pinHighMat = new THREE.MeshStandardMaterial({ color: 0x6ee7b7, emissive: 0x10b981, emissiveIntensity: 1.2 });
+            deleteHighlightMat = new THREE.MeshStandardMaterial({ color: 0xf43f5e, emissive: 0xe11d48, emissiveIntensity: 0.9, roughness: 0.3 });
+            // Workbench surface
+            const bench = new THREE.Mesh(
+                new THREE.PlaneGeometry(240, 240),
+                new THREE.MeshStandardMaterial({ color: 0x141922, roughness: 0.88, metalness: 0.08 })
+            );
+            bench.rotation.x = -Math.PI / 2;
+            bench.position.y = -0.60;
+            bench.receiveShadow = true;
+            scene.add(bench);
+
+            boardStructureGroup = new THREE.Group();
+            scene.add(boardStructureGroup);
+
+            componentsGroup = new THREE.Group();
+            scene.add(componentsGroup);
+
+            wiresGroup = new THREE.Group();
+            scene.add(wiresGroup);
+
+            pulsesGroup = new THREE.Group();
+            scene.add(pulsesGroup);
+
+            raycaster = new THREE.Raycaster();
+            pointer = new THREE.Vector2();
+
+            rebuildPCBBoard();
+        }
+
+        function rebuildPCBBoard() {
+            while (boardStructureGroup.children.length > 0) {
+                const obj = boardStructureGroup.children[0];
+                boardStructureGroup.remove(obj);
+                if (obj.geometry) obj.geometry.dispose();
+                if (obj.material && obj.material !== brassMat && obj.material !== icPinMat) {
+                    if (Array.isArray(obj.material)) obj.material.forEach(m => { if (m && m.dispose) m.dispose(); });
+                    else if (obj.material.dispose) obj.material.dispose();
+                }
+            }
+
+            const pcbTex = createPCBTexture(BOARD_W, BOARD_D);
+            const sideMat = new THREE.MeshStandardMaterial({ color: 0x163823, roughness: 0.65 });
+            const topMat = new THREE.MeshStandardMaterial({ map: pcbTex, roughness: 0.62, metalness: 0.05 });
+
+            pcbPlaneMesh = new THREE.Mesh(
+                new THREE.BoxGeometry(BOARD_W, 0.24, BOARD_D),
+                [sideMat, sideMat, topMat, sideMat, sideMat, sideMat]
+            );
+            pcbPlaneMesh.position.y = -0.12;
+            pcbPlaneMesh.receiveShadow = true;
+            pcbPlaneMesh.castShadow = true;
+            boardStructureGroup.add(pcbPlaneMesh);
+
+            const sx = BOARD_W / 2 - 0.55;
+            const sz = BOARD_D / 2 - 0.55;
+            [[-sx, -sz], [sx, -sz], [-sx, sz], [sx, sz]].forEach(([x, z]) => {
+                const so = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 0.36, 12), brassMat);
+                so.position.set(x, -0.42, z);
+                boardStructureGroup.add(so);
+                const screw = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.06, 12), icPinMat);
+                screw.position.set(x, 0.02, z);
+                boardStructureGroup.add(screw);
+            });
+
+            // Scale camera presets to frame the current board size cleanly
+            const scale = Math.max(BOARD_W / 16, BOARD_D / 10);
+            CAM_PRESETS.iso.pos.set(0, 11.5 * scale, 11.8 * scale);
+            CAM_PRESETS.top.pos.set(0, 16.5 * scale, 0.05);
+            if (controls) controls.maxDistance = Math.max(40, 32 * scale);
+
+            // Clamp any out-of-bounds components cleanly
+            components.forEach(c => {
+                c.x = THREE.MathUtils.clamp(c.x, -BOARD_W / 2 + 1, BOARD_W / 2 - 1);
+                c.z = THREE.MathUtils.clamp(c.z, -BOARD_D / 2 + 1, BOARD_D / 2 - 1);
+            });
+        }
+
+        // ============================================================================
+        // UNDO / REDO HISTORY
+        // ============================================================================
+        function serializeState() {
+            return JSON.stringify({
+                boardW: BOARD_W,
+                boardD: BOARD_D,
+                nextId,
+                components: components.map(c => ({ id: c.id, type: c.type, x: c.x, z: c.z, state: c.state })),
+                wires: wires.map(w => ({ id: w.id, fromId: w.fromId, fromPin: w.fromPin, toId: w.toId, toPin: w.toPin }))
+            });
+        }
+
+        function pushHistory() {
+            undoStack.push(serializeState());
+            if (undoStack.length > 40) undoStack.shift();
+            redoStack = [];
+            updateHistoryButtons();
+        }
+
+        function restoreState(jsonStr) {
+            const snap = JSON.parse(jsonStr);
+            if (snap.boardW && snap.boardD && (snap.boardW !== BOARD_W || snap.boardD !== BOARD_D)) {
+                BOARD_W = snap.boardW;
+                BOARD_D = snap.boardD;
+                const sel = document.getElementById('select-board-size');
+                if (sel) sel.value = `${BOARD_W}x${BOARD_D}`;
+                rebuildPCBBoard();
+            }
+            nextId = snap.nextId || nextId;
+            components = (snap.components || []).map(c => ({ ...c, outVal: 0 }));
+            wires = (snap.wires || []).map(w => ({ ...w, value: 0 }));
+            wireStart = null;
+            removePreviewWire();
+            rebuildSceneFromData();
+            simulateCircuit();
+            updateHistoryButtons();
+        }
+
+        function updateHistoryButtons() {
+            document.getElementById('btn-undo').disabled = undoStack.length === 0;
+            document.getElementById('btn-redo').disabled = redoStack.length === 0;
+        }
+
+        // ============================================================================
+        // 3D COMPONENT & WIRE BUILDERS
+        // ============================================================================
+        function getPinWorldPos(comp, isOutput, pinIdx) {
+            const def = COMP_DEFS[comp.type];
+            const pin = isOutput ? def.outputs[pinIdx] : def.inputs[pinIdx];
+            if (!pin) return new THREE.Vector3(comp.x, 0.2, comp.z);
+            return new THREE.Vector3(comp.x + pin.x, 0.2, comp.z + pin.z);
+        }
+
+        function buildComponentMesh(comp) {
+            const def = COMP_DEFS[comp.type];
+            const g = new THREE.Group();
+            g.position.set(comp.x, 0, comp.z);
+            comp.pinMeshes = { in: [], out: [] };
+
+            const hitMesh = new THREE.Mesh(
+                new THREE.BoxGeometry(def.w + 0.1, 0.65, def.d + 0.1),
+                new THREE.MeshBasicMaterial({ visible: false })
+            );
+            hitMesh.position.y = 0.28;
+            hitMesh.userData = { kind: 'component', compId: comp.id };
+            g.add(hitMesh);
+
+            if (comp.type === 'SWITCH') {
+                const base = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.18, 0.95), icBodyMat);
+                base.position.y = 0.09; base.castShadow = true; g.add(base);
+                const leverMat = new THREE.MeshStandardMaterial({ color: comp.state ? 0x10b981 : 0xf59e0b, roughness: 0.3 });
+                const lever = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.32, 0.32), leverMat);
+                lever.position.y = 0.28; lever.castShadow = true;
+                comp.toggleMesh = lever; comp.toggleMat = leverMat;
+                g.add(lever);
+            } else if (comp.type === 'BUTTON') {
+                const base = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.16, 0.92), icPinMat);
+                base.position.y = 0.08; base.castShadow = true; g.add(base);
+                const capMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0xf59e0b, emissiveIntensity: 0.1, roughness: 0.3 });
+                const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.3, 0.24, 20), capMat);
+                cap.position.y = 0.26; cap.castShadow = true;
+                comp.toggleMesh = cap; comp.toggleMat = capMat;
+                g.add(cap);
+            } else if (comp.type === 'LED') {
+                const sock = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, 0.16, 18), socketMat);
+                sock.position.y = 0.08; g.add(sock);
+                const domeMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x38bdf8, emissiveIntensity: 0.05, roughness: 0.18 });
+                const dome = new THREE.Mesh(new THREE.SphereGeometry(0.28, 20, 14), domeMat);
+                dome.position.y = 0.32; dome.castShadow = true;
+                comp.ledMat = domeMat;
+                g.add(dome);
+            } else if (comp.type === 'SEVENSEG') {
+                const body = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.26, 2.2), icBodyMat);
+                body.position.y = 0.13; body.castShadow = true; g.add(body);
+                const specs = [
+                    [0,-0.72,0.72,0.13],[0.4,-0.36,0.13,0.62],[0.4,0.36,0.13,0.62],
+                    [0,0.72,0.72,0.13],[-0.4,0.36,0.13,0.62],[-0.4,-0.36,0.13,0.62],[0,0,0.72,0.13]
+                ];
+                comp.segMats = specs.map(([sx, sz, sw, sd]) => {
+                    const sm = new THREE.MeshStandardMaterial({ color: 0x3b0a0a, emissive: 0xff2a2a, emissiveIntensity: 0.0 });
+                    const mesh = new THREE.Mesh(new THREE.BoxGeometry(sw, 0.05, sd), sm);
+                    mesh.position.set(sx, 0.27, sz);
+                    g.add(mesh);
+                    return sm;
+                });
+            } else {
+                const topTex = createICTopTexture(def.label);
+                const topMat = new THREE.MeshStandardMaterial({ map: topTex, roughness: 0.42 });
+                const body = new THREE.Mesh(
+                    new THREE.BoxGeometry(def.w, 0.32, def.d),
+                    [icBodyMat, icBodyMat, topMat, icBodyMat, icBodyMat, icBodyMat]
+                );
+                body.position.y = 0.22; body.castShadow = true;
+                g.add(body);
+            }
+
+            // Input Pins
+            def.inputs.forEach((p, idx) => {
+                const pm = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.18, 12), pinLowMat);
+                pm.position.set(p.x, 0.14, p.z);
+                pm.userData = { kind: 'pin', isOutput: false, compId: comp.id, pinIdx: idx };
+                g.add(pm);
+                comp.pinMeshes.in.push(pm);
+            });
+
+            // Output Pins
+            def.outputs.forEach((p, idx) => {
+                const pm = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.20, 12), pinLowMat);
+                pm.position.set(p.x, 0.15, p.z);
+                pm.userData = { kind: 'pin', isOutput: true, compId: comp.id, pinIdx: idx };
+                g.add(pm);
+                comp.pinMeshes.out.push(pm);
+            });
+
+            comp.meshRef = g;
+            componentsGroup.add(g);
+        }
+
+        function rebuildSceneFromData() {
+            while (componentsGroup.children.length > 0) componentsGroup.remove(componentsGroup.children[0]);
+            while (wiresGroup.children.length > 0) {
+                const w = wiresGroup.children[0];
+                wiresGroup.remove(w);
+                if (w.geometry) w.geometry.dispose();
+            }
+            const layer = document.getElementById('labels-layer');
+            layer.innerHTML = '';
+            labelElements = {};
+
+            components.forEach(c => {
+                buildComponentMesh(c);
+                const el = document.createElement('div');
+                el.className = 'comp-label';
+                el.textContent = COMP_DEFS[c.type].label;
+                layer.appendChild(el);
+                labelElements[c.id] = el;
+            });
+
+            wires.forEach(w => rebuildWireMesh(w));
+        }
+
+        function rebuildWireMesh(w) {
+            const fromComp = components.find(c => c.id === w.fromId);
+            const toComp = components.find(c => c.id === w.toId);
+            if (!fromComp || !toComp) return;
+
+            const pStart = getPinWorldPos(fromComp, true, w.fromPin);
+            const pEnd = getPinWorldPos(toComp, false, w.toPin);
+            const mid1 = new THREE.Vector3(THREE.MathUtils.lerp(pStart.x, pEnd.x, 0.35), 0.28, pStart.z);
+            const mid2 = new THREE.Vector3(THREE.MathUtils.lerp(pStart.x, pEnd.x, 0.65), 0.28, pEnd.z);
+
+            w.curve = new THREE.CatmullRomCurve3([pStart, mid1, mid2, pEnd]);
+            const geo = new THREE.TubeGeometry(w.curve, 20, 0.045, 6, false);
+            const mesh = new THREE.Mesh(geo, w.value ? wireHighMat : wireLowMat);
+            mesh.userData = { kind: 'wire', wireId: w.id };
+            w.meshRef = mesh;
+            wiresGroup.add(mesh);
+        }
+
+        // ============================================================================
+        // REAL-TIME LOGIC SIMULATION & SIGNAL PROPAGATION
+        // ============================================================================
+        function getInputValue(compId, pinIdx) {
+            const w = wires.find(w => w.toId === compId && w.toPin === pinIdx);
+            if (!w) return 0;
+            const src = components.find(c => c.id === w.fromId);
+            return src ? (src.outVal ? 1 : 0) : 0;
+        }
+
+        function evaluateGate(type, ins) {
+            const a = ins[0] || 0;
+            const b = ins[1] || 0;
+            switch (type) {
+                case 'NOT':  return a ? 0 : 1;
+                case 'BUF':  return a;
+                case 'AND':  return (a & b);
+                case 'OR':   return (a | b);
+                case 'NAND': return (a & b) ? 0 : 1;
+                case 'NOR':  return (a | b) ? 0 : 1;
+                case 'XOR':  return (a ^ b);
+                case 'XNOR': return (a ^ b) ? 0 : 1;
+                default:     return 0;
+            }
+        }
+
+        function simulateCircuit(spawnPulses = false) {
+            const prevWireVals = new Map(wires.map(w => [w.id, w.value]));
+
+            for (let pass = 0; pass < 14; pass++) {
+                components.forEach(c => {
+                    if (c.type === 'SWITCH' || c.type === 'BUTTON') {
+                        c.outVal = c.state ? 1 : 0;
+                    } else if (c.type === 'LED' || c.type === 'SEVENSEG') {
+                        c.outVal = 0;
+                    } else {
+                        const def = COMP_DEFS[c.type];
+                        const ins = def.inputs.map((_, idx) => getInputValue(c.id, idx));
+                        c.outVal = evaluateGate(c.type, ins);
+                    }
+                });
+            }
+
+            wires.forEach(w => {
+                const src = components.find(c => c.id === w.fromId);
+                w.value = src ? (src.outVal ? 1 : 0) : 0;
+                if (w.meshRef) w.meshRef.material = w.value ? wireHighMat : wireLowMat;
+                if (spawnPulses && w.value && !prevWireVals.get(w.id) && w.curve) {
+                    const pm = new THREE.Mesh(
+                        new THREE.SphereGeometry(0.11, 8, 8),
+                        new THREE.MeshBasicMaterial({ color: 0x6ee7b7 })
+                    );
+                    pulsesGroup.add(pm);
+                    activePulses.push({ mesh: pm, curve: w.curve, t: 0, speed: 2.2 });
+                }
+            });
+
+            components.forEach(c => {
+                if (c.type === 'SWITCH') {
+                    c.toggleMat.color.setHex(c.state ? 0x10b981 : 0xf59e0b);
+                    c.toggleMesh.rotation.z = c.state ? -0.35 : 0.35;
+                } else if (c.type === 'BUTTON') {
+                    c.toggleMesh.position.y = c.state ? 0.18 : 0.26;
+                    c.toggleMat.emissiveIntensity = c.state ? 1.2 : 0.1;
+                } else if (c.type === 'LED') {
+                    const on = getInputValue(c.id, 0) === 1;
+                    c.ledMat.emissiveIntensity = on ? 2.1 : 0.05;
+                    c.ledMat.color.setHex(on ? 0x38bdf8 : 0x1e3a5f);
+                } else if (c.type === 'SEVENSEG') {
+                    const b0 = getInputValue(c.id, 0);
+                    const b1 = getInputValue(c.id, 1);
+                    const b2 = getInputValue(c.id, 2);
+                    const b3 = getInputValue(c.id, 3);
+                    const val = b0 + b1 * 2 + b2 * 4 + b3 * 8;
+                    const segs = HEX_SEGMENTS[val] || HEX_SEGMENTS[0];
+                    c.segMats.forEach((m, idx) => { m.emissiveIntensity = segs[idx] ? 2.2 : 0.0; });
+                }
+
+                c.pinMeshes.out.forEach(pm => { pm.material = c.outVal ? pinHighMat : pinLowMat; });
+                c.pinMeshes.in.forEach((pm, idx) => {
+                    const v = getInputValue(c.id, idx);
+                    pm.material = v ? pinHighMat : pinLowMat;
+                });
+            });
+        }
+
+        // ============================================================================
+        // INTERACTION (Pointer Raycasting)
+        // ============================================================================
+        function getPointerNDC(e) {
+            const rect = renderer.domElement.getBoundingClientRect();
+            pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+            pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+        }
+
+        function removePreviewWire() {
+            if (previewWireLine) {
+                scene.remove(previewWireLine);
+                previewWireLine.geometry.dispose();
+                previewWireLine = null;
+            }
+        }
+
+        function clearDeleteHover() {
+            if (hoveredDeleteObj && hoveredDeleteOrigMat) {
+                hoveredDeleteObj.material = hoveredDeleteOrigMat;
+            }
+            hoveredDeleteObj = null;
+            hoveredDeleteOrigMat = null;
+        }
+
+        function deleteComponentById(cid) {
+            pushHistory();
+            components = components.filter(c => c.id !== cid);
+            wires = wires.filter(w => w.fromId !== cid && w.toId !== cid);
+            if (selectedCompId === cid) selectedCompId = null;
+            clearDeleteHover();
+            playClick(240, 0.06, 0.08);
+            rebuildSceneFromData();
+            simulateCircuit();
+        }
+
+        function deleteWireById(wid) {
+            pushHistory();
+            wires = wires.filter(w => w.id !== wid);
+            clearDeleteHover();
+            playClick(280, 0.05, 0.08);
+            rebuildSceneFromData();
+            simulateCircuit();
+        }
+
+        function onPointerDown(e) {
+            // Right-click directly deletes the clicked wire or component
+            if (e.button === 2) {
+                getPointerNDC(e);
+                raycaster.setFromCamera(pointer, camera);
+                const wireHits = raycaster.intersectObjects(wiresGroup.children, false);
+                if (wireHits.length > 0) {
+                    deleteWireById(wireHits[0].object.userData.wireId);
+                    return;
+                }
+                const compHits = raycaster.intersectObjects(componentsGroup.children, true);
+                if (compHits.length > 0) {
+                    let obj = compHits[0].object;
+                    while (obj && obj.userData.compId === undefined) obj = obj.parent;
+                    if (obj && obj.userData.compId !== undefined) {
+                        deleteComponentById(obj.userData.compId);
+                        return;
+                    }
+                }
+                return;
+            }
+
+            if (e.button !== undefined && e.button !== 0) return;
+            getPointerNDC(e);
+            raycaster.setFromCamera(pointer, camera);
+
+            if (mode === 'place') {
+                const hits = raycaster.intersectObject(pcbPlaneMesh);
+                if (hits.length > 0) {
+                    const pt = hits[0].point;
+                    const sx = Math.round(pt.x * 2) / 2;
+                    const sz = Math.round(pt.z * 2) / 2;
+                    pushHistory();
+                    components.push({
+                        id: nextId++,
+                        type: selectedType,
+                        x: THREE.MathUtils.clamp(sx, -BOARD_W / 2 + 1, BOARD_W / 2 - 1),
+                        z: THREE.MathUtils.clamp(sz, -BOARD_D / 2 + 1, BOARD_D / 2 - 1),
+                        state: 0,
+                        outVal: 0
+                    });
+                    playClick(600, 0.04, 0.07);
+                    rebuildSceneFromData();
+                    simulateCircuit(true);
+                }
+                return;
+            }
+
+            if (mode === 'wire') {
+                const pinTargets = [];
+                components.forEach(c => pinTargets.push(...c.pinMeshes.in, ...c.pinMeshes.out));
+                const hits = raycaster.intersectObjects(pinTargets, false);
+                if (hits.length > 0) {
+                    const data = hits[0].object.userData;
+                    if (!wireStart) {
+                        if (data.isOutput) {
+                            const comp = components.find(c => c.id === data.compId);
+                            wireStart = { compId: data.compId, pinIdx: data.pinIdx, pos: getPinWorldPos(comp, true, data.pinIdx) };
+                            playClick(680, 0.03, 0.07);
+                        }
+                    } else {
+                        if (!data.isOutput && data.compId !== wireStart.compId) {
+                            pushHistory();
+                            wires = wires.filter(w => !(w.toId === data.compId && w.toPin === data.pinIdx));
+                            wires.push({ id: nextId++, fromId: wireStart.compId, fromPin: wireStart.pinIdx, toId: data.compId, toPin: data.pinIdx, value: 0 });
+                            playClick(820, 0.05, 0.09);
+                            wireStart = null;
+                            removePreviewWire();
+                            rebuildSceneFromData();
+                            simulateCircuit(true);
+                        } else {
+                            wireStart = null;
+                            removePreviewWire();
+                        }
+                    }
+                } else {
+                    wireStart = null;
+                    removePreviewWire();
+                }
+                return;
+            }
+
+            if (mode === 'delete') {
+                const wireHits = raycaster.intersectObjects(wiresGroup.children, false);
+                if (wireHits.length > 0) {
+                    deleteWireById(wireHits[0].object.userData.wireId);
+                    return;
+                }
+                const compHits = raycaster.intersectObjects(componentsGroup.children, true);
+                if (compHits.length > 0) {
+                    let obj = compHits[0].object;
+                    while (obj && obj.userData.compId === undefined) obj = obj.parent;
+                    if (obj && obj.userData.compId !== undefined) {
+                        deleteComponentById(obj.userData.compId);
+                    }
+                }
+                return;
+            }
+
+            if (mode === 'interact') {
+                const compHits = raycaster.intersectObjects(componentsGroup.children, true);
+                if (compHits.length > 0) {
+                    let obj = compHits[0].object;
+                    while (obj && obj.userData.compId === undefined) obj = obj.parent;
+                    if (obj && obj.userData.compId !== undefined) {
+                        const comp = components.find(c => c.id === obj.userData.compId);
+                        if (comp) {
+                            selectedCompId = comp.id;
+                            if (comp.type === 'SWITCH') {
+                                comp.state = comp.state ? 0 : 1;
+                                playClick(comp.state ? 640 : 440, 0.04, 0.09);
+                                simulateCircuit(true);
+                            } else if (comp.type === 'BUTTON') {
+                                comp.state = 1;
+                                playClick(720, 0.03, 0.09);
+                                simulateCircuit(true);
+                                setTimeout(() => { comp.state = 0; simulateCircuit(false); }, 320);
+                            }
+                            draggingComp = comp;
+                            controls.enabled = false;
+                        }
+                    }
+                } else {
+                    selectedCompId = null;
+                }
+            }
+        }
+
+        function onPointerMove(e) {
+            getPointerNDC(e);
+            raycaster.setFromCamera(pointer, camera);
+
+            if (mode === 'delete') {
+                clearDeleteHover();
+                const wireHits = raycaster.intersectObjects(wiresGroup.children, false);
+                if (wireHits.length > 0) {
+                    hoveredDeleteObj = wireHits[0].object;
+                    hoveredDeleteOrigMat = hoveredDeleteObj.material;
+                    hoveredDeleteObj.material = deleteHighlightMat;
+                    renderer.domElement.style.cursor = 'pointer';
+                    return;
+                }
+                const compHits = raycaster.intersectObjects(componentsGroup.children, true);
+                if (compHits.length > 0) {
+                    let obj = compHits[0].object;
+                    while (obj && obj.userData.compId === undefined) obj = obj.parent;
+                    if (obj && obj.parent) {
+                        const visibleMesh = obj.parent.children.find(ch => ch.isMesh && ch.material && ch.material.visible !== false);
+                        if (visibleMesh) {
+                            hoveredDeleteObj = visibleMesh;
+                            hoveredDeleteOrigMat = visibleMesh.material;
+                            hoveredDeleteObj.material = deleteHighlightMat;
+                            renderer.domElement.style.cursor = 'pointer';
+                            return;
+                        }
+                    }
+                }
+                renderer.domElement.style.cursor = 'default';
+                return;
+            } else {
+                clearDeleteHover();
+                renderer.domElement.style.cursor = 'default';
+            }
+
+            if (mode === 'wire' && wireStart) {
+                const hits = raycaster.intersectObject(pcbPlaneMesh);
+                if (hits.length > 0) {
+                    const pt = hits[0].point;
+                    removePreviewWire();
+                    const geo = new THREE.BufferGeometry().setFromPoints([
+                        wireStart.pos,
+                        new THREE.Vector3(pt.x, 0.25, pt.z)
+                    ]);
+                    previewWireLine = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: 0x34d399 }));
+                    scene.add(previewWireLine);
+                }
+            }
+
+            if (draggingComp && mode === 'interact') {
+                const hits = raycaster.intersectObject(pcbPlaneMesh);
+                if (hits.length > 0) {
+                    const pt = hits[0].point;
+                    draggingComp.x = THREE.MathUtils.clamp(Math.round(pt.x * 2) / 2, -BOARD_W / 2 + 1, BOARD_W / 2 - 1);
+                    draggingComp.z = THREE.MathUtils.clamp(Math.round(pt.z * 2) / 2, -BOARD_D / 2 + 1, BOARD_D / 2 - 1);
+                    draggingComp.meshRef.position.set(draggingComp.x, 0, draggingComp.z);
+
+                    wires.forEach(w => {
+                        if (w.fromId === draggingComp.id || w.toId === draggingComp.id) {
+                            if (w.meshRef) { wiresGroup.remove(w.meshRef); w.meshRef.geometry.dispose(); }
+                            rebuildWireMesh(w);
+                        }
+                    });
+                }
+            }
+        }
+
+        function onPointerUp() {
+            if (draggingComp) {
+                draggingComp = null;
+                controls.enabled = true;
+            }
+        }
+
+        // ============================================================================
+        // STARTER EXAMPLES
+        // ============================================================================
+        function loadHalfAdder() {
+            pushHistory();
+            components = [
+                { id: 1, type: 'SWITCH', x: -5.0, z: -1.5, state: 1, outVal: 1 },
+                { id: 2, type: 'SWITCH', x: -5.0, z:  1.5, state: 1, outVal: 1 },
+                { id: 3, type: 'XOR',    x: -1.0, z: -1.5, state: 0, outVal: 0 },
+                { id: 4, type: 'AND',    x: -1.0, z:  1.5, state: 0, outVal: 0 },
+                { id: 5, type: 'LED',    x:  3.5, z: -1.5, state: 0, outVal: 0 },
+                { id: 6, type: 'LED',    x:  3.5, z:  1.5, state: 0, outVal: 0 }
+            ];
+            wires = [
+                { id: 10, fromId: 1, fromPin: 0, toId: 3, toPin: 0, value: 0 },
+                { id: 11, fromId: 2, fromPin: 0, toId: 3, toPin: 1, value: 0 },
+                { id: 12, fromId: 1, fromPin: 0, toId: 4, toPin: 0, value: 0 },
+                { id: 13, fromId: 2, fromPin: 0, toId: 4, toPin: 1, value: 0 },
+                { id: 14, fromId: 3, fromPin: 0, toId: 5, toPin: 0, value: 0 },
+                { id: 15, fromId: 4, fromPin: 0, toId: 6, toPin: 0, value: 0 }
+            ];
+            nextId = 20;
+            rebuildSceneFromData();
+            simulateCircuit(true);
+        }
+
+        function loadXorDemo() {
+            pushHistory();
+            components = [
+                { id: 1, type: 'SWITCH', x: -5.5, z: -2.0, state: 0, outVal: 0 },
+                { id: 2, type: 'BUTTON', x: -5.5, z:  2.0, state: 0, outVal: 0 },
+                { id: 3, type: 'OR',     x: -1.5, z: -1.5, state: 0, outVal: 0 },
+                { id: 4, type: 'NAND',   x: -1.5, z:  1.5, state: 0, outVal: 0 },
+                { id: 5, type: 'AND',    x:  2.0, z:  0.0, state: 0, outVal: 0 },
+                { id: 6, type: 'LED',    x:  5.0, z:  0.0, state: 0, outVal: 0 }
+            ];
+            wires = [
+                { id: 10, fromId: 1, fromPin: 0, toId: 3, toPin: 0, value: 0 },
+                { id: 11, fromId: 2, fromPin: 0, toId: 3, toPin: 1, value: 0 },
+                { id: 12, fromId: 1, fromPin: 0, toId: 4, toPin: 0, value: 0 },
+                { id: 13, fromId: 2, fromPin: 0, toId: 4, toPin: 1, value: 0 },
+                { id: 14, fromId: 3, fromPin: 0, toId: 5, toPin: 0, value: 0 },
+                { id: 15, fromId: 4, fromPin: 0, toId: 5, toPin: 1, value: 0 },
+                { id: 16, fromId: 5, fromPin: 0, toId: 6, toPin: 0, value: 0 }
+            ];
+            nextId = 20;
+            rebuildSceneFromData();
+            simulateCircuit(true);
+        }
+
+        // ============================================================================
+        // UI WIRING
+        // ============================================================================
+        function setMode(newMode) {
+            mode = newMode;
+            wireStart = null;
+            removePreviewWire();
+            clearDeleteHover();
+            document.querySelectorAll('.mode-btn').forEach(b => {
+                b.className = b.dataset.mode === mode
+                    ? 'mode-btn seg-btn-active px-2.5 py-1.5 rounded-xl text-[11px] transition cursor-pointer flex items-center gap-1'
+                    : 'mode-btn seg-btn-inactive px-2.5 py-1.5 rounded-xl text-[11px] transition cursor-pointer flex items-center gap-1';
+            });
+            const hints = {
+                interact: 'Click switches, drag components, right-click or Del to remove',
+                place: `Click PCB to place ${selectedType}`,
+                wire: 'Click output pin → input pin',
+                delete: 'Hover & click any component or wire to remove'
+            };
+            document.getElementById('mode-hint').textContent = hints[mode];
+        }
+
+        function setupUI() {
+            renderer.domElement.addEventListener('pointerdown', onPointerDown);
+            renderer.domElement.addEventListener('pointermove', onPointerMove);
+            renderer.domElement.addEventListener('contextmenu', e => e.preventDefault());
+            window.addEventListener('pointerup', onPointerUp);
+
+            document.querySelectorAll('.mode-btn').forEach(btn => {
+                btn.addEventListener('click', () => setMode(btn.dataset.mode));
+            });
+
+            document.querySelectorAll('.gate-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    selectedType = btn.dataset.type;
+                    document.querySelectorAll('.gate-btn').forEach(b => {
+                        b.classList.toggle('gate-btn-selected', b.dataset.type === selectedType);
+                    });
+                    setMode('place');
+                });
+            });
+
+            document.getElementById('btn-undo').addEventListener('click', () => {
+                if (undoStack.length === 0) return;
+                redoStack.push(serializeState());
+                restoreState(undoStack.pop());
+            });
+            document.getElementById('btn-redo').addEventListener('click', () => {
+                if (redoStack.length === 0) return;
+                undoStack.push(serializeState());
+                restoreState(redoStack.pop());
+            });
+
+            // Board Size Selector
+            document.getElementById('select-board-size').addEventListener('change', (e) => {
+                const [w, d] = e.target.value.split('x').map(Number);
+                if (!w || !d) return;
+                pushHistory();
+                BOARD_W = w;
+                BOARD_D = d;
+                rebuildPCBBoard();
+                rebuildSceneFromData();
+                simulateCircuit(false);
+                cameraTransition = { pos: CAM_PRESETS.iso.pos.clone(), target: new THREE.Vector3(0, 0, 0) };
+            });
+
+            // Save Circuit to .json file
+            document.getElementById('btn-save').addEventListener('click', () => {
+                const payload = {
+                    version: 1,
+                    board: { width: BOARD_W, depth: BOARD_D },
+                    nextId,
+                    components: components.map(c => ({ id: c.id, type: c.type, x: c.x, z: c.z, state: c.state })),
+                    wires: wires.map(w => ({ id: w.id, fromId: w.fromId, fromPin: w.fromPin, toId: w.toId, toPin: w.toPin }))
+                };
+                const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `logic-circuit-${BOARD_W}x${BOARD_D}.json`;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+                playClick(660, 0.05, 0.07);
+            });
+
+            // Load Circuit from .json file
+            const fileInput = document.getElementById('file-load-input');
+            document.getElementById('btn-load').addEventListener('click', () => fileInput.click());
+            fileInput.addEventListener('change', (e) => {
+                const file = e.target.files[0];
+                if (!file) return;
+                const reader = new FileReader();
+                reader.onload = (ev) => {
+                    try {
+                        const data = JSON.parse(ev.target.result);
+                        if (!Array.isArray(data.components) || !Array.isArray(data.wires)) {
+                            throw new Error('Invalid circuit file format');
+                        }
+                        pushHistory();
+                        const newW = data.board && Number.isFinite(data.board.width) ? Math.max(8, Math.min(64, data.board.width)) : BOARD_W;
+                        const newD = data.board && Number.isFinite(data.board.depth) ? Math.max(6, Math.min(40, data.board.depth)) : BOARD_D;
+                        BOARD_W = newW;
+                        BOARD_D = newD;
+                        const sel = document.getElementById('select-board-size');
+                        if (sel) sel.value = `${BOARD_W}x${BOARD_D}`;
+
+                        components = data.components
+                            .filter(c => COMP_DEFS[c.type] && Number.isFinite(c.x) && Number.isFinite(c.z))
+                            .map(c => ({ id: c.id, type: c.type, x: c.x, z: c.z, state: c.state ? 1 : 0, outVal: 0 }));
+                        wires = data.wires.map(w => ({ id: w.id, fromId: w.fromId, fromPin: w.fromPin, toId: w.toId, toPin: w.toPin, value: 0 }));
+                        nextId = Math.max(
+                            data.nextId || 1,
+                            ...components.map(c => c.id + 1),
+                            ...wires.map(w => w.id + 1),
+                            1
+                        );
+                        rebuildPCBBoard();
+                        rebuildSceneFromData();
+                        simulateCircuit(true);
+                        cameraTransition = { pos: CAM_PRESETS.iso.pos.clone(), target: new THREE.Vector3(0, 0, 0) };
+                        playClick(740, 0.06, 0.08);
+                    } catch (err) {
+                        console.error('Failed to load circuit JSON:', err);
+                        document.getElementById('mode-hint').textContent = 'Invalid JSON file';
+                    }
+                };
+                reader.readAsText(file);
+                fileInput.value = '';
+            });
+
+            document.getElementById('btn-ex-adder').addEventListener('click', loadHalfAdder);
+            document.getElementById('btn-ex-xor').addEventListener('click', loadXorDemo);
+            document.getElementById('btn-clear').addEventListener('click', () => {
+                pushHistory();
+                components = [];
+                wires = [];
+                rebuildSceneFromData();
+                simulateCircuit();
+            });
+
+            document.querySelectorAll('.cam-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const c = btn.dataset.cam;
+                    document.querySelectorAll('.cam-btn').forEach(b => {
+                        b.className = b.dataset.cam === c
+                            ? 'cam-btn seg-btn-active px-2 py-1 rounded-lg text-[10px] transition cursor-pointer'
+                            : 'cam-btn seg-btn-inactive px-2 py-1 rounded-lg text-[10px] transition cursor-pointer';
+                    });
+                    if (CAM_PRESETS[c]) {
+                        cameraTransition = { pos: CAM_PRESETS[c].pos.clone(), target: CAM_PRESETS[c].target.clone() };
+                    }
+                });
+            });
+
+            document.getElementById('toggle-labels').addEventListener('change', e => { showLabels = e.target.checked; });
+            document.getElementById('btn-sound').addEventListener('click', () => {
+                soundEnabled = !soundEnabled;
+                document.getElementById('sound-icon').textContent = soundEnabled ? '🔊' : '🔇';
+            });
+
+            window.addEventListener('keydown', e => {
+                if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+                    e.preventDefault();
+                    document.getElementById('btn-undo').click();
+                } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+                    e.preventDefault();
+                    document.getElementById('btn-redo').click();
+                } else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedCompId !== null) {
+                    e.preventDefault();
+                    deleteComponentById(selectedCompId);
+                }
+            });
+
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            });
+        }
+
+        // ============================================================================
+        // MAIN LOOP
+        // ============================================================================
+        const tempProj = new THREE.Vector3();
+        function updateLabels() {
+            components.forEach(c => {
+                const el = labelElements[c.id];
+                if (!el) return;
+                if (!showLabels) { el.style.display = 'none'; return; }
+                tempProj.set(c.x, 0.58, c.z).project(camera);
+                if (tempProj.z > 1) { el.style.display = 'none'; return; }
+                el.style.display = 'block';
+                el.style.left = `${(tempProj.x * 0.5 + 0.5) * window.innerWidth}px`;
+                el.style.top = `${(-tempProj.y * 0.5 + 0.5) * window.innerHeight}px`;
+            });
+        }
+
+        function init() {
+            try {
+                clock = new THREE.Clock();
+                initScene();
+                setupUI();
+                loadHalfAdder();
+                undoStack = [];
+                updateHistoryButtons();
+                animate();
+            } catch (err) {
+                console.error('Failed to initialize 3D Logic Sandbox:', err);
+            }
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const dt = Math.min(clock.getDelta(), 0.05);
+
+            for (let i = activePulses.length - 1; i >= 0; i--) {
+                const p = activePulses[i];
+                p.t += dt * p.speed;
+                if (p.t >= 1) {
+                    pulsesGroup.remove(p.mesh);
+                    p.mesh.geometry.dispose();
+                    p.mesh.material.dispose();
+                    activePulses.splice(i, 1);
+                } else {
+                    p.curve.getPointAt(p.t, p.mesh.position);
+                }
+            }
+
+            if (cameraTransition) {
+                camera.position.lerp(cameraTransition.pos, Math.min(1, dt * 5));
+                controls.target.lerp(cameraTransition.target, Math.min(1, dt * 5));
+                if (camera.position.distanceTo(cameraTransition.pos) < 0.05) cameraTransition = null;
+            }
+
+            controls.update();
+            updateLabels();
+            renderer.render(scene, camera);
+        }
+
+        window.onload = init;
+    </script>
+</body>
+</html>
