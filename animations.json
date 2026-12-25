@@ -407,6 +407,23 @@
             ],
             "controls": "Move crane • Lift objects • Place objects",
             "featured": true
+        },
+        {
+            "id": "tug-of-war",
+            "title": "Tug of War",
+            "category": "Arcade Game",
+            "description": "Engage in a classic tug of war game with realistic physics and interactive elements in a 3D environment.",
+            "htmlPath": "data/tug-of-war.html",
+            "imagePath": "image/tug-of-war.png",
+            "emoji": "🤼‍♂️",
+            "accentColor": "#3b82f6",
+            "tags": [
+                "Three.js",
+                "Arcade Game",
+                "Web Audio"
+            ],
+            "controls": "Pull rope • Release rope • Balance team",
+            "featured": true
         }
     ]
 }

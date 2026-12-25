@@ -1,0 +1,1011 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Tug of War 3D — Rapid-Tap Arena</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+    <!-- Three.js r128 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+    <style>
+        * {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            font-family: 'Inter', sans-serif;
+            background-color: #0b1628;
+            color: #f8fafc;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: manipulation;
+        }
+
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+        }
+
+        .hud-panel {
+            background: rgba(12, 19, 34, 0.78);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+        }
+
+        .seg-btn-active {
+            background: #f59e0b;
+            color: #0f172a;
+            font-weight: 700;
+            box-shadow: 0 2px 8px rgba(245, 158, 11, 0.35);
+        }
+
+        .seg-btn-inactive {
+            color: #cbd5e1;
+        }
+
+        .seg-btn-inactive:hover {
+            background: rgba(255, 255, 255, 0.1);
+            color: #ffffff;
+        }
+
+        .tap-pulse {
+            transform: scale(0.93);
+        }
+
+        .countdown-pop {
+            animation: countPop 0.65s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+        }
+
+        @keyframes countPop {
+            0%   { opacity: 0; transform: scale(0.4); }
+            30%  { opacity: 1; transform: scale(1.18); }
+            100% { opacity: 0; transform: scale(1.45); }
+        }
+
+        .modal-fade {
+            animation: modalIn 0.22s ease-out forwards;
+        }
+
+        @keyframes modalIn {
+            from { opacity: 0; transform: scale(0.95) translateY(8px); }
+            to   { opacity: 1; transform: scale(1) translateY(0); }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Full-viewport 3D Canvas -->
+    <div id="canvas-container"></div>
+
+    <!-- Center Countdown Banner -->
+    <div id="countdown-overlay" class="fixed inset-0 pointer-events-none z-25 flex items-center justify-center">
+        <div id="countdown-text" class="hidden text-6xl sm:text-8xl font-black tracking-tight text-amber-300 drop-shadow-[0_6px_24px_rgba(0,0,0,0.8)]"></div>
+    </div>
+
+    <!-- Minimalist Glassmorphism HUD Overlay -->
+    <div class="fixed inset-0 pointer-events-none z-20 p-3 sm:p-4 flex flex-col justify-between gap-2">
+
+        <!-- TOP ROW: Title/Score (Left), Tug Power Meter (Center), Mode/AI/Audio (Right) -->
+        <div class="flex flex-wrap items-start justify-between gap-2.5">
+
+            <!-- Left: Title & Round Score -->
+            <div class="pointer-events-auto hud-panel rounded-2xl px-4 py-2.5 flex items-center gap-3.5">
+                <span class="text-2xl" aria-hidden="true">🪢</span>
+                <div>
+                    <h1 class="text-sm sm:text-base font-extrabold tracking-tight text-white leading-tight">Tug of War 3D</h1>
+                    <div class="flex items-center gap-2.5 mt-0.5 text-xs font-bold tabular-nums">
+                        <span class="text-sky-400">BLUE <span id="score-p1" class="text-white ml-0.5">0</span></span>
+                        <span class="text-white/25">—</span>
+                        <span class="text-rose-400"><span id="score-p2" class="text-white mr-0.5">0</span> <span id="p2-score-name">AI</span></span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Center: Live Tug Rope Position & CPS Telemetry -->
+            <div class="pointer-events-auto hud-panel rounded-2xl px-4 py-2.5 w-full sm:w-80 order-3 sm:order-2">
+                <div class="flex items-center justify-between text-[11px] font-bold mb-1.5">
+                    <span class="text-sky-300 tabular-nums">P1: <span id="cps-p1">0.0</span>/s</span>
+                    <span id="status-label" class="text-[10px] uppercase tracking-wider text-amber-300">Ready</span>
+                    <span class="text-rose-300 tabular-nums"><span id="p2-cps-label">AI</span>: <span id="cps-p2">0.0</span>/s</span>
+                </div>
+                <!-- Tug Bar -->
+                <div class="relative w-full h-3 rounded-full bg-slate-900/90 border border-white/15 overflow-hidden">
+                    <!-- Blue left fill & Red right fill -->
+                    <div id="bar-blue" class="absolute left-0 top-0 bottom-0 bg-gradient-to-r from-sky-600 to-sky-400 transition-all duration-75" style="width: 50%"></div>
+                    <div id="bar-red" class="absolute right-0 top-0 bottom-0 bg-gradient-to-l from-rose-600 to-rose-400 transition-all duration-75" style="width: 50%"></div>
+                    <!-- Center target line -->
+                    <div class="absolute left-1/2 top-0 bottom-0 w-0.5 bg-white/80 -translate-x-1/2 z-10"></div>
+                    <!-- Rope Flag Marker -->
+                    <div id="bar-marker" class="absolute top-1/2 w-3.5 h-3.5 rounded-full bg-amber-300 border-2 border-slate-950 shadow -translate-y-1/2 -translate-x-1/2 z-20 transition-all duration-75" style="left: 50%"></div>
+                </div>
+            </div>
+
+            <!-- Right: Mode Switcher, AI Difficulty, Audio & Reset -->
+            <div class="pointer-events-auto hud-panel rounded-2xl p-2 flex flex-wrap items-center gap-1.5 order-2 sm:order-3">
+                <!-- Mode: vs AI / 2P PvP -->
+                <div class="flex items-center gap-1 bg-black/35 p-1 rounded-xl border border-white/10">
+                    <button data-mode="ai" class="mode-btn seg-btn-active px-2.5 py-1 rounded-lg text-[11px] transition cursor-pointer">vs AI</button>
+                    <button data-mode="pvp" class="mode-btn seg-btn-inactive px-2.5 py-1 rounded-lg text-[11px] transition cursor-pointer">2P PvP</button>
+                </div>
+
+                <!-- AI Difficulty (hidden in PvP mode) -->
+                <div id="ai-diff-wrap" class="flex items-center gap-1 bg-black/35 p-1 rounded-xl border border-white/10">
+                    <button data-diff="easy" class="diff-btn seg-btn-inactive px-2 py-1 rounded-lg text-[10px] transition cursor-pointer">Easy</button>
+                    <button data-diff="medium" class="diff-btn seg-btn-active px-2 py-1 rounded-lg text-[10px] transition cursor-pointer">Med</button>
+                    <button data-diff="hard" class="diff-btn seg-btn-inactive px-2 py-1 rounded-lg text-[10px] transition cursor-pointer">Hard</button>
+                </div>
+
+                <button id="btn-sound" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs transition cursor-pointer" title="Toggle Audio">
+                    <span id="sound-icon">🔊</span>
+                </button>
+                <button id="btn-reset" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 text-xs transition cursor-pointer" title="New Round (R)">
+                    ↺
+                </button>
+            </div>
+        </div>
+
+        <!-- BOTTOM ROW: Tactile Rapid-Tap Pull Buttons -->
+        <div class="flex items-end justify-between gap-3 mt-auto pb-1">
+            <!-- Player 1 (Blue) Pull Button -->
+            <button id="btn-pull-p1" class="pointer-events-auto hud-panel px-5 sm:px-8 py-3.5 sm:py-4 rounded-2xl bg-sky-500/25 hover:bg-sky-500/40 text-sky-100 font-black text-sm sm:text-base transition-transform duration-75 shadow-xl cursor-pointer border-2 border-sky-400/60 flex flex-col items-center min-w-[138px] sm:min-w-[190px]">
+                <span class="tracking-wide">◀ PULL (BLUE)</span>
+                <span id="p1-key-hint" class="text-[10px] font-mono text-sky-300 mt-0.5">TAP [A] OR [SPACE]</span>
+            </button>
+
+            <!-- Center Start Round Button (shown before round starts) -->
+            <button id="btn-start-round" class="pointer-events-auto hud-panel px-6 py-3.5 rounded-2xl bg-amber-500 hover:bg-amber-400 active:scale-95 text-slate-950 font-black text-sm tracking-wide transition shadow-xl cursor-pointer border border-amber-300/70">
+                ▶ START ROUND
+            </button>
+
+            <!-- Player 2 (Red) Pull Button (Interactive in PvP, AI status badge in AI mode) -->
+            <button id="btn-pull-p2" class="pointer-events-auto hud-panel px-5 sm:px-8 py-3.5 sm:py-4 rounded-2xl bg-rose-500/25 hover:bg-rose-500/40 text-rose-100 font-black text-sm sm:text-base transition-transform duration-75 shadow-xl cursor-pointer border-2 border-rose-400/60 flex flex-col items-center min-w-[138px] sm:min-w-[190px]">
+                <span id="p2-btn-title" class="tracking-wide">AI BOT ▶</span>
+                <span id="p2-key-hint" class="text-[10px] font-mono text-rose-300 mt-0.5">AUTO PULLING</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- Round Victory Modal -->
+    <div id="victory-modal" class="fixed inset-0 z-30 hidden items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+        <div class="hud-panel modal-fade rounded-3xl p-6 max-w-sm w-full text-center border border-white/20">
+            <div id="win-emoji" class="text-5xl mb-2">🏆</div>
+            <h2 id="win-title" class="text-2xl font-extrabold text-white tracking-tight">Blue Wins!</h2>
+            <p id="win-subtitle" class="text-xs text-slate-300 mt-1 mb-5">Opponent dragged straight into the mud pit!</p>
+
+            <div class="grid grid-cols-2 gap-2.5 mb-6">
+                <div class="bg-white/5 rounded-xl p-2.5 border border-white/10">
+                    <div class="text-[10px] text-slate-400 uppercase">Blue Peak CPS</div>
+                    <div id="win-p1-cps" class="text-lg font-black text-sky-300 mt-0.5 tabular-nums">0.0/s</div>
+                </div>
+                <div class="bg-white/5 rounded-xl p-2.5 border border-white/10">
+                    <div id="win-p2-label" class="text-[10px] text-slate-400 uppercase">AI Peak CPS</div>
+                    <div id="win-p2-cps" class="text-lg font-black text-rose-300 mt-0.5 tabular-nums">0.0/s</div>
+                </div>
+            </div>
+
+            <button id="btn-next-round" class="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm transition shadow-lg cursor-pointer">
+                ✦ Next Round
+            </button>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * ============================================================================
+         * TUG OF WAR 3D — RAPID-TAP ARCADE ARENA (Three.js r128)
+         * ============================================================================
+         * File: data/tug-of-war.html
+         * Mechanics:
+         * - Additive momentum tug physics: every rapid key tap adds pull energy
+         *   (key-repeat is ignored so you must genuinely mash fast!).
+         * - Faster & more sustained tapping builds superior pulling force and drags
+         *   the opponent gradually across the center line into the mud pit.
+         * - Modes: Player vs AI (Easy / Medium / Hard) and 2-Player Local PvP.
+         * - Articulated 3D characters that lean back, strain, kick up dust puffs,
+         *   and dramatically tumble into the central mud pit upon defeat.
+         */
+
+        const WIN_LIMIT = 4.6;          // Rope offset X where loser falls into the mud pit
+        const CHAR_START_DIST = 4.8;    // Distance of each character from center of rope
+        const AI_CONFIG = {
+            easy:   { baseCps: 4.2, burstCps: 6.0, jitter: 1.2 },
+            medium: { baseCps: 6.4, burstCps: 8.6, jitter: 1.4 },
+            hard:   { baseCps: 8.8, burstCps: 11.4, jitter: 1.5 }
+        };
+
+        // Three.js Globals
+        let scene, camera, renderer, clock;
+        let ropeAssembly, ropeMesh, centerFlagMesh;
+        let charP1, charP2;
+        let particles = [];
+        let flags = [];
+
+        // Audio
+        let soundEnabled = true;
+        let audioCtx = null;
+
+        // Game State
+        const state = {
+            mode: 'ai',          // 'ai' | 'pvp'
+            difficulty: 'medium',
+            phase: 'idle',       // 'idle' | 'countdown' | 'playing' | 'ended'
+            winner: null,        // 'p1' | 'p2'
+
+            scoreP1: 0,
+            scoreP2: 0,
+
+            // Additive tug-of-war physics
+            ropeX: 0,            // Negative = P1 (Blue, left) winning; Positive = P2 (Red, right) winning
+            ropeVel: 0,
+            powerP1: 0,          // Decaying additive pull force from rapid taps
+            powerP2: 0,
+
+            // Tap timestamps for live CPS readout
+            tapsP1: [],
+            tapsP2: [],
+            peakCpsP1: 0,
+            peakCpsP2: 0,
+
+            // AI tap accumulator
+            aiTimer: 0,
+            aiBurstPhase: 0,
+
+            // Visual animation timers
+            elapsed: 0,
+            shakeIntensity: 0,
+            fallAnimTime: 0
+        };
+
+        // ============================================================================
+        // PROCEDURAL WEB AUDIO ENGINE
+        // ============================================================================
+        function playSound(kind) {
+            if (!soundEnabled) return;
+            try {
+                if (!audioCtx) {
+                    const AC = window.AudioContext || window.webkitAudioContext;
+                    if (AC) audioCtx = new AC();
+                }
+                if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+                if (!audioCtx) return;
+
+                const now = audioCtx.currentTime;
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+
+                if (kind === 'tap1' || kind === 'tap2') {
+                    osc.type = 'triangle';
+                    const base = kind === 'tap1' ? 230 : 280;
+                    osc.frequency.setValueAtTime(base + Math.random() * 35, now);
+                    osc.frequency.exponentialRampToValueAtTime(95, now + 0.045);
+                    gain.gain.setValueAtTime(0.065, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+                    osc.connect(gain); gain.connect(audioCtx.destination);
+                    osc.start(now); osc.stop(now + 0.055);
+                } else if (kind === 'beep') {
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(520, now);
+                    gain.gain.setValueAtTime(0.11, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+                    osc.connect(gain); gain.connect(audioCtx.destination);
+                    osc.start(now); osc.stop(now + 0.15);
+                } else if (kind === 'go') {
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(880, now);
+                    osc.frequency.setValueAtTime(1046, now + 0.08);
+                    gain.gain.setValueAtTime(0.14, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+                    osc.connect(gain); gain.connect(audioCtx.destination);
+                    osc.start(now); osc.stop(now + 0.3);
+                } else if (kind === 'splash') {
+                    osc.type = 'sawtooth';
+                    osc.frequency.setValueAtTime(180, now);
+                    osc.frequency.exponentialRampToValueAtTime(48, now + 0.32);
+                    gain.gain.setValueAtTime(0.15, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
+                    osc.connect(gain); gain.connect(audioCtx.destination);
+                    osc.start(now); osc.stop(now + 0.36);
+                } else if (kind === 'win') {
+                    const notes = [523.25, 659.25, 783.99, 1046.5];
+                    notes.forEach((f, idx) => {
+                        const o = audioCtx.createOscillator();
+                        const g = audioCtx.createGain();
+                        o.type = 'triangle';
+                        o.frequency.setValueAtTime(f, now + idx * 0.09);
+                        g.gain.setValueAtTime(0.12, now + idx * 0.09);
+                        g.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.09 + 0.26);
+                        o.connect(g); g.connect(audioCtx.destination);
+                        o.start(now + idx * 0.09); o.stop(now + idx * 0.09 + 0.28);
+                    });
+                }
+            } catch (e) {}
+        }
+
+        // ============================================================================
+        // PROCEDURAL TEXTURES (Stadium Grass & Braided Rope)
+        // ============================================================================
+        function createFieldTexture() {
+            const c = document.createElement('canvas');
+            c.width = 512; c.height = 512;
+            const ctx = c.getContext('2d');
+            for (let x = 0; x < 512; x += 64) {
+                ctx.fillStyle = (x / 64) % 2 === 0 ? '#2d7a36' : '#26692e';
+                ctx.fillRect(x, 0, 64, 512);
+            }
+            // Subtle grass blades texture
+            for (let i = 0; i < 2400; i++) {
+                ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.045)';
+                ctx.fillRect(Math.random() * 512, Math.random() * 512, 3, 6);
+            }
+            const t = new THREE.CanvasTexture(c);
+            t.wrapS = THREE.RepeatWrapping;
+            t.wrapT = THREE.RepeatWrapping;
+            t.repeat.set(5, 4);
+            return t;
+        }
+
+        function createRopeTexture() {
+            const c = document.createElement('canvas');
+            c.width = 256; c.height = 64;
+            const ctx = c.getContext('2d');
+            ctx.fillStyle = '#c29557';
+            ctx.fillRect(0, 0, 256, 64);
+            ctx.strokeStyle = '#7c5525';
+            ctx.lineWidth = 6;
+            for (let x = -64; x < 320; x += 18) {
+                ctx.beginPath();
+                ctx.moveTo(x, 0);
+                ctx.lineTo(x + 42, 64);
+                ctx.stroke();
+            }
+            const t = new THREE.CanvasTexture(c);
+            t.wrapS = THREE.RepeatWrapping;
+            t.wrapT = THREE.RepeatWrapping;
+            t.repeat.set(8, 1);
+            return t;
+        }
+
+        // ============================================================================
+        // ARTICULATED 3D CHARACTER BUILDER
+        // ============================================================================
+        function createTugCharacter(primaryHex, accentHex, facingDir) {
+            // facingDir: +1 for Left Player (faces right +X), -1 for Right Player (faces left -X)
+            const root = new THREE.Group();
+
+            const skinMat = new THREE.MeshStandardMaterial({ color: 0xfad3b2, roughness: 0.65 });
+            const jerseyMat = new THREE.MeshStandardMaterial({ color: primaryHex, roughness: 0.45 });
+            const shortsMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.65 });
+            const shoeMat = new THREE.MeshStandardMaterial({ color: accentHex, roughness: 0.5 });
+            const bandMat = new THREE.MeshStandardMaterial({ color: accentHex, roughness: 0.4 });
+            const eyeMat = new THREE.MeshBasicMaterial({ color: 0x0f172a });
+
+            // Pivot at feet so the character leans backwards realistically when pulling
+            const bodyPivot = new THREE.Group();
+            root.add(bodyPivot);
+
+            // Legs (braced forward toward center)
+            const legGeo = new THREE.CylinderGeometry(0.14, 0.12, 0.92, 10);
+            const shoeGeo = new THREE.BoxGeometry(0.46, 0.20, 0.26);
+
+            const legL = new THREE.Group();
+            legL.position.set(facingDir * 0.25, 0.46, 0.24);
+            legL.rotation.z = facingDir * 0.34;
+            const legLMesh = new THREE.Mesh(legGeo, skinMat);
+            legLMesh.castShadow = true;
+            legL.add(legLMesh);
+            const shoeL = new THREE.Mesh(shoeGeo, shoeMat);
+            shoeL.position.set(facingDir * 0.08, -0.44, 0);
+            shoeL.castShadow = true;
+            legL.add(shoeL);
+            bodyPivot.add(legL);
+
+            const legR = new THREE.Group();
+            legR.position.set(-facingDir * 0.18, 0.46, -0.24);
+            legR.rotation.z = facingDir * 0.22;
+            const legRMesh = new THREE.Mesh(legGeo, skinMat);
+            legRMesh.castShadow = true;
+            legR.add(legRMesh);
+            const shoeR = new THREE.Mesh(shoeGeo, shoeMat);
+            shoeR.position.set(facingDir * 0.08, -0.44, 0);
+            shoeR.castShadow = true;
+            legR.add(shoeR);
+            bodyPivot.add(legR);
+
+            // Pelvis / Shorts
+            const shorts = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.36, 0.68), shortsMat);
+            shorts.position.set(0, 0.96, 0);
+            shorts.castShadow = true;
+            bodyPivot.add(shorts);
+
+            // Torso / Athletic Jersey
+            const torso = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.95, 0.78), jerseyMat);
+            torso.position.set(0, 1.56, 0);
+            torso.castShadow = true;
+            bodyPivot.add(torso);
+
+            // Head + Headband + Eyes
+            const headGroup = new THREE.Group();
+            headGroup.position.set(0, 2.34, 0);
+            const head = new THREE.Mesh(new THREE.SphereGeometry(0.36, 16, 14), skinMat);
+            head.castShadow = true;
+            headGroup.add(head);
+
+            const headband = new THREE.Mesh(new THREE.CylinderGeometry(0.37, 0.37, 0.14, 16), bandMat);
+            headband.position.y = 0.11;
+            headGroup.add(headband);
+
+            [-0.13, 0.13].forEach(ez => {
+                const eye = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 8), eyeMat);
+                eye.position.set(facingDir * 0.32, 0.02, ez);
+                headGroup.add(eye);
+            });
+            bodyPivot.add(headGroup);
+
+            // Arms reaching forward to grip the rope
+            const armGeo = new THREE.CylinderGeometry(0.11, 0.10, 0.98, 10);
+            const handGeo = new THREE.SphereGeometry(0.13, 10, 10);
+
+            const armsGroup = new THREE.Group();
+            armsGroup.position.set(facingDir * 0.25, 1.66, 0);
+
+            [-0.32, 0.32].forEach((az, idx) => {
+                const arm = new THREE.Mesh(armGeo, jerseyMat);
+                arm.rotation.z = Math.PI / 2;
+                arm.position.set(facingDir * (0.42 + idx * 0.14), -0.18, az * 0.55);
+                arm.rotation.y = az > 0 ? facingDir * 0.32 : -facingDir * 0.32;
+                arm.castShadow = true;
+                armsGroup.add(arm);
+
+                const hand = new THREE.Mesh(handGeo, skinMat);
+                hand.position.set(facingDir * (0.88 + idx * 0.22), -0.22, 0);
+                armsGroup.add(hand);
+            });
+            bodyPivot.add(armsGroup);
+
+            return { root, bodyPivot, headGroup, legL, legR, facingDir };
+        }
+
+        // ============================================================================
+        // SCENE & ARENA BUILDER
+        // ============================================================================
+        function initScene() {
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x60a5fa);
+            scene.fog = new THREE.FogExp2(0x93c5fd, 0.011);
+
+            camera = new THREE.PerspectiveCamera(44, window.innerWidth / window.innerHeight, 0.2, 160);
+            camera.position.set(0, 7.2, 15.8);
+            camera.lookAt(0, 1.4, 0);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer.toneMappingExposure = 1.08;
+            document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+            // Bright Festival Daylight
+            scene.add(new THREE.HemisphereLight(0xf0f9ff, 0x1e4620, 0.85));
+
+            const sun = new THREE.DirectionalLight(0xfffbeb, 1.25);
+            sun.position.set(14, 24, 16);
+            sun.castShadow = true;
+            sun.shadow.mapSize.width = 2048;
+            sun.shadow.mapSize.height = 2048;
+            const d = 18;
+            sun.shadow.camera.left = -d; sun.shadow.camera.right = d;
+            sun.shadow.camera.top = d; sun.shadow.camera.bottom = -d;
+            scene.add(sun);
+
+            // Lush Striped Stadium Field
+            const field = new THREE.Mesh(
+                new THREE.PlaneGeometry(90, 70),
+                new THREE.MeshStandardMaterial({ map: createFieldTexture(), roughness: 0.88 })
+            );
+            field.rotation.x = -Math.PI / 2;
+            field.receiveShadow = true;
+            scene.add(field);
+
+            // Central Mud / Water Pit (Danger Zone!)
+            const pitRim = new THREE.Mesh(
+                new THREE.BoxGeometry(3.4, 0.16, 6.2),
+                new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.85 })
+            );
+            pitRim.position.set(0, 0.04, 0);
+            pitRim.receiveShadow = true;
+            scene.add(pitRim);
+
+            const mudPit = new THREE.Mesh(
+                new THREE.PlaneGeometry(2.9, 5.7),
+                new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.22, metalness: 0.25 })
+            );
+            mudPit.rotation.x = -Math.PI / 2;
+            mudPit.position.set(0, 0.13, 0);
+            scene.add(mudPit);
+
+            // Chalk Arena Lines (Blue side, Red side, Danger lines)
+            const chalkMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc, transparent: true, opacity: 0.85 });
+            const redLineMat = new THREE.MeshBasicMaterial({ color: 0xf43f5e, transparent: true, opacity: 0.9 });
+            const blueLineMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.9 });
+
+            // Outer sidelines
+            [-4.2, 4.2].forEach(z => {
+                const l = new THREE.Mesh(new THREE.PlaneGeometry(26, 0.16), chalkMat);
+                l.rotation.x = -Math.PI / 2;
+                l.position.set(0, 0.02, z);
+                scene.add(l);
+            });
+
+            // Winning pull-threshold lines
+            const lineLeft = new THREE.Mesh(new THREE.PlaneGeometry(0.18, 8.4), blueLineMat);
+            lineLeft.rotation.x = -Math.PI / 2;
+            lineLeft.position.set(-WIN_LIMIT, 0.025, 0);
+            scene.add(lineLeft);
+
+            const lineRight = new THREE.Mesh(new THREE.PlaneGeometry(0.18, 8.4), redLineMat);
+            lineRight.rotation.x = -Math.PI / 2;
+            lineRight.position.set(WIN_LIMIT, 0.025, 0);
+            scene.add(lineRight);
+
+            // Background Festival Arena Fence & Fluttering Flags
+            const postMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.5 });
+            const railMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.6 });
+            const fenceRail = new THREE.Mesh(new THREE.BoxGeometry(36, 0.18, 0.18), railMat);
+            fenceRail.position.set(0, 1.15, -7.2);
+            scene.add(fenceRail);
+
+            const flagColors = [0x38bdf8, 0xf59e0b, 0xf43f5e, 0x34d399];
+            for (let x = -16; x <= 16; x += 4) {
+                const post = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 2.4, 8), postMat);
+                post.position.set(x, 1.2, -7.2);
+                post.castShadow = true;
+                scene.add(post);
+
+                const flag = new THREE.Mesh(
+                    new THREE.PlaneGeometry(1.1, 0.65),
+                    new THREE.MeshStandardMaterial({
+                        color: flagColors[Math.abs(x / 4) % flagColors.length],
+                        side: THREE.DoubleSide,
+                        roughness: 0.6
+                    })
+                );
+                flag.position.set(x + 0.55, 2.1, -7.2);
+                scene.add(flag);
+                flags.push({ mesh: flag, offset: x * 0.4 });
+            }
+
+            // Moving Rope & Characters Assembly
+            ropeAssembly = new THREE.Group();
+            scene.add(ropeAssembly);
+
+            const ropeGeo = new THREE.CylinderGeometry(0.09, 0.09, 13.5, 12);
+            ropeGeo.rotateZ(Math.PI / 2);
+            ropeMesh = new THREE.Mesh(
+                ropeGeo,
+                new THREE.MeshStandardMaterial({ map: createRopeTexture(), roughness: 0.85 })
+            );
+            ropeMesh.position.y = 1.45;
+            ropeMesh.castShadow = true;
+            ropeAssembly.add(ropeMesh);
+
+            // Center Red Ribbon Marker tied to Rope
+            centerFlagMesh = new THREE.Mesh(
+                new THREE.BoxGeometry(0.18, 0.85, 0.08),
+                new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xd97706, emissiveIntensity: 0.35 })
+            );
+            centerFlagMesh.position.set(0, 1.05, 0);
+            ropeAssembly.add(centerFlagMesh);
+
+            // Player 1 (Blue, Left side) & Player 2 / AI (Red, Right side)
+            charP1 = createTugCharacter(0x0284c7, 0x38bdf8, +1);
+            charP1.root.position.set(-CHAR_START_DIST, 0, 0);
+            ropeAssembly.add(charP1.root);
+
+            charP2 = createTugCharacter(0xdc2626, 0xfb7185, -1);
+            charP2.root.position.set(CHAR_START_DIST, 0, 0);
+            ropeAssembly.add(charP2.root);
+        }
+
+        // ============================================================================
+        // DUST & MUD SPLASH PARTICLES
+        // ============================================================================
+        const partGeo = new THREE.SphereGeometry(0.12, 6, 6);
+        function spawnParticles(x, y, z, colorHex, count = 6, speed = 3.0) {
+            for (let i = 0; i < count; i++) {
+                const mat = new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.9 });
+                const m = new THREE.Mesh(partGeo, mat);
+                m.position.set(x + (Math.random() - 0.5) * 0.5, y, z + (Math.random() - 0.5) * 0.5);
+                scene.add(m);
+                particles.push({
+                    mesh: m,
+                    vx: (Math.random() - 0.5) * speed,
+                    vy: 1.8 + Math.random() * speed,
+                    vz: (Math.random() - 0.5) * speed,
+                    life: 0.55 + Math.random() * 0.35
+                });
+            }
+        }
+
+        // ============================================================================
+        // PULL INPUT & ADDITIVE TUG PHYSICS
+        // ============================================================================
+        function registerPull(player) {
+            if (state.phase === 'idle') {
+                startCountdown();
+                return;
+            }
+            if (state.phase !== 'playing') return;
+
+            const now = performance.now();
+            if (player === 'p1') {
+                state.powerP1 = Math.min(28, state.powerP1 + 2.35);
+                state.tapsP1.push(now);
+                playSound('tap1');
+                spawnParticles(state.ropeX - CHAR_START_DIST, 0.15, 0, 0xd6d3d1, 2, 2.2);
+                flashButton('btn-pull-p1');
+            } else {
+                state.powerP2 = Math.min(28, state.powerP2 + 2.35);
+                state.tapsP2.push(now);
+                playSound('tap2');
+                spawnParticles(state.ropeX + CHAR_START_DIST, 0.15, 0, 0xd6d3d1, 2, 2.2);
+                flashButton('btn-pull-p2');
+            }
+            state.shakeIntensity = Math.min(0.22, state.shakeIntensity + 0.03);
+        }
+
+        function flashButton(id) {
+            const el = document.getElementById(id);
+            if (!el) return;
+            el.classList.add('tap-pulse');
+            setTimeout(() => el.classList.remove('tap-pulse'), 65);
+        }
+
+        function getRecentCPS(arr, now) {
+            while (arr.length > 0 && now - arr[0] > 1000) arr.shift();
+            return arr.length;
+        }
+
+        // ============================================================================
+        // ROUND FLOW & COUNTDOWN
+        // ============================================================================
+        function showCountdownBanner(text, colorClass = 'text-amber-300') {
+            const el = document.getElementById('countdown-text');
+            el.className = `text-6xl sm:text-8xl font-black tracking-tight drop-shadow-[0_6px_24px_rgba(0,0,0,0.8)] countdown-pop ${colorClass}`;
+            el.textContent = text;
+            // Restart animation cleanly
+            void el.offsetWidth;
+        }
+
+        function startCountdown() {
+            if (state.phase === 'countdown' || state.phase === 'playing') return;
+            resetPositionsOnly();
+            state.phase = 'countdown';
+            document.getElementById('btn-start-round').classList.add('hidden');
+            document.getElementById('status-label').textContent = 'Get Ready!';
+
+            const steps = ['3', '2', '1', 'PULL!'];
+            steps.forEach((txt, idx) => {
+                setTimeout(() => {
+                    if (state.phase !== 'countdown') return;
+                    if (idx < 3) {
+                        playSound('beep');
+                        showCountdownBanner(txt, 'text-amber-300');
+                    } else {
+                        playSound('go');
+                        showCountdownBanner(txt, 'text-emerald-300');
+                        state.phase = 'playing';
+                        document.getElementById('status-label').textContent = 'PULL!';
+                    }
+                }, idx * 700);
+            });
+        }
+
+        function resetPositionsOnly() {
+            state.ropeX = 0;
+            state.ropeVel = 0;
+            state.powerP1 = 0;
+            state.powerP2 = 0;
+            state.tapsP1 = [];
+            state.tapsP2 = [];
+            state.peakCpsP1 = 0;
+            state.peakCpsP2 = 0;
+            state.winner = null;
+            state.fallAnimTime = 0;
+
+            ropeAssembly.position.set(0, 0, 0);
+            charP1.root.position.set(-CHAR_START_DIST, 0, 0);
+            charP1.root.rotation.set(0, 0, 0);
+            charP1.bodyPivot.rotation.z = 0.25;
+            charP2.root.position.set(CHAR_START_DIST, 0, 0);
+            charP2.root.rotation.set(0, 0, 0);
+            charP2.bodyPivot.rotation.z = -0.25;
+
+            document.getElementById('victory-modal').classList.add('hidden');
+            document.getElementById('victory-modal').classList.remove('flex');
+            updateHUD();
+        }
+
+        function finishRound(winner) {
+            state.phase = 'ended';
+            state.winner = winner;
+            state.fallAnimTime = 0;
+
+            if (winner === 'p1') state.scoreP1++;
+            else state.scoreP2++;
+
+            playSound('splash');
+            setTimeout(() => playSound('win'), 220);
+
+            // Big mud splash at center pit!
+            spawnParticles(0, 0.35, 0, 0x5c2a0c, 26, 6.2);
+
+            const p2Name = state.mode === 'ai' ? 'AI Bot' : 'Red Player';
+            document.getElementById('win-title').textContent = winner === 'p1' ? 'Blue Wins!' : `${p2Name} Wins!`;
+            document.getElementById('win-subtitle').textContent = winner === 'p1'
+                ? `${p2Name} tumbled straight into the mud pit!`
+                : 'Blue was dragged right into the mud pit!';
+            document.getElementById('win-p1-cps').textContent = `${state.peakCpsP1.toFixed(1)}/s`;
+            document.getElementById('win-p2-label').textContent = state.mode === 'ai' ? 'AI Peak CPS' : 'Red Peak CPS';
+            document.getElementById('win-p2-cps').textContent = `${state.peakCpsP2.toFixed(1)}/s`;
+            document.getElementById('status-label').textContent = 'Finished';
+
+            updateHUD();
+            setTimeout(() => {
+                if (state.phase !== 'ended') return;
+                const m = document.getElementById('victory-modal');
+                m.classList.remove('hidden');
+                m.classList.add('flex');
+            }, 900);
+        }
+
+        // ============================================================================
+        // MAIN SIMULATION & ANIMATION UPDATE
+        // ============================================================================
+        function updateGame(dt) {
+            state.elapsed += dt;
+
+            // Flutter background arena flags
+            flags.forEach(f => {
+                f.mesh.rotation.y = Math.sin(state.elapsed * 4.5 + f.offset) * 0.25;
+            });
+
+            if (state.phase === 'playing') {
+                // AI opponent rapid-tapping simulation
+                if (state.mode === 'ai') {
+                    const cfg = AI_CONFIG[state.difficulty];
+                    state.aiBurstPhase += dt * 1.4;
+                    // AI surges when losing and varies rhythm naturally
+                    const losingBoost = state.ropeX < -1.0 ? 1.25 : 1.0;
+                    const wave = (Math.sin(state.aiBurstPhase) * 0.5 + 0.5);
+                    const targetCps = (cfg.baseCps + wave * (cfg.burstCps - cfg.baseCps)) * losingBoost;
+                    state.aiTimer += dt * targetCps;
+                    while (state.aiTimer >= 1.0) {
+                        state.aiTimer -= 1.0;
+                        registerPull('p2');
+                    }
+                }
+
+                // Additive pulling force decays smoothly over time so sustained rapid tapping dominates
+                const decay = Math.pow(0.18, dt);
+                state.powerP1 *= decay;
+                state.powerP2 *= decay;
+
+                // Net pulling acceleration (Negative pulls left toward Blue, Positive pulls right toward Red)
+                const netForce = (state.powerP2 - state.powerP1) * 0.62;
+                state.ropeVel += netForce * dt;
+                state.ropeVel *= Math.pow(0.08, dt); // Heavy turf & boot drag
+                state.ropeX += state.ropeVel * dt;
+
+                // Check win threshold
+                if (state.ropeX <= -WIN_LIMIT) {
+                    state.ropeX = -WIN_LIMIT;
+                    finishRound('p1');
+                } else if (state.ropeX >= WIN_LIMIT) {
+                    state.ropeX = WIN_LIMIT;
+                    finishRound('p2');
+                }
+
+                // Move rope & animate character leaning + exertion jitter
+                ropeAssembly.position.x = state.ropeX;
+                const jitter1 = state.powerP1 > 0.5 ? Math.sin(state.elapsed * 48) * 0.045 : 0;
+                const jitter2 = state.powerP2 > 0.5 ? Math.cos(state.elapsed * 48) * 0.045 : 0;
+
+                const lean1 = 0.24 + Math.min(0.42, state.powerP1 * 0.028);
+                const lean2 = 0.24 + Math.min(0.42, state.powerP2 * 0.028);
+                charP1.bodyPivot.rotation.z = THREE.MathUtils.lerp(charP1.bodyPivot.rotation.z, lean1 + jitter1, Math.min(1, dt * 14));
+                charP2.bodyPivot.rotation.z = THREE.MathUtils.lerp(charP2.bodyPivot.rotation.z, -lean2 + jitter2, Math.min(1, dt * 14));
+
+                centerFlagMesh.rotation.z = Math.sin(state.elapsed * 9) * 0.14 - state.ropeVel * 0.08;
+            } else if (state.phase === 'ended') {
+                // Loser tumbles dramatically forward into the mud pit!
+                state.fallAnimTime += dt;
+                const loser = state.winner === 'p1' ? charP2 : charP1;
+                const dir = state.winner === 'p1' ? -1 : 1;
+                const t = Math.min(1, state.fallAnimTime * 2.2);
+                loser.root.position.y = Math.sin(t * Math.PI) * 1.4 - t * 0.35;
+                loser.root.rotation.z = dir * t * (Math.PI * 0.58);
+            }
+
+            // Update particles
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.life -= dt;
+                p.vy -= 14.0 * dt;
+                p.mesh.position.x += p.vx * dt;
+                p.mesh.position.y += p.vy * dt;
+                p.mesh.position.z += p.vz * dt;
+                p.mesh.material.opacity = Math.max(0, p.life);
+                if (p.life <= 0) {
+                    scene.remove(p.mesh);
+                    p.mesh.material.dispose();
+                    particles.splice(i, 1);
+                }
+            }
+
+            // Dynamic camera tracking + subtle exertion shake
+            state.shakeIntensity = Math.max(0, state.shakeIntensity - dt * 0.65);
+            const sx = (Math.random() - 0.5) * state.shakeIntensity;
+            const sy = (Math.random() - 0.5) * state.shakeIntensity;
+            camera.position.x = THREE.MathUtils.lerp(camera.position.x, state.ropeX * 0.35, Math.min(1, dt * 4)) + sx;
+            camera.position.y = 7.2 + sy;
+            camera.lookAt(state.ropeX * 0.28, 1.35, 0);
+
+            updateHUD();
+        }
+
+        // ============================================================================
+        // HUD UPDATES & UI CONTROLS
+        // ============================================================================
+        function updateHUD() {
+            const now = performance.now();
+            const cps1 = getRecentCPS(state.tapsP1, now);
+            const cps2 = getRecentCPS(state.tapsP2, now);
+            if (cps1 > state.peakCpsP1) state.peakCpsP1 = cps1;
+            if (cps2 > state.peakCpsP2) state.peakCpsP2 = cps2;
+
+            document.getElementById('cps-p1').textContent = cps1.toFixed(1);
+            document.getElementById('cps-p2').textContent = cps2.toFixed(1);
+            document.getElementById('score-p1').textContent = state.scoreP1;
+            document.getElementById('score-p2').textContent = state.scoreP2;
+
+            // Map ropeX [-WIN_LIMIT, +WIN_LIMIT] -> [0%, 100%]
+            const pct = THREE.MathUtils.clamp(((state.ropeX + WIN_LIMIT) / (WIN_LIMIT * 2)) * 100, 0, 100);
+            document.getElementById('bar-blue').style.width = `${100 - pct}%`;
+            document.getElementById('bar-red').style.width = `${pct}%`;
+            document.getElementById('bar-marker').style.left = `${pct}%`;
+        }
+
+        function applyModeUI() {
+            const isAI = state.mode === 'ai';
+            document.getElementById('ai-diff-wrap').classList.toggle('hidden', !isAI);
+            document.getElementById('p2-score-name').textContent = isAI ? 'AI' : 'RED';
+            document.getElementById('p2-cps-label').textContent = isAI ? 'AI' : 'P2';
+            document.getElementById('p1-key-hint').textContent = isAI ? 'TAP [A] OR [SPACE]' : 'TAP [A] OR [Q]';
+            document.getElementById('p2-btn-title').textContent = isAI ? 'AI BOT ▶' : 'PULL (RED) ▶';
+            document.getElementById('p2-key-hint').textContent = isAI ? 'AUTO PULLING' : 'TAP [L] OR [→]';
+            document.getElementById('btn-pull-p2').disabled = isAI;
+            document.getElementById('btn-pull-p2').style.opacity = isAI ? '0.6' : '1';
+        }
+
+        function setupUI() {
+            // Keyboard rapid tapping (ignore key auto-repeat!)
+            window.addEventListener('keydown', e => {
+                if (e.repeat) return;
+
+                if (e.code === 'KeyR') {
+                    startCountdown();
+                    return;
+                }
+
+                // Player 1 keys
+                if (e.code === 'KeyA' || e.code === 'KeyQ' || (state.mode === 'ai' && e.code === 'Space')) {
+                    e.preventDefault();
+                    registerPull('p1');
+                }
+
+                // Player 2 keys (only in 2P PvP mode)
+                if (state.mode === 'pvp' && (e.code === 'KeyL' || e.code === 'KeyP' || e.code === 'ArrowRight' || e.code === 'Enter')) {
+                    e.preventDefault();
+                    registerPull('p2');
+                }
+            });
+
+            // On-screen tactile buttons (supports multi-touch on tablets/phones!)
+            document.getElementById('btn-pull-p1').addEventListener('pointerdown', e => {
+                e.preventDefault();
+                registerPull('p1');
+            });
+
+            document.getElementById('btn-pull-p2').addEventListener('pointerdown', e => {
+                e.preventDefault();
+                if (state.mode === 'pvp') registerPull('p2');
+            });
+
+            document.getElementById('btn-start-round').addEventListener('click', startCountdown);
+            document.getElementById('btn-next-round').addEventListener('click', startCountdown);
+            document.getElementById('btn-reset').addEventListener('click', startCountdown);
+
+            // Mode Switcher
+            document.querySelectorAll('.mode-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    state.mode = btn.dataset.mode;
+                    state.scoreP1 = 0;
+                    state.scoreP2 = 0;
+                    document.querySelectorAll('.mode-btn').forEach(b => {
+                        b.className = b.dataset.mode === state.mode
+                            ? 'mode-btn seg-btn-active px-2.5 py-1 rounded-lg text-[11px] transition cursor-pointer'
+                            : 'mode-btn seg-btn-inactive px-2.5 py-1 rounded-lg text-[11px] transition cursor-pointer';
+                    });
+                    applyModeUI();
+                    state.phase = 'idle';
+                    document.getElementById('btn-start-round').classList.remove('hidden');
+                    document.getElementById('status-label').textContent = 'Ready';
+                    resetPositionsOnly();
+                });
+            });
+
+            // AI Difficulty Switcher
+            document.querySelectorAll('.diff-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    state.difficulty = btn.dataset.diff;
+                    document.querySelectorAll('.diff-btn').forEach(b => {
+                        b.className = b.dataset.diff === state.difficulty
+                            ? 'diff-btn seg-btn-active px-2 py-1 rounded-lg text-[10px] transition cursor-pointer'
+                            : 'diff-btn seg-btn-inactive px-2 py-1 rounded-lg text-[10px] transition cursor-pointer';
+                    });
+                });
+            });
+
+            // Sound Toggle
+            document.getElementById('btn-sound').addEventListener('click', () => {
+                soundEnabled = !soundEnabled;
+                document.getElementById('sound-icon').textContent = soundEnabled ? '🔊' : '🔇';
+            });
+
+            // Responsive Resize
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            });
+        }
+
+        function init() {
+            try {
+                clock = new THREE.Clock();
+                initScene();
+                applyModeUI();
+                setupUI();
+                updateHUD();
+                animate();
+            } catch (err) {
+                console.error('Failed to initialize Tug of War 3D:', err);
+            }
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const dt = Math.min(clock.getDelta(), 0.05);
+            updateGame(dt);
+            renderer.render(scene, camera);
+        }
+
+        window.onload = init;
+    </script>
+</body>
+</html>
