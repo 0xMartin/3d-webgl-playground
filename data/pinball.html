@@ -1,0 +1,947 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Retro Pinball Tabletop 3D</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+    <!-- Three.js r128 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+    <style>
+        * {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            font-family: 'Inter', sans-serif;
+            background-color: #090c14;
+            color: #f8fafc;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: none;
+        }
+
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+        }
+
+        .hud-panel {
+            background: rgba(15, 20, 32, 0.78);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45);
+        }
+
+        .seg-btn-active {
+            background: #f59e0b;
+            color: #0f172a;
+            font-weight: 700;
+            box-shadow: 0 2px 8px rgba(245, 158, 11, 0.35);
+        }
+
+        .seg-btn-inactive {
+            color: #cbd5e1;
+        }
+
+        .seg-btn-inactive:hover {
+            background: rgba(255, 255, 255, 0.1);
+            color: #ffffff;
+        }
+
+        .floating-score {
+            position: fixed;
+            font-weight: 900;
+            font-size: 16px;
+            pointer-events: none;
+            z-index: 25;
+            text-shadow: 0 2px 8px rgba(0, 0, 0, 0.85);
+            animation: floatUp 0.75s ease-out forwards;
+            transform: translate(-50%, -50%);
+        }
+
+        @keyframes floatUp {
+            0% { opacity: 1; transform: translate(-50%, -50%) scale(0.85); }
+            25% { transform: translate(-50%, -85%) scale(1.18); }
+            100% { opacity: 0; transform: translate(-50%, -165%) scale(1); }
+        }
+
+        .modal-fade {
+            animation: modalIn 0.22s ease-out forwards;
+        }
+
+        @keyframes modalIn {
+            from { opacity: 0; transform: scale(0.95) translateY(8px); }
+            to   { opacity: 1; transform: scale(1) translateY(0); }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Full-viewport 3D Canvas -->
+    <div id="canvas-container"></div>
+
+    <!-- Floating Score Popups -->
+    <div id="popups-layer" class="fixed inset-0 pointer-events-none z-20 overflow-hidden"></div>
+
+    <!-- Minimalist HUD Overlay -->
+    <div class="fixed inset-0 pointer-events-none z-20 p-3 sm:p-4 flex flex-col justify-between gap-2">
+
+        <!-- TOP ROW -->
+        <div class="flex items-start justify-between gap-2">
+            <!-- Left: Score, Multiplier & High Score -->
+            <div class="pointer-events-auto hud-panel rounded-2xl px-4 py-2.5 flex items-center gap-4">
+                <span class="text-2xl" aria-hidden="true">🕹️</span>
+                <div>
+                    <div class="flex items-center gap-2">
+                        <h1 class="text-sm sm:text-base font-extrabold tracking-tight text-white leading-tight">Retro Pinball 3D</h1>
+                        <span id="mult-badge" class="text-[10px] font-black px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 shadow">x1</span>
+                    </div>
+                    <div class="flex items-center gap-3 mt-0.5 text-xs">
+                        <span class="text-slate-300">Score: <strong id="stat-score" class="text-amber-300 font-mono tabular-nums text-sm">0</strong></span>
+                        <span class="text-white/20">•</span>
+                        <span class="text-slate-400">Best: <strong id="stat-best" class="text-sky-300 font-mono tabular-nums">0</strong></span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Right: Balls Left, Camera & Audio -->
+            <div class="pointer-events-auto hud-panel rounded-2xl px-3.5 py-2 flex items-center gap-3">
+                <div class="text-right">
+                    <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Balls</div>
+                    <div id="balls-dots" class="flex items-center gap-1.5 mt-1 justify-end">
+                        <span class="w-3 h-3 rounded-full bg-gradient-to-br from-white to-slate-400 shadow"></span>
+                        <span class="w-3 h-3 rounded-full bg-gradient-to-br from-white to-slate-400 shadow"></span>
+                        <span class="w-3 h-3 rounded-full bg-gradient-to-br from-white to-slate-400 shadow"></span>
+                    </div>
+                </div>
+                <div class="h-7 w-px bg-white/15"></div>
+                <div class="flex items-center gap-1 bg-black/30 p-1 rounded-xl border border-white/10">
+                    <button data-cam="arcade" class="cam-btn seg-btn-active px-2 py-1 rounded-lg text-[10px] transition cursor-pointer">Arcade</button>
+                    <button data-cam="top" class="cam-btn seg-btn-inactive px-2 py-1 rounded-lg text-[10px] transition cursor-pointer">Top</button>
+                </div>
+                <button id="btn-sound" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs transition cursor-pointer" title="Toggle Sound">
+                    <span id="sound-icon">🔊</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- BOTTOM BAR: Flippers & Plunger Touch/Mouse Controls -->
+        <div class="flex items-end justify-between gap-3 mt-auto">
+            <!-- Left Flipper Button -->
+            <button id="btn-flip-left" class="pointer-events-auto hud-panel px-5 sm:px-7 py-3.5 rounded-2xl bg-sky-500/20 hover:bg-sky-500/35 active:bg-sky-400 active:text-slate-950 text-sky-200 font-extrabold text-sm transition cursor-pointer border border-sky-400/40 select-none">
+                ◀ L (A / ←)
+            </button>
+
+            <!-- Center: Launch / Plunger Charge -->
+            <div class="pointer-events-auto flex flex-col items-center gap-1.5">
+                <div class="w-28 h-2 rounded-full bg-black/50 border border-white/15 overflow-hidden">
+                    <div id="plunger-bar" class="h-full w-0 bg-gradient-to-r from-amber-400 to-rose-500 transition-all duration-75"></div>
+                </div>
+                <button id="btn-launch" class="hud-panel px-5 py-2.5 rounded-2xl bg-amber-500 hover:bg-amber-400 active:scale-95 text-slate-950 font-black text-xs tracking-wide transition shadow-lg cursor-pointer border border-amber-300/60">
+                    HOLD SPACE / LAUNCH
+                </button>
+            </div>
+
+            <!-- Right Flipper Button -->
+            <button id="btn-flip-right" class="pointer-events-auto hud-panel px-5 sm:px-7 py-3.5 rounded-2xl bg-sky-500/20 hover:bg-sky-500/35 active:bg-sky-400 active:text-slate-950 text-sky-200 font-extrabold text-sm transition cursor-pointer border border-sky-400/40 select-none">
+                (D / →) R ▶
+            </button>
+        </div>
+    </div>
+
+    <!-- Game Over Modal -->
+    <div id="gameover-modal" class="fixed inset-0 z-30 hidden items-center justify-center bg-black/65 backdrop-blur-sm p-4">
+        <div class="hud-panel modal-fade rounded-3xl p-6 max-w-sm w-full text-center border border-white/20">
+            <div class="text-5xl mb-2">🏆</div>
+            <h2 class="text-2xl font-extrabold text-white tracking-tight">Game Over</h2>
+            <p class="text-xs text-slate-300 mt-1 mb-5">All 3 steel balls drained. Ready for another coin?</p>
+
+            <div class="grid grid-cols-2 gap-2.5 mb-6">
+                <div class="bg-white/5 rounded-xl p-3 border border-white/10">
+                    <div class="text-[10px] text-slate-400 uppercase">Final Score</div>
+                    <div id="go-score" class="text-xl font-black text-amber-300 mt-0.5 tabular-nums">0</div>
+                </div>
+                <div class="bg-white/5 rounded-xl p-3 border border-white/10">
+                    <div class="text-[10px] text-slate-400 uppercase">Best Score</div>
+                    <div id="go-best" class="text-xl font-black text-sky-300 mt-0.5 tabular-nums">0</div>
+                </div>
+            </div>
+
+            <button id="go-btn-replay" class="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm transition shadow-lg cursor-pointer">
+                ✦ Insert Coin &amp; Play
+            </button>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * ============================================================================
+         * RETRO PINBALL TABLETOP 3D (Three.js r128 + Custom 2D Sub-Stepped Physics)
+         * ============================================================================
+         * File: data/pinball.html
+         * - Sloped walnut cabinet with chrome side rails & glowing backbox marquee
+         * - 5 flashing spring-loaded pop bumpers & slingshot kickers
+         * - 3 upper rollover light lanes (light all 3 to boost multiplier up to x5!)
+         * - Real center drain gap between the two mechanical flippers
+         * - Plunger shooter lane with charge & release spring (Space / button)
+         * - Procedural Web Audio API solenoid flipper clacks, bumper bells & drain sound
+         */
+
+        // Playfield dimensions in local table XZ coordinates
+        const TABLE_W = 10.4;
+        const TABLE_L = 17.6;
+        const HALF_W = TABLE_W / 2;   // 5.2
+        const HALF_L = TABLE_L / 2;   // 8.8
+        const LANE_W = 1.25;          // Right shooter lane width
+        const BALL_R = 0.34;
+        const GRAVITY_Z = 15.8;       // Down-slope acceleration (+Z toward flippers)
+
+        // Flipper geometry defs (pivot coordinates & length) — wider center drain gap for real challenge
+        const FLIP_L = { px: -2.95, pz: HALF_L - 2.35, len: 1.72, r: 0.22, rest: 0.48, active: -0.58 };
+        const FLIP_R = { px:  1.65, pz: HALF_L - 2.35, len: 1.72, r: 0.22, rest: -0.48, active:  0.58 };
+
+        // Three.js Globals
+        let scene, camera, renderer, clock;
+        let tableGroup, ballMesh, plungerMesh, flipLeftGroup, flipRightGroup;
+        let bumperMeshes = [];
+        let laneLightMeshes = [];
+        let cameraTransition = null;
+
+        // Audio
+        let soundEnabled = true;
+        let audioCtx = null;
+
+        // Physics & Game Data
+        const state = {
+            score: 0,
+            best: parseInt(localStorage.getItem('pinball_best_3d') || '0', 10),
+            ballsLeft: 3,
+            multiplier: 1,
+            ended: false,
+            inShooterLane: true,
+            charging: false,
+            charge: 0,
+
+            bx: HALF_W - LANE_W / 2,
+            bz: HALF_L - 1.5,
+            vx: 0,
+            vz: 0,
+
+            leftPressed: false,
+            rightPressed: false,
+            flipLAngle: FLIP_L.rest,
+            flipRAngle: FLIP_R.rest,
+            flipLVel: 0,
+            flipRVel: 0,
+
+            cameraMode: 'arcade',
+            laneLit: [false, false, false]
+        };
+
+        let wallSegments = []; // { ax, az, bx, bz, restitution, score }
+        let bumpers = [];      // { x, z, r, pts, color, mesh, ringMat, flash }
+        let rolloverLanes = []; // { x, z, r, idx, mesh, mat, cooldown }
+
+        const CAM_PRESETS = {
+            arcade: { pos: new THREE.Vector3(-0.3, 15.2, 16.4), look: new THREE.Vector3(-0.3, -0.5, 1.4) },
+            top:    { pos: new THREE.Vector3(-0.2, 22.8, 0.2),  look: new THREE.Vector3(-0.2, 0, 0.2) }
+        };
+
+        // ============================================================================
+        // PROCEDURAL WEB AUDIO ENGINE
+        // ============================================================================
+        function ensureAudio() {
+            if (!audioCtx) {
+                const AC = window.AudioContext || window.webkitAudioContext;
+                if (AC) audioCtx = new AC();
+            }
+            if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+            return audioCtx;
+        }
+
+        function playSound(kind, pitchMod = 1) {
+            if (!soundEnabled) return;
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+
+            if (kind === 'flip') {
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(190, now);
+                osc.frequency.exponentialRampToValueAtTime(65, now + 0.055);
+                gain.gain.setValueAtTime(0.14, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+                osc.connect(gain); gain.connect(ctx.destination);
+                osc.start(now); osc.stop(now + 0.07);
+            } else if (kind === 'bumper') {
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(520 * pitchMod, now);
+                osc.frequency.exponentialRampToValueAtTime(880 * pitchMod, now + 0.08);
+                gain.gain.setValueAtTime(0.18, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+                osc.connect(gain); gain.connect(ctx.destination);
+                osc.start(now); osc.stop(now + 0.18);
+            } else if (kind === 'lane') {
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(660 * pitchMod, now);
+                osc.frequency.setValueAtTime(990 * pitchMod, now + 0.06);
+                gain.gain.setValueAtTime(0.14, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+                osc.connect(gain); gain.connect(ctx.destination);
+                osc.start(now); osc.stop(now + 0.24);
+            } else if (kind === 'launch') {
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(140, now);
+                osc.frequency.exponentialRampToValueAtTime(420, now + 0.14);
+                gain.gain.setValueAtTime(0.12, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+                osc.connect(gain); gain.connect(ctx.destination);
+                osc.start(now); osc.stop(now + 0.18);
+            } else if (kind === 'drain') {
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(220, now);
+                osc.frequency.exponentialRampToValueAtTime(55, now + 0.45);
+                gain.gain.setValueAtTime(0.12, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
+                osc.connect(gain); gain.connect(ctx.destination);
+                osc.start(now); osc.stop(now + 0.5);
+            }
+        }
+
+        // ============================================================================
+        // PROCEDURAL TEXTURES (Retro Playfield Art & Marquee)
+        // ============================================================================
+        function createPlayfieldTexture() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 512;
+            canvas.height = 864;
+            const ctx = canvas.getContext('2d');
+
+            // Rich retro radial teal-to-navy sunburst
+            const grad = ctx.createRadialGradient(230, 380, 40, 230, 400, 520);
+            grad.addColorStop(0, '#1e3a8a');
+            grad.addColorStop(0.45, '#0f172a');
+            grad.addColorStop(1, '#090d1a');
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, 512, 864);
+
+            // Retro starburst rays
+            ctx.save();
+            ctx.translate(230, 360);
+            for (let i = 0; i < 16; i++) {
+                ctx.rotate(Math.PI / 8);
+                ctx.fillStyle = i % 2 === 0 ? 'rgba(245, 158, 11, 0.08)' : 'rgba(56, 189, 248, 0.06)';
+                ctx.beginPath();
+                ctx.moveTo(0, 0);
+                ctx.lineTo(-28, -500);
+                ctx.lineTo(28, -500);
+                ctx.closePath();
+                ctx.fill();
+            }
+            ctx.restore();
+
+            // Subtle target rings around bumper zone
+            ctx.strokeStyle = 'rgba(245, 158, 11, 0.35)';
+            ctx.lineWidth = 4;
+            ctx.beginPath(); ctx.arc(230, 320, 155, 0, Math.PI * 2); ctx.stroke();
+            ctx.strokeStyle = 'rgba(56, 189, 248, 0.35)';
+            ctx.beginPath(); ctx.arc(230, 320, 110, 0, Math.PI * 2); ctx.stroke();
+
+            // Retro stripes down the center
+            ctx.fillStyle = 'rgba(244, 63, 94, 0.22)';
+            ctx.fillRect(216, 480, 28, 220);
+
+            // Shooter lane stripe
+            ctx.fillStyle = 'rgba(255,255,255,0.06)';
+            ctx.fillRect(450, 120, 56, 720);
+
+            return new THREE.CanvasTexture(canvas);
+        }
+
+        function createMarqueeTexture() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 512;
+            canvas.height = 160;
+            const ctx = canvas.getContext('2d');
+            const grad = ctx.createLinearGradient(0, 0, 512, 160);
+            grad.addColorStop(0, '#7c2d12');
+            grad.addColorStop(0.5, '#b45309');
+            grad.addColorStop(1, '#7c2d12');
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, 512, 160);
+
+            ctx.strokeStyle = '#fde047';
+            ctx.lineWidth = 8;
+            ctx.strokeRect(10, 10, 492, 140);
+
+            ctx.fillStyle = '#fef08a';
+            ctx.font = '900 58px Inter, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('RETRO PINBALL', 256, 82);
+            return new THREE.CanvasTexture(canvas);
+        }
+
+        // ============================================================================
+        // SCENE & 3D TABLE CONSTRUCTION
+        // ============================================================================
+        function addWallSegment(ax, az, bx, bz, restitution = 0.65, height = 0.65, colorHex = 0x94a3b8) {
+            wallSegments.push({ ax, az, bx, bz, restitution });
+            const dx = bx - ax;
+            const dz = bz - az;
+            const len = Math.hypot(dx, dz);
+            const mat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.3, metalness: 0.65 });
+            const mesh = new THREE.Mesh(new THREE.BoxGeometry(len, height, 0.24), mat);
+            mesh.position.set((ax + bx) / 2, height / 2, (az + bz) / 2);
+            mesh.rotation.y = -Math.atan2(dz, dx);
+            mesh.castShadow = true;
+            mesh.receiveShadow = true;
+            tableGroup.add(mesh);
+        }
+
+        function initScene() {
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x090c14);
+            scene.fog = new THREE.FogExp2(0x090c14, 0.015);
+
+            camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.2, 120);
+            camera.position.copy(CAM_PRESETS.arcade.pos);
+            camera.lookAt(CAM_PRESETS.arcade.look);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+            // Lighting
+            scene.add(new THREE.AmbientLight(0xffffff, 0.35));
+            scene.add(new THREE.HemisphereLight(0xfffbeb, 0x0f172a, 0.65));
+
+            const key = new THREE.DirectionalLight(0xfffbeb, 1.15);
+            key.position.set(8, 22, 14);
+            key.castShadow = true;
+            key.shadow.mapSize.width = 2048;
+            key.shadow.mapSize.height = 2048;
+            scene.add(key);
+
+            const rim = new THREE.PointLight(0xf59e0b, 1.2, 26);
+            rim.position.set(-2, 7, -7);
+            scene.add(rim);
+
+            // Sloped Pinball Table Group
+            tableGroup = new THREE.Group();
+            tableGroup.rotation.x = 0.095; // Classic mechanical cabinet slope
+            scene.add(tableGroup);
+
+            // Playfield Base Slab
+            const pfTex = createPlayfieldTexture();
+            const pfMesh = new THREE.Mesh(
+                new THREE.BoxGeometry(TABLE_W, 0.5, TABLE_L),
+                new THREE.MeshStandardMaterial({ map: pfTex, roughness: 0.35, metalness: 0.15 })
+            );
+            pfMesh.position.y = -0.25;
+            pfMesh.receiveShadow = true;
+            tableGroup.add(pfMesh);
+
+            // Walnut Outer Cabinet Frame
+            const woodMat = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.55, metalness: 0.1 });
+            const chromeMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.2, metalness: 0.9 });
+
+            [-HALF_W - 0.35, HALF_W + 0.35].forEach(x => {
+                const side = new THREE.Mesh(new THREE.BoxGeometry(0.7, 1.4, TABLE_L + 1.2), woodMat);
+                side.position.set(x, 0.35, 0);
+                side.castShadow = true;
+                tableGroup.add(side);
+
+                const rail = new THREE.Mesh(new THREE.BoxGeometry(0.74, 0.12, TABLE_L + 1.22), chromeMat);
+                rail.position.set(x, 1.08, 0);
+                tableGroup.add(rail);
+            });
+
+            const backWall = new THREE.Mesh(new THREE.BoxGeometry(TABLE_W + 1.4, 1.4, 0.7), woodMat);
+            backWall.position.set(0, 0.35, -HALF_L - 0.35);
+            tableGroup.add(backWall);
+
+            // Glowing Backbox Marquee
+            const marquee = new THREE.Mesh(
+                new THREE.BoxGeometry(TABLE_W + 1.2, 3.2, 0.4),
+                new THREE.MeshStandardMaterial({ map: createMarqueeTexture(), emissive: 0xf59e0b, emissiveIntensity: 0.28 })
+            );
+            marquee.position.set(0, 2.35, -HALF_L - 0.55);
+            tableGroup.add(marquee);
+
+            // Physics Boundary Walls
+            const dividerX = HALF_W - LANE_W;
+            addWallSegment(-HALF_W, -HALF_L, HALF_W, -HALF_L, 0.7, 0.7, 0x64748b); // Top
+            addWallSegment(-HALF_W, -HALF_L, -HALF_W, HALF_L, 0.65, 0.7, 0x64748b); // Left
+            addWallSegment(HALF_W, -HALF_L, HALF_W, HALF_L, 0.65, 0.7, 0x64748b);   // Right outer
+            addWallSegment(dividerX, -HALF_L + 3.2, dividerX, HALF_L, 0.65, 0.65, 0xf59e0b); // Shooter lane divider
+
+            // Curved Upper-Right Deflector (guides launched ball into main playfield)
+            addWallSegment(HALF_W, -HALF_L + 2.8, HALF_W - 2.6, -HALF_L, 0.72, 0.7, 0xf59e0b);
+
+            // Lower inlane funnel guides to flippers (aligned with wider flipper pivots)
+            addWallSegment(-HALF_W, HALF_L - 4.4, FLIP_L.px, FLIP_L.pz, 0.55, 0.65, 0x38bdf8);
+            addWallSegment(dividerX, HALF_L - 4.4, FLIP_R.px, FLIP_R.pz, 0.55, 0.65, 0x38bdf8);
+
+            // Slingshot bumper triangles above flippers
+            addWallSegment(-HALF_W + 1.15, HALF_L - 5.4, -HALF_W + 2.35, HALF_L - 3.8, 1.35, 0.65, 0xf43f5e);
+            addWallSegment(dividerX - 1.15, HALF_L - 5.4, dividerX - 2.35, HALF_L - 3.8, 1.35, 0.65, 0xf43f5e);
+
+            // 5 Pop Bumpers for richer, faster ricochets
+            const bumperDefs = [
+                { x: -2.1, z: -3.4, r: 0.72, pts: 100, color: 0xf43f5e },
+                { x:  0.9, z: -3.2, r: 0.72, pts: 100, color: 0x38bdf8 },
+                { x: -0.6, z: -0.9, r: 0.76, pts: 150, color: 0xf59e0b },
+                { x: -2.6, z:  1.1, r: 0.58, pts: 120, color: 0xa855f7 },
+                { x:  1.4, z:  1.2, r: 0.58, pts: 120, color: 0x10b981 }
+            ];
+            bumperDefs.forEach(def => {
+                const g = new THREE.Group();
+                g.position.set(def.x, 0, def.z);
+
+                const base = new THREE.Mesh(
+                    new THREE.CylinderGeometry(def.r, def.r * 1.08, 0.35, 24),
+                    new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.8, roughness: 0.25 })
+                );
+                base.position.y = 0.18;
+                g.add(base);
+
+                const ringMat = new THREE.MeshStandardMaterial({
+                    color: def.color,
+                    emissive: def.color,
+                    emissiveIntensity: 0.45,
+                    roughness: 0.25
+                });
+                const cap = new THREE.Mesh(new THREE.CylinderGeometry(def.r * 0.85, def.r * 0.95, 0.28, 24), ringMat);
+                cap.position.y = 0.48;
+                cap.castShadow = true;
+                g.add(cap);
+
+                tableGroup.add(g);
+                bumpers.push({ ...def, mesh: g, ringMat, flash: 0 });
+            });
+
+            // 3 Upper Rollover Light Lanes
+            [-2.2, -0.6, 1.0].forEach((lx, idx) => {
+                const mat = new THREE.MeshBasicMaterial({ color: 0x334155 });
+                const light = new THREE.Mesh(new THREE.CircleGeometry(0.42, 20), mat);
+                light.rotation.x = -Math.PI / 2;
+                light.position.set(lx, 0.03, -HALF_L + 1.5);
+                tableGroup.add(light);
+                rolloverLanes.push({ x: lx, z: -HALF_L + 1.5, r: 0.55, idx, mesh: light, mat, cooldown: 0 });
+            });
+
+            // Mechanical Flippers
+            function createFlipperGroup(dirSign, len) {
+                const g = new THREE.Group();
+                const mat = new THREE.MeshStandardMaterial({ color: 0xfef08a, roughness: 0.25, metalness: 0.2 });
+                const pivot = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.45, 16), chromeMat);
+                pivot.position.y = 0.22;
+                g.add(pivot);
+
+                const blade = new THREE.Mesh(new THREE.BoxGeometry(len, 0.4, 0.36), mat);
+                blade.position.set(dirSign * (len / 2), 0.22, 0);
+                blade.castShadow = true;
+                g.add(blade);
+                return g;
+            }
+
+            flipLeftGroup = createFlipperGroup(1, FLIP_L.len);
+            flipLeftGroup.position.set(FLIP_L.px, 0, FLIP_L.pz);
+            tableGroup.add(flipLeftGroup);
+
+            flipRightGroup = createFlipperGroup(-1, FLIP_R.len);
+            flipRightGroup.position.set(FLIP_R.px, 0, FLIP_R.pz);
+            tableGroup.add(flipRightGroup);
+
+            // Plunger rod in shooter lane
+            plungerMesh = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.22, 0.22, 1.4, 14),
+                new THREE.MeshStandardMaterial({ color: 0xf43f5e, roughness: 0.35 })
+            );
+            plungerMesh.rotation.x = Math.PI / 2;
+            plungerMesh.position.set(HALF_W - LANE_W / 2, 0.25, HALF_L - 0.1);
+            tableGroup.add(plungerMesh);
+
+            // Chrome Pinball Sphere
+            ballMesh = new THREE.Mesh(
+                new THREE.SphereGeometry(BALL_R, 28, 22),
+                new THREE.MeshStandardMaterial({ color: 0xf8fafc, metalness: 0.96, roughness: 0.08 })
+            );
+            ballMesh.castShadow = true;
+            tableGroup.add(ballMesh);
+        }
+
+        // ============================================================================
+        // PHYSICS HELPERS & SCORE POPUPS
+        // ============================================================================
+        function addScore(pts, x, z, color = '#fde047') {
+            const gained = pts * state.multiplier;
+            state.score += gained;
+            if (state.score > state.best) {
+                state.best = state.score;
+                localStorage.setItem('pinball_best_3d', String(state.best));
+            }
+            const worldPos = new THREE.Vector3(x, 0.8, z).applyMatrix4(tableGroup.matrixWorld);
+            worldPos.project(camera);
+            if (worldPos.z <= 1) {
+                const el = document.createElement('div');
+                el.className = 'floating-score';
+                el.style.left = `${(worldPos.x * 0.5 + 0.5) * window.innerWidth}px`;
+                el.style.top = `${(-worldPos.y * 0.5 + 0.5) * window.innerHeight}px`;
+                el.style.color = color;
+                el.textContent = `+${gained}`;
+                document.getElementById('popups-layer').appendChild(el);
+                setTimeout(() => el.remove(), 750);
+            }
+            updateHUD();
+        }
+
+        function resolveSegmentCollision(ax, az, bx, bz, restitution, extraVelX = 0, extraVelZ = 0, kick = 0) {
+            const abx = bx - ax;
+            const abz = bz - az;
+            const abLenSq = abx * abx + abz * abz;
+            let t = 0;
+            if (abLenSq > 0.0001) {
+                t = THREE.MathUtils.clamp(((state.bx - ax) * abx + (state.bz - az) * abz) / abLenSq, 0, 1);
+            }
+            const cx = ax + abx * t;
+            const cz = az + abz * t;
+            const dx = state.bx - cx;
+            const dz = state.bz - cz;
+            const distSq = dx * dx + dz * dz;
+            if (distSq < BALL_R * BALL_R && distSq > 0.00001) {
+                const dist = Math.sqrt(distSq);
+                const nx = dx / dist;
+                const nz = dz / dist;
+                const overlap = BALL_R - dist;
+                state.bx += nx * overlap;
+                state.bz += nz * overlap;
+
+                const rvx = state.vx - extraVelX;
+                const rvz = state.vz - extraVelZ;
+                const vn = rvx * nx + rvz * nz;
+                if (vn < 0) {
+                    const impulse = -(1 + restitution) * vn;
+                    state.vx += nx * impulse + (extraVelX * 0.28);
+                    state.vz += nz * impulse + (extraVelZ * 0.28);
+                    if (kick > 0) {
+                        state.vx += nx * kick;
+                        state.vz += nz * kick;
+                    }
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        function resetBallToShooter() {
+            state.inShooterLane = true;
+            state.bx = HALF_W - LANE_W / 2;
+            state.bz = HALF_L - 1.5;
+            state.vx = 0;
+            state.vz = 0;
+            state.charge = 0;
+            state.charging = false;
+            document.getElementById('plunger-bar').style.width = '0%';
+        }
+
+        function updatePhysics(dt) {
+            if (state.ended) return;
+
+            // Plunger charging
+            if (state.charging && state.inShooterLane) {
+                state.charge = Math.min(1, state.charge + dt * 1.45);
+                document.getElementById('plunger-bar').style.width = `${Math.round(state.charge * 100)}%`;
+            }
+            plungerMesh.position.z = (HALF_L - 0.1) + state.charge * 0.7;
+
+            // Sub-stepped physics for crisp collision stability
+            const subSteps = 6;
+            const sdt = dt / subSteps;
+
+            for (let s = 0; s < subSteps; s++) {
+                // Flippers rotation & angular velocity
+                const targetL = state.leftPressed ? FLIP_L.active : FLIP_L.rest;
+                const targetR = state.rightPressed ? FLIP_R.active : FLIP_R.rest;
+                const prevL = state.flipLAngle;
+                const prevR = state.flipRAngle;
+
+                state.flipLAngle = THREE.MathUtils.lerp(state.flipLAngle, targetL, Math.min(1, sdt * 26));
+                state.flipRAngle = THREE.MathUtils.lerp(state.flipRAngle, targetR, Math.min(1, sdt * 26));
+                state.flipLVel = (state.flipLAngle - prevL) / sdt;
+                state.flipRVel = (state.flipRAngle - prevR) / sdt;
+
+                // Gravity & gentle air damping
+                state.vz += GRAVITY_Z * sdt;
+                state.vx *= Math.pow(0.92, sdt);
+                state.vz *= Math.pow(0.92, sdt);
+
+                // Integrate ball position
+                state.bx += state.vx * sdt;
+                state.bz += state.vz * sdt;
+
+                // Walls
+                for (const w of wallSegments) {
+                    resolveSegmentCollision(w.ax, w.az, w.bx, w.bz, w.restitution);
+                }
+
+                // Pop Bumpers
+                for (const b of bumpers) {
+                    const dx = state.bx - b.x;
+                    const dz = state.bz - b.z;
+                    const minDist = b.r + BALL_R;
+                    const distSq = dx * dx + dz * dz;
+                    if (distSq < minDist * minDist && distSq > 0.0001) {
+                        const dist = Math.sqrt(distSq);
+                        const nx = dx / dist;
+                        const nz = dz / dist;
+                        state.bx = b.x + nx * minDist;
+                        state.bz = b.z + nz * minDist;
+                        state.vx = nx * 16.5;
+                        state.vz = nz * 16.5;
+                        b.flash = 1.0;
+                        playSound('bumper', 0.9 + Math.random() * 0.35);
+                        addScore(b.pts, b.x, b.z, '#fbbf24');
+                    }
+                }
+
+                // Rollover Light Lanes
+                for (const l of rolloverLanes) {
+                    if (l.cooldown > 0) l.cooldown -= sdt;
+                    const dist = Math.hypot(state.bx - l.x, state.bz - l.z);
+                    if (dist < l.r && l.cooldown <= 0) {
+                        l.cooldown = 0.6;
+                        if (!state.laneLit[l.idx]) {
+                            state.laneLit[l.idx] = true;
+                            l.mat.color.setHex(0x34d399);
+                            playSound('lane', 1 + l.idx * 0.15);
+                            addScore(250, l.x, l.z, '#34d399');
+                            if (state.laneLit.every(Boolean)) {
+                                state.multiplier = Math.min(5, state.multiplier + 1);
+                                state.laneLit = [false, false, false];
+                                rolloverLanes.forEach(rl => rl.mat.color.setHex(0x334155));
+                                addScore(500, -0.6, -HALF_L + 1.8, '#38bdf8');
+                            }
+                        }
+                    }
+                }
+
+                // Flipper Collisions
+                const lTipX = FLIP_L.px + Math.cos(state.flipLAngle) * FLIP_L.len;
+                const lTipZ = FLIP_L.pz + Math.sin(state.flipLAngle) * FLIP_L.len;
+                const lKick = state.leftPressed && state.flipLVel < -2.0 ? 11.5 : 0;
+                resolveSegmentCollision(FLIP_L.px, FLIP_L.pz, lTipX, lTipZ, 0.55, 0, state.flipLVel * 3.8, lKick);
+
+                const rTipX = FLIP_R.px - Math.cos(state.flipRAngle) * FLIP_R.len;
+                const rTipZ = FLIP_R.pz - Math.sin(state.flipRAngle) * FLIP_R.len;
+                const rKick = state.rightPressed && state.flipRVel > 2.0 ? 11.5 : 0;
+                resolveSegmentCollision(FLIP_R.px, FLIP_R.pz, rTipX, rTipZ, 0.55, 0, -state.flipRVel * 3.8, rKick);
+
+                // Clamp speed to avoid tunneling
+                const spd = Math.hypot(state.vx, state.vz);
+                if (spd > 28) {
+                    state.vx = (state.vx / spd) * 28;
+                    state.vz = (state.vz / spd) * 28;
+                }
+
+                // Keep ball in shooter lane resting on plunger
+                if (state.inShooterLane && state.bz > HALF_L - 1.5 && state.bx > HALF_W - LANE_W) {
+                    state.bz = HALF_L - 1.5;
+                    state.vz = 0;
+                } else if (state.bx < HALF_W - LANE_W) {
+                    state.inShooterLane = false;
+                }
+
+                // Drain detection at bottom of playfield
+                if (state.bz > HALF_L + 0.5 && !state.inShooterLane) {
+                    playSound('drain');
+                    state.ballsLeft--;
+                    state.multiplier = 1;
+                    updateHUD();
+                    if (state.ballsLeft <= 0) {
+                        state.ended = true;
+                        document.getElementById('go-score').textContent = state.score;
+                        document.getElementById('go-best').textContent = state.best;
+                        const modal = document.getElementById('gameover-modal');
+                        modal.classList.remove('hidden');
+                        modal.classList.add('flex');
+                    } else {
+                        resetBallToShooter();
+                    }
+                    break;
+                }
+            }
+
+            // Update 3D transforms
+            ballMesh.position.set(state.bx, BALL_R, state.bz);
+            flipLeftGroup.rotation.y = -state.flipLAngle;
+            flipRightGroup.rotation.y = -state.flipRAngle;
+
+            // Animate bumper flash
+            bumpers.forEach(b => {
+                if (b.flash > 0) {
+                    b.flash = Math.max(0, b.flash - dt * 5.0);
+                    b.ringMat.emissiveIntensity = 0.45 + b.flash * 2.2;
+                    const s = 1 + b.flash * 0.14;
+                    b.mesh.scale.set(s, 1, s);
+                }
+            });
+        }
+
+        function releasePlunger() {
+            if (!state.charging) return;
+            state.charging = false;
+            if (state.inShooterLane && state.charge > 0.1) {
+                state.vz = -(17.5 + state.charge * 11.5);
+                state.vx = -0.3;
+                playSound('launch');
+            }
+            state.charge = 0;
+            document.getElementById('plunger-bar').style.width = '0%';
+        }
+
+        function updateHUD() {
+            document.getElementById('stat-score').textContent = state.score;
+            document.getElementById('stat-best').textContent = state.best;
+            document.getElementById('mult-badge').textContent = `x${state.multiplier}`;
+
+            const dots = document.getElementById('balls-dots');
+            dots.innerHTML = '';
+            for (let i = 0; i < 3; i++) {
+                const span = document.createElement('span');
+                span.className = i < state.ballsLeft
+                    ? 'w-3 h-3 rounded-full bg-gradient-to-br from-white to-slate-400 shadow'
+                    : 'w-3 h-3 rounded-full bg-white/15 border border-white/20';
+                dots.appendChild(span);
+            }
+        }
+
+        function restartGame() {
+            state.score = 0;
+            state.ballsLeft = 3;
+            state.multiplier = 1;
+            state.ended = false;
+            state.laneLit = [false, false, false];
+            rolloverLanes.forEach(rl => rl.mat.color.setHex(0x334155));
+            document.getElementById('gameover-modal').classList.add('hidden');
+            document.getElementById('gameover-modal').classList.remove('flex');
+            resetBallToShooter();
+            updateHUD();
+        }
+
+        function setupControls() {
+            window.addEventListener('keydown', e => {
+                if (e.code === 'KeyA' || e.code === 'ArrowLeft') {
+                    if (!state.leftPressed) playSound('flip');
+                    state.leftPressed = true;
+                }
+                if (e.code === 'KeyD' || e.code === 'ArrowRight') {
+                    if (!state.rightPressed) playSound('flip');
+                    state.rightPressed = true;
+                }
+                if (e.code === 'Space') {
+                    e.preventDefault();
+                    state.charging = true;
+                }
+                if (e.code === 'KeyR') restartGame();
+            });
+
+            window.addEventListener('keyup', e => {
+                if (e.code === 'KeyA' || e.code === 'ArrowLeft') state.leftPressed = false;
+                if (e.code === 'KeyD' || e.code === 'ArrowRight') state.rightPressed = false;
+                if (e.code === 'Space') releasePlunger();
+            });
+
+            const btnL = document.getElementById('btn-flip-left');
+            const btnR = document.getElementById('btn-flip-right');
+            const btnLaunch = document.getElementById('btn-launch');
+
+            btnL.addEventListener('pointerdown', e => { e.preventDefault(); if (!state.leftPressed) playSound('flip'); state.leftPressed = true; });
+            btnL.addEventListener('pointerup', () => state.leftPressed = false);
+            btnL.addEventListener('pointerleave', () => state.leftPressed = false);
+
+            btnR.addEventListener('pointerdown', e => { e.preventDefault(); if (!state.rightPressed) playSound('flip'); state.rightPressed = true; });
+            btnR.addEventListener('pointerup', () => state.rightPressed = false);
+            btnR.addEventListener('pointerleave', () => state.rightPressed = false);
+
+            btnLaunch.addEventListener('pointerdown', e => { e.preventDefault(); state.charging = true; });
+            btnLaunch.addEventListener('pointerup', releasePlunger);
+            btnLaunch.addEventListener('pointerleave', releasePlunger);
+
+            document.getElementById('go-btn-replay').addEventListener('click', restartGame);
+
+            document.querySelectorAll('.cam-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    state.cameraMode = btn.dataset.cam;
+                    document.querySelectorAll('.cam-btn').forEach(b => {
+                        b.className = b.dataset.cam === state.cameraMode
+                            ? 'cam-btn seg-btn-active px-2 py-1 rounded-lg text-[10px] transition cursor-pointer'
+                            : 'cam-btn seg-btn-inactive px-2 py-1 rounded-lg text-[10px] transition cursor-pointer';
+                    });
+                    cameraTransition = CAM_PRESETS[state.cameraMode];
+                });
+            });
+
+            document.getElementById('btn-sound').addEventListener('click', () => {
+                soundEnabled = !soundEnabled;
+                document.getElementById('sound-icon').textContent = soundEnabled ? '🔊' : '🔇';
+            });
+
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            });
+        }
+
+        function init() {
+            try {
+                clock = new THREE.Clock();
+                initScene();
+                setupControls();
+                updateHUD();
+                resetBallToShooter();
+                animate();
+            } catch (err) {
+                console.error('Failed to initialize Retro Pinball 3D:', err);
+            }
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const dt = Math.min(clock.getDelta(), 0.05);
+            updatePhysics(dt);
+
+            if (cameraTransition) {
+                camera.position.lerp(cameraTransition.pos, Math.min(1, dt * 6));
+                camera.lookAt(cameraTransition.look);
+                if (camera.position.distanceTo(cameraTransition.pos) < 0.05) cameraTransition = null;
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        window.onload = init;
+    </script>
+</body>
+</html>

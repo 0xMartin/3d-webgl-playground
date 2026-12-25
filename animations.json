@@ -356,6 +356,23 @@
             ],
             "controls": "Aim • Shoot • Reload",
             "featured": true    
+        },
+        {
+            "id": "pinball",
+            "title": "Pinball",
+            "category": "Arcade Game",
+            "description": "Play a classic pinball game in a 3D environment with realistic physics and interactive elements.",
+            "htmlPath": "data/pinball.html",
+            "imagePath": "image/pinball.png",
+            "emoji": "🎱",
+            "accentColor": "#ef4444",
+            "tags": [
+                "Three.js",
+                "Arcade Game",
+                "Web Audio"
+            ],
+            "controls": "Launch ball • Tilt table • Activate flippers",
+            "featured": true
         }
     ]
 }
