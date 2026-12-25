@@ -50,6 +50,29 @@
             -webkit-mask-image: radial-gradient(ellipse 80% 70% at 50% 20%, black 40%, transparent 100%);
         }
 
+        /* Seamless edge-blended hero artwork */
+        .hero-blend-wrapper {
+            position: relative;
+            mask-image:
+                linear-gradient(to bottom, black 55%, transparent 100%),
+                linear-gradient(to right, transparent 0%, black 10%, black 90%, transparent 100%);
+            -webkit-mask-image:
+                linear-gradient(to bottom, black 55%, transparent 100%),
+                linear-gradient(to right, transparent 0%, black 10%, black 90%, transparent 100%);
+            mask-composite: intersect;
+            -webkit-mask-composite: source-in;
+        }
+
+        .hero-glow {
+            position: absolute;
+            inset: 8% 12%;
+            z-index: -1;
+            filter: blur(56px);
+            opacity: 0.42;
+            background: radial-gradient(circle at 50% 45%, rgba(56, 189, 248, 0.45), rgba(99, 102, 241, 0.25) 55%, transparent 75%);
+            pointer-events: none;
+        }
+
         /* Glassmorphism Card */
         .showcase-card {
             background: rgba(15, 23, 42, 0.65);
@@ -101,10 +124,10 @@
     <div class="dot-grid"></div>
 
     <!-- Main Container -->
-    <div class="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12 flex flex-col min-h-screen">
+    <div class="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-10 flex flex-col min-h-screen">
         
         <!-- Top Navigation / Repo Badge -->
-        <header class="flex flex-wrap items-center justify-between gap-3 mb-10 sm:mb-14">
+        <header class="flex flex-wrap items-center justify-between gap-3 mb-4 sm:mb-6">
             <div class="flex items-center gap-3">
                 <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-sky-400 to-indigo-500 flex items-center justify-center text-slate-950 font-black text-lg shadow-lg shadow-sky-500/20">
                     3D
@@ -123,17 +146,25 @@
             </div>
         </header>
 
-        <!-- Hero Section -->
-        <section class="text-center max-w-3xl mx-auto mb-10 sm:mb-12">
-            <div class="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-sky-500/10 border border-sky-400/25 text-sky-300 text-xs font-semibold mb-4">
-                <span>✨ Interactive WebGL Showcase</span>
+        <!-- Seamless Hero Section -->
+        <section class="relative max-w-5xl mx-auto w-full mb-8 sm:mb-10">
+            <div class="hero-glow"></div>
+
+            <div class="hero-blend-wrapper">
+                <img
+                    src="doc/banner.jpeg"
+                    alt="3D WebGL Playground — Interactive Games & Simulations Hub"
+                    class="w-full max-h-[340px] sm:max-h-[390px] object-cover object-center mx-auto select-none"
+                    onerror="this.parentElement.parentElement.style.display='none'"
+                >
             </div>
-            <h1 id="site-title" class="text-4xl sm:text-5xl lg:text-6xl font-black tracking-tight text-white mb-4 bg-gradient-to-b from-white via-slate-100 to-slate-400 bg-clip-text text-transparent">
-                3D WebGL Playground
-            </h1>
-            <p id="site-subtitle" class="text-sm sm:text-base text-slate-400 leading-relaxed max-w-2xl mx-auto">
-                Interactive 3D simulations &amp; browser games crafted with Three.js in single-file HTML. Click any card below to launch directly in your browser.
-            </p>
+
+            <div class="relative z-10 -mt-8 sm:-mt-12 text-center max-w-2xl mx-auto px-2">
+                <h1 id="site-title" class="sr-only">3D WebGL Playground</h1>
+                <p id="site-subtitle" class="text-sm sm:text-base text-slate-300/90 leading-relaxed">
+                    Interactive 3D simulations &amp; browser games crafted with Three.js in single-file HTML. Click any card below to launch directly in your browser.
+                </p>
+            </div>
         </section>
 
         <!-- Filter & Search Toolbar -->
