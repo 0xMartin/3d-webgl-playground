@@ -475,6 +475,22 @@
             ],
             "controls": "Move paddle • Hit puck • Score goals",
             "featured": true
+        },
+        {
+            "id": "l-system",
+            "title": "L-System",
+            "category": "Simulation",
+            "description": "Explore procedural plant growth using L-Systems in a 3D environment.",
+            "htmlPath": "data/l-system.html",
+            "imagePath": "image/l-system.png",
+            "emoji": "🌱",
+            "accentColor": "#34d399",
+            "tags": [
+                "Three.js",
+                "Simulation"
+            ],
+            "controls": "Grow plants • Adjust parameters",
+            "featured": true
         }
     ]
 }
