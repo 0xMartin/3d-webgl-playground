@@ -424,6 +424,23 @@
             ],
             "controls": "Pull rope • Release rope • Balance team",
             "featured": true
+        },
+        {
+            "id": "tin-toy-baseball",
+            "title": "Tin Toy Baseball",
+            "category": "Arcade Game",
+            "description": "Play a nostalgic tin toy baseball game with interactive 3D elements and realistic physics.",
+            "htmlPath": "data/tin-toy-baseball.html",
+            "imagePath": "image/tin-toy-baseball.png",
+            "emoji": "⚾",
+            "accentColor": "#f59e0b",
+            "tags": [
+                "Three.js",
+                "Arcade Game",
+                "Web Audio"
+            ],
+            "controls": "Swing bat • Hit ball • Score runs",
+            "featured": true
         }
     ]
 }
