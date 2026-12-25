@@ -1505,11 +1505,6 @@
                 for (const ant of ants) ant.update(dt);
                 updatePheromones(dt);
                 updateParticles(dt);
-
-                // Auto-respawn a food source if all sources are depleted
-                if (foodSources.every(f => f.depleted)) {
-                    dropRandomFood();
-                }
             }
 
             updateCamera(rawDt);
