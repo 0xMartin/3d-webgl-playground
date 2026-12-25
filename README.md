@@ -1,4 +1,7 @@
-# 3D WebGL Playground
+<div align="center">
+<img src="doc/banner.jpeg" alt="3D WebGL Playground Preview" width="100%">
+</div>
+
 
 **3D WebGL Playground** is a collection of interactive 3D simulations and browser games built with **Three.js** and standard web technologies. Each scene is implemented as a standalone HTML file in `data/`, while the main showcase (`index.html`) loads the project catalog dynamically from `animations.json`.
 
