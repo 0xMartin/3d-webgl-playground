@@ -491,6 +491,38 @@
             ],
             "controls": "Grow plants • Adjust parameters",
             "featured": true
+        },
+        {
+            "id": "wave-tank-interference",
+            "title": "Wave Tank Interference",
+            "category": "Simulation",
+            "description": "Simulate wave interference patterns in a 3D wave tank environment.",
+            "htmlPath": "data/wave-tank-interference.html",
+            "imagePath": "image/wave-tank-interference.png",
+            "emoji": "🌊",
+            "accentColor": "#3b82f6",
+            "tags": [
+                "Three.js",
+                "Simulation"
+            ],
+            "controls": "Generate waves • Observe interference",
+            "featured": true
+        },
+        {
+            "id": "nuclear-reactor",
+            "title": "Nuclear Reactor",
+            "category": "Simulation",
+            "description": "Simulate the operation of a nuclear reactor with interactive 3D elements.",
+            "htmlPath": "data/nuclear-reactor.html",
+            "imagePath": "image/nuclear-reactor.png",
+            "emoji": "⚛️",
+            "accentColor": "#f59e0b",
+            "tags": [
+                "Three.js",
+                "Simulation"
+            ],
+            "controls": "Start reactor • Adjust parameters • Monitor output",
+            "featured": true
         }
     ]
 }
