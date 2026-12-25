@@ -458,6 +458,23 @@
             ],
             "controls": "Aim • Roll ball • Knock pins",
             "featured": true
+        },
+        {
+            "id": "neon-air-hockey",
+            "title": "Neon Air Hockey",
+            "category": "Arcade Game",
+            "description": "Play a futuristic neon air hockey game with interactive 3D elements and realistic physics.",
+            "htmlPath": "data/neon-air-hockey.html",
+            "imagePath": "image/neon-air-hockey.png",
+            "emoji": "🏒",
+            "accentColor": "#10b981",
+            "tags": [
+                "Three.js",
+                "Arcade Game",
+                "Web Audio"
+            ],
+            "controls": "Move paddle • Hit puck • Score goals",
+            "featured": true
         }
     ]
 }

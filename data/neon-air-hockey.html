@@ -1,0 +1,1236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Neon Air Hockey 3D — Arcade Tabletop</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+    <!-- Three.js r128 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+    <style>
+        * {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            font-family: 'Inter', sans-serif;
+            background-color: #060913;
+            color: #f8fafc;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: none;
+        }
+
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+            cursor: none;
+        }
+
+        .hud-panel {
+            background: rgba(10, 15, 28, 0.78);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.48);
+        }
+
+        .seg-btn-active {
+            background: #22d3ee;
+            color: #06121e;
+            font-weight: 700;
+            box-shadow: 0 2px 10px rgba(34, 211, 238, 0.4);
+        }
+
+        .seg-btn-inactive {
+            color: #cbd5e1;
+        }
+
+        .seg-btn-inactive:hover {
+            background: rgba(255, 255, 255, 0.1);
+            color: #ffffff;
+        }
+
+        .banner-pop {
+            animation: bannerAnim 1.2s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+        }
+
+        @keyframes bannerAnim {
+            0%   { opacity: 0; transform: scale(0.45) translateY(16px); }
+            18%  { opacity: 1; transform: scale(1.14) translateY(0); }
+            72%  { opacity: 1; transform: scale(1.0) translateY(-4px); }
+            100% { opacity: 0; transform: scale(1.12) translateY(-24px); }
+        }
+
+        .modal-fade {
+            animation: modalIn 0.22s ease-out forwards;
+        }
+
+        @keyframes modalIn {
+            from { opacity: 0; transform: scale(0.95) translateY(8px); }
+            to   { opacity: 1; transform: scale(1) translateY(0); }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Full-viewport 3D Canvas -->
+    <div id="canvas-container"></div>
+
+    <!-- Center Goal Callout Banner -->
+    <div class="fixed inset-0 pointer-events-none z-25 flex items-center justify-center">
+        <div id="goal-banner" class="hidden text-center">
+            <div id="goal-main" class="text-5xl sm:text-7xl font-black tracking-tight text-cyan-300 drop-shadow-[0_0_28px_rgba(34,211,238,0.85)]">GOAL!</div>
+            <div id="goal-sub" class="text-xs sm:text-sm font-bold uppercase tracking-widest text-white/90 mt-1 drop-shadow">Player 1 Scores</div>
+        </div>
+    </div>
+
+    <!-- Minimalist Glassmorphism HUD Overlay -->
+    <div class="fixed inset-0 pointer-events-none z-20 p-3 sm:p-4 flex flex-col justify-between gap-2">
+
+        <!-- TOP ROW: Title (Left), Scoreboard (Center), Mode/AI/Camera/Audio (Right) -->
+        <div class="flex flex-wrap items-start justify-between gap-2.5">
+
+            <!-- Top-Left: Title & First-to-7 Badge -->
+            <div class="pointer-events-auto hud-panel rounded-2xl px-4 py-2.5 flex items-center gap-3 order-1">
+                <span class="text-2xl" aria-hidden="true">🏒</span>
+                <div>
+                    <h1 class="text-sm sm:text-base font-extrabold tracking-tight text-white leading-tight">Neon Air Hockey 3D</h1>
+                    <p class="text-[10px] font-semibold uppercase tracking-wider text-cyan-300/90 mt-0.5">First to 7 Goals</p>
+                </div>
+            </div>
+
+            <!-- Top-Center: Neon Scoreboard -->
+            <div class="pointer-events-auto hud-panel rounded-2xl px-5 py-2 flex items-center gap-5 order-3 sm:order-2">
+                <div class="text-center min-w-[54px]">
+                    <div class="text-[9px] uppercase tracking-wider text-cyan-400 font-bold">P1 Cyan</div>
+                    <div id="score-p1" class="text-2xl font-black text-white tabular-nums leading-tight">0</div>
+                </div>
+                <div class="flex flex-col items-center">
+                    <span class="text-xs font-black text-slate-500">VS</span>
+                    <span id="puck-speed-badge" class="text-[9px] font-mono text-amber-300/90 mt-0.5 tabular-nums">0 km/h</span>
+                </div>
+                <div class="text-center min-w-[54px]">
+                    <div id="p2-label" class="text-[9px] uppercase tracking-wider text-rose-400 font-bold">AI Rose</div>
+                    <div id="score-p2" class="text-2xl font-black text-white tabular-nums leading-tight">0</div>
+                </div>
+            </div>
+
+            <!-- Top-Right: Mode, AI Difficulty, Camera, Audio & Reset -->
+            <div class="pointer-events-auto hud-panel rounded-2xl p-2 flex flex-wrap items-center gap-1.5 order-2 sm:order-3">
+                <!-- vs AI / 2P PvP -->
+                <div class="flex items-center gap-1 bg-black/40 p-1 rounded-xl border border-white/10">
+                    <button data-mode="ai" class="mode-btn seg-btn-active px-2.5 py-1 rounded-lg text-[11px] transition cursor-pointer">vs AI</button>
+                    <button data-mode="pvp" class="mode-btn seg-btn-inactive px-2.5 py-1 rounded-lg text-[11px] transition cursor-pointer">2P PvP</button>
+                </div>
+
+                <!-- AI Difficulty -->
+                <div id="ai-diff-wrap" class="flex items-center gap-1 bg-black/40 p-1 rounded-xl border border-white/10">
+                    <button data-diff="easy" class="diff-btn seg-btn-inactive px-2 py-1 rounded-lg text-[10px] transition cursor-pointer">Easy</button>
+                    <button data-diff="medium" class="diff-btn seg-btn-active px-2 py-1 rounded-lg text-[10px] transition cursor-pointer">Med</button>
+                    <button data-diff="hard" class="diff-btn seg-btn-inactive px-2 py-1 rounded-lg text-[10px] transition cursor-pointer">Hard</button>
+                </div>
+
+                <!-- Camera Mode -->
+                <div class="flex items-center gap-1 bg-black/40 p-1 rounded-xl border border-white/10">
+                    <button data-cam="angled" class="cam-btn seg-btn-active px-2 py-1 rounded-lg text-[10px] transition cursor-pointer">3D</button>
+                    <button data-cam="top" class="cam-btn seg-btn-inactive px-2 py-1 rounded-lg text-[10px] transition cursor-pointer">Top</button>
+                </div>
+
+                <!-- Audio & Reset -->
+                <button id="btn-sound" class="px-2 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs transition cursor-pointer" title="Toggle Audio">
+                    <span id="sound-icon">🔊</span>
+                </button>
+                <button id="btn-reset" class="px-2 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 text-xs transition cursor-pointer" title="New Match (R)">
+                    ↺
+                </button>
+            </div>
+        </div>
+
+        <!-- BOTTOM ROW: Compact Controls Hint -->
+        <div class="flex justify-center items-end mt-auto pb-0.5">
+            <div class="pointer-events-auto hud-panel rounded-2xl px-4 py-2 text-[11px] text-slate-200 flex flex-wrap items-center justify-center gap-3">
+                <span id="controls-hint">
+                    <strong class="text-cyan-300">Mouse / Touch</strong> Move Mallet • <strong class="text-amber-300">WASD</strong> Alt Controls • <strong class="text-slate-400">R</strong> Reset
+                </span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Victory Modal -->
+    <div id="victory-modal" class="fixed inset-0 z-30 hidden items-center justify-center bg-black/65 backdrop-blur-sm p-4">
+        <div class="hud-panel modal-fade rounded-3xl p-6 max-w-sm w-full text-center border border-white/20">
+            <div id="win-emoji" class="text-5xl mb-2">🏆</div>
+            <h2 id="win-title" class="text-2xl font-extrabold text-white tracking-tight">Cyan Wins!</h2>
+            <p id="win-subtitle" class="text-xs text-slate-300 mt-1 mb-5">Lightning-fast reflexes on the neon rink!</p>
+
+            <div class="grid grid-cols-2 gap-2.5 mb-6">
+                <div class="bg-white/5 rounded-xl p-3 border border-white/10">
+                    <div class="text-[10px] text-cyan-400 uppercase font-bold">P1 Cyan</div>
+                    <div id="win-s1" class="text-2xl font-black text-white mt-0.5 tabular-nums">7</div>
+                </div>
+                <div class="bg-white/5 rounded-xl p-3 border border-white/10">
+                    <div id="win-p2-name" class="text-[10px] text-rose-400 uppercase font-bold">AI Rose</div>
+                    <div id="win-s2" class="text-2xl font-black text-white mt-0.5 tabular-nums">3</div>
+                </div>
+            </div>
+
+            <button id="btn-play-again" class="w-full py-2.5 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-extrabold text-sm transition shadow-lg cursor-pointer">
+                ✦ Play Rematch
+            </button>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * ============================================================================
+         * NEON AIR HOCKEY 3D (Three.js r128 + Sub-Stepped 2D Arcade Physics)
+         * ============================================================================
+         * File: data/air-hockey.html
+         * Features:
+         * - Glossy midnight-navy air-hockey rink with procedural air-jet holes & neon markings.
+         * - Beveled matte-metal rails with glowing Cyan (P1) and Rose (P2/AI) LED strips.
+         * - Glowing neon puck with live dynamic point light and fading 3D motion trail.
+         * - 8x sub-stepped collision solver (paddle-puck velocity transfer, walls, goal posts).
+         * - Modes: vs AI (Easy / Med / Hard) with mouse/touch tracking & 2P PvP (WASD vs Arrows
+         *   or split-screen multi-touch on tablets).
+         * - Procedural Web Audio API mallet strikes, rail clacks, post pings, and goal synths.
+         */
+
+        const TABLE_W = 8.4;
+        const TABLE_L = 14.4;
+        const HALF_W = TABLE_W / 2;     // 4.2
+        const HALF_L = TABLE_L / 2;     // 7.2
+        const GOAL_W = 3.0;
+        const GOAL_HALF = GOAL_W / 2;   // 1.5
+        const PUCK_R = 0.40;
+        const MALLET_R = 0.62;
+        const WIN_SCORE = 7;
+        const MAX_PUCK_SPEED = 27.5;
+        const KEY_MALLET_SPEED = 14.5;
+
+        const AI_PROFILES = {
+            easy:   { maxSpeed: 6.8,  reaction: 4.5, attackZ: -1.8, errorAmp: 0.72 },
+            medium: { maxSpeed: 10.6, reaction: 8.0, attackZ: -0.9, errorAmp: 0.34 },
+            hard:   { maxSpeed: 15.8, reaction: 14.5, attackZ: -0.68, errorAmp: 0.08 }
+        };
+
+        // Three.js Globals
+        let scene, camera, renderer, clock;
+        let puckMesh, puckLight, malletP1Mesh, malletP2Mesh;
+        let trailMeshes = [];
+        let sparks = [];
+        let raycaster = new THREE.Raycaster();
+        let tablePlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+        let pointerNDC = new THREE.Vector2();
+
+        // Input tracking (keyboard + multi-touch pointers)
+        const keys = {};
+        const activePointers = new Map(); // pointerId -> { player: 1|2, x, z }
+        let mouseTargetP1 = { active: false, x: 0, z: HALF_L - 1.8 };
+
+        // Audio
+        let soundEnabled = true;
+        let audioCtx = null;
+
+        // Game & Physics State
+        const state = {
+            mode: 'ai',          // 'ai' | 'pvp'
+            difficulty: 'medium',
+            cameraMode: 'angled',// 'angled' | 'top'
+            scoreP1: 0,
+            scoreP2: 0,
+            pausedServe: false,
+            serveTimer: 0,
+            ended: false,
+
+            // Puck physics
+            px: 0, pz: 0,
+            pvx: 0, pvz: 0,
+
+            // Mallet 1 (Cyan, Bottom +Z)
+            m1x: 0, m1z: HALF_L - 1.6,
+            m1vx: 0, m1vz: 0,
+
+            // Mallet 2 (Rose, Top -Z)
+            m2x: 0, m2z: -HALF_L + 1.6,
+            m2vx: 0, m2vz: 0,
+
+            aiErrorPhase: 0,
+            elapsed: 0,
+            shake: 0
+        };
+
+        // ============================================================================
+        // PROCEDURAL WEB AUDIO ENGINE
+        // ============================================================================
+        function ensureAudio() {
+            if (!audioCtx) {
+                const AC = window.AudioContext || window.webkitAudioContext;
+                if (AC) audioCtx = new AC();
+            }
+            if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+            return audioCtx;
+        }
+
+        function playSound(kind, intensity = 1.0) {
+            if (!soundEnabled) return;
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            const vol = Math.min(1, Math.max(0.25, intensity));
+
+            if (kind === 'paddle') {
+                const osc = ctx.createOscillator();
+                const g = ctx.createGain();
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(340 + vol * 220, now);
+                osc.frequency.exponentialRampToValueAtTime(110, now + 0.065);
+                g.gain.setValueAtTime(0.18 * vol, now);
+                g.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
+                osc.connect(g); g.connect(ctx.destination);
+                osc.start(now); osc.stop(now + 0.08);
+            } else if (kind === 'wall') {
+                const osc = ctx.createOscillator();
+                const g = ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(520 + vol * 160, now);
+                osc.frequency.exponentialRampToValueAtTime(210, now + 0.045);
+                g.gain.setValueAtTime(0.12 * vol, now);
+                g.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+                osc.connect(g); g.connect(ctx.destination);
+                osc.start(now); osc.stop(now + 0.06);
+            } else if (kind === 'post') {
+                const osc = ctx.createOscillator();
+                const g = ctx.createGain();
+                osc.type = 'square';
+                osc.frequency.setValueAtTime(880, now);
+                osc.frequency.exponentialRampToValueAtTime(420, now + 0.11);
+                g.gain.setValueAtTime(0.09 * vol, now);
+                g.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+                osc.connect(g); g.connect(ctx.destination);
+                osc.start(now); osc.stop(now + 0.13);
+            } else if (kind === 'goal') {
+                [392, 523.25, 659.25, 783.99].forEach((f, idx) => {
+                    const o = ctx.createOscillator();
+                    const g = ctx.createGain();
+                    o.type = 'sawtooth';
+                    o.frequency.setValueAtTime(f, now + idx * 0.065);
+                    g.gain.setValueAtTime(0.08, now + idx * 0.065);
+                    g.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.065 + 0.32);
+                    o.connect(g); g.connect(ctx.destination);
+                    o.start(now + idx * 0.065); o.stop(now + idx * 0.065 + 0.34);
+                });
+            } else if (kind === 'win') {
+                [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, idx) => {
+                    const o = ctx.createOscillator();
+                    const g = ctx.createGain();
+                    o.type = 'triangle';
+                    o.frequency.setValueAtTime(f, now + idx * 0.085);
+                    g.gain.setValueAtTime(0.13, now + idx * 0.085);
+                    g.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.085 + 0.38);
+                    o.connect(g); g.connect(ctx.destination);
+                    o.start(now + idx * 0.085); o.stop(now + idx * 0.085 + 0.4);
+                });
+            }
+        }
+
+        // ============================================================================
+        // PROCEDURAL NEON AIR HOCKEY RINK TEXTURE
+        // ============================================================================
+        function createRinkTexture() {
+            const c = document.createElement('canvas');
+            c.width = 512;
+            c.height = 880;
+            const ctx = c.getContext('2d');
+
+            // Deep glossy midnight-slate rink surface
+            const grad = ctx.createLinearGradient(0, 0, 0, 880);
+            grad.addColorStop(0, '#0f172a');
+            grad.addColorStop(0.5, '#091020');
+            grad.addColorStop(1, '#0f172a');
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, 512, 880);
+
+            // Perforated air-jet micro-dots across the table
+            ctx.fillStyle = 'rgba(148, 163, 184, 0.14)';
+            for (let y = 24; y < 860; y += 24) {
+                for (let x = 24; x < 490; x += 24) {
+                    ctx.beginPath();
+                    ctx.arc(x, y, 1.5, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            }
+
+            // Glowing Center Line
+            ctx.strokeStyle = 'rgba(248, 250, 252, 0.45)';
+            ctx.lineWidth = 5;
+            ctx.beginPath();
+            ctx.moveTo(0, 440);
+            ctx.lineTo(512, 440);
+            ctx.stroke();
+
+            // Center Neon Face-Off Circle
+            ctx.strokeStyle = '#38bdf8';
+            ctx.lineWidth = 6;
+            ctx.beginPath();
+            ctx.arc(256, 440, 86, 0, Math.PI * 2);
+            ctx.stroke();
+
+            ctx.fillStyle = 'rgba(56, 189, 248, 0.12)';
+            ctx.beginPath();
+            ctx.arc(256, 440, 86, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.fillStyle = '#f8fafc';
+            ctx.beginPath();
+            ctx.arc(256, 440, 9, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Top Goal Crease (Rose / P2)
+            ctx.strokeStyle = '#fb7185';
+            ctx.lineWidth = 6;
+            ctx.beginPath();
+            ctx.arc(256, 0, 108, 0, Math.PI);
+            ctx.stroke();
+            ctx.fillStyle = 'rgba(244, 63, 94, 0.14)';
+            ctx.fill();
+
+            // Bottom Goal Crease (Cyan / P1)
+            ctx.strokeStyle = '#22d3ee';
+            ctx.lineWidth = 6;
+            ctx.beginPath();
+            ctx.arc(256, 880, 108, Math.PI, Math.PI * 2);
+            ctx.stroke();
+            ctx.fillStyle = 'rgba(34, 211, 238, 0.14)';
+            ctx.fill();
+
+            // Subtle corner face-off rings
+            [[110, 200, '#fb7185'], [402, 200, '#fb7185'], [110, 680, '#22d3ee'], [402, 680, '#22d3ee']].forEach(([x, y, col]) => {
+                ctx.strokeStyle = col;
+                ctx.globalAlpha = 0.25;
+                ctx.lineWidth = 3;
+                ctx.beginPath();
+                ctx.arc(x, y, 36, 0, Math.PI * 2);
+                ctx.stroke();
+            });
+            ctx.globalAlpha = 1.0;
+
+            const tex = new THREE.CanvasTexture(c);
+            tex.anisotropy = 8;
+            return tex;
+        }
+
+        // ============================================================================
+        // 3D MALLET & SCENE CONSTRUCTION
+        // ============================================================================
+        function createMalletMesh(colorHex) {
+            const g = new THREE.Group();
+
+            const baseMat = new THREE.MeshStandardMaterial({
+                color: 0x0f172a,
+                roughness: 0.25,
+                metalness: 0.55
+            });
+            const neonMat = new THREE.MeshStandardMaterial({
+                color: colorHex,
+                emissive: colorHex,
+                emissiveIntensity: 0.85,
+                roughness: 0.2,
+                metalness: 0.2
+            });
+
+            // Outer puck-striking rim
+            const base = new THREE.Mesh(new THREE.CylinderGeometry(MALLET_R, MALLET_R * 1.03, 0.24, 32), baseMat);
+            base.position.y = 0.12;
+            base.castShadow = true;
+            g.add(base);
+
+            // Glowing Neon Ring
+            const ring = new THREE.Mesh(new THREE.TorusGeometry(MALLET_R * 0.86, 0.065, 12, 32), neonMat);
+            ring.rotation.x = Math.PI / 2;
+            ring.position.y = 0.24;
+            g.add(ring);
+
+            // Ergonomic Grip Handle
+            const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.22, 0.42, 20), baseMat);
+            stem.position.y = 0.38;
+            stem.castShadow = true;
+            g.add(stem);
+
+            const cap = new THREE.Mesh(new THREE.SphereGeometry(0.20, 20, 14), neonMat);
+            cap.scale.set(1, 0.55, 1);
+            cap.position.y = 0.58;
+            g.add(cap);
+
+            return g;
+        }
+
+        function initScene() {
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x060913);
+            scene.fog = new THREE.FogExp2(0x060913, 0.016);
+
+            camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.2, 140);
+            camera.position.set(0, 13.8, 12.6);
+            camera.lookAt(0, 0, 0.4);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer.toneMappingExposure = 1.15;
+            document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+            // Arcade Lighting
+            scene.add(new THREE.HemisphereLight(0xcbd5e1, 0x0f172a, 0.65));
+
+            const overhead = new THREE.DirectionalLight(0xffffff, 1.05);
+            overhead.position.set(6, 18, 8);
+            overhead.castShadow = true;
+            overhead.shadow.mapSize.width = 2048;
+            overhead.shadow.mapSize.height = 2048;
+            const d = 11;
+            overhead.shadow.camera.left = -d; overhead.shadow.camera.right = d;
+            overhead.shadow.camera.top = d; overhead.shadow.camera.bottom = -d;
+            scene.add(overhead);
+
+            // Subtle dark arcade floor beneath table
+            const floor = new THREE.Mesh(
+                new THREE.PlaneGeometry(100, 100),
+                new THREE.MeshStandardMaterial({ color: 0x070a12, roughness: 0.9 })
+            );
+            floor.rotation.x = -Math.PI / 2;
+            floor.position.y = -2.2;
+            scene.add(floor);
+
+            // 1. AIR HOCKEY RINK SURFACE
+            const rink = new THREE.Mesh(
+                new THREE.BoxGeometry(TABLE_W, 0.5, TABLE_L),
+                new THREE.MeshStandardMaterial({
+                    map: createRinkTexture(),
+                    roughness: 0.16,
+                    metalness: 0.22
+                })
+            );
+            rink.position.y = -0.25;
+            rink.receiveShadow = true;
+            scene.add(rink);
+
+            // Cabinet Skirt Underbody
+            const cabinet = new THREE.Mesh(
+                new THREE.BoxGeometry(TABLE_W + 0.9, 1.6, TABLE_L + 0.9),
+                new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.55, metalness: 0.4 })
+            );
+            cabinet.position.y = -1.25;
+            scene.add(cabinet);
+
+            // 2. BEVELED METALLIC RAILS WITH GLOWING NEON LED STRIPS
+            const railMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.35, metalness: 0.75 });
+            const cyanLED = new THREE.MeshBasicMaterial({ color: 0x22d3ee });
+            const roseLED = new THREE.MeshBasicMaterial({ color: 0xfb7185 });
+            const railH = 0.58;
+            const railThick = 0.45;
+
+            // Left & Right Long Rails
+            [-1, 1].forEach(side => {
+                const x = side * (HALF_W + railThick / 2);
+                const r = new THREE.Mesh(new THREE.BoxGeometry(railThick, railH, TABLE_L + railThick * 2), railMat);
+                r.position.set(x, railH / 2 - 0.08, 0);
+                r.castShadow = true;
+                r.receiveShadow = true;
+                scene.add(r);
+
+                // Split LED strip: top half Rose, bottom half Cyan
+                const ledTop = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, HALF_L), roseLED);
+                ledTop.position.set(side * (HALF_W + 0.02), 0.36, -HALF_L / 2);
+                scene.add(ledTop);
+
+                const ledBot = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, HALF_L), cyanLED);
+                ledBot.position.set(side * (HALF_W + 0.02), 0.36, HALF_L / 2);
+                scene.add(ledBot);
+            });
+
+            // End Rails with Open Goal Mouths (width = GOAL_W)
+            const endSegW = (TABLE_W - GOAL_W) / 2; // 2.7
+            [-1, 1].forEach(endSide => {
+                const z = endSide * (HALF_L + railThick / 2);
+                const ledMat = endSide < 0 ? roseLED : cyanLED;
+
+                [-1, 1].forEach(xSide => {
+                    const cx = xSide * (GOAL_HALF + endSegW / 2);
+                    const seg = new THREE.Mesh(new THREE.BoxGeometry(endSegW, railH, railThick), railMat);
+                    seg.position.set(cx, railH / 2 - 0.08, z);
+                    seg.castShadow = true;
+                    scene.add(seg);
+
+                    const led = new THREE.Mesh(new THREE.BoxGeometry(endSegW, 0.08, 0.08), ledMat);
+                    led.position.set(cx, 0.36, endSide * (HALF_L + 0.02));
+                    scene.add(led);
+                });
+
+                // Recessed Dark Goal Pocket behind goal line
+                const pocket = new THREE.Mesh(
+                    new THREE.BoxGeometry(GOAL_W + 0.2, 0.42, 0.72),
+                    new THREE.MeshStandardMaterial({ color: 0x050811, roughness: 0.8 })
+                );
+                pocket.position.set(0, -0.05, endSide * (HALF_L + 0.56));
+                scene.add(pocket);
+
+                const goalGlow = new THREE.Mesh(new THREE.BoxGeometry(GOAL_W, 0.06, 0.08), ledMat);
+                goalGlow.position.set(0, 0.02, endSide * (HALF_L + 0.14));
+                scene.add(goalGlow);
+            });
+
+            // 3. GLOWING NEON PUCK + DYNAMIC LIGHT + MOTION TRAIL
+            puckMesh = new THREE.Group();
+            const puckBody = new THREE.Mesh(
+                new THREE.CylinderGeometry(PUCK_R, PUCK_R, 0.18, 28),
+                new THREE.MeshStandardMaterial({
+                    color: 0xf59e0b,
+                    emissive: 0xf59e0b,
+                    emissiveIntensity: 1.15,
+                    roughness: 0.2,
+                    metalness: 0.2
+                })
+            );
+            puckBody.position.y = 0.09;
+            puckBody.castShadow = true;
+            puckMesh.add(puckBody);
+
+            const puckCore = new THREE.Mesh(
+                new THREE.CylinderGeometry(PUCK_R * 0.55, PUCK_R * 0.55, 0.19, 20),
+                new THREE.MeshBasicMaterial({ color: 0xfef08a })
+            );
+            puckCore.position.y = 0.095;
+            puckMesh.add(puckCore);
+            scene.add(puckMesh);
+
+            puckLight = new THREE.PointLight(0xfbbf24, 1.8, 6.5);
+            puckLight.position.set(0, 0.75, 0);
+            scene.add(puckLight);
+
+            // 10 fading neon trail discs
+            for (let i = 0; i < 10; i++) {
+                const frac = 1 - i / 10;
+                const tm = new THREE.Mesh(
+                    new THREE.CircleGeometry(PUCK_R * (0.45 + frac * 0.5), 16),
+                    new THREE.MeshBasicMaterial({
+                        color: 0xfbbf24,
+                        transparent: true,
+                        opacity: frac * 0.28,
+                        side: THREE.DoubleSide
+                    })
+                );
+                tm.rotation.x = -Math.PI / 2;
+                tm.position.set(0, 0.02, 0);
+                scene.add(tm);
+                trailMeshes.push(tm);
+            }
+
+            // 4. PLAYER MALLETS
+            malletP1Mesh = createMalletMesh(0x22d3ee);
+            malletP2Mesh = createMalletMesh(0xfb7185);
+            scene.add(malletP1Mesh, malletP2Mesh);
+        }
+
+        // ============================================================================
+        // NEON SPARK PARTICLES & GOAL CALLOUTS
+        // ============================================================================
+        const sparkGeo = new THREE.SphereGeometry(0.075, 6, 6);
+        function spawnSparks(x, z, colorHex, count = 10, speed = 6.5) {
+            for (let i = 0; i < count; i++) {
+                const mat = new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 1 });
+                const m = new THREE.Mesh(sparkGeo, mat);
+                m.position.set(x, 0.16, z);
+                scene.add(m);
+                const ang = Math.random() * Math.PI * 2;
+                const spd = 1.5 + Math.random() * speed;
+                sparks.push({
+                    mesh: m,
+                    vx: Math.cos(ang) * spd,
+                    vy: 1.5 + Math.random() * 3.8,
+                    vz: Math.sin(ang) * spd,
+                    life: 0.35 + Math.random() * 0.22
+                });
+            }
+        }
+
+        function showGoalBanner(mainText, subText, colorClass) {
+            const box = document.getElementById('goal-banner');
+            const m = document.getElementById('goal-main');
+            const s = document.getElementById('goal-sub');
+            m.textContent = mainText;
+            s.textContent = subText;
+            m.className = `text-5xl sm:text-7xl font-black tracking-tight drop-shadow-[0_0_28px_rgba(0,0,0,0.85)] ${colorClass}`;
+            box.className = 'text-center banner-pop';
+            void box.offsetWidth;
+        }
+
+        // ============================================================================
+        // SERVE, GOAL & MATCH FLOW
+        // ============================================================================
+        function resetPuck(serveToPlayer = 0) {
+            state.px = 0;
+            state.pz = serveToPlayer === 1 ? 1.8 : serveToPlayer === 2 ? -1.8 : 0;
+            state.pvx = 0;
+            state.pvz = 0;
+            trailMeshes.forEach(tm => tm.position.set(state.px, 0.02, state.pz));
+        }
+
+        function onGoalScored(scorer) {
+            if (state.pausedServe || state.ended) return;
+
+            if (scorer === 1) state.scoreP1++;
+            else state.scoreP2++;
+
+            state.shake = 0.28;
+            const goalZ = scorer === 1 ? -HALF_L : HALF_L;
+            const colorHex = scorer === 1 ? 0x22d3ee : 0xfb7185;
+            spawnSparks(state.px, goalZ, colorHex, 28, 10.5);
+            updateHUD();
+
+            if (state.scoreP1 >= WIN_SCORE || state.scoreP2 >= WIN_SCORE) {
+                state.ended = true;
+                playSound('win');
+                const p2Name = state.mode === 'ai' ? 'AI Rose' : 'P2 Rose';
+                document.getElementById('win-title').textContent = state.scoreP1 >= WIN_SCORE ? 'P1 Cyan Wins!' : `${p2Name} Wins!`;
+                document.getElementById('win-subtitle').textContent = state.scoreP1 >= WIN_SCORE
+                    ? `Dominant ${state.scoreP1}–${state.scoreP2} victory on the neon rink!`
+                    : `${p2Name} claimed the neon arena ${state.scoreP2}–${state.scoreP1}!`;
+                document.getElementById('win-s1').textContent = state.scoreP1;
+                document.getElementById('win-s2').textContent = state.scoreP2;
+                document.getElementById('win-p2-name').textContent = p2Name;
+
+                setTimeout(() => {
+                    const m = document.getElementById('victory-modal');
+                    m.classList.remove('hidden');
+                    m.classList.add('flex');
+                }, 750);
+                return;
+            }
+
+            playSound('goal');
+            const p2Name = state.mode === 'ai' ? 'AI Rose' : 'Player 2';
+            showGoalBanner(
+                'GOAL!',
+                scorer === 1 ? 'P1 Cyan Scores!' : `${p2Name} Scores!`,
+                scorer === 1 ? 'text-cyan-300' : 'text-rose-400'
+            );
+
+            state.pausedServe = true;
+            state.serveTimer = 1.05;
+            state.nextServeTo = scorer === 1 ? 2 : 1;
+            state.pvx = 0; state.pvz = 0;
+            puckMesh.visible = false;
+            puckLight.intensity = 0;
+        }
+
+        function startNewMatch() {
+            state.scoreP1 = 0;
+            state.scoreP2 = 0;
+            state.ended = false;
+            state.pausedServe = false;
+            state.m1x = 0; state.m1z = HALF_L - 1.6; state.m1vx = 0; state.m1vz = 0;
+            state.m2x = 0; state.m2z = -HALF_L + 1.6; state.m2vx = 0; state.m2vz = 0;
+            puckMesh.visible = true;
+            puckLight.intensity = 1.8;
+            resetPuck(0);
+
+            document.getElementById('victory-modal').classList.add('hidden');
+            document.getElementById('victory-modal').classList.remove('flex');
+            updateHUD();
+        }
+
+        // ============================================================================
+        // PADDLE INPUT, AI BRAIN & SUB-STEPPED PHYSICS
+        // ============================================================================
+        function clampMallet1(x, z) {
+            return {
+                x: THREE.MathUtils.clamp(x, -HALF_W + MALLET_R + 0.04, HALF_W - MALLET_R - 0.04),
+                z: THREE.MathUtils.clamp(z, MALLET_R + 0.08, HALF_L - MALLET_R - 0.06)
+            };
+        }
+
+        function clampMallet2(x, z) {
+            return {
+                x: THREE.MathUtils.clamp(x, -HALF_W + MALLET_R + 0.04, HALF_W - MALLET_R - 0.04),
+                z: THREE.MathUtils.clamp(z, -HALF_L + MALLET_R + 0.06, -MALLET_R - 0.08)
+            };
+        }
+
+        function updateMallets(dt) {
+            const prev1x = state.m1x, prev1z = state.m1z;
+            const prev2x = state.m2x, prev2z = state.m2z;
+
+            // --- PLAYER 1 (CYAN, BOTTOM +Z) ---
+            let p1Touch = null;
+            for (const p of activePointers.values()) {
+                if (p.player === 1) { p1Touch = p; break; }
+            }
+
+            let k1x = 0, k1z = 0;
+            if (keys['KeyA'] || (state.mode === 'ai' && keys['ArrowLeft']))  k1x -= 1;
+            if (keys['KeyD'] || (state.mode === 'ai' && keys['ArrowRight'])) k1x += 1;
+            if (keys['KeyW'] || (state.mode === 'ai' && keys['ArrowUp']))    k1z -= 1;
+            if (keys['KeyS'] || (state.mode === 'ai' && keys['ArrowDown']))  k1z += 1;
+
+            if (p1Touch) {
+                const c = clampMallet1(p1Touch.x, p1Touch.z);
+                state.m1x = THREE.MathUtils.lerp(state.m1x, c.x, Math.min(1, dt * 28));
+                state.m1z = THREE.MathUtils.lerp(state.m1z, c.z, Math.min(1, dt * 28));
+            } else if (k1x !== 0 || k1z !== 0) {
+                const len = Math.hypot(k1x, k1z);
+                const c = clampMallet1(state.m1x + (k1x / len) * KEY_MALLET_SPEED * dt, state.m1z + (k1z / len) * KEY_MALLET_SPEED * dt);
+                state.m1x = c.x; state.m1z = c.z;
+            } else if (state.mode === 'ai' && mouseTargetP1.active) {
+                const c = clampMallet1(mouseTargetP1.x, mouseTargetP1.z);
+                state.m1x = THREE.MathUtils.lerp(state.m1x, c.x, Math.min(1, dt * 26));
+                state.m1z = THREE.MathUtils.lerp(state.m1z, c.z, Math.min(1, dt * 26));
+            }
+
+            // --- PLAYER 2 OR AI (ROSE, TOP -Z) ---
+            if (state.mode === 'pvp') {
+                let p2Touch = null;
+                for (const p of activePointers.values()) {
+                    if (p.player === 2) { p2Touch = p; break; }
+                }
+
+                let k2x = 0, k2z = 0;
+                if (keys['ArrowLeft'])  k2x -= 1;
+                if (keys['ArrowRight']) k2x += 1;
+                if (keys['ArrowUp'])    k2z -= 1;
+                if (keys['ArrowDown'])  k2z += 1;
+
+                if (p2Touch) {
+                    const c = clampMallet2(p2Touch.x, p2Touch.z);
+                    state.m2x = THREE.MathUtils.lerp(state.m2x, c.x, Math.min(1, dt * 28));
+                    state.m2z = THREE.MathUtils.lerp(state.m2z, c.z, Math.min(1, dt * 28));
+                } else if (k2x !== 0 || k2z !== 0) {
+                    const len = Math.hypot(k2x, k2z);
+                    const c = clampMallet2(state.m2x + (k2x / len) * KEY_MALLET_SPEED * dt, state.m2z + (k2z / len) * KEY_MALLET_SPEED * dt);
+                    state.m2x = c.x; state.m2z = c.z;
+                }
+            } else {
+                // Smart AI Opponent
+                const prof = AI_PROFILES[state.difficulty];
+                state.aiErrorPhase += dt * 1.9;
+                const errX = Math.sin(state.aiErrorPhase) * prof.errorAmp;
+
+                let targetX = 0;
+                let targetZ = -HALF_L + 1.55;
+
+                if (!state.pausedServe) {
+                    if (state.pz < 0.35) {
+                        // Puck is in AI's half -> intercept & strike!
+                        if (state.pz < state.m2z - 0.15) {
+                            // Avoid hitting puck into own goal: sidestep around it first
+                            targetX = state.px + (state.px > 0 ? -1.2 : 1.2);
+                            targetZ = -HALF_L + 1.1;
+                        } else {
+                            targetX = state.px + state.pvx * 0.08 + errX;
+                            targetZ = Math.min(prof.attackZ, state.pz - 0.25);
+                        }
+                    } else {
+                        // Puck is in Player's half -> guard goal crease intelligently
+                        targetX = THREE.MathUtils.clamp(state.px * 0.55 + errX * 0.6, -GOAL_HALF * 0.95, GOAL_HALF * 0.95);
+                        targetZ = -HALF_L + 1.45;
+                    }
+                }
+
+                const c = clampMallet2(targetX, targetZ);
+                const dx = c.x - state.m2x;
+                const dz = c.z - state.m2z;
+                const dist = Math.hypot(dx, dz);
+                const maxStep = prof.maxSpeed * dt;
+                if (dist > 0.001) {
+                    const step = Math.min(dist, maxStep);
+                    state.m2x += (dx / dist) * step;
+                    state.m2z += (dz / dist) * step;
+                }
+            }
+
+            state.m1vx = (state.m1x - prev1x) / Math.max(dt, 0.001);
+            state.m1vz = (state.m1z - prev1z) / Math.max(dt, 0.001);
+            state.m2vx = (state.m2x - prev2x) / Math.max(dt, 0.001);
+            state.m2vz = (state.m2z - prev2z) / Math.max(dt, 0.001);
+        }
+
+        function resolveMalletPuck(mx, mz, mvx, mvz, colorHex) {
+            const dx = state.px - mx;
+            const dz = state.pz - mz;
+            const minDist = MALLET_R + PUCK_R;
+            const distSq = dx * dx + dz * dz;
+
+            if (distSq < minDist * minDist && distSq > 0.00001) {
+                const dist = Math.sqrt(distSq);
+                const nx = dx / dist;
+                const nz = dz / dist;
+
+                // Push puck cleanly out of mallet
+                state.px = mx + nx * (minDist + 0.005);
+                state.pz = mz + nz * (minDist + 0.005);
+
+                // Relative velocity along collision normal
+                const rvx = state.pvx - mvx;
+                const rvz = state.pvz - mvz;
+                const vn = rvx * nx + rvz * nz;
+
+                if (vn < 0) {
+                    const restitution = 0.86;
+                    const impulse = -(1 + restitution) * vn;
+                    state.pvx += nx * impulse + mvx * 0.42;
+                    state.pvz += nz * impulse + mvz * 0.42;
+
+                    // Guarantee crisp minimum pop on contact
+                    const spd = Math.hypot(state.pvx, state.pvz);
+                    if (spd < 5.5) {
+                        state.pvx = nx * 5.8;
+                        state.pvz = nz * 5.8;
+                    }
+
+                    const hitForce = Math.min(1.0, Math.abs(vn) / 18);
+                    playSound('paddle', hitForce);
+                    if (hitForce > 0.25) {
+                        spawnSparks(mx + nx * MALLET_R, mz + nz * MALLET_R, colorHex, Math.round(6 + hitForce * 10), 6.5);
+                        state.shake = Math.max(state.shake, hitForce * 0.14);
+                    }
+                }
+            }
+        }
+
+        function resolveGoalPost(postX, postZ) {
+            const dx = state.px - postX;
+            const dz = state.pz - postZ;
+            const minDist = PUCK_R + 0.12;
+            const distSq = dx * dx + dz * dz;
+            if (distSq < minDist * minDist && distSq > 0.00001) {
+                const dist = Math.sqrt(distSq);
+                const nx = dx / dist;
+                const nz = dz / dist;
+                state.px = postX + nx * minDist;
+                state.pz = postZ + nz * minDist;
+                const vn = state.pvx * nx + state.pvz * nz;
+                if (vn < 0) {
+                    state.pvx -= 1.85 * vn * nx;
+                    state.pvz -= 1.85 * vn * nz;
+                    playSound('post', Math.min(1, Math.abs(vn) / 14));
+                    spawnSparks(postX, postZ, 0xfef08a, 8, 5.5);
+                }
+            }
+        }
+
+        function updateGame(dt) {
+            state.elapsed += dt;
+
+            updateMallets(dt);
+
+            if (state.pausedServe) {
+                state.serveTimer -= dt;
+                if (state.serveTimer <= 0 && !state.ended) {
+                    state.pausedServe = false;
+                    puckMesh.visible = true;
+                    puckLight.intensity = 1.8;
+                    resetPuck(state.nextServeTo);
+                }
+            } else if (!state.ended) {
+                // 8x sub-stepped air-hockey physics
+                const subSteps = 8;
+                const sdt = dt / subSteps;
+
+                for (let s = 0; s < subSteps; s++) {
+                    // Air cushion micro-friction (very low so puck glides fast)
+                    const damp = Math.pow(0.992, sdt * 60);
+                    state.pvx *= damp;
+                    state.pvz *= damp;
+
+                    // Clamp max puck velocity
+                    const spd = Math.hypot(state.pvx, state.pvz);
+                    if (spd > MAX_PUCK_SPEED) {
+                        state.pvx = (state.pvx / spd) * MAX_PUCK_SPEED;
+                        state.pvz = (state.pvz / spd) * MAX_PUCK_SPEED;
+                    }
+
+                    state.px += state.pvx * sdt;
+                    state.pz += state.pvz * sdt;
+
+                    // Side Walls (Left / Right)
+                    if (state.px < -HALF_W + PUCK_R) {
+                        state.px = -HALF_W + PUCK_R;
+                        state.pvx = Math.abs(state.pvx) * 0.90;
+                        playSound('wall', Math.abs(state.pvx) / 18);
+                        spawnSparks(-HALF_W, state.pz, state.pz < 0 ? 0xfb7185 : 0x22d3ee, 5, 4.5);
+                    } else if (state.px > HALF_W - PUCK_R) {
+                        state.px = HALF_W - PUCK_R;
+                        state.pvx = -Math.abs(state.pvx) * 0.90;
+                        playSound('wall', Math.abs(state.pvx) / 18);
+                        spawnSparks(HALF_W, state.pz, state.pz < 0 ? 0xfb7185 : 0x22d3ee, 5, 4.5);
+                    }
+
+                    // Goal Post Corners
+                    resolveGoalPost(-GOAL_HALF, -HALF_L);
+                    resolveGoalPost( GOAL_HALF, -HALF_L);
+                    resolveGoalPost(-GOAL_HALF,  HALF_L);
+                    resolveGoalPost( GOAL_HALF,  HALF_L);
+
+                    // Top End Wall (-HALF_L) & Goal Detection for P1
+                    const inGoalMouthX = Math.abs(state.px) < (GOAL_HALF - PUCK_R * 0.45);
+                    if (state.pz < -HALF_L + PUCK_R) {
+                        if (inGoalMouthX) {
+                            if (state.pz < -HALF_L - PUCK_R * 0.7) {
+                                onGoalScored(1);
+                                break;
+                            }
+                        } else {
+                            state.pz = -HALF_L + PUCK_R;
+                            state.pvz = Math.abs(state.pvz) * 0.90;
+                            playSound('wall', Math.abs(state.pvz) / 18);
+                            spawnSparks(state.px, -HALF_L, 0xfb7185, 5, 4.5);
+                        }
+                    }
+
+                    // Bottom End Wall (+HALF_L) & Goal Detection for P2/AI
+                    if (state.pz > HALF_L - PUCK_R) {
+                        if (inGoalMouthX) {
+                            if (state.pz > HALF_L + PUCK_R * 0.7) {
+                                onGoalScored(2);
+                                break;
+                            }
+                        } else {
+                            state.pz = HALF_L - PUCK_R;
+                            state.pvz = -Math.abs(state.pvz) * 0.90;
+                            playSound('wall', Math.abs(state.pvz) / 18);
+                            spawnSparks(state.px, HALF_L, 0x22d3ee, 5, 4.5);
+                        }
+                    }
+
+                    // Mallet Collisions
+                    resolveMalletPuck(state.m1x, state.m1z, state.m1vx, state.m1vz, 0x22d3ee);
+                    resolveMalletPuck(state.m2x, state.m2z, state.m2vx, state.m2vz, 0xfb7185);
+                }
+            }
+
+            // Sync 3D Meshes
+            malletP1Mesh.position.set(state.m1x, 0, state.m1z);
+            malletP2Mesh.position.set(state.m2x, 0, state.m2z);
+            puckMesh.position.set(state.px, 0, state.pz);
+            puckLight.position.set(state.px, 0.75, state.pz);
+
+            // Shift Neon Puck Trail
+            for (let i = trailMeshes.length - 1; i > 0; i--) {
+                trailMeshes[i].position.lerp(trailMeshes[i - 1].position, 0.65);
+            }
+            trailMeshes[0].position.set(state.px, 0.02, state.pz);
+
+            // Update Live Puck Speed Readout
+            const kmh = Math.round(Math.hypot(state.pvx, state.pvz) * 4.2);
+            document.getElementById('puck-speed-badge').textContent = `${kmh} km/h`;
+
+            // Update Spark Particles
+            for (let i = sparks.length - 1; i >= 0; i--) {
+                const sp = sparks[i];
+                sp.life -= dt;
+                sp.vy -= 14.0 * dt;
+                sp.mesh.position.x += sp.vx * dt;
+                sp.mesh.position.y = Math.max(0.05, sp.mesh.position.y + sp.vy * dt);
+                sp.mesh.position.z += sp.vz * dt;
+                sp.mesh.material.opacity = Math.max(0, sp.life * 2.2);
+                if (sp.life <= 0) {
+                    scene.remove(sp.mesh);
+                    sp.mesh.material.dispose();
+                    sparks.splice(i, 1);
+                }
+            }
+
+            // Smooth Camera + Hit Shake
+            state.shake = Math.max(0, state.shake - dt * 0.9);
+            const sx = (Math.random() - 0.5) * state.shake;
+            const sy = (Math.random() - 0.5) * state.shake;
+            const targetCam = state.cameraMode === 'top'
+                ? new THREE.Vector3(0, 19.6, 0.15)
+                : new THREE.Vector3(0, 13.8, 12.6);
+            const targetLook = state.cameraMode === 'top'
+                ? new THREE.Vector3(0, 0, 0)
+                : new THREE.Vector3(0, 0, 0.5);
+
+            camera.position.lerp(targetCam, Math.min(1, dt * 6));
+            camera.position.x += sx;
+            camera.position.y += sy;
+            camera.lookAt(targetLook);
+        }
+
+        // ============================================================================
+        // HUD & INPUT WIRING
+        // ============================================================================
+        function updateHUD() {
+            document.getElementById('score-p1').textContent = state.scoreP1;
+            document.getElementById('score-p2').textContent = state.scoreP2;
+        }
+
+        function applyModeUI() {
+            const isAI = state.mode === 'ai';
+            document.getElementById('ai-diff-wrap').classList.toggle('hidden', !isAI);
+            document.getElementById('p2-label').textContent = isAI ? 'AI Rose' : 'P2 Rose';
+            document.getElementById('controls-hint').innerHTML = isAI
+                ? `<strong class="text-cyan-300">Mouse / Touch</strong> Move Mallet • <strong class="text-amber-300">WASD</strong> Alt Controls • <strong class="text-slate-400">R</strong> Reset`
+                : `<strong class="text-cyan-300">P1: WASD</strong> (or Bottom Touch) • <strong class="text-rose-400">P2: Arrows</strong> (or Top Touch) • <strong class="text-slate-400">R</strong> Reset`;
+            document.getElementById('canvas-container').style.cursor = isAI ? 'none' : 'default';
+        }
+
+        function screenToTableXZ(clientX, clientY) {
+            const rect = renderer.domElement.getBoundingClientRect();
+            pointerNDC.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+            pointerNDC.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+            raycaster.setFromCamera(pointerNDC, camera);
+            const hit = new THREE.Vector3();
+            raycaster.ray.intersectPlane(tablePlane, hit);
+            return hit;
+        }
+
+        function setupUI() {
+            const canvas = renderer.domElement;
+
+            // Mouse hover directly drives P1 Mallet in vs AI mode
+            canvas.addEventListener('pointermove', e => {
+                const pt = screenToTableXZ(e.clientX, e.clientY);
+                if (!pt) return;
+
+                if (activePointers.has(e.pointerId)) {
+                    const rec = activePointers.get(e.pointerId);
+                    rec.x = pt.x;
+                    rec.z = pt.z;
+                } else if (e.pointerType === 'mouse' && state.mode === 'ai') {
+                    mouseTargetP1.active = true;
+                    mouseTargetP1.x = pt.x;
+                    mouseTargetP1.z = pt.z;
+                }
+            });
+
+            // Multi-touch support (supports 2 simultaneous players on tablet in 2P PvP!)
+            canvas.addEventListener('pointerdown', e => {
+                ensureAudio();
+                const pt = screenToTableXZ(e.clientX, e.clientY);
+                if (!pt) return;
+                const player = (state.mode === 'pvp' && pt.z < 0) ? 2 : 1;
+                activePointers.set(e.pointerId, { player, x: pt.x, z: pt.z });
+                if (e.pointerType === 'mouse' && state.mode === 'ai') {
+                    mouseTargetP1.active = true;
+                    mouseTargetP1.x = pt.x;
+                    mouseTargetP1.z = pt.z;
+                }
+            });
+
+            const releasePointer = e => {
+                activePointers.delete(e.pointerId);
+            };
+            window.addEventListener('pointerup', releasePointer);
+            window.addEventListener('pointercancel', releasePointer);
+
+            // Keyboard Controls
+            window.addEventListener('keydown', e => {
+                keys[e.code] = true;
+                if (e.code === 'KeyR') startNewMatch();
+                if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
+                    e.preventDefault();
+                }
+            });
+            window.addEventListener('keyup', e => {
+                keys[e.code] = false;
+            });
+
+            // Mode Switcher
+            document.querySelectorAll('.mode-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    state.mode = btn.dataset.mode;
+                    document.querySelectorAll('.mode-btn').forEach(b => {
+                        b.className = b.dataset.mode === state.mode
+                            ? 'mode-btn seg-btn-active px-2.5 py-1 rounded-lg text-[11px] transition cursor-pointer'
+                            : 'mode-btn seg-btn-inactive px-2.5 py-1 rounded-lg text-[11px] transition cursor-pointer';
+                    });
+                    // Auto-switch to Top camera in 2P PvP for fair perspective
+                    if (state.mode === 'pvp') setCameraMode('top');
+                    applyModeUI();
+                    startNewMatch();
+                });
+            });
+
+            // AI Difficulty Switcher
+            document.querySelectorAll('.diff-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    state.difficulty = btn.dataset.diff;
+                    document.querySelectorAll('.diff-btn').forEach(b => {
+                        b.className = b.dataset.diff === state.difficulty
+                            ? 'diff-btn seg-btn-active px-2 py-1 rounded-lg text-[10px] transition cursor-pointer'
+                            : 'diff-btn seg-btn-inactive px-2 py-1 rounded-lg text-[10px] transition cursor-pointer';
+                    });
+                });
+            });
+
+            // Camera Switcher
+            function setCameraMode(mode) {
+                state.cameraMode = mode;
+                document.querySelectorAll('.cam-btn').forEach(b => {
+                    b.className = b.dataset.cam === mode
+                        ? 'cam-btn seg-btn-active px-2 py-1 rounded-lg text-[10px] transition cursor-pointer'
+                        : 'cam-btn seg-btn-inactive px-2 py-1 rounded-lg text-[10px] transition cursor-pointer';
+                });
+            }
+            document.querySelectorAll('.cam-btn').forEach(btn => {
+                btn.addEventListener('click', () => setCameraMode(btn.dataset.cam));
+            });
+
+            // Audio & Reset
+            document.getElementById('btn-sound').addEventListener('click', () => {
+                soundEnabled = !soundEnabled;
+                document.getElementById('sound-icon').textContent = soundEnabled ? '🔊' : '🔇';
+            });
+            document.getElementById('btn-reset').addEventListener('click', startNewMatch);
+            document.getElementById('btn-play-again').addEventListener('click', startNewMatch);
+
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            });
+        }
+
+        // ============================================================================
+        // INIT & MAIN LOOP
+        // ============================================================================
+        function init() {
+            try {
+                clock = new THREE.Clock();
+                initScene();
+                applyModeUI();
+                setupUI();
+                startNewMatch();
+                animate();
+            } catch (err) {
+                console.error('Failed to initialize Neon Air Hockey 3D:', err);
+            }
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const dt = Math.min(clock.getDelta(), 0.05);
+            updateGame(dt);
+            renderer.render(scene, camera);
+        }
+
+        window.onload = init;
+    </script>
+</body>
+</html>
