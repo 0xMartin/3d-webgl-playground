@@ -390,6 +390,23 @@
             ],
             "controls": "Place towers • Upgrade towers • Manage resources",
             "featured": true
+        },
+        {
+            "id": "tower-crane-builder",
+            "title": "Tower Crane Builder",
+            "category": "Simulation",
+            "description": "Operate a tower crane to lift and place objects accurately in a 3D construction environment.",
+            "htmlPath": "data/tower-crane-builder.html",
+            "imagePath": "image/tower-crane-builder.png",
+            "emoji": "🏗️",
+            "accentColor": "#f97316",
+            "tags": [
+                "Three.js",
+                "Simulation",
+                "Web Audio"
+            ],
+            "controls": "Move crane • Lift objects • Place objects",
+            "featured": true
         }
     ]
 }

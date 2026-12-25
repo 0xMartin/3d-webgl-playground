@@ -1,0 +1,1009 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Tower Crane Builder 3D</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+    <!-- Three.js r128 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+    <style>
+        * {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            font-family: 'Inter', sans-serif;
+            background-color: #0b132b;
+            color: #f8fafc;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: none;
+        }
+
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+            cursor: pointer;
+        }
+
+        .hud-panel {
+            background: rgba(15, 23, 42, 0.76);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.42);
+        }
+
+        .seg-btn-active {
+            background: #f59e0b;
+            color: #0f172a;
+            font-weight: 700;
+            box-shadow: 0 2px 8px rgba(245, 158, 11, 0.35);
+        }
+
+        .seg-btn-inactive {
+            color: #cbd5e1;
+        }
+
+        .seg-btn-inactive:hover {
+            background: rgba(255, 255, 255, 0.1);
+            color: #ffffff;
+        }
+
+        .floating-feedback {
+            position: fixed;
+            font-weight: 900;
+            font-size: 18px;
+            pointer-events: none;
+            z-index: 25;
+            text-shadow: 0 3px 12px rgba(0, 0, 0, 0.75);
+            animation: floatUp 0.9s ease-out forwards;
+            transform: translate(-50%, -50%);
+            white-space: nowrap;
+        }
+
+        @keyframes floatUp {
+            0%   { opacity: 1; transform: translate(-50%, -50%) scale(0.8); }
+            25%  { transform: translate(-50%, -85%) scale(1.18); }
+            100% { opacity: 0; transform: translate(-50%, -175%) scale(1.0); }
+        }
+
+        .modal-fade {
+            animation: modalIn 0.22s ease-out forwards;
+        }
+
+        @keyframes modalIn {
+            from { opacity: 0; transform: scale(0.95) translateY(8px); }
+            to   { opacity: 1; transform: scale(1) translateY(0); }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Full-viewport 3D Canvas -->
+    <div id="canvas-container"></div>
+
+    <!-- Floating Feedback Popups -->
+    <div id="popups-layer" class="fixed inset-0 pointer-events-none z-20 overflow-hidden"></div>
+
+    <!-- Minimalist Glassmorphism HUD Overlay -->
+    <div class="fixed inset-0 pointer-events-none z-20 p-3 sm:p-4 flex flex-col justify-between gap-2">
+
+        <!-- TOP ROW: Core Telemetry (Left) & Camera/Audio/Reset (Right) -->
+        <div class="flex flex-wrap items-start justify-between gap-2.5">
+
+            <!-- Top-Left: Score, Floors, Best & Combo -->
+            <div class="pointer-events-auto hud-panel rounded-2xl px-4 py-2.5 flex items-center gap-3.5">
+                <span class="text-2xl" aria-hidden="true">🏗️</span>
+                <div>
+                    <div class="flex items-center gap-2">
+                        <h1 class="text-sm sm:text-base font-extrabold tracking-tight text-white leading-tight">Tower Crane Builder</h1>
+                        <span id="combo-badge" class="hidden text-[10px] font-black px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 shadow">x2</span>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-3 mt-0.5 text-xs">
+                        <span class="text-slate-300">Floors: <strong id="stat-floors" class="text-emerald-300 tabular-nums">0</strong></span>
+                        <span class="text-slate-300">Score: <strong id="stat-score" class="text-amber-300 tabular-nums">0</strong></span>
+                        <span class="text-slate-400">Best: <strong id="stat-best" class="text-sky-300 tabular-nums">0</strong></span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Top-Right: Lives, Stability, Camera & Audio -->
+            <div class="pointer-events-auto hud-panel rounded-2xl px-3 py-2 flex items-center gap-2.5">
+                <!-- Lives -->
+                <div class="flex items-center gap-1" id="lives-container" title="Remaining Crane Drops">
+                    <span class="text-sm">❤️</span>
+                    <span class="text-sm">❤️</span>
+                    <span class="text-sm">❤️</span>
+                </div>
+
+                <div class="h-6 w-px bg-white/15"></div>
+
+                <!-- Tower Stability -->
+                <div class="hidden sm:flex flex-col w-20">
+                    <div class="flex justify-between text-[9px] uppercase tracking-wider text-slate-400 font-semibold">
+                        <span>Stability</span>
+                        <span id="stat-stability" class="text-emerald-300">100%</span>
+                    </div>
+                    <div class="w-full h-1.5 rounded-full bg-black/50 border border-white/10 overflow-hidden mt-1">
+                        <div id="stability-bar" class="h-full w-full bg-emerald-400 transition-all duration-200"></div>
+                    </div>
+                </div>
+
+                <div class="h-6 w-px bg-white/15 hidden sm:block"></div>
+
+                <!-- Camera Mode -->
+                <div class="flex items-center gap-1 bg-black/30 p-1 rounded-xl border border-white/10">
+                    <button data-cam="angled" class="cam-btn seg-btn-active px-2 py-1 rounded-lg text-[10px] transition cursor-pointer">Angled</button>
+                    <button data-cam="front" class="cam-btn seg-btn-inactive px-2 py-1 rounded-lg text-[10px] transition cursor-pointer">Front</button>
+                </div>
+
+                <!-- Audio & Reset -->
+                <button id="btn-sound" class="px-2 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs transition cursor-pointer" title="Toggle Audio">
+                    <span id="sound-icon">🔊</span>
+                </button>
+                <button id="btn-reset" class="px-2 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 text-xs transition cursor-pointer" title="Restart (R)">
+                    ↺
+                </button>
+            </div>
+        </div>
+
+        <!-- BOTTOM BAR: Tactile Drop Control -->
+        <div class="flex flex-col items-center gap-2 mt-auto pb-1">
+            <button id="btn-drop" class="pointer-events-auto hud-panel px-8 py-3.5 rounded-2xl bg-amber-500 hover:bg-amber-400 active:scale-95 text-slate-950 font-black text-sm tracking-wide transition shadow-xl cursor-pointer border border-amber-300/70 flex items-center gap-2">
+                <span>⬇</span>
+                <span>DROP FLOOR</span>
+                <span class="hidden sm:inline text-[11px] font-bold opacity-75 ml-1">(SPACE / CLICK)</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- Game Over Modal -->
+    <div id="gameover-modal" class="fixed inset-0 z-30 hidden items-center justify-center bg-black/65 backdrop-blur-sm p-4">
+        <div class="hud-panel modal-fade rounded-3xl p-6 max-w-sm w-full text-center border border-white/20">
+            <div class="text-5xl mb-2">🏙️</div>
+            <h2 class="text-2xl font-extrabold text-white tracking-tight">Construction Complete</h2>
+            <p id="go-subtitle" class="text-xs text-slate-300 mt-1 mb-5">Your skyscraper reached the clouds!</p>
+
+            <div class="grid grid-cols-3 gap-2 mb-6">
+                <div class="bg-white/5 rounded-xl p-2.5 border border-white/10">
+                    <div class="text-[10px] text-slate-400 uppercase">Floors</div>
+                    <div id="go-floors" class="text-lg font-black text-emerald-300 mt-0.5 tabular-nums">0</div>
+                </div>
+                <div class="bg-white/5 rounded-xl p-2.5 border border-white/10">
+                    <div class="text-[10px] text-slate-400 uppercase">Height</div>
+                    <div id="go-height" class="text-lg font-black text-sky-300 mt-0.5 tabular-nums">0m</div>
+                </div>
+                <div class="bg-white/5 rounded-xl p-2.5 border border-white/10">
+                    <div class="text-[10px] text-slate-400 uppercase">Score</div>
+                    <div id="go-score" class="text-lg font-black text-amber-300 mt-0.5 tabular-nums">0</div>
+                </div>
+            </div>
+
+            <button id="go-btn-replay" class="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm transition shadow-lg cursor-pointer">
+                ✦ Build New Skyscraper
+            </button>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * ============================================================================
+         * TOWER CRANE BUILDER 3D (Three.js r128)
+         * ============================================================================
+         * File: data/tower-builder.html
+         * Features:
+         * - Yellow tower crane with lattice mast, jib, counterweight, operator cab,
+         *   blinking red beacon, and swinging steel cable rising with your tower.
+         * - Procedural illuminated glass curtain-wall skyscraper floor modules.
+         * - Overhang slicing: off-center drops cleanly shear off the overhang chunk
+         *   which tumbles down while the remaining tower narrows to the overlap width.
+         * - PERFECT snap bonus preserves full width and builds combo multipliers.
+         * - Procedural Web Audio API release, slice, thud, perfect chime & miss SFX.
+         */
+
+        const FLOOR_W = 3.6;
+        const FLOOR_H = 1.35;
+        const FLOOR_D = 3.6;
+        const CABLE_LEN = 4.8;
+        const GRAVITY = 28.0;
+        const MAX_LIVES = 3;
+
+        // Three.js Globals
+        let scene, camera, renderer, clock;
+        let towerRootGroup;     // Sways subtly as skyscraper grows
+        let stackedGroup;       // Holds placed skyscraper floors inside towerRootGroup
+        let craneGroup;         // Giant yellow tower crane
+        let craneHeadGroup;     // Elevating jib + cab + counterweight
+        let pendulumPivot;      // Pivot under trolley where cable & swinging floor hang
+        let beaconMat;          // Blinking red aviation beacon on crane peak
+        let fxGroup;            // Shockwave rings
+
+        let activeSwingingBlock = null;
+        let fallingBlock = null;       // { mesh, x, y, vx, vy, rotZ }
+        let tumblingBlocks = [];       // Missed or sheared overhang chunks
+        let fxRings = [];              // Perfect landing shockwave rings
+
+        // Shared Materials & Textures
+        let floorPalette = [];
+        let slabTrimMat, concreteMat;
+
+        // Audio
+        let soundEnabled = true;
+        let audioCtx = null;
+
+        // Game State
+        const state = {
+            floors: 0,
+            score: 0,
+            best: parseInt(localStorage.getItem('tower_crane_best_3d') || '0', 10),
+            lives: MAX_LIVES,
+            combo: 0,
+            stability: 100,
+            totalEccentricity: 0,
+            ended: false,
+
+            cameraMode: 'angled', // 'angled' | 'front'
+            elapsed: 0,
+            swingPhase: 0,
+            swingSpeed: 1.85,
+            swingAmp: 0.56,
+            currentTopX: 0,
+            currentTopY: 0,
+            currentWidth: FLOOR_W,
+            craneTargetY: 8.6,
+            craneCurY: 8.6
+        };
+
+        // ============================================================================
+        // PROCEDURAL WEB AUDIO ENGINE
+        // ============================================================================
+        function playSound(kind, combo = 1) {
+            if (!soundEnabled) return;
+            try {
+                if (!audioCtx) {
+                    const AC = window.AudioContext || window.webkitAudioContext;
+                    if (AC) audioCtx = new AC();
+                }
+                if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+                if (!audioCtx) return;
+
+                const now = audioCtx.currentTime;
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+
+                if (kind === 'drop') {
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(320, now);
+                    osc.frequency.exponentialRampToValueAtTime(140, now + 0.1);
+                    gain.gain.setValueAtTime(0.08, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+                    osc.connect(gain); gain.connect(audioCtx.destination);
+                    osc.start(now); osc.stop(now + 0.12);
+                } else if (kind === 'land') {
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(150, now);
+                    osc.frequency.exponentialRampToValueAtTime(52, now + 0.12);
+                    gain.gain.setValueAtTime(0.18, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+                    osc.connect(gain); gain.connect(audioCtx.destination);
+                    osc.start(now); osc.stop(now + 0.15);
+                } else if (kind === 'perfect') {
+                    const base = 440 * Math.pow(1.06, Math.min(combo, 12));
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(base, now);
+                    osc.frequency.setValueAtTime(base * 1.25, now + 0.06);
+                    gain.gain.setValueAtTime(0.15, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+                    osc.connect(gain); gain.connect(audioCtx.destination);
+                    osc.start(now); osc.stop(now + 0.3);
+                } else if (kind === 'slice') {
+                    osc.type = 'sawtooth';
+                    osc.frequency.setValueAtTime(420, now);
+                    osc.frequency.exponentialRampToValueAtTime(110, now + 0.14);
+                    gain.gain.setValueAtTime(0.11, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+                    osc.connect(gain); gain.connect(audioCtx.destination);
+                    osc.start(now); osc.stop(now + 0.18);
+                } else if (kind === 'miss') {
+                    osc.type = 'sawtooth';
+                    osc.frequency.setValueAtTime(190, now);
+                    osc.frequency.exponentialRampToValueAtTime(52, now + 0.35);
+                    gain.gain.setValueAtTime(0.13, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+                    osc.connect(gain); gain.connect(audioCtx.destination);
+                    osc.start(now); osc.stop(now + 0.4);
+                }
+            } catch (e) {}
+        }
+
+        // ============================================================================
+        // PROCEDURAL ARCHITECTURAL FACADE TEXTURES
+        // ============================================================================
+        function createFacadeTexture(wallHex, glassHex, litHex) {
+            const c = document.createElement('canvas');
+            c.width = 256;
+            c.height = 128;
+            const ctx = c.getContext('2d');
+
+            ctx.fillStyle = wallHex;
+            ctx.fillRect(0, 0, 256, 128);
+
+            // Curtain-wall office windows
+            const cols = 6;
+            const padX = 12;
+            const winW = (256 - padX * (cols + 1)) / cols;
+            for (let i = 0; i < cols; i++) {
+                const x = padX + i * (winW + padX);
+                const isLit = Math.random() > 0.32;
+                ctx.fillStyle = isLit ? litHex : glassHex;
+                ctx.fillRect(x, 22, winW, 84);
+
+                // Subtle glass reflection highlight
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
+                ctx.fillRect(x + 2, 24, winW * 0.32, 80);
+
+                // Window mullion frame
+                ctx.strokeStyle = 'rgba(15, 23, 42, 0.55)';
+                ctx.lineWidth = 3;
+                ctx.strokeRect(x, 22, winW, 84);
+            }
+
+            const tex = new THREE.CanvasTexture(c);
+            tex.anisotropy = 4;
+            return tex;
+        }
+
+        function initMaterials() {
+            const styles = [
+                { wall: '#334155', glass: '#1e293b', lit: '#bae6fd' },
+                { wall: '#475569', glass: '#1e293b', lit: '#fef08a' },
+                { wall: '#3f3f46', glass: '#18181b', lit: '#a5f3fc' },
+                { wall: '#374151', glass: '#111827', lit: '#fde68a' }
+            ];
+            floorPalette = styles.map(s => new THREE.MeshStandardMaterial({
+                map: createFacadeTexture(s.wall, s.glass, s.lit),
+                roughness: 0.42,
+                metalness: 0.25
+            }));
+            slabTrimMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.38, metalness: 0.65 });
+            concreteMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.82, metalness: 0.08 });
+        }
+
+        // ============================================================================
+        // SCENE, SKYLINE & TOWER CRANE BUILDER
+        // ============================================================================
+        function initScene() {
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x0f1b33);
+            scene.fog = new THREE.FogExp2(0x0f1b33, 0.011);
+
+            camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.2, 220);
+            camera.position.set(10.5, 9.2, 14.8);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer.toneMappingExposure = 1.12;
+            document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+            // Twilight Golden-Hour Lighting
+            scene.add(new THREE.HemisphereLight(0xcbd5e1, 0x1e293b, 0.78));
+
+            const sun = new THREE.DirectionalLight(0xffedd5, 1.3);
+            sun.position.set(18, 28, 20);
+            sun.castShadow = true;
+            sun.shadow.mapSize.width = 2048;
+            sun.shadow.mapSize.height = 2048;
+            const d = 16;
+            sun.shadow.camera.left = -d; sun.shadow.camera.right = d;
+            sun.shadow.camera.top = d; sun.shadow.camera.bottom = -d;
+            scene.add(sun);
+
+            const rim = new THREE.DirectionalLight(0x38bdf8, 0.45);
+            rim.position.set(-16, 14, -12);
+            scene.add(rim);
+
+            // Ground & Construction Foundation Site
+            const ground = new THREE.Mesh(
+                new THREE.PlaneGeometry(180, 180),
+                new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.92 })
+            );
+            ground.rotation.x = -Math.PI / 2;
+            ground.position.y = -0.45;
+            ground.receiveShadow = true;
+            scene.add(ground);
+
+            // Concrete Foundation Pad (Target for Floor 1)
+            const foundation = new THREE.Mesh(
+                new THREE.BoxGeometry(FLOOR_W + 1.4, 0.45, FLOOR_D + 1.4),
+                new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.8 })
+            );
+            foundation.position.y = -0.225;
+            foundation.receiveShadow = true;
+            scene.add(foundation);
+
+            // Yellow Safety Stripe Rim around Foundation
+            const safetyRim = new THREE.Mesh(
+                new THREE.BoxGeometry(FLOOR_W + 0.25, 0.04, FLOOR_D + 0.25),
+                new THREE.MeshBasicMaterial({ color: 0xf59e0b })
+            );
+            safetyRim.position.y = 0.01;
+            scene.add(safetyRim);
+
+            // Distant City Skyline Silhouette
+            const skyBuildingMat = new THREE.MeshStandardMaterial({ color: 0x162238, roughness: 0.85 });
+            const winLightMat = new THREE.MeshBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.35 });
+            for (let i = 0; i < 24; i++) {
+                const angle = (i / 24) * Math.PI * 2;
+                const dist = 30 + (i % 3) * 10;
+                const bx = Math.cos(angle) * dist;
+                const bz = Math.sin(angle) * dist;
+                if (bz > 12 && Math.abs(bx) < 16) continue; // Keep front camera sightline clear
+                const bh = 8 + (i * 7 % 24);
+                const bw = 4 + (i % 4) * 1.4;
+                const b = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, bw), skyBuildingMat);
+                b.position.set(bx, bh / 2 - 0.45, bz);
+                scene.add(b);
+
+                const roofLight = new THREE.Mesh(new THREE.BoxGeometry(bw * 0.7, 0.2, bw * 0.7), winLightMat);
+                roofLight.position.set(bx, bh - 0.35, bz);
+                scene.add(roofLight);
+            }
+
+            // Skyscraper Stack Root (sways slightly with eccentricity)
+            towerRootGroup = new THREE.Group();
+            scene.add(towerRootGroup);
+
+            stackedGroup = new THREE.Group();
+            towerRootGroup.add(stackedGroup);
+
+            fxGroup = new THREE.Group();
+            scene.add(fxGroup);
+
+            buildCrane();
+        }
+
+        function buildCrane() {
+            craneGroup = new THREE.Group();
+            scene.add(craneGroup);
+
+            const yellowMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.42, metalness: 0.35 });
+            const darkSteelMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.55, metalness: 0.6 });
+            const cableMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.3, metalness: 0.85 });
+
+            // Very tall yellow crane mast standing off to the right (x = 7.4)
+            const mastHeight = 160;
+            const mast = new THREE.Mesh(new THREE.BoxGeometry(1.1, mastHeight, 1.1), yellowMat);
+            mast.position.set(7.4, mastHeight / 2 - 0.45, -1.6);
+            mast.castShadow = true;
+            craneGroup.add(mast);
+
+            // Elevating Crane Head (Jib Arm, Operator Cab, Counterweight, Trolley, Pendulum)
+            craneHeadGroup = new THREE.Group();
+            craneHeadGroup.position.set(0, state.craneCurY, 0);
+            craneGroup.add(craneHeadGroup);
+
+            // Main Horizontal Jib Boom reaching across tower center (x = 0)
+            const jib = new THREE.Mesh(new THREE.BoxGeometry(15.5, 0.75, 0.85), yellowMat);
+            jib.position.set(3.2, 0.4, 0);
+            jib.castShadow = true;
+            craneHeadGroup.add(jib);
+
+            // A-Frame Peak Tower above mast
+            const peak = new THREE.Mesh(new THREE.ConeGeometry(0.95, 2.8, 4), yellowMat);
+            peak.rotation.y = Math.PI / 4;
+            peak.position.set(7.4, 2.1, 0);
+            craneHeadGroup.add(peak);
+
+            // Blinking Red Aviation Beacon on Peak
+            beaconMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+            const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 10), beaconMat);
+            beacon.position.set(7.4, 3.6, 0);
+            craneHeadGroup.add(beacon);
+
+            // Operator Cab
+            const cab = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.35, 1.4), darkSteelMat);
+            cab.position.set(6.4, -0.5, 0.9);
+            craneHeadGroup.add(cab);
+
+            // Concrete Counterweight at tail of jib
+            const cw = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.1, 1.3), concreteMat);
+            cw.position.set(10.6, 0.35, 0);
+            craneHeadGroup.add(cw);
+
+            // Trolley directly above tower center (x = 0)
+            const trolley = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.42, 1.05), darkSteelMat);
+            trolley.position.set(0, -0.1, 0);
+            craneHeadGroup.add(trolley);
+
+            // Pendulum Pivot underneath Trolley
+            pendulumPivot = new THREE.Group();
+            pendulumPivot.position.set(0, -0.25, 0);
+            craneHeadGroup.add(pendulumPivot);
+
+            // Steel Hoist Cable
+            const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, CABLE_LEN, 8), cableMat);
+            cable.position.y = -CABLE_LEN / 2;
+            pendulumPivot.add(cable);
+
+            // Yellow Crane Hook Block
+            const hook = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.45, 0.55), yellowMat);
+            hook.position.y = -CABLE_LEN;
+            pendulumPivot.add(hook);
+        }
+
+        // ============================================================================
+        // SKYSCRAPER FLOOR MODULE BUILDER
+        // ============================================================================
+        function createFloorMesh(floorIndex, width = FLOOR_W) {
+            const g = new THREE.Group();
+            const facadeMat = floorPalette[floorIndex % floorPalette.length];
+
+            const core = new THREE.Mesh(
+                new THREE.BoxGeometry(width, FLOOR_H - 0.14, FLOOR_D),
+                [facadeMat, facadeMat, concreteMat, concreteMat, facadeMat, facadeMat]
+            );
+            core.castShadow = true;
+            core.receiveShadow = true;
+            g.add(core);
+
+            const topSlab = new THREE.Mesh(new THREE.BoxGeometry(width + 0.14, 0.1, FLOOR_D + 0.14), slabTrimMat);
+            topSlab.position.y = FLOOR_H / 2 - 0.04;
+            topSlab.castShadow = true;
+            topSlab.receiveShadow = true;
+            g.add(topSlab);
+
+            const botSlab = new THREE.Mesh(new THREE.BoxGeometry(width + 0.14, 0.1, FLOOR_D + 0.14), slabTrimMat);
+            botSlab.position.y = -FLOOR_H / 2 + 0.04;
+            botSlab.castShadow = true;
+            botSlab.receiveShadow = true;
+            g.add(botSlab);
+
+            return g;
+        }
+
+        function spawnNextSwingingFloor() {
+            if (activeSwingingBlock) {
+                pendulumPivot.remove(activeSwingingBlock);
+            }
+            const mesh = createFloorMesh(state.floors, state.currentWidth);
+            mesh.position.set(0, -CABLE_LEN - FLOOR_H / 2 - 0.2, 0);
+            pendulumPivot.add(mesh);
+            activeSwingingBlock = mesh;
+        }
+
+        // ============================================================================
+        // DROP, LANDING & OVERHANG SLICING MECHANIC
+        // ============================================================================
+        function dropCurrentFloor() {
+            if (state.ended || !activeSwingingBlock || fallingBlock) return;
+
+            const worldPos = new THREE.Vector3();
+            activeSwingingBlock.getWorldPosition(worldPos);
+            const curAngle = pendulumPivot.rotation.z;
+            const angVel = Math.cos(state.swingPhase) * state.swingAmp * state.swingSpeed;
+            const horizVel = angVel * CABLE_LEN * 0.42;
+
+            const mesh = activeSwingingBlock;
+            pendulumPivot.remove(mesh);
+            activeSwingingBlock = null;
+
+            mesh.position.copy(worldPos);
+            mesh.rotation.z = curAngle * 0.35;
+            scene.add(mesh);
+
+            fallingBlock = {
+                mesh,
+                x: worldPos.x,
+                y: worldPos.y,
+                vx: horizVel,
+                vy: -2.0,
+                rotZ: curAngle * 0.35
+            };
+
+            playSound('drop');
+        }
+
+        function spawnPopup(worldPos, text, color) {
+            const p = worldPos.clone().project(camera);
+            if (p.z > 1) return;
+            const el = document.createElement('div');
+            el.className = 'floating-feedback';
+            el.style.left = `${(p.x * 0.5 + 0.5) * window.innerWidth}px`;
+            el.style.top = `${(-p.y * 0.5 + 0.5) * window.innerHeight}px`;
+            el.style.color = color;
+            el.textContent = text;
+            document.getElementById('popups-layer').appendChild(el);
+            setTimeout(() => el.remove(), 900);
+        }
+
+        function spawnPerfectRing(x, y, z, width = FLOOR_W) {
+            const ring = new THREE.Mesh(
+                new THREE.RingGeometry(width * 0.55, width * 0.72, 32),
+                new THREE.MeshBasicMaterial({ color: 0xfde047, side: THREE.DoubleSide, transparent: true, opacity: 0.95 })
+            );
+            ring.rotation.x = -Math.PI / 2;
+            ring.position.set(x, y + 0.05, z);
+            fxGroup.add(ring);
+            fxRings.push({ mesh: ring, life: 0.55, maxLife: 0.55 });
+        }
+
+        function handleLanding() {
+            const fb = fallingBlock;
+            fallingBlock = null;
+
+            const swayAngle = towerRootGroup.rotation.z;
+            const swayedTopX = state.currentTopX - Math.sin(swayAngle) * state.currentTopY;
+            const dx = fb.x - swayedTopX;
+            const absDx = Math.abs(dx);
+
+            const minRemainingWidth = 0.38;
+            const missed = state.floors === 0
+                ? absDx > FLOOR_W * 0.68
+                : (state.currentWidth - absDx) < minRemainingWidth;
+
+            if (missed) {
+                playSound('miss');
+                state.combo = 0;
+                state.lives--;
+                spawnPopup(new THREE.Vector3(fb.x, fb.y + 1.2, 0), 'MISSED!', '#fb7185');
+
+                tumblingBlocks.push({
+                    mesh: fb.mesh,
+                    vx: (dx >= 0 ? 1 : -1) * (3.2 + Math.random() * 1.5),
+                    vy: 2.2,
+                    vRotZ: (dx >= 0 ? -1 : 1) * 3.8,
+                    life: 2.2
+                });
+
+                updateHUD();
+                if (state.lives <= 0) {
+                    endGame();
+                } else {
+                    setTimeout(() => { if (!state.ended) spawnNextSwingingFloor(); }, 350);
+                }
+                return;
+            }
+
+            // SUCCESSFUL LANDING!
+            let placedLocalX = state.currentTopX + dx;
+            let newWidth = state.currentWidth;
+            let pts = 0;
+            let placedMesh = fb.mesh;
+
+            scene.remove(fb.mesh);
+
+            if (state.floors === 0) {
+                pts = absDx < 0.24 ? 150 : 100;
+                if (absDx < 0.24) {
+                    placedLocalX = 0;
+                    state.combo = 1;
+                    playSound('perfect', 1);
+                    spawnPerfectRing(placedLocalX, state.currentTopY + 0.4, 0, newWidth);
+                    spawnPopup(new THREE.Vector3(placedLocalX, state.currentTopY + 1.8, 0), `PERFECT! +${pts}`, '#fde047');
+                } else {
+                    playSound('land');
+                    spawnPopup(new THREE.Vector3(placedLocalX, state.currentTopY + 1.8, 0), `SOLID BASE +${pts}`, '#34d399');
+                }
+            } else if (absDx < 0.22) {
+                // PERFECT SNAP — zero overhang trimmed!
+                placedLocalX = state.currentTopX;
+                state.combo++;
+                pts = 150 + state.combo * 50;
+                state.stability = Math.min(100, state.stability + 6);
+                state.totalEccentricity *= 0.78;
+                playSound('perfect', state.combo);
+                spawnPerfectRing(placedLocalX, state.currentTopY + 0.4, 0, newWidth);
+                spawnPopup(
+                    new THREE.Vector3(placedLocalX, state.currentTopY + 1.8, 0),
+                    state.combo > 1 ? `PERFECT x${state.combo}! +${pts}` : `PERFECT! +${pts}`,
+                    '#fde047'
+                );
+            } else {
+                // OVERHANG SLICE — trim overhanging edge cleanly & tumble sheared piece!
+                state.combo = 0;
+                const cutWidth = absDx;
+                newWidth = state.currentWidth - cutWidth;
+                placedLocalX = state.currentTopX + dx / 2;
+                const dir = dx >= 0 ? 1 : -1;
+
+                placedMesh = createFloorMesh(state.floors, newWidth);
+
+                const cutMesh = createFloorMesh(state.floors, cutWidth);
+                const cutWorldX = swayedTopX + dir * (state.currentWidth / 2 + cutWidth / 2);
+                cutMesh.position.set(cutWorldX, fb.y, 0);
+                scene.add(cutMesh);
+
+                tumblingBlocks.push({
+                    mesh: cutMesh,
+                    vx: dir * (2.6 + Math.random() * 1.4),
+                    vy: 1.4,
+                    vRotZ: -dir * (3.2 + Math.random() * 1.6),
+                    life: 2.2
+                });
+
+                pts = cutWidth < 0.65 ? 100 : 50;
+                state.totalEccentricity += dx * 0.35;
+                state.stability = Math.max(15, Math.round(state.stability - cutWidth * 14));
+                playSound('slice');
+                playSound('land');
+                spawnPopup(
+                    new THREE.Vector3(placedLocalX, state.currentTopY + 1.8, 0),
+                    cutWidth < 0.65 ? `TRIMMED +${pts}` : `SLICED! +${pts}`,
+                    cutWidth < 0.65 ? '#34d399' : '#fb923c'
+                );
+            }
+
+            const floorYLocal = state.floors * FLOOR_H + FLOOR_H / 2;
+            placedMesh.position.set(placedLocalX, floorYLocal, 0);
+            placedMesh.rotation.set(0, 0, 0);
+            stackedGroup.add(placedMesh);
+
+            state.floors++;
+            state.score += pts;
+            if (state.score > state.best) {
+                state.best = state.score;
+                localStorage.setItem('tower_crane_best_3d', String(state.best));
+            }
+
+            state.currentTopX = placedLocalX;
+            state.currentTopY = state.floors * FLOOR_H;
+            state.currentWidth = newWidth;
+
+            state.craneTargetY = state.currentTopY + 8.6;
+            state.swingSpeed = Math.min(3.35, 1.85 + state.floors * 0.065);
+            state.swingAmp = Math.min(0.76, 0.56 + state.floors * 0.008);
+
+            updateHUD();
+            spawnNextSwingingFloor();
+        }
+
+        // ============================================================================
+        // MAIN UPDATE LOOP
+        // ============================================================================
+        function updateGame(dt) {
+            state.elapsed += dt;
+
+            // Blink crane aviation beacon
+            if (beaconMat) {
+                beaconMat.color.setHex(Math.sin(state.elapsed * 5) > 0 ? 0xff2222 : 0x550000);
+            }
+
+            // Smoothly elevate crane head & align X with current tower top
+            state.craneCurY = THREE.MathUtils.lerp(state.craneCurY, state.craneTargetY, Math.min(1, dt * 3.8));
+            craneHeadGroup.position.y = state.craneCurY;
+            pendulumPivot.position.x = THREE.MathUtils.lerp(pendulumPivot.position.x, state.currentTopX, Math.min(1, dt * 3.5));
+
+            // Swing crane pendulum
+            state.swingPhase += dt * state.swingSpeed;
+            pendulumPivot.rotation.z = Math.sin(state.swingPhase) * state.swingAmp;
+
+            // Subtle skyscraper sway scaling with height & imbalance
+            if (state.floors >= 2) {
+                const swayAmp = Math.min(0.055, (state.floors * 0.0016) + Math.abs(state.totalEccentricity) * 0.004);
+                towerRootGroup.rotation.z = Math.sin(state.elapsed * 1.45) * swayAmp;
+            }
+
+            // Update falling floor
+            if (fallingBlock) {
+                fallingBlock.vy -= GRAVITY * dt;
+                fallingBlock.x += fallingBlock.vx * dt;
+                fallingBlock.y += fallingBlock.vy * dt;
+                fallingBlock.rotZ = THREE.MathUtils.lerp(fallingBlock.rotZ, 0, Math.min(1, dt * 10));
+                fallingBlock.mesh.position.set(fallingBlock.x, fallingBlock.y, 0);
+                fallingBlock.mesh.rotation.z = fallingBlock.rotZ;
+
+                const targetY = state.currentTopY + FLOOR_H / 2;
+                if (fallingBlock.y <= targetY) {
+                    fallingBlock.y = targetY;
+                    handleLanding();
+                }
+            }
+
+            // Update tumbling missed/sliced chunks
+            for (let i = tumblingBlocks.length - 1; i >= 0; i--) {
+                const tb = tumblingBlocks[i];
+                tb.life -= dt;
+                tb.vy -= GRAVITY * dt;
+                tb.mesh.position.x += tb.vx * dt;
+                tb.mesh.position.y += tb.vy * dt;
+                tb.mesh.rotation.z += tb.vRotZ * dt;
+                if (tb.life <= 0) {
+                    scene.remove(tb.mesh);
+                    tumblingBlocks.splice(i, 1);
+                }
+            }
+
+            // Update perfect landing shockwave rings
+            for (let i = fxRings.length - 1; i >= 0; i--) {
+                const r = fxRings[i];
+                r.life -= dt;
+                const t = 1 - r.life / r.maxLife;
+                const s = 1 + t * 1.4;
+                r.mesh.scale.set(s, s, 1);
+                r.mesh.material.opacity = Math.max(0, 1 - t);
+                if (r.life <= 0) {
+                    fxGroup.remove(r.mesh);
+                    r.mesh.geometry.dispose();
+                    r.mesh.material.dispose();
+                    fxRings.splice(i, 1);
+                }
+            }
+
+            // Smooth rising camera
+            const lookY = state.currentTopY + 2.2;
+            const targetPos = state.cameraMode === 'front'
+                ? new THREE.Vector3(state.currentTopX, lookY + 2.4, 15.8)
+                : new THREE.Vector3(state.currentTopX + 9.2, lookY + 3.6, 14.5);
+            camera.position.lerp(targetPos, Math.min(1, dt * 3.5));
+            camera.lookAt(state.currentTopX, lookY, 0);
+        }
+
+        // ============================================================================
+        // HUD, GAME OVER & RESET
+        // ============================================================================
+        function updateHUD() {
+            document.getElementById('stat-floors').textContent = state.floors;
+            document.getElementById('stat-score').textContent = state.score;
+            document.getElementById('stat-best').textContent = state.best;
+
+            const badge = document.getElementById('combo-badge');
+            if (state.combo >= 2) {
+                badge.textContent = `x${state.combo}`;
+                badge.classList.remove('hidden');
+            } else {
+                badge.classList.add('hidden');
+            }
+
+            const livesEl = document.getElementById('lives-container');
+            livesEl.innerHTML = '';
+            for (let i = 0; i < MAX_LIVES; i++) {
+                const sp = document.createElement('span');
+                sp.className = 'text-sm';
+                sp.textContent = i < state.lives ? '❤️' : '🖤';
+                livesEl.appendChild(sp);
+            }
+
+            const stabEl = document.getElementById('stat-stability');
+            const stabBar = document.getElementById('stability-bar');
+            stabEl.textContent = `${state.stability}%`;
+            stabBar.style.width = `${state.stability}%`;
+            stabBar.className = state.stability > 60
+                ? 'h-full bg-emerald-400 transition-all duration-200'
+                : state.stability > 35
+                ? 'h-full bg-amber-400 transition-all duration-200'
+                : 'h-full bg-rose-500 transition-all duration-200';
+        }
+
+        function endGame() {
+            state.ended = true;
+            document.getElementById('go-floors').textContent = state.floors;
+            document.getElementById('go-height').textContent = `${Math.round(state.floors * 3.6)}m`;
+            document.getElementById('go-score').textContent = state.score;
+            document.getElementById('go-subtitle').textContent = state.floors >= 15
+                ? 'Master architect! Your skyscraper pierces the skyline.'
+                : 'Out of crane drops. Time your release for PERFECT snaps!';
+            const m = document.getElementById('gameover-modal');
+            m.classList.remove('hidden');
+            m.classList.add('flex');
+        }
+
+        function resetGame() {
+            while (stackedGroup.children.length > 0) stackedGroup.remove(stackedGroup.children[0]);
+            if (fallingBlock) { scene.remove(fallingBlock.mesh); fallingBlock = null; }
+            tumblingBlocks.forEach(tb => scene.remove(tb.mesh));
+            tumblingBlocks = [];
+
+            state.floors = 0;
+            state.score = 0;
+            state.lives = MAX_LIVES;
+            state.combo = 0;
+            state.stability = 100;
+            state.totalEccentricity = 0;
+            state.ended = false;
+            state.swingPhase = 0;
+            state.swingSpeed = 1.85;
+            state.swingAmp = 0.56;
+            state.currentTopX = 0;
+            state.currentTopY = 0;
+            state.currentWidth = FLOOR_W;
+            state.craneTargetY = 8.6;
+            state.craneCurY = 8.6;
+            towerRootGroup.rotation.z = 0;
+            craneHeadGroup.position.set(0, 8.6, 0);
+            pendulumPivot.position.x = 0;
+
+            const m = document.getElementById('gameover-modal');
+            m.classList.add('hidden');
+            m.classList.remove('flex');
+
+            spawnNextSwingingFloor();
+            updateHUD();
+        }
+
+        // ============================================================================
+        // CONTROLS & INITIALIZATION
+        // ============================================================================
+        function setupUI() {
+            window.addEventListener('keydown', e => {
+                if (e.code === 'Space') { e.preventDefault(); dropCurrentFloor(); }
+                if (e.code === 'KeyR') resetGame();
+            });
+
+            document.getElementById('canvas-container').addEventListener('pointerdown', e => {
+                if (e.target.closest('button')) return;
+                dropCurrentFloor();
+            });
+
+            document.getElementById('btn-drop').addEventListener('click', e => {
+                e.stopPropagation();
+                dropCurrentFloor();
+            });
+
+            document.getElementById('btn-reset').addEventListener('click', resetGame);
+            document.getElementById('go-btn-replay').addEventListener('click', resetGame);
+
+            document.querySelectorAll('.cam-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    state.cameraMode = btn.dataset.cam;
+                    document.querySelectorAll('.cam-btn').forEach(b => {
+                        b.className = b.dataset.cam === state.cameraMode
+                            ? 'cam-btn seg-btn-active px-2 py-1 rounded-lg text-[10px] transition cursor-pointer'
+                            : 'cam-btn seg-btn-inactive px-2 py-1 rounded-lg text-[10px] transition cursor-pointer';
+                    });
+                });
+            });
+
+            document.getElementById('btn-sound').addEventListener('click', () => {
+                soundEnabled = !soundEnabled;
+                document.getElementById('sound-icon').textContent = soundEnabled ? '🔊' : '🔇';
+            });
+
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            });
+        }
+
+        function init() {
+            try {
+                clock = new THREE.Clock();
+                initMaterials();
+                initScene();
+                setupUI();
+                spawnNextSwingingFloor();
+                updateHUD();
+                animate();
+            } catch (err) {
+                console.error('Failed to initialize Tower Crane Builder 3D:', err);
+            }
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const dt = Math.min(clock.getDelta(), 0.05);
+            updateGame(dt);
+            renderer.render(scene, camera);
+        }
+
+        window.onload = init;
+    </script>
+</body>
+</html>
