@@ -441,6 +441,23 @@
             ],
             "controls": "Swing bat • Hit ball • Score runs",
             "featured": true
+        },
+        {
+            "id": "bowling",
+            "title": "Bowling",
+            "category": "Arcade Game",
+            "description": "Enjoy a classic 3D bowling game with realistic physics and interactive elements.",
+            "htmlPath": "data/bowling.html",
+            "imagePath": "image/bowling.png",
+            "emoji": "🎳",
+            "accentColor": "#ef4444",
+            "tags": [
+                "Three.js",
+                "Arcade Game",
+                "Web Audio"
+            ],
+            "controls": "Aim • Roll ball • Knock pins",
+            "featured": true
         }
     ]
 }

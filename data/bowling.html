@@ -1,0 +1,1426 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>3D Bowling Alley — Realistic Pin Physics</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+    <!-- Three.js r128 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <!-- Cannon.js 0.6.2 Rigid-Body Physics -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/cannon.js/0.6.2/cannon.min.js"></script>
+
+    <style>
+        * {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            font-family: 'Inter', sans-serif;
+            background-color: #0b0e17;
+            color: #f8fafc;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: manipulation;
+        }
+
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+            cursor: grab;
+        }
+
+        #canvas-container:active {
+            cursor: grabbing;
+        }
+
+        .hud-panel {
+            background: rgba(13, 18, 30, 0.80);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45);
+        }
+
+        .seg-btn-active {
+            background: #f59e0b;
+            color: #0f172a;
+            font-weight: 700;
+            box-shadow: 0 2px 8px rgba(245, 158, 11, 0.35);
+        }
+
+        .seg-btn-inactive {
+            color: #cbd5e1;
+        }
+
+        .seg-btn-inactive:hover {
+            background: rgba(255, 255, 255, 0.1);
+            color: #ffffff;
+        }
+
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            background: rgba(255, 255, 255, 0.16);
+            height: 6px;
+            border-radius: 9999px;
+            outline: none;
+        }
+
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            background: #f59e0b;
+            cursor: pointer;
+            border: 2px solid #0f172a;
+            box-shadow: 0 0 8px rgba(245, 158, 11, 0.65);
+        }
+
+        .banner-pop {
+            animation: bannerAnim 1.45s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+        }
+
+        @keyframes bannerAnim {
+            0%   { opacity: 0; transform: scale(0.55) translateY(16px); }
+            18%  { opacity: 1; transform: scale(1.12) translateY(0); }
+            72%  { opacity: 1; transform: scale(1.0) translateY(-4px); }
+            100% { opacity: 0; transform: scale(1.08) translateY(-28px); }
+        }
+
+        .modal-fade {
+            animation: modalIn 0.22s ease-out forwards;
+        }
+
+        @keyframes modalIn {
+            from { opacity: 0; transform: scale(0.95) translateY(8px); }
+            to   { opacity: 1; transform: scale(1) translateY(0); }
+        }
+
+        /* Compact 10-frame scoreboard scrollbar hide */
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    </style>
+</head>
+<body>
+
+    <!-- Full-viewport 3D Canvas -->
+    <div id="canvas-container"></div>
+
+    <!-- Center Callout Banner (STRIKE! / SPARE! / GUTTER!) -->
+    <div class="fixed inset-0 pointer-events-none z-25 flex items-center justify-center">
+        <div id="callout-banner" class="hidden text-center">
+            <div id="callout-main" class="text-5xl sm:text-7xl font-black tracking-tight text-amber-300 drop-shadow-[0_6px_28px_rgba(0,0,0,0.85)]">STRIKE!</div>
+            <div id="callout-sub" class="text-xs sm:text-sm font-bold uppercase tracking-widest text-white/90 mt-1 drop-shadow">All 10 Pins Down</div>
+        </div>
+    </div>
+
+    <!-- Minimalist Glassmorphism HUD Overlay -->
+    <div class="fixed inset-0 pointer-events-none z-20 p-3 sm:p-4 flex flex-col justify-between gap-2">
+
+        <!-- TOP ROW: Title/Total (Left), 10-Frame Scoreboard (Center), Camera/Audio/Reset (Right) -->
+        <div class="flex flex-wrap items-start justify-between gap-2">
+
+            <!-- Top-Left: Title & Total Score -->
+            <div class="pointer-events-auto hud-panel rounded-2xl px-3.5 py-2 flex items-center gap-3 order-1">
+                <span class="text-2xl" aria-hidden="true">🎳</span>
+                <div>
+                    <h1 class="text-sm sm:text-base font-extrabold tracking-tight text-white leading-tight">3D Bowling Alley</h1>
+                    <div class="flex items-center gap-2.5 mt-0.5 text-xs">
+                        <span class="text-slate-300">Score: <strong id="stat-total" class="text-amber-300 font-mono tabular-nums text-sm">0</strong></span>
+                        <span class="text-white/20">•</span>
+                        <span class="text-slate-400">Best: <strong id="stat-best" class="text-sky-300 font-mono tabular-nums">0</strong></span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Center: Official 10-Frame Bowling Scoreboard -->
+            <div class="pointer-events-auto hud-panel rounded-2xl p-1.5 overflow-x-auto no-scrollbar max-w-full order-3 lg:order-2">
+                <div id="scoreboard-grid" class="flex items-stretch gap-1 min-w-max">
+                    <!-- Populated dynamically for Frames 1..10 -->
+                </div>
+            </div>
+
+            <!-- Top-Right: Camera, Ball Color, Audio & Reset -->
+            <div class="pointer-events-auto hud-panel rounded-2xl p-1.5 flex items-center gap-1.5 order-2 lg:order-3">
+                <div class="flex items-center gap-1 bg-black/35 p-1 rounded-xl border border-white/10">
+                    <button data-cam="follow" class="cam-btn seg-btn-active px-2 py-1 rounded-lg text-[10px] transition cursor-pointer">Follow</button>
+                    <button data-cam="lane" class="cam-btn seg-btn-inactive px-2 py-1 rounded-lg text-[10px] transition cursor-pointer">Lane</button>
+                </div>
+                <button id="btn-ball-color" class="px-2 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs transition cursor-pointer" title="Switch Bowling Ball Color">
+                    🎨
+                </button>
+                <button id="btn-sound" class="px-2 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs transition cursor-pointer" title="Toggle Audio">
+                    <span id="sound-icon">🔊</span>
+                </button>
+                <button id="btn-reset" class="px-2 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 text-xs transition cursor-pointer" title="New Game (R)">
+                    ↺
+                </button>
+            </div>
+        </div>
+
+        <!-- BOTTOM ROW: Mouse Flick Telemetry & Hint -->
+        <div class="flex justify-center items-end mt-auto pb-0.5">
+            <div id="controls-panel" class="pointer-events-auto hud-panel rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-center gap-4 transition-opacity duration-200">
+                <div class="flex items-center gap-2 text-xs text-slate-200">
+                    <span class="text-base" aria-hidden="true">🖱️</span>
+                    <span id="flick-hint"><strong class="text-amber-300">Move</strong> to position • <strong class="text-emerald-300">Hold &amp; Flick Up</strong> to throw <span class="text-slate-400 hidden sm:inline">(curve flick for spin)</span></span>
+                </div>
+
+                <div class="h-5 w-px bg-white/15 hidden sm:block"></div>
+
+                <div class="flex items-center gap-3 text-[11px] font-mono">
+                    <span class="text-slate-400">Speed: <strong id="val-speed" class="text-sky-300 tabular-nums">-- km/h</strong></span>
+                    <span class="text-white/20">•</span>
+                    <span class="text-slate-400">Hook: <strong id="val-spin" class="text-amber-300 tabular-nums">0%</strong></span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Game Over Modal (After Frame 10) -->
+    <div id="gameover-modal" class="fixed inset-0 z-30 hidden items-center justify-center bg-black/65 backdrop-blur-sm p-4">
+        <div class="hud-panel modal-fade rounded-3xl p-6 max-w-sm w-full text-center border border-white/20">
+            <div class="text-5xl mb-2">🏆</div>
+            <h2 class="text-2xl font-extrabold text-white tracking-tight">Game Complete!</h2>
+            <p id="go-subtitle" class="text-xs text-slate-300 mt-1 mb-5">All 10 frames finished on the lanes.</p>
+
+            <div class="grid grid-cols-3 gap-2 mb-6">
+                <div class="bg-white/5 rounded-xl p-2.5 border border-white/10">
+                    <div class="text-[10px] text-slate-400 uppercase">Score</div>
+                    <div id="go-score" class="text-lg font-black text-amber-300 mt-0.5 tabular-nums">0</div>
+                </div>
+                <div class="bg-white/5 rounded-xl p-2.5 border border-white/10">
+                    <div class="text-[10px] text-slate-400 uppercase">Strikes</div>
+                    <div id="go-strikes" class="text-lg font-black text-emerald-300 mt-0.5 tabular-nums">0</div>
+                </div>
+                <div class="bg-white/5 rounded-xl p-2.5 border border-white/10">
+                    <div class="text-[10px] text-slate-400 uppercase">Spares</div>
+                    <div id="go-spares" class="text-lg font-black text-sky-300 mt-0.5 tabular-nums">0</div>
+                </div>
+            </div>
+
+            <button id="go-btn-replay" class="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm transition shadow-lg cursor-pointer">
+                ✦ Bowl New Game
+            </button>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * ============================================================================
+         * 3D BOWLING ALLEY — CANNON.JS RIGID-BODY PHYSICS (Three.js r128 + Cannon.js)
+         * ============================================================================
+         * File: data/bowling.html
+         * Features:
+         * - Glossy maple wood bowling lane with procedural planks, foul line, targeting
+         *   arrows, recessed side gutters, neon alley trims, and pinsetter back hood.
+         * - 10 realistic LatheGeometry bowling pins with Cannon.js compound rigid bodies
+         *   for authentic chain-reaction scattering and wobbling.
+         * - Position, Aim Direction, and Spin (Hook / Falš) controls with a live curved
+         *   3D trajectory preview on the lane.
+         * - Full 10-frame official bowling rules (Strikes, Spares, 10th-frame bonus ball).
+         * - Procedural Web Audio API rolling rumble, velocity-scaled wooden pin clatter,
+         *   gutter thud, and Strike/Spare fanfares.
+         */
+
+        const LANE_W = 3.4;
+        const LANE_HALF_W = LANE_W / 2;   // 1.7
+        const LANE_LEN = 26.0;            // Z from -12.0 to +14.0
+        const BALL_R = 0.34;
+        const BALL_START_Z = 11.4;
+        const PIN_BASE_Y = 0.47;          // Distance from pin body COM to bottom of pin
+        const HEADPIN_Z = -7.6;
+
+        // Standard 10-pin triangle positions
+        const PIN_LAYOUT = [
+            [ 0.00,  0.00],                                                 // Row 1 (Pin 1)
+            [-0.44, -0.78], [ 0.44, -0.78],                                 // Row 2 (Pins 2, 3)
+            [-0.88, -1.56], [ 0.00, -1.56], [ 0.88, -1.56],                 // Row 3 (Pins 4, 5, 6)
+            [-1.32, -2.34], [-0.44, -2.34], [ 0.44, -2.34], [ 1.32, -2.34]  // Row 4 (Pins 7, 8, 9, 10)
+        ];
+
+        const BALL_STYLES = [
+            { name: 'Cobalt',  color: 0x1d4ed8, sheen: 0x38bdf8 },
+            { name: 'Crimson', color: 0xb91c1c, sheen: 0xfb7185 },
+            { name: 'Emerald', color: 0x047857, sheen: 0x34d399 },
+            { name: 'Violet',  color: 0x6d28d9, sheen: 0xc084fc },
+            { name: 'Obsidian',color: 0x18181b, sheen: 0xf59e0b }
+        ];
+
+        // Three.js & Cannon.js Globals
+        let scene, camera, renderer, clock;
+        let world, ballPhysMat, lanePhysMat, pinPhysMat;
+        let ballMesh, ballBody;
+        let pins = []; // { id, mesh, body, standing }
+        let approachArrow;
+        let sweeperMesh;
+
+        // Audio
+        let soundEnabled = true;
+        let audioCtx = null;
+        let lastPinSoundTime = 0;
+
+        // Mouse / Touch Flick Gesture State
+        const flick = {
+            active: false,
+            startX: 0,
+            startY: 0,
+            samples: [] // { x, y, t }
+        };
+
+        // Game & Shot State
+        const state = {
+            phase: 'aiming',     // 'aiming' | 'rolling' | 'settling' | 'sweeping' | 'ended'
+            cameraMode: 'follow',
+            ballStyleIdx: 0,
+
+            // Approach position & active roll spin
+            posX: 0,             // [-1.30, +1.30]
+            targetPosX: 0,
+            activeSpin: 0,
+            windupZ: 0,          // Visual pull-back while holding mouse before flicking
+
+            // Roll timers
+            rollTime: 0,
+            firstHitTime: -1,
+            inGutter: false,
+            sweepTimer: 0,
+
+            // Official 10-Frame Bowling Score State
+            rolls: [],
+            frameIdx: 0,
+            rollInFrame: 0,
+            pinsStandingCount: 10,
+            strikesCount: 0,
+            sparesCount: 0,
+            bestScore: parseInt(localStorage.getItem('bowling_best_3d') || '0', 10)
+        };
+
+        // ============================================================================
+        // PROCEDURAL WEB AUDIO ENGINE
+        // ============================================================================
+        function ensureAudio() {
+            if (!audioCtx) {
+                const AC = window.AudioContext || window.webkitAudioContext;
+                if (AC) audioCtx = new AC();
+            }
+            if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+            return audioCtx;
+        }
+
+        function playSound(kind, intensity = 1.0) {
+            if (!soundEnabled) return;
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+
+            if (kind === 'throw') {
+                const osc = ctx.createOscillator();
+                const g = ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(140, now);
+                osc.frequency.exponentialRampToValueAtTime(62, now + 0.22);
+                g.gain.setValueAtTime(0.14, now);
+                g.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+                osc.connect(g); g.connect(ctx.destination);
+                osc.start(now); osc.stop(now + 0.26);
+            } else if (kind === 'pin') {
+                if (now - lastPinSoundTime < 0.032) return;
+                lastPinSoundTime = now;
+                const vol = Math.min(0.24, 0.05 + intensity * 0.14);
+                // Hollow maple bowling pin clack (two resonant frequencies)
+                [720 + Math.random() * 260, 1420 + Math.random() * 380].forEach((freq, i) => {
+                    const osc = ctx.createOscillator();
+                    const g = ctx.createGain();
+                    osc.type = i === 0 ? 'triangle' : 'sine';
+                    osc.frequency.setValueAtTime(freq, now);
+                    osc.frequency.exponentialRampToValueAtTime(freq * 0.65, now + 0.085);
+                    g.gain.setValueAtTime(vol * (i === 0 ? 1 : 0.45), now);
+                    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.095);
+                    osc.connect(g); g.connect(ctx.destination);
+                    osc.start(now); osc.stop(now + 0.11);
+                });
+            } else if (kind === 'gutter') {
+                const osc = ctx.createOscillator();
+                const g = ctx.createGain();
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(125, now);
+                osc.frequency.exponentialRampToValueAtTime(52, now + 0.24);
+                g.gain.setValueAtTime(0.12, now);
+                g.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+                osc.connect(g); g.connect(ctx.destination);
+                osc.start(now); osc.stop(now + 0.28);
+            } else if (kind === 'strike') {
+                [523.25, 659.25, 783.99, 1046.5].forEach((f, idx) => {
+                    const o = ctx.createOscillator();
+                    const g = ctx.createGain();
+                    o.type = 'triangle';
+                    o.frequency.setValueAtTime(f, now + idx * 0.075);
+                    g.gain.setValueAtTime(0.13, now + idx * 0.075);
+                    g.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.075 + 0.32);
+                    o.connect(g); g.connect(ctx.destination);
+                    o.start(now + idx * 0.075); o.stop(now + idx * 0.075 + 0.34);
+                });
+            } else if (kind === 'spare') {
+                [440, 554.37, 659.25].forEach((f, idx) => {
+                    const o = ctx.createOscillator();
+                    const g = ctx.createGain();
+                    o.type = 'sine';
+                    o.frequency.setValueAtTime(f, now + idx * 0.08);
+                    g.gain.setValueAtTime(0.12, now + idx * 0.08);
+                    g.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.08 + 0.26);
+                    o.connect(g); g.connect(ctx.destination);
+                    o.start(now + idx * 0.08); o.stop(now + idx * 0.08 + 0.28);
+                });
+            }
+        }
+
+        // ============================================================================
+        // PROCEDURAL MAPLE LANE & BOWLING BALL TEXTURES
+        // ============================================================================
+        function createLaneWoodTexture() {
+            const c = document.createElement('canvas');
+            c.width = 512;
+            c.height = 2048;
+            const ctx = c.getContext('2d');
+
+            // 39 narrow maple wood planks running lengthwise
+            const boards = 32;
+            const bw = c.width / boards;
+            for (let i = 0; i < boards; i++) {
+                const tone = 195 + Math.floor(Math.sin(i * 1.7) * 16 + (Math.random() - 0.5) * 14);
+                ctx.fillStyle = `rgb(${tone}, ${Math.round(tone * 0.76)}, ${Math.round(tone * 0.44)})`;
+                ctx.fillRect(i * bw, 0, bw + 1, c.height);
+
+                // Subtle wood grain lines
+                ctx.fillStyle = 'rgba(110, 62, 20, 0.14)';
+                ctx.fillRect(i * bw, 0, 1.5, c.height);
+            }
+
+            // Darker walnut foul line near approach (bottom of texture = +Z)
+            const foulY = 1790;
+            ctx.fillStyle = '#0f172a';
+            ctx.fillRect(0, foulY, c.width, 16);
+            ctx.fillStyle = '#ef4444';
+            ctx.fillRect(0, foulY + 4, c.width, 8);
+
+            // 7 Classic Bowling Targeting Arrows (mid-lane)
+            ctx.fillStyle = '#1e293b';
+            for (let a = -3; a <= 3; a++) {
+                const ax = c.width / 2 + a * 58;
+                const ay = 1320 - Math.abs(a) * 24;
+                ctx.beginPath();
+                ctx.moveTo(ax, ay - 36);
+                ctx.lineTo(ax - 11, ay + 12);
+                ctx.lineTo(ax + 11, ay + 12);
+                ctx.closePath();
+                ctx.fill();
+            }
+
+            // Approach alignment dots
+            for (let d = -3; d <= 3; d++) {
+                const dx = c.width / 2 + d * 58;
+                ctx.beginPath();
+                ctx.arc(dx, 1885, 6, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            const tex = new THREE.CanvasTexture(c);
+            tex.anisotropy = 8;
+            return tex;
+        }
+
+        function createPinTexture() {
+            const c = document.createElement('canvas');
+            c.width = 128;
+            c.height = 256;
+            const ctx = c.getContext('2d');
+            ctx.fillStyle = '#f8f5ec';
+            ctx.fillRect(0, 0, 128, 256);
+            // Twin classic crimson red neck stripes
+            ctx.fillStyle = '#dc2626';
+            ctx.fillRect(0, 62, 128, 14);
+            ctx.fillRect(0, 86, 128, 12);
+            return new THREE.CanvasTexture(c);
+        }
+
+        // ============================================================================
+        // CANNON.JS PHYSICS WORLD SETUP
+        // ============================================================================
+        function initPhysics() {
+            world = new CANNON.World();
+            world.gravity.set(0, -18.5, 0);
+            world.broadphase = new CANNON.NaiveBroadphase();
+            world.solver.iterations = 12;
+            world.allowSleep = true;
+
+            lanePhysMat = new CANNON.Material('lane');
+            ballPhysMat = new CANNON.Material('ball');
+            pinPhysMat  = new CANNON.Material('pin');
+
+            world.addContactMaterial(new CANNON.ContactMaterial(ballPhysMat, lanePhysMat, {
+                friction: 0.04,
+                restitution: 0.15
+            }));
+            world.addContactMaterial(new CANNON.ContactMaterial(pinPhysMat, lanePhysMat, {
+                friction: 0.34,
+                restitution: 0.22
+            }));
+            world.addContactMaterial(new CANNON.ContactMaterial(ballPhysMat, pinPhysMat, {
+                friction: 0.12,
+                restitution: 0.58
+            }));
+            world.addContactMaterial(new CANNON.ContactMaterial(pinPhysMat, pinPhysMat, {
+                friction: 0.18,
+                restitution: 0.62
+            }));
+
+            // Main wooden lane floor box (top at y = 0, width = 3.4)
+            const laneBody = new CANNON.Body({ mass: 0, material: lanePhysMat });
+            laneBody.addShape(new CANNON.Box(new CANNON.Vec3(LANE_HALF_W, 0.5, LANE_LEN / 2)));
+            laneBody.position.set(0, -0.5, 1.0);
+            world.addBody(laneBody);
+
+            // Recessed Left & Right Gutter floors (top at y = -0.24)
+            [-1, 1].forEach(side => {
+                const gutterFloor = new CANNON.Body({ mass: 0, material: lanePhysMat });
+                gutterFloor.addShape(new CANNON.Box(new CANNON.Vec3(0.45, 0.5, LANE_LEN / 2)));
+                gutterFloor.position.set(side * (LANE_HALF_W + 0.45), -0.74, 1.0);
+                world.addBody(gutterFloor);
+
+                // Outer gutter containment walls
+                const outerWall = new CANNON.Body({ mass: 0, material: lanePhysMat });
+                outerWall.addShape(new CANNON.Box(new CANNON.Vec3(0.25, 1.5, LANE_LEN / 2)));
+                outerWall.position.set(side * (LANE_HALF_W + 1.05), 0.5, 1.0);
+                world.addBody(outerWall);
+            });
+
+            // Back cushion wall behind pin pit
+            const backWall = new CANNON.Body({ mass: 0, material: lanePhysMat });
+            backWall.addShape(new CANNON.Box(new CANNON.Vec3(3.2, 2.0, 0.5)));
+            backWall.position.set(0, 1.0, -12.2);
+            world.addBody(backWall);
+
+            // Bowling Ball Physics Body
+            ballBody = new CANNON.Body({
+                mass: 7.4,
+                material: ballPhysMat,
+                shape: new CANNON.Sphere(BALL_R),
+                linearDamping: 0.025,
+                angularDamping: 0.04
+            });
+            ballBody.addEventListener('collide', (e) => {
+                if (state.phase !== 'rolling' && state.phase !== 'settling') return;
+                const impact = Math.abs(e.contact.getImpactVelocityAlongNormal());
+                if (e.body && e.body.isPin && impact > 1.2) {
+                    playSound('pin', impact / 12);
+                    if (state.firstHitTime < 0) state.firstHitTime = state.rollTime;
+                }
+            });
+            world.addBody(ballBody);
+        }
+
+        // ============================================================================
+        // THREE.JS SCENE, ALLEY ENVIRONMENT, PINS & BOWLING BALL
+        // ============================================================================
+        function initScene() {
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x090c15);
+            scene.fog = new THREE.FogExp2(0x090c15, 0.022);
+
+            camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.1, 120);
+            camera.position.set(0, 2.55, 15.8);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer.toneMappingExposure = 1.12;
+            document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+            // Warm Bowling Alley Overhead Lighting + Neon Accents
+            scene.add(new THREE.HemisphereLight(0xe0f2fe, 0x1e1b4b, 0.58));
+
+            const overhead1 = new THREE.DirectionalLight(0xfffbeb, 1.15);
+            overhead1.position.set(4, 14, 12);
+            overhead1.castShadow = true;
+            overhead1.shadow.mapSize.width = 2048;
+            overhead1.shadow.mapSize.height = 2048;
+            const d = 14;
+            overhead1.shadow.camera.left = -d; overhead1.shadow.camera.right = d;
+            overhead1.shadow.camera.top = d; overhead1.shadow.camera.bottom = -d;
+            scene.add(overhead1);
+
+            const pinSpot = new THREE.PointLight(0xfff7ed, 1.85, 14);
+            pinSpot.position.set(0, 4.2, -8.5);
+            scene.add(pinSpot);
+
+            const neonL = new THREE.PointLight(0x38bdf8, 0.9, 18);
+            neonL.position.set(-4.2, 3.2, 1.0);
+            scene.add(neonL);
+
+            const neonR = new THREE.PointLight(0xf43f5e, 0.9, 18);
+            neonR.position.set(4.2, 3.2, 1.0);
+            scene.add(neonR);
+
+            // 1. GLOSSY MAPLE WOOD LANE
+            const laneTex = createLaneWoodTexture();
+            const laneMesh = new THREE.Mesh(
+                new THREE.BoxGeometry(LANE_W, 0.4, LANE_LEN),
+                new THREE.MeshStandardMaterial({
+                    map: laneTex,
+                    roughness: 0.18,
+                    metalness: 0.14
+                })
+            );
+            laneMesh.position.set(0, -0.2, 1.0);
+            laneMesh.receiveShadow = true;
+            scene.add(laneMesh);
+
+            // 2. RECESSED GUTTERS & NEON LANE RAILS
+            const gutterMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.55 });
+            const capMat    = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.5, metalness: 0.35 });
+            const neonCyan  = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+            const neonAmber = new THREE.MeshBasicMaterial({ color: 0xf59e0b });
+
+            [-1, 1].forEach((side, idx) => {
+                // Curved concave gutter trough visual
+                const gutter = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.42, 0.42, LANE_LEN, 14, 1, true, 0, Math.PI),
+                    gutterMat
+                );
+                gutter.rotation.z = Math.PI / 2;
+                gutter.rotation.x = Math.PI / 2;
+                gutter.rotation.y = Math.PI / 2;
+                // Simple clean trough box instead for zero z-fighting
+                const trough = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.2, LANE_LEN), gutterMat);
+                trough.position.set(side * (LANE_HALF_W + 0.43), -0.34, 1.0);
+                trough.receiveShadow = true;
+                scene.add(trough);
+
+                // Side divider cap with glowing neon strip
+                const divider = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.52, LANE_LEN), capMat);
+                divider.position.set(side * (LANE_HALF_W + 1.12), 0.08, 1.0);
+                divider.receiveShadow = true;
+                scene.add(divider);
+
+                const neonStrip = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.06, 0.06, LANE_LEN - 1),
+                    idx === 0 ? neonCyan : neonAmber
+                );
+                neonStrip.position.set(side * (LANE_HALF_W + 0.85), 0.35, 1.0);
+                scene.add(neonStrip);
+
+                // Adjacent decorative dimmed lanes for real bowling-alley depth
+                const adjLane = new THREE.Mesh(
+                    new THREE.BoxGeometry(LANE_W, 0.4, LANE_LEN),
+                    new THREE.MeshStandardMaterial({ color: 0x3d2e1e, roughness: 0.45, metalness: 0.1 })
+                );
+                adjLane.position.set(side * 5.6, -0.2, 1.0);
+                scene.add(adjLane);
+            });
+
+            // 3. PINSETTER BACK HOOD & SWEEPER BAR
+            const hoodMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.45, metalness: 0.45 });
+            const hoodTop = new THREE.Mesh(new THREE.BoxGeometry(5.6, 1.8, 3.2), hoodMat);
+            hoodTop.position.set(0, 2.75, -10.8);
+            scene.add(hoodTop);
+
+            const backPit = new THREE.Mesh(new THREE.BoxGeometry(5.6, 3.4, 0.5), hoodMat);
+            backPit.position.set(0, 1.2, -12.15);
+            scene.add(backPit);
+
+            const hoodNeon = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.12, 0.12), neonAmber);
+            hoodNeon.position.set(0, 1.92, -9.18);
+            scene.add(hoodNeon);
+
+            // Animated Pinsetter Sweeper Bar
+            sweeperMesh = new THREE.Mesh(
+                new THREE.BoxGeometry(LANE_W + 0.3, 0.34, 0.16),
+                new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.35, metalness: 0.7 })
+            );
+            sweeperMesh.position.set(0, 1.65, -6.6);
+            scene.add(sweeperMesh);
+
+            // 4. BOWLING BALL MESH (with 3 finger holes!)
+            ballMesh = new THREE.Group();
+            const style = BALL_STYLES[state.ballStyleIdx];
+            const sphereMat = new THREE.MeshStandardMaterial({
+                color: style.color,
+                roughness: 0.14,
+                metalness: 0.42
+            });
+            const sphere = new THREE.Mesh(new THREE.SphereGeometry(BALL_R, 32, 24), sphereMat);
+            sphere.castShadow = true;
+            sphere.name = 'ballCore';
+            ballMesh.add(sphere);
+
+            // 3 dark finger holes
+            const holeMat = new THREE.MeshBasicMaterial({ color: 0x090c15 });
+            const holeGeo = new THREE.CircleGeometry(0.042, 12);
+            [[0, 0.08], [-0.07, -0.05], [0.07, -0.05]].forEach(([hx, hz]) => {
+                const h = new THREE.Mesh(holeGeo, holeMat);
+                const v = new THREE.Vector3(hx, BALL_R + 0.004, hz).normalize().multiplyScalar(BALL_R + 0.004);
+                h.position.copy(v);
+                h.lookAt(v.clone().multiplyScalar(2));
+                ballMesh.add(h);
+            });
+            scene.add(ballMesh);
+
+            // 5. SUBTLE SHORT APPROACH ALIGNMENT MARKER (No full-lane laser cheat!)
+            approachArrow = new THREE.Group();
+            const stem = new THREE.Mesh(
+                new THREE.PlaneGeometry(0.10, 1.35),
+                new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.45, side: THREE.DoubleSide })
+            );
+            stem.rotation.x = -Math.PI / 2;
+            stem.position.set(0, 0.03, -1.2);
+            approachArrow.add(stem);
+
+            const tip = new THREE.Mesh(
+                new THREE.CircleGeometry(0.24, 3),
+                new THREE.MeshBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.65, side: THREE.DoubleSide })
+            );
+            tip.rotation.x = -Math.PI / 2;
+            tip.rotation.z = Math.PI / 6;
+            tip.position.set(0, 0.032, -2.0);
+            approachArrow.add(tip);
+            scene.add(approachArrow);
+
+            // 6. BUILD 10 BOWLING PINS
+            createAllPins();
+        }
+
+        function createPinVisualMesh(pinTex) {
+            // Classic bowling pin LatheGeometry profile (height ~1.12, base at y = 0)
+            const pts = [
+                new THREE.Vector2(0.00, 0.00),
+                new THREE.Vector2(0.115, 0.00),
+                new THREE.Vector2(0.145, 0.14),
+                new THREE.Vector2(0.195, 0.38), // widest belly
+                new THREE.Vector2(0.165, 0.56),
+                new THREE.Vector2(0.088, 0.76), // narrow neck
+                new THREE.Vector2(0.105, 0.92), // head
+                new THREE.Vector2(0.082, 1.06),
+                new THREE.Vector2(0.00,  1.12)
+            ];
+            const geo = new THREE.LatheGeometry(pts, 20);
+            geo.translate(0, -PIN_BASE_Y, 0); // Align visual base with Cannon.js body bottom!
+            const mat = new THREE.MeshStandardMaterial({ map: pinTex, roughness: 0.25, metalness: 0.08 });
+            const mesh = new THREE.Mesh(geo, mat);
+            mesh.castShadow = true;
+            mesh.receiveShadow = true;
+            return mesh;
+        }
+
+        function createAllPins() {
+            const pinTex = createPinTexture();
+            const cylRot = new CANNON.Quaternion();
+            cylRot.setFromAxisAngle(new CANNON.Vec3(1, 0, 0), Math.PI / 2);
+
+            PIN_LAYOUT.forEach(([px, pzOff], idx) => {
+                const mesh = createPinVisualMesh(pinTex);
+                scene.add(mesh);
+
+                // Compound rigid body with low center of mass for realistic wobble & toppling
+                const body = new CANNON.Body({
+                    mass: 1.45,
+                    material: pinPhysMat,
+                    linearDamping: 0.06,
+                    angularDamping: 0.08
+                });
+                body.isPin = true;
+
+                const lowerShape = new CANNON.Cylinder(0.18, 0.13, 0.58, 12);
+                body.addShape(lowerShape, new CANNON.Vec3(0, -0.18, 0), cylRot);
+
+                const upperShape = new CANNON.Cylinder(0.095, 0.11, 0.52, 10);
+                body.addShape(upperShape, new CANNON.Vec3(0, 0.34, 0), cylRot);
+
+                body.addEventListener('collide', (e) => {
+                    if (state.phase !== 'rolling' && state.phase !== 'settling') return;
+                    const v = Math.abs(e.contact.getImpactVelocityAlongNormal());
+                    if (e.body && e.body.isPin && v > 1.4) {
+                        playSound('pin', v / 14);
+                    }
+                });
+
+                world.addBody(body);
+
+                pins.push({
+                    id: idx + 1,
+                    homeX: px,
+                    homeZ: HEADPIN_Z + pzOff,
+                    mesh,
+                    body,
+                    standing: true
+                });
+            });
+
+            resetPinsRack(true);
+        }
+
+        function resetPinsRack(allTen = true) {
+            pins.forEach(p => {
+                if (allTen || p.standing) {
+                    p.standing = true;
+                    p.mesh.visible = true;
+                    p.body.collisionResponse = true;
+                    p.body.type = CANNON.Body.DYNAMIC;
+                    p.body.mass = 1.45;
+                    p.body.updateMassProperties();
+                    p.body.position.set(p.homeX, PIN_BASE_Y + 0.005, p.homeZ);
+                    p.body.velocity.set(0, 0, 0);
+                    p.body.angularVelocity.set(0, 0, 0);
+                    p.body.quaternion.set(0, 0, 0, 1);
+                    p.body.wakeUp();
+                    // Immediately sync Three.js mesh so pins stand visibly before throwing!
+                    p.mesh.position.copy(p.body.position);
+                    p.mesh.quaternion.copy(p.body.quaternion);
+                } else {
+                    // Park cleared pin safely out of play
+                    p.mesh.visible = false;
+                    p.body.collisionResponse = false;
+                    p.body.position.set(p.homeX, -8, p.homeZ);
+                    p.body.velocity.set(0, 0, 0);
+                    p.body.angularVelocity.set(0, 0, 0);
+                    p.body.sleep();
+                    p.mesh.position.copy(p.body.position);
+                }
+            });
+            state.pinsStandingCount = pins.filter(p => p.standing).length;
+        }
+
+        function resetBallToApproach() {
+            state.windupZ = 0;
+            ballBody.position.set(state.posX, BALL_R + 0.005, BALL_START_Z);
+            ballBody.velocity.set(0, 0, 0);
+            ballBody.angularVelocity.set(0, 0, 0);
+            ballBody.quaternion.set(0, 0, 0, 1);
+            ballBody.wakeUp();
+            ballMesh.position.copy(ballBody.position);
+            ballMesh.quaternion.copy(ballBody.quaternion);
+
+            approachArrow.visible = true;
+            approachArrow.position.set(state.posX, 0, BALL_START_Z);
+            approachArrow.rotation.y = 0;
+
+            state.inGutter = false;
+            state.rollTime = 0;
+            state.firstHitTime = -1;
+            flick.active = false;
+            flick.samples = [];
+        }
+
+        // ============================================================================
+        // THROWING THE BALL VIA MOUSE / TOUCH FLICK & PIN EVALUATION
+        // ============================================================================
+        function launchBallFromFlick(aimRad, power01, spinFactor) {
+            if (state.phase !== 'aiming') return;
+
+            const speed = 13.5 + power01 * 13.0; // 13.5 .. 26.5 units/s
+            // Subtle organic human release variance (stronger on wild max-power throws)
+            const naturalJitter = (Math.random() - 0.5) * (0.012 + power01 * 0.014);
+            const finalAimRad = THREE.MathUtils.clamp(aimRad + naturalJitter, -0.32, 0.32);
+
+            state.phase = 'rolling';
+            state.activeSpin = THREE.MathUtils.clamp(spinFactor, -1, 1);
+            state.rollTime = 0;
+            state.firstHitTime = -1;
+            state.inGutter = false;
+            state.windupZ = 0;
+
+            ballBody.position.set(state.posX, BALL_R + 0.01, BALL_START_Z);
+            ballBody.velocity.set(Math.sin(finalAimRad) * speed, 0, -Math.cos(finalAimRad) * speed);
+            ballBody.angularVelocity.set(-speed / BALL_R, 0, -state.activeSpin * 16.5);
+            ballBody.wakeUp();
+
+            // Update live throw telemetry HUD
+            const kmh = Math.round(16 + power01 * 22);
+            const spinPct = Math.round(state.activeSpin * 100);
+            document.getElementById('val-speed').textContent = `${kmh} km/h`;
+            document.getElementById('val-spin').textContent =
+                Math.abs(spinPct) < 5 ? 'Straight' : (spinPct < 0 ? `L ${Math.abs(spinPct)}%` : `R ${spinPct}%`);
+
+            playSound('throw');
+            approachArrow.visible = false;
+            document.getElementById('controls-panel').style.opacity = '0.55';
+        }
+
+        function showCallout(mainText, subText, colorClass = 'text-amber-300') {
+            const box = document.getElementById('callout-banner');
+            const m = document.getElementById('callout-main');
+            const s = document.getElementById('callout-sub');
+            m.textContent = mainText;
+            s.textContent = subText;
+            m.className = `text-5xl sm:text-7xl font-black tracking-tight drop-shadow-[0_6px_28px_rgba(0,0,0,0.85)] ${colorClass}`;
+            box.className = 'text-center banner-pop';
+            void box.offsetWidth;
+        }
+
+        function evaluateRollResult() {
+            let knockedThisRoll = 0;
+            const upVec = new THREE.Vector3();
+
+            pins.forEach(p => {
+                if (!p.standing) return;
+                upVec.set(0, 1, 0).applyQuaternion(p.mesh.quaternion);
+                const fell =
+                    upVec.y < 0.72 ||
+                    p.body.position.y < 0.12 ||
+                    Math.abs(p.body.position.x) > LANE_HALF_W + 0.1 ||
+                    p.body.position.z < -10.8;
+
+                if (fell) {
+                    p.standing = false;
+                    knockedThisRoll++;
+                }
+            });
+
+            const prevStanding = state.pinsStandingCount;
+            state.pinsStandingCount = pins.filter(p => p.standing).length;
+            state.rolls.push(knockedThisRoll);
+
+            // Determine Strike / Spare / Gutter / Open feedback & next rack state
+            let needFullRack = false;
+            let gameFinished = false;
+
+            if (state.frameIdx < 9) {
+                // Frames 1..9
+                if (state.rollInFrame === 0) {
+                    if (knockedThisRoll === 10) {
+                        state.strikesCount++;
+                        playSound('strike');
+                        showCallout('STRIKE!', 'All 10 Pins Down!', 'text-amber-300');
+                        state.frameIdx++;
+                        state.rollInFrame = 0;
+                        needFullRack = true;
+                    } else {
+                        if (knockedThisRoll === 0) showCallout(state.inGutter ? 'GUTTER!' : 'MISS!', '0 Pins', 'text-rose-400');
+                        else showCallout(`${knockedThisRoll} PINS`, `${state.pinsStandingCount} Left for Spare`, 'text-sky-300');
+                        state.rollInFrame = 1;
+                        needFullRack = false;
+                    }
+                } else {
+                    if (state.pinsStandingCount === 0 && prevStanding > 0) {
+                        state.sparesCount++;
+                        playSound('spare');
+                        showCallout('SPARE!', 'Clean Pickup!', 'text-emerald-300');
+                    } else if (knockedThisRoll === 0) {
+                        showCallout(state.inGutter ? 'GUTTER!' : 'OPEN FRAME', `${10 - state.pinsStandingCount} Total`, 'text-slate-300');
+                    } else {
+                        showCallout(`+${knockedThisRoll} PINS`, `Frame Complete`, 'text-sky-200');
+                    }
+                    state.frameIdx++;
+                    state.rollInFrame = 0;
+                    needFullRack = true;
+                }
+            } else {
+                // Frame 10 (Special Bonus Roll Rules)
+                const f10Start = getFrame10StartIndex();
+                const r1 = state.rolls[f10Start];
+                const r2 = state.rolls[f10Start + 1];
+
+                if (state.rollInFrame === 0) {
+                    if (knockedThisRoll === 10) {
+                        state.strikesCount++;
+                        playSound('strike');
+                        showCallout('STRIKE!', '10th Frame Bonus!', 'text-amber-300');
+                        needFullRack = true;
+                    } else {
+                        showCallout(knockedThisRoll === 0 ? 'GUTTER!' : `${knockedThisRoll} PINS`, '10th Frame', 'text-sky-300');
+                        needFullRack = false;
+                    }
+                    state.rollInFrame = 1;
+                } else if (state.rollInFrame === 1) {
+                    if (r1 === 10) {
+                        if (knockedThisRoll === 10) {
+                            state.strikesCount++;
+                            playSound('strike');
+                            showCallout('DOUBLE!', 'One Final Bonus Ball!', 'text-amber-300');
+                            needFullRack = true;
+                        } else {
+                            needFullRack = false;
+                        }
+                        state.rollInFrame = 2;
+                    } else if (r1 + r2 === 10) {
+                        state.sparesCount++;
+                        playSound('spare');
+                        showCallout('SPARE!', 'Bonus Fill Ball!', 'text-emerald-300');
+                        needFullRack = true;
+                        state.rollInFrame = 2;
+                    } else {
+                        gameFinished = true;
+                    }
+                } else {
+                    if (knockedThisRoll === 10) {
+                        state.strikesCount++;
+                        playSound('strike');
+                        showCallout('STRIKE!', 'What a Finish!', 'text-amber-300');
+                    }
+                    gameFinished = true;
+                }
+            }
+
+            renderScoreboard();
+
+            if (gameFinished) {
+                state.phase = 'ended';
+                setTimeout(showGameOverModal, 1100);
+            } else {
+                // Sweep animation then ready next roll
+                state.phase = 'sweeping';
+                state.sweepTimer = 0;
+                state.nextNeedFullRack = needFullRack;
+            }
+        }
+
+        // ============================================================================
+        // OFFICIAL 10-FRAME BOWLING SCORE CALCULATOR & HUD RENDERER
+        // ============================================================================
+        function getFrame10StartIndex() {
+            let idx = 0;
+            for (let f = 0; f < 9; f++) {
+                if (state.rolls[idx] === 10) idx += 1;
+                else idx += 2;
+            }
+            return idx;
+        }
+
+        function computeScoreboard() {
+            const frames = [];
+            let rIdx = 0;
+            let runningTotal = 0;
+
+            for (let f = 0; f < 10; f++) {
+                const cell = { num: f + 1, s1: '', s2: '', s3: '', total: '' };
+                if (rIdx >= state.rolls.length) {
+                    frames.push(cell);
+                    continue;
+                }
+
+                if (f < 9) {
+                    const r1 = state.rolls[rIdx];
+                    if (r1 === 10) {
+                        cell.s1 = '';
+                        cell.s2 = 'X';
+                        if (rIdx + 2 < state.rolls.length) {
+                            runningTotal += 10 + state.rolls[rIdx + 1] + state.rolls[rIdx + 2];
+                            cell.total = runningTotal;
+                        }
+                        rIdx += 1;
+                    } else {
+                        cell.s1 = r1 === 0 ? '-' : String(r1);
+                        if (rIdx + 1 < state.rolls.length) {
+                            const r2 = state.rolls[rIdx + 1];
+                            if (r1 + r2 === 10) {
+                                cell.s2 = '/';
+                                if (rIdx + 2 < state.rolls.length) {
+                                    runningTotal += 10 + state.rolls[rIdx + 2];
+                                    cell.total = runningTotal;
+                                }
+                            } else {
+                                cell.s2 = r2 === 0 ? '-' : String(r2);
+                                runningTotal += r1 + r2;
+                                cell.total = runningTotal;
+                            }
+                        }
+                        rIdx += 2;
+                    }
+                } else {
+                    // 10th Frame
+                    const r1 = state.rolls[rIdx];
+                    const r2 = state.rolls[rIdx + 1];
+                    const r3 = state.rolls[rIdx + 2];
+
+                    if (r1 !== undefined) cell.s1 = r1 === 10 ? 'X' : (r1 === 0 ? '-' : String(r1));
+                    if (r2 !== undefined) {
+                        if (r1 === 10) cell.s2 = r2 === 10 ? 'X' : (r2 === 0 ? '-' : String(r2));
+                        else if (r1 + r2 === 10) cell.s2 = '/';
+                        else cell.s2 = r2 === 0 ? '-' : String(r2);
+                    }
+                    if (r3 !== undefined) {
+                        if (r2 === 10 || (r1 + r2 === 10)) cell.s3 = r3 === 10 ? 'X' : (r3 === 0 ? '-' : String(r3));
+                        else if (r2 + r3 === 10) cell.s3 = '/';
+                        else cell.s3 = r3 === 0 ? '-' : String(r3);
+                    }
+
+                    const finished10 =
+                        (r1 !== undefined && r2 !== undefined && r1 + r2 < 10) ||
+                        (r1 !== undefined && r2 !== undefined && r3 !== undefined);
+                    if (finished10) {
+                        runningTotal += (r1 || 0) + (r2 || 0) + (r3 || 0);
+                        cell.total = runningTotal;
+                    }
+                }
+                frames.push(cell);
+            }
+
+            return { frames, total: runningTotal };
+        }
+
+        function renderScoreboard() {
+            const { frames, total } = computeScoreboard();
+            const grid = document.getElementById('scoreboard-grid');
+            grid.innerHTML = '';
+
+            frames.forEach((f, idx) => {
+                const isActive = idx === state.frameIdx && state.phase !== 'ended';
+                const box = document.createElement('div');
+                box.className = `flex flex-col rounded-xl border text-center overflow-hidden ${
+                    idx === 9 ? 'w-16' : 'w-12'
+                } ${
+                    isActive
+                        ? 'border-amber-400/80 bg-amber-500/15 shadow-[0_0_10px_rgba(245,158,11,0.2)]'
+                        : 'border-white/10 bg-black/30'
+                }`;
+
+                const slotsHtml = idx === 9
+                    ? `<div class="grid grid-cols-3 text-[10px] font-bold border-b border-white/10 h-4 leading-4">
+                           <span class="border-r border-white/10 text-slate-200">${f.s1}</span>
+                           <span class="border-r border-white/10 text-amber-300">${f.s2}</span>
+                           <span class="text-emerald-300">${f.s3}</span>
+                       </div>`
+                    : `<div class="grid grid-cols-2 text-[10px] font-bold border-b border-white/10 h-4 leading-4">
+                           <span class="border-r border-white/10 text-slate-200">${f.s1}</span>
+                           <span class="${f.s2 === 'X' ? 'text-amber-300' : f.s2 === '/' ? 'text-emerald-300' : 'text-slate-200'}">${f.s2}</span>
+                       </div>`;
+
+                box.innerHTML = `
+                    <div class="text-[8px] font-bold uppercase text-slate-400 bg-white/5 py-0.5">${f.num}</div>
+                    ${slotsHtml}
+                    <div class="text-[11px] font-extrabold text-white tabular-nums py-0.5 h-5 leading-4">${f.total}</div>
+                `;
+                grid.appendChild(box);
+            });
+
+            document.getElementById('stat-total').textContent = total;
+            if (total > state.bestScore) {
+                state.bestScore = total;
+                localStorage.setItem('bowling_best_3d', String(state.bestScore));
+            }
+            document.getElementById('stat-best').textContent = state.bestScore;
+        }
+
+        function showGameOverModal() {
+            const { total } = computeScoreboard();
+            document.getElementById('go-score').textContent = total;
+            document.getElementById('go-strikes').textContent = state.strikesCount;
+            document.getElementById('go-spares').textContent = state.sparesCount;
+            document.getElementById('go-subtitle').textContent =
+                total >= 200 ? 'Pro Bowler! Incredible precision on the lanes!' :
+                total >= 130 ? 'Solid game! Great mix of strikes and spares.' :
+                'All 10 frames complete. Try adding spin for a 1-3 pocket hook!';
+            const m = document.getElementById('gameover-modal');
+            m.classList.remove('hidden');
+            m.classList.add('flex');
+        }
+
+        // ============================================================================
+        // MAIN PHYSICS & ANIMATION LOOP
+        // ============================================================================
+        function updateGame(dt) {
+            // Smooth mouse approach positioning & subtle drag wind-up during aiming
+            if (state.phase === 'aiming') {
+                state.posX = THREE.MathUtils.lerp(state.posX, state.targetPosX, Math.min(1, dt * 14));
+                ballBody.position.set(state.posX, BALL_R + 0.005, BALL_START_Z + state.windupZ);
+                ballMesh.position.copy(ballBody.position);
+
+                approachArrow.visible = true;
+                approachArrow.position.set(state.posX, 0, BALL_START_Z + state.windupZ);
+            }
+
+            // Rolling & Pin-Scattering Physics
+            if (state.phase === 'rolling' || state.phase === 'settling') {
+                state.rollTime += dt;
+
+                // Apply realistic dry-backend hook force (Falš) while ball is on the wooden lane
+                const onWoodLane =
+                    Math.abs(ballBody.position.x) < LANE_HALF_W - 0.08 &&
+                    ballBody.position.y > 0.15 &&
+                    ballBody.position.z > -10.5;
+
+                if (onWoodLane && Math.abs(state.activeSpin) > 0.02) {
+                    const backendGrip = ballBody.position.z < 3.0 ? 1.65 : 0.45;
+                    const hookForceX = state.activeSpin * 4.8 * backendGrip * ballBody.mass;
+                    ballBody.applyForce(new CANNON.Vec3(hookForceX, 0, 0), ballBody.position);
+                }
+
+                // Detect Gutter Drop
+                if (!state.inGutter && Math.abs(ballBody.position.x) > LANE_HALF_W + 0.08 && ballBody.position.z > -10.2) {
+                    state.inGutter = true;
+                    playSound('gutter');
+                }
+
+                // Fixed-timestep physics substeps
+                world.step(1 / 60, dt, 4);
+
+                // Sync Three.js transforms from Cannon.js
+                ballMesh.position.copy(ballBody.position);
+                ballMesh.quaternion.copy(ballBody.quaternion);
+
+                pins.forEach(p => {
+                    if (p.mesh.visible) {
+                        p.mesh.position.copy(p.body.position);
+                        p.mesh.quaternion.copy(p.body.quaternion);
+                    }
+                });
+
+                // End-of-roll settling check
+                const pastPins = ballBody.position.z < -10.9;
+                const ballStopped = ballBody.velocity.length() < 0.35 && state.rollTime > 1.2;
+                const afterImpactDone = state.firstHitTime > 0 && (state.rollTime - state.firstHitTime) > 1.85;
+                const timedOut = state.rollTime > 4.6;
+
+                if (pastPins && state.phase === 'rolling') {
+                    state.phase = 'settling';
+                    if (state.firstHitTime < 0) state.firstHitTime = state.rollTime - 0.8;
+                }
+
+                if (afterImpactDone || ballStopped || timedOut) {
+                    evaluateRollResult();
+                }
+            }
+
+            // Pinsetter Sweeper Animation between rolls
+            if (state.phase === 'sweeping') {
+                state.sweepTimer += dt;
+                const t = state.sweepTimer / 0.85;
+                if (t < 0.5) {
+                    sweeperMesh.position.y = THREE.MathUtils.lerp(1.65, 0.25, t * 2);
+                } else {
+                    if (state.nextNeedFullRack !== null) {
+                        resetPinsRack(state.nextNeedFullRack);
+                        state.nextNeedFullRack = null;
+                    }
+                    sweeperMesh.position.y = THREE.MathUtils.lerp(0.25, 1.65, (t - 0.5) * 2);
+                }
+
+                if (t >= 1.0) {
+                    sweeperMesh.position.y = 1.65;
+                    state.phase = 'aiming';
+                    resetBallToApproach();
+                    document.getElementById('controls-panel').style.opacity = '1';
+                }
+            }
+
+            // Smooth Dynamic Camera
+            let camTargetPos, camLookAt;
+            if (state.cameraMode === 'follow' && (state.phase === 'rolling' || state.phase === 'settling')) {
+                const bz = Math.max(-3.6, ballMesh.position.z);
+                camTargetPos = new THREE.Vector3(ballMesh.position.x * 0.4, 2.35, bz + 4.4);
+                camLookAt = new THREE.Vector3(ballMesh.position.x * 0.25, 0.45, Math.min(ballMesh.position.z - 4.0, -8.5));
+            } else if (state.cameraMode === 'lane') {
+                camTargetPos = new THREE.Vector3(0, 6.2, 16.5);
+                camLookAt = new THREE.Vector3(0, 0.2, -3.2);
+            } else {
+                // Default Aiming Camera
+                camTargetPos = new THREE.Vector3(state.posX * 0.55, 2.55, 15.6);
+                camLookAt = new THREE.Vector3(state.posX * 0.2, 0.55, -6.5);
+            }
+            camera.position.lerp(camTargetPos, Math.min(1, dt * 4.8));
+            camera.lookAt(camLookAt);
+        }
+
+        // ============================================================================
+        // UI WIRING & MOUSE/TOUCH FLICK CONTROLS
+        // ============================================================================
+        function startNewGame() {
+            state.phase = 'aiming';
+            state.rolls = [];
+            state.frameIdx = 0;
+            state.rollInFrame = 0;
+            state.strikesCount = 0;
+            state.sparesCount = 0;
+            state.posX = 0;
+            state.targetPosX = 0;
+            state.activeSpin = 0;
+
+            document.getElementById('gameover-modal').classList.add('hidden');
+            document.getElementById('gameover-modal').classList.remove('flex');
+            document.getElementById('controls-panel').style.opacity = '1';
+            document.getElementById('val-speed').textContent = '-- km/h';
+            document.getElementById('val-spin').textContent = '0%';
+
+            resetPinsRack(true);
+            resetBallToApproach();
+            renderScoreboard();
+        }
+
+        function setupUI() {
+            const canvas = renderer.domElement;
+
+            // Hover mouse horizontally on canvas to position ball on the approach boards
+            canvas.addEventListener('pointermove', e => {
+                if (state.phase !== 'aiming') return;
+
+                if (!flick.active) {
+                    const nx = (e.clientX / window.innerWidth) * 2 - 1; // -1 .. +1
+                    state.targetPosX = THREE.MathUtils.clamp(nx * 1.45, -1.28, 1.28);
+                } else {
+                    const now = performance.now();
+                    flick.samples.push({ x: e.clientX, y: e.clientY, t: now });
+                    // Keep only the last 260ms of gesture samples
+                    while (flick.samples.length > 2 && now - flick.samples[0].t > 260) {
+                        flick.samples.shift();
+                    }
+
+                    // Tactile visual wind-up & subtle direction tilt while dragging
+                    const dy = e.clientY - flick.startY;
+                    const dx = e.clientX - flick.startX;
+                    state.windupZ = THREE.MathUtils.clamp(dy * 0.004, -0.35, 0.55);
+                    if (dy < -12) {
+                        const previewAngle = THREE.MathUtils.clamp(Math.atan2(dx, -dy) * 0.42, -0.28, 0.28);
+                        approachArrow.rotation.y = -previewAngle;
+                    }
+                }
+            });
+
+            // Press & hold to start mouse/touch bowling flick
+            canvas.addEventListener('pointerdown', e => {
+                if (state.phase !== 'aiming') return;
+                if (e.button !== undefined && e.button !== 0) return;
+
+                // On touch devices, jump ball X to initial touch position before flicking
+                if (e.pointerType === 'touch') {
+                    const nx = (e.clientX / window.innerWidth) * 2 - 1;
+                    state.targetPosX = THREE.MathUtils.clamp(nx * 1.45, -1.28, 1.28);
+                    state.posX = state.targetPosX;
+                }
+
+                flick.active = true;
+                flick.startX = e.clientX;
+                flick.startY = e.clientY;
+                flick.samples = [{ x: e.clientX, y: e.clientY, t: performance.now() }];
+            });
+
+            // Release to calculate flick speed, natural aim angle, and wrist-curve spin!
+            window.addEventListener('pointerup', e => {
+                if (!flick.active) return;
+                flick.active = false;
+                state.windupZ = 0;
+
+                if (state.phase !== 'aiming') return;
+
+                const now = performance.now();
+                flick.samples.push({ x: e.clientX, y: e.clientY, t: now });
+
+                // Find the release segment (last ~140ms of the flick)
+                let startSample = flick.samples[0];
+                for (let i = flick.samples.length - 1; i >= 0; i--) {
+                    if (now - flick.samples[i].t <= 140) {
+                        startSample = flick.samples[i];
+                    } else {
+                        break;
+                    }
+                }
+                const endSample = flick.samples[flick.samples.length - 1];
+                const dx = endSample.x - startSample.x;
+                const dy = endSample.y - startSample.y; // Negative = upward forward flick!
+                const dtMs = Math.max(18, endSample.t - startSample.t);
+
+                // Require a deliberate forward/upward flick (> 32px) so accidental clicks don't waste a roll
+                if (dy > -32) {
+                    approachArrow.rotation.y = 0;
+                    return;
+                }
+
+                // 1. Speed from upward flick velocity (pixels per ms)
+                const flickVelPxPerMs = Math.hypot(dx, dy) / dtMs;
+                const power01 = THREE.MathUtils.clamp((flickVelPxPerMs - 0.35) / 2.2, 0.12, 1.0);
+
+                // 2. Realistic Aim Angle from your actual flick vector (slightly angled flick = ball veers!)
+                const rawAngle = Math.atan2(dx, -dy);
+                const aimRad = THREE.MathUtils.clamp(rawAngle * 0.44, -0.28, 0.28);
+
+                // 3. Natural Hook / Spin (Falš) from curving your mouse during the flick
+                const midSample = flick.samples[Math.floor(flick.samples.length / 2)];
+                const earlyDx = midSample.x - startSample.x;
+                const lateDx = endSample.x - midSample.x;
+                const curveDelta = (lateDx - earlyDx) / Math.max(45, -dy);
+                const spinFactor = THREE.MathUtils.clamp(curveDelta * 1.45, -1.0, 1.0);
+
+                launchBallFromFlick(aimRad, power01, spinFactor);
+            });
+
+            // Quick keyboard shortcut for New Game only
+            window.addEventListener('keydown', e => {
+                if (e.code === 'KeyR') startNewGame();
+            });
+
+            // Camera Switcher
+            document.querySelectorAll('.cam-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    state.cameraMode = btn.dataset.cam;
+                    document.querySelectorAll('.cam-btn').forEach(b => {
+                        b.className = b.dataset.cam === state.cameraMode
+                            ? 'cam-btn seg-btn-active px-2 py-1 rounded-lg text-[10px] transition cursor-pointer'
+                            : 'cam-btn seg-btn-inactive px-2 py-1 rounded-lg text-[10px] transition cursor-pointer';
+                    });
+                });
+            });
+
+            // Ball Color Switcher
+            document.getElementById('btn-ball-color').addEventListener('click', () => {
+                state.ballStyleIdx = (state.ballStyleIdx + 1) % BALL_STYLES.length;
+                const core = ballMesh.getObjectByName('ballCore');
+                if (core) core.material.color.setHex(BALL_STYLES[state.ballStyleIdx].color);
+            });
+
+            // Audio & Reset
+            document.getElementById('btn-sound').addEventListener('click', () => {
+                soundEnabled = !soundEnabled;
+                document.getElementById('sound-icon').textContent = soundEnabled ? '🔊' : '🔇';
+            });
+            document.getElementById('btn-reset').addEventListener('click', startNewGame);
+            document.getElementById('go-btn-replay').addEventListener('click', startNewGame);
+
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            });
+        }
+
+        // ============================================================================
+        // INIT & MAIN LOOP
+        // ============================================================================
+        function init() {
+            try {
+                clock = new THREE.Clock();
+                initPhysics();
+                initScene();
+                setupUI();
+                startNewGame();
+                animate();
+            } catch (err) {
+                console.error('Failed to initialize 3D Bowling Alley:', err);
+            }
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const dt = Math.min(clock.getDelta(), 0.05);
+            updateGame(dt);
+            renderer.render(scene, camera);
+        }
+
+        window.onload = init;
+    </script>
+</body>
+</html>
