@@ -4,7 +4,6 @@
 
 > [!NOTE]
 > **Live Demo (GitHub Pages):** [https://0xMartin.github.io/3d-webgl-playground/](https://0xMartin.github.io/3d-webgl-playground/)  
-> **Repository:** [https://github.com/0xMartin/3d-webgl-playground](https://github.com/0xMartin/3d-webgl-playground)
 
 ![3D WebGL Playground Preview](doc/page.png)
 
@@ -36,6 +35,14 @@ The goal of this repository is to provide responsive, visually engaging, and imm
 | `data/racing.html` | Slot Car Racing Track | Slot car physics, centrifugal grip, AI opponents, and Web Audio |
 | `data/snowman.html` | Snowman Snowball Battle | Team snowball battle with cover, ballistics, and collapse |
 | `data/train.html` | Model Railway Layout | Model railway switches, signals, and collision handling |
+| `data/marble-maze.html` | Marble Maze 3D | Maze navigation, ball physics, and collisions |
+| `data/pendulum-clock.html` | Pendulum Clock 3D | Mechanical pendulum clock with hourly strike and real-time display |
+| `data/chess.html` | 3D Chess | Player vs player chess with interactive pieces and dynamic camera |
+| `data/logic-gate-sandbox.html` | Logic Gate Sandbox 3D | Experiment with 3D logic gates and sequential circuits in an interactive sandbox |
+| `data/shitting-pigeon.html` | Shitting Pigeon City Sniper | Pigeon sniper gameplay in a bustling city |
+| `data/l-system.html` | L-System | Procedural plant growth using L-Systems in 3D |
+| `data/wave-tank-interference.html` | Wave Tank Interference | Wave interference patterns in a 3D wave tank |
+| `data/nuclear-reactor.html` | Nuclear Reactor | Operation of a nuclear reactor with interactive 3D elements |
 
 ---
 

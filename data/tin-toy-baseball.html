@@ -1,0 +1,1291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Tin Toy Baseball 3D — Mechanical Batting Duel</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+    <!-- Three.js r128 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+    <style>
+        * {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            font-family: 'Inter', sans-serif;
+            background-color: #16181d;
+            color: #f8fafc;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: manipulation;
+        }
+
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+        }
+
+        .hud-panel {
+            background: rgba(15, 20, 30, 0.78);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45);
+        }
+
+        .seg-btn-active {
+            background: #f59e0b;
+            color: #0f172a;
+            font-weight: 700;
+            box-shadow: 0 2px 8px rgba(245, 158, 11, 0.35);
+        }
+
+        .seg-btn-inactive {
+            color: #cbd5e1;
+        }
+
+        .seg-btn-inactive:hover {
+            background: rgba(255, 255, 255, 0.1);
+            color: #ffffff;
+        }
+
+        .swing-pulse {
+            transform: scale(0.93);
+        }
+
+        .floating-feedback {
+            position: fixed;
+            font-weight: 900;
+            font-size: 17px;
+            pointer-events: none;
+            z-index: 25;
+            text-shadow: 0 2px 10px rgba(0, 0, 0, 0.85);
+            animation: floatUp 0.82s ease-out forwards;
+            transform: translate(-50%, -50%);
+            white-space: nowrap;
+        }
+
+        @keyframes floatUp {
+            0%   { opacity: 1; transform: translate(-50%, -50%) scale(0.8); }
+            25%  { transform: translate(-50%, -90%) scale(1.18); }
+            100% { opacity: 0; transform: translate(-50%, -175%) scale(1.0); }
+        }
+
+        .countdown-pop {
+            animation: countPop 0.65s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+        }
+
+        @keyframes countPop {
+            0%   { opacity: 0; transform: scale(0.4); }
+            30%  { opacity: 1; transform: scale(1.18); }
+            100% { opacity: 0; transform: scale(1.45); }
+        }
+
+        .modal-fade {
+            animation: modalIn 0.22s ease-out forwards;
+        }
+
+        @keyframes modalIn {
+            from { opacity: 0; transform: scale(0.95) translateY(8px); }
+            to   { opacity: 1; transform: scale(1) translateY(0); }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Full-viewport 3D Canvas -->
+    <div id="canvas-container"></div>
+
+    <!-- Floating Hit Feedback Layer -->
+    <div id="popups-layer" class="fixed inset-0 pointer-events-none z-20 overflow-hidden"></div>
+
+    <!-- Center Countdown Banner -->
+    <div id="countdown-overlay" class="fixed inset-0 pointer-events-none z-25 flex items-center justify-center">
+        <div id="countdown-text" class="hidden text-6xl sm:text-8xl font-black tracking-tight text-amber-300 drop-shadow-[0_6px_24px_rgba(0,0,0,0.85)]"></div>
+    </div>
+
+    <!-- Minimalist Glassmorphism HUD Overlay -->
+    <div class="fixed inset-0 pointer-events-none z-20 p-3 sm:p-4 flex flex-col justify-between gap-2">
+
+        <!-- TOP ROW: Title/Score (Left), Timer & Independent RPMs (Center), Mode/AI/Audio (Right) -->
+        <div class="flex flex-wrap items-start justify-between gap-2.5">
+
+            <!-- Left: Title & Match Score -->
+            <div class="pointer-events-auto hud-panel rounded-2xl px-4 py-2.5 flex items-center gap-3.5 order-1">
+                <span class="text-2xl" aria-hidden="true">⚾</span>
+                <div>
+                    <h1 class="text-sm sm:text-base font-extrabold tracking-tight text-white leading-tight">Tin Toy Baseball 3D</h1>
+                    <div class="flex items-center gap-2.5 mt-0.5 text-xs font-bold tabular-nums">
+                        <span class="text-sky-400">BLUE <span id="score-p1" class="text-white ml-0.5">0</span></span>
+                        <span class="text-white/25">—</span>
+                        <span class="text-emerald-400"><span id="score-p2" class="text-white mr-0.5">0</span> <span id="p2-score-name">AI</span></span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Center: Countdown Timer & Independent Axle Speeds -->
+            <div class="pointer-events-auto hud-panel rounded-2xl px-4 py-2 flex items-center gap-3.5 order-3 sm:order-2">
+                <div class="text-center min-w-[54px]">
+                    <div class="text-[9px] uppercase tracking-wider text-sky-400 font-semibold">Blue</div>
+                    <div id="stat-rpm-p1" class="text-xs font-bold text-sky-200 tabular-nums leading-tight mt-0.5">0 RPM</div>
+                </div>
+                <div class="h-6 w-px bg-white/15"></div>
+                <div class="text-center">
+                    <div class="text-[9px] uppercase tracking-wider text-slate-400 font-semibold">Time</div>
+                    <div id="stat-timer" class="text-lg font-black text-white tabular-nums leading-tight">45.0s</div>
+                </div>
+                <div class="h-6 w-px bg-white/15"></div>
+                <div class="text-center min-w-[54px]">
+                    <div class="text-[9px] uppercase tracking-wider text-emerald-400 font-semibold">Green</div>
+                    <div id="stat-rpm-p2" class="text-xs font-bold text-emerald-200 tabular-nums leading-tight mt-0.5">0 RPM</div>
+                </div>
+            </div>
+
+            <!-- Right: Mode, AI Difficulty, Audio & Reset -->
+            <div class="pointer-events-auto hud-panel rounded-2xl p-2 flex flex-wrap items-center gap-1.5 order-2 sm:order-3">
+                <div class="flex items-center gap-1 bg-black/35 p-1 rounded-xl border border-white/10">
+                    <button data-mode="ai" class="mode-btn seg-btn-active px-2.5 py-1 rounded-lg text-[11px] transition cursor-pointer">vs AI</button>
+                    <button data-mode="pvp" class="mode-btn seg-btn-inactive px-2.5 py-1 rounded-lg text-[11px] transition cursor-pointer">2P PvP</button>
+                </div>
+
+                <div id="ai-diff-wrap" class="flex items-center gap-1 bg-black/35 p-1 rounded-xl border border-white/10">
+                    <button data-diff="easy" class="diff-btn seg-btn-inactive px-2 py-1 rounded-lg text-[10px] transition cursor-pointer">Easy</button>
+                    <button data-diff="medium" class="diff-btn seg-btn-active px-2 py-1 rounded-lg text-[10px] transition cursor-pointer">Med</button>
+                    <button data-diff="hard" class="diff-btn seg-btn-inactive px-2 py-1 rounded-lg text-[10px] transition cursor-pointer">Hard</button>
+                </div>
+
+                <button id="btn-sound" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs transition cursor-pointer" title="Toggle Audio">
+                    <span id="sound-icon">🔊</span>
+                </button>
+                <button id="btn-reset" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 text-xs transition cursor-pointer" title="Restart Match (R)">
+                    ↺
+                </button>
+            </div>
+        </div>
+
+        <!-- BOTTOM ROW: Tactile Swing Controls -->
+        <div class="flex items-end justify-between gap-3 mt-auto pb-1">
+            <!-- Player 1 (Blue) Swing Button -->
+            <button id="btn-swing-p1" class="pointer-events-auto hud-panel px-5 sm:px-8 py-3.5 sm:py-4 rounded-2xl bg-sky-500/25 hover:bg-sky-500/40 text-sky-100 font-black text-sm sm:text-base transition-transform duration-75 shadow-xl cursor-pointer border-2 border-sky-400/60 flex flex-col items-center min-w-[142px] sm:min-w-[195px]">
+                <span class="tracking-wide">⚾ HIT BLUE!</span>
+                <span id="p1-key-hint" class="text-[10px] font-mono text-sky-300 mt-0.5">[A] OR [SPACE]</span>
+            </button>
+
+            <!-- Center Start Button -->
+            <button id="btn-start" class="pointer-events-auto hud-panel px-6 py-3.5 rounded-2xl bg-amber-500 hover:bg-amber-400 active:scale-95 text-slate-950 font-black text-sm tracking-wide transition shadow-xl cursor-pointer border border-amber-300/70">
+                ▶ PLAY BALL!
+            </button>
+
+            <!-- Player 2 (Green) Swing Button -->
+            <button id="btn-swing-p2" class="pointer-events-auto hud-panel px-5 sm:px-8 py-3.5 sm:py-4 rounded-2xl bg-emerald-500/25 hover:bg-emerald-500/40 text-emerald-100 font-black text-sm sm:text-base transition-transform duration-75 shadow-xl cursor-pointer border-2 border-emerald-400/60 flex flex-col items-center min-w-[142px] sm:min-w-[195px]">
+                <span id="p2-btn-title" class="tracking-wide">AI GREEN ⚾</span>
+                <span id="p2-key-hint" class="text-[10px] font-mono text-emerald-300 mt-0.5">AUTO BATTING</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- Match End Modal -->
+    <div id="gameover-modal" class="fixed inset-0 z-30 hidden items-center justify-center bg-black/65 backdrop-blur-sm p-4">
+        <div class="hud-panel modal-fade rounded-3xl p-6 max-w-sm w-full text-center border border-white/20">
+            <div id="win-emoji" class="text-5xl mb-2">🏆</div>
+            <h2 id="win-title" class="text-2xl font-extrabold text-white tracking-tight">Blue Wins!</h2>
+            <p id="win-subtitle" class="text-xs text-slate-300 mt-1 mb-5">Sharp batting reflexes on the tin toy diamond!</p>
+
+            <div class="grid grid-cols-2 gap-2.5 mb-6">
+                <div class="bg-white/5 rounded-xl p-3 border border-white/10">
+                    <div class="text-[10px] text-slate-400 uppercase">Blue Score</div>
+                    <div id="win-p1-score" class="text-2xl font-black text-sky-300 mt-0.5 tabular-nums">0</div>
+                    <div id="win-p1-perf" class="text-[10px] text-amber-300 mt-0.5">0 Perfects</div>
+                </div>
+                <div class="bg-white/5 rounded-xl p-3 border border-white/10">
+                    <div id="win-p2-label" class="text-[10px] text-slate-400 uppercase">AI Score</div>
+                    <div id="win-p2-score" class="text-2xl font-black text-emerald-300 mt-0.5 tabular-nums">0</div>
+                    <div id="win-p2-perf" class="text-[10px] text-amber-300 mt-0.5">0 Perfects</div>
+                </div>
+            </div>
+
+            <button id="btn-play-again" class="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm transition shadow-lg cursor-pointer">
+                ✦ Play Again
+            </button>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * ============================================================================
+         * TIN TOY BASEBALL 3D — MECHANICAL BATTING DUEL (Three.js r128)
+         * ============================================================================
+         * File: data/tin-baseball.html
+         * Inspired by the classic vintage mechanical tin-toy baseball game:
+         * - Green painted metal base with brass trim, "HIT IT!" decals, and animated
+         *   front levers that snap down when each batter swings.
+         * - Left Batter (Blue cap/sleeves) & Right Batter (Green cap/sleeves) in
+         *   vintage pinstriped uniforms standing on raised rust-brown batter's boxes.
+         * - Central chrome twin-arm carousel with a Blue ball and a Green ball 180° apart.
+         * - Hit YOUR colored ball when it enters your strike zone (+1 Good, +2 PERFECT!).
+         * - Hitting the opponent's ball incurs a -1 foul penalty & brief stun.
+         * - Modes: vs AI (Easy / Medium / Hard) and 2P Local PvP.
+         */
+
+        const MATCH_DURATION = 45.0;
+        const BATTER_X = 4.95;           // X distance of each batter from center spindle
+        const ARM_REACH = 3.95;          // Horizontal reach of each curved chrome arm
+        const PERFECT_WINDOW_RAD = 0.16; // Sweet spot (~9 deg): huge acceleration + bonus
+        const GOOD_WINDOW_RAD = 0.34;    // Solid contact (~19 deg): smooth acceleration
+        const SLOW_WINDOW_RAD = 0.54;    // Poor timing (~31 deg): awkward graze, kills speed
+        const REVERSE_WINDOW_RAD = 0.74; // Terrible timing (~42 deg): jams & rebounds backwards!
+        const MAX_ANG_VEL = 16.5;        // Max rad/s (~157 RPM)
+        const SWING_COOLDOWN = 0.34;     // Prevents button-mashing spam
+
+        const AI_PROFILES = {
+            easy:   { reactionErr: 0.48, missChance: 0.24 },
+            medium: { reactionErr: 0.25, missChance: 0.10 },
+            hard:   { reactionErr: 0.11, missChance: 0.02 }
+        };
+
+        // Three.js Globals
+        let scene, camera, renderer, clock;
+        let blueArmGroup, greenArmGroup, blueBallMesh, greenBallMesh;
+        let batterBlue, batterGreen;
+        let leverBluePivot, leverGreenPivot;
+        let zoneRingBlue, zoneRingGreen;
+        let sparkParticles = [];
+
+        // Audio
+        let soundEnabled = true;
+        let audioCtx = null;
+
+        function createArmState(startAngle) {
+            return {
+                angle: startAngle,   // 0 = directly in front of this player's bat!
+                vel: 1.85,           // rad/s (+ = forward spin, - = reversed spin)
+                lapProgress: 0,      // accumulates forward radians; every 2*PI awards +1 score
+                swingTime: 0,
+                cooldown: 0,
+                hitThisPass: false
+            };
+        }
+
+        // Game State
+        const state = {
+            mode: 'ai',          // 'ai' | 'pvp'
+            difficulty: 'medium',
+            phase: 'idle',       // 'idle' | 'countdown' | 'playing' | 'ended'
+            timeLeft: MATCH_DURATION,
+
+            scoreP1: 0,
+            scoreP2: 0,
+            perfectP1: 0,
+            perfectP2: 0,
+
+            // Two completely independent coaxial spinning axes
+            armP1: createArmState(-0.75),
+            armP2: createArmState(-0.75),
+
+            // AI decision per pass on Green's independent axle
+            aiPlannedOffset: 0,
+            aiWillMiss: false,
+            aiDecidedPass: -999,
+
+            elapsed: 0,
+            shake: 0
+        };
+
+        // ============================================================================
+        // PROCEDURAL WEB AUDIO ENGINE
+        // ============================================================================
+        function playSound(kind) {
+            if (!soundEnabled) return;
+            try {
+                if (!audioCtx) {
+                    const AC = window.AudioContext || window.webkitAudioContext;
+                    if (AC) audioCtx = new AC();
+                }
+                if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+                if (!audioCtx) return;
+
+                const now = audioCtx.currentTime;
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+
+                if (kind === 'crack') {
+                    // Crisp wooden bat hit + tin spring ping
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(620, now);
+                    osc.frequency.exponentialRampToValueAtTime(160, now + 0.09);
+                    gain.gain.setValueAtTime(0.18, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+                    osc.connect(gain); gain.connect(audioCtx.destination);
+                    osc.start(now); osc.stop(now + 0.12);
+                } else if (kind === 'perfect') {
+                    // Crisp crack + bright vintage bell ding!
+                    playSound('crack');
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(1175, now + 0.02);
+                    osc.frequency.setValueAtTime(1568, now + 0.08);
+                    gain.gain.setValueAtTime(0.15, now + 0.02);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
+                    osc.connect(gain); gain.connect(audioCtx.destination);
+                    osc.start(now + 0.02); osc.stop(now + 0.36);
+                } else if (kind === 'wrong') {
+                    // Dull metallic clank / buzzer
+                    osc.type = 'sawtooth';
+                    osc.frequency.setValueAtTime(155, now);
+                    osc.frequency.exponentialRampToValueAtTime(85, now + 0.22);
+                    gain.gain.setValueAtTime(0.14, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+                    osc.connect(gain); gain.connect(audioCtx.destination);
+                    osc.start(now); osc.stop(now + 0.25);
+                } else if (kind === 'whiff') {
+                    // Soft mechanical lever click + air whoosh
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(260, now);
+                    osc.frequency.exponentialRampToValueAtTime(110, now + 0.07);
+                    gain.gain.setValueAtTime(0.06, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+                    osc.connect(gain); gain.connect(audioCtx.destination);
+                    osc.start(now); osc.stop(now + 0.09);
+                } else if (kind === 'beep') {
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(520, now);
+                    gain.gain.setValueAtTime(0.11, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+                    osc.connect(gain); gain.connect(audioCtx.destination);
+                    osc.start(now); osc.stop(now + 0.15);
+                } else if (kind === 'go') {
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(880, now);
+                    osc.frequency.setValueAtTime(1046.5, now + 0.08);
+                    gain.gain.setValueAtTime(0.14, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+                    osc.connect(gain); gain.connect(audioCtx.destination);
+                    osc.start(now); osc.stop(now + 0.3);
+                } else if (kind === 'win') {
+                    [523.25, 659.25, 783.99, 1046.5].forEach((f, idx) => {
+                        const o = audioCtx.createOscillator();
+                        const g = audioCtx.createGain();
+                        o.type = 'triangle';
+                        o.frequency.setValueAtTime(f, now + idx * 0.09);
+                        g.gain.setValueAtTime(0.12, now + idx * 0.09);
+                        g.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.09 + 0.28);
+                        o.connect(g); g.connect(audioCtx.destination);
+                        o.start(now + idx * 0.09); o.stop(now + idx * 0.09 + 0.3);
+                    });
+                }
+            } catch (e) {}
+        }
+
+        // ============================================================================
+        // PROCEDURAL VINTAGE TIN TOY TEXTURES
+        // ============================================================================
+        function createPinstripeTexture() {
+            const c = document.createElement('canvas');
+            c.width = 128; c.height = 128;
+            const ctx = c.getContext('2d');
+            ctx.fillStyle = '#e5e0cf';
+            ctx.fillRect(0, 0, 128, 128);
+            ctx.fillStyle = '#2d3748';
+            for (let x = 4; x < 128; x += 12) {
+                ctx.fillRect(x, 0, 3, 128);
+            }
+            // Subtle vintage wear specks
+            ctx.fillStyle = 'rgba(80, 60, 40, 0.12)';
+            for (let i = 0; i < 60; i++) {
+                ctx.fillRect(Math.random() * 128, Math.random() * 128, 3, 3);
+            }
+            const t = new THREE.CanvasTexture(c);
+            t.wrapS = THREE.RepeatWrapping;
+            t.wrapT = THREE.RepeatWrapping;
+            return t;
+        }
+
+        function createTinDecalTexture() {
+            const c = document.createElement('canvas');
+            c.width = 1024; c.height = 160;
+            const ctx = c.getContext('2d');
+            ctx.fillStyle = '#487643';
+            ctx.fillRect(0, 0, 1024, 160);
+
+            // Vintage worn edge vignette
+            ctx.fillStyle = 'rgba(0,0,0,0.16)';
+            ctx.fillRect(0, 0, 1024, 14);
+            ctx.fillStyle = '#c5a038';
+            ctx.fillRect(0, 140, 1024, 20);
+
+            // Retro stars & typography matching the toy
+            const drawStar = (cx, cy, r) => {
+                ctx.fillStyle = '#e6dec8';
+                ctx.beginPath();
+                for (let i = 0; i < 5; i++) {
+                    const a = (i * 4 * Math.PI) / 5 - Math.PI / 2;
+                    const x = cx + Math.cos(a) * r;
+                    const y = cy + Math.sin(a) * r;
+                    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+                }
+                ctx.closePath();
+                ctx.fill();
+            };
+
+            drawStar(100, 74, 34);
+            drawStar(512, 74, 42);
+            drawStar(924, 74, 34);
+
+            ctx.fillStyle = '#f1ebd8';
+            ctx.font = 'bold 28px Georgia, serif';
+            ctx.textAlign = 'center';
+            ctx.fillText('"HIT IT!"', 320, 72);
+            ctx.fillText('"HIT IT!"', 704, 72);
+
+            ctx.font = 'bold 18px Inter, sans-serif';
+            ctx.fillStyle = '#d9d2be';
+            ctx.fillText('MECHANICAL TOY', 200, 118);
+            ctx.fillText('PLAY IT WITH FRIENDS', 820, 118);
+
+            const t = new THREE.CanvasTexture(c);
+            t.anisotropy = 4;
+            return t;
+        }
+
+        function createTinTopTexture() {
+            const c = document.createElement('canvas');
+            c.width = 512; c.height = 256;
+            const ctx = c.getContext('2d');
+            ctx.fillStyle = '#4c7c46';
+            ctx.fillRect(0, 0, 512, 256);
+            // Subtle worn scratches
+            for (let i = 0; i < 450; i++) {
+                ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.035)' : 'rgba(25,20,15,0.055)';
+                ctx.fillRect(Math.random() * 512, Math.random() * 256, 2 + Math.random() * 14, 2);
+            }
+            return new THREE.CanvasTexture(c);
+        }
+
+        // ============================================================================
+        // VINTAGE BASEBALL BATTER FIGURINE BUILDER
+        // ============================================================================
+        function createBatterFigurine(teamColorHex, skinHex, facingDir) {
+            // facingDir: +1 for Left Batter (faces right +X), -1 for Right Batter (faces left -X)
+            const root = new THREE.Group();
+            const pinstripeMat = new THREE.MeshStandardMaterial({ map: createPinstripeTexture(), roughness: 0.55, metalness: 0.12 });
+            const teamMat = new THREE.MeshStandardMaterial({ color: teamColorHex, roughness: 0.45, metalness: 0.15 });
+            const skinMat = new THREE.MeshStandardMaterial({ color: skinHex, roughness: 0.58 });
+            const shoeMat = new THREE.MeshStandardMaterial({ color: 0x262626, roughness: 0.65 });
+            const beltMat = new THREE.MeshStandardMaterial({ color: 0x2b1d12, roughness: 0.7 });
+            const batMat  = new THREE.MeshStandardMaterial({ color: 0x9c7248, roughness: 0.52 });
+            const eyeMat  = new THREE.MeshBasicMaterial({ color: 0x111827 });
+
+            // Legs & Cleats planted on the batter's box
+            const legGeo = new THREE.CylinderGeometry(0.16, 0.13, 1.05, 12);
+            const sockGeo = new THREE.CylinderGeometry(0.135, 0.115, 0.36, 12);
+            const shoeGeo = new THREE.BoxGeometry(0.46, 0.18, 0.25);
+
+            [-0.24, 0.24].forEach(lz => {
+                const leg = new THREE.Mesh(legGeo, pinstripeMat);
+                leg.position.set(0, 0.62, lz);
+                leg.castShadow = true;
+                root.add(leg);
+
+                const sock = new THREE.Mesh(sockGeo, teamMat);
+                sock.position.set(0, 0.26, lz);
+                root.add(sock);
+
+                const shoe = new THREE.Mesh(shoeGeo, shoeMat);
+                shoe.position.set(facingDir * 0.08, 0.09, lz);
+                shoe.castShadow = true;
+                root.add(shoe);
+            });
+
+            // Swiveling Upper Body Pivot (rotates around Y when swinging the bat!)
+            const swingPivot = new THREE.Group();
+            swingPivot.position.set(0, 1.15, 0);
+            root.add(swingPivot);
+
+            // Waist Belt & Torso
+            const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.33, 0.12, 14), beltMat);
+            belt.position.y = 0.05;
+            swingPivot.add(belt);
+
+            const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.31, 0.96, 14), pinstripeMat);
+            torso.position.y = 0.56;
+            torso.castShadow = true;
+            swingPivot.add(torso);
+
+            // Head + Baseball Cap
+            const headGroup = new THREE.Group();
+            headGroup.position.set(0, 1.36, 0);
+            const head = new THREE.Mesh(new THREE.SphereGeometry(0.34, 18, 14), skinMat);
+            head.castShadow = true;
+            headGroup.add(head);
+
+            // Cap Crown & Brim
+            const cap = new THREE.Mesh(
+                new THREE.SphereGeometry(0.36, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.52),
+                teamMat
+            );
+            cap.position.y = 0.05;
+            headGroup.add(cap);
+
+            const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.30, 0.05, 14), teamMat);
+            brim.scale.set(1.25, 1, 0.9);
+            brim.position.set(facingDir * 0.22, 0.14, 0);
+            headGroup.add(brim);
+
+            // Eyes
+            [-0.12, 0.12].forEach(ez => {
+                const eye = new THREE.Mesh(new THREE.SphereGeometry(0.04, 8, 8), eyeMat);
+                eye.position.set(facingDir * 0.30, 0.02, ez);
+                headGroup.add(eye);
+            });
+            swingPivot.add(headGroup);
+
+            // Arms & Wooden Baseball Bat (held cocked back, swings forward across the ball!)
+            const batPivot = new THREE.Group();
+            batPivot.position.set(facingDir * 0.24, 0.72, 0);
+            swingPivot.add(batPivot);
+
+            [-0.24, 0.24].forEach(az => {
+                const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.095, 0.62, 10), teamMat);
+                sleeve.rotation.z = Math.PI / 2;
+                sleeve.position.set(facingDir * 0.22, -0.05, az * 0.6);
+                sleeve.castShadow = true;
+                batPivot.add(sleeve);
+            });
+
+            const hands = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 10), skinMat);
+            hands.position.set(facingDir * 0.50, -0.04, 0);
+            batPivot.add(hands);
+
+            // Tapered Wooden Baseball Bat
+            const bat = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.045, 1.75, 14), batMat);
+            bat.position.set(facingDir * 0.62, 0.62, -facingDir * 0.18);
+            bat.rotation.z = -facingDir * 0.38;
+            bat.rotation.x = facingDir * 0.25;
+            bat.castShadow = true;
+            batPivot.add(bat);
+
+            // Default cocked-back stance angle
+            const restY = facingDir * -0.78;
+            const followY = facingDir * 1.15;
+            swingPivot.rotation.y = restY;
+
+            return { root, swingPivot, batPivot, restY, followY, facingDir };
+        }
+
+        // ============================================================================
+        // SCENE & VINTAGE TIN TOY TABLE CONSTRUCTION
+        // ============================================================================
+        function initScene() {
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x1b1d22);
+            scene.fog = new THREE.FogExp2(0x1b1d22, 0.018);
+
+            camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.2, 140);
+            camera.position.set(0, 7.6, 13.8);
+            camera.lookAt(0, 2.2, 0);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer.toneMappingExposure = 1.12;
+            document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+            // Studio Workshop Lighting
+            scene.add(new THREE.HemisphereLight(0xf8fafc, 0x1e293b, 0.72));
+
+            const key = new THREE.DirectionalLight(0xfff7e6, 1.35);
+            key.position.set(8, 16, 12);
+            key.castShadow = true;
+            key.shadow.mapSize.width = 2048;
+            key.shadow.mapSize.height = 2048;
+            const d = 11;
+            key.shadow.camera.left = -d; key.shadow.camera.right = d;
+            key.shadow.camera.top = d; key.shadow.camera.bottom = -d;
+            scene.add(key);
+
+            const rim = new THREE.DirectionalLight(0x93c5fd, 0.42);
+            rim.position.set(-10, 10, -10);
+            scene.add(rim);
+
+            // Subtle Tabletop Floor beneath toy
+            const floor = new THREE.Mesh(
+                new THREE.PlaneGeometry(80, 80),
+                new THREE.MeshStandardMaterial({ color: 0x17191e, roughness: 0.85, metalness: 0.1 })
+            );
+            floor.rotation.x = -Math.PI / 2;
+            floor.position.y = -0.02;
+            floor.receiveShadow = true;
+            scene.add(floor);
+
+            // 1. VINTAGE GREEN TIN BASE (Stadium / Pill Shape)
+            const baseShape = new THREE.Shape();
+            const halfLen = 4.6;
+            const endR = 2.15;
+            baseShape.absarc(-halfLen, 0, endR, Math.PI / 2, (3 * Math.PI) / 2, false);
+            baseShape.absarc(halfLen, 0, endR, -Math.PI / 2, Math.PI / 2, false);
+            baseShape.closePath();
+
+            const tinTopMat = new THREE.MeshStandardMaterial({ map: createTinTopTexture(), roughness: 0.46, metalness: 0.35 });
+            const tinSideMat = new THREE.MeshStandardMaterial({ color: 0x457140, roughness: 0.48, metalness: 0.38 });
+            const baseGeo = new THREE.ExtrudeGeometry(baseShape, { depth: 1.08, bevelEnabled: true, bevelThickness: 0.08, bevelSize: 0.08, bevelSegments: 3 });
+            baseGeo.rotateX(Math.PI / 2);
+            const baseMesh = new THREE.Mesh(baseGeo, [tinTopMat, tinSideMat]);
+            baseMesh.position.y = 1.15;
+            baseMesh.castShadow = true;
+            baseMesh.receiveShadow = true;
+            scene.add(baseMesh);
+
+            // Brass / Gold Bottom Rim Strip
+            const rimGeo = new THREE.ExtrudeGeometry(baseShape, { depth: 0.14, bevelEnabled: false });
+            rimGeo.rotateX(Math.PI / 2);
+            const rimMesh = new THREE.Mesh(rimGeo, new THREE.MeshStandardMaterial({ color: 0xc9a33e, roughness: 0.38, metalness: 0.65 }));
+            rimMesh.position.y = 0.14;
+            rimMesh.scale.set(1.015, 1, 1.03);
+            scene.add(rimMesh);
+
+            // Front Printed Vintage Tin Decal Strip ("HIT IT!", Stars, Mechanical Toy)
+            const decalMesh = new THREE.Mesh(
+                new THREE.PlaneGeometry(9.4, 0.96),
+                new THREE.MeshStandardMaterial({ map: createTinDecalTexture(), roughness: 0.45, metalness: 0.25 })
+            );
+            decalMesh.position.set(0, 0.62, endR + 0.09);
+            scene.add(decalMesh);
+
+            // 2. FRONT MECHANICAL LEVERS (Snap down when players swing!)
+            const slotMat = new THREE.MeshBasicMaterial({ color: 0x0f1216 });
+            const chromeMat = new THREE.MeshStandardMaterial({ color: 0xdbe2ea, roughness: 0.16, metalness: 0.94 });
+
+            function createLever(xPos, knobColor) {
+                const slot = new THREE.Mesh(new THREE.PlaneGeometry(0.18, 0.64), slotMat);
+                slot.position.set(xPos, 0.66, endR + 0.105);
+                scene.add(slot);
+
+                const pivot = new THREE.Group();
+                pivot.position.set(xPos, 0.66, endR + 0.05);
+                const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.58, 10), chromeMat);
+                rod.rotation.x = Math.PI / 2;
+                rod.position.z = 0.28;
+                pivot.add(rod);
+
+                const knob = new THREE.Mesh(
+                    new THREE.SphereGeometry(0.11, 14, 12),
+                    new THREE.MeshStandardMaterial({ color: knobColor, roughness: 0.35, metalness: 0.25 })
+                );
+                knob.position.z = 0.58;
+                pivot.add(knob);
+                pivot.rotation.x = -0.35; // Resting up position
+                scene.add(pivot);
+                return pivot;
+            }
+            leverBluePivot  = createLever(-2.35, 0x3b82f6);
+            leverGreenPivot = createLever( 2.35, 0x22c55e);
+
+            // 3. RAISED RUST-BROWN BATTER'S BOX PLATFORMS (Left & Right)
+            const dirtMat = new THREE.MeshStandardMaterial({ color: 0x7c4832, roughness: 0.72, metalness: 0.18 });
+            const chalkMat = new THREE.MeshBasicMaterial({ color: 0xeae4d3 });
+
+            [-BATTER_X, BATTER_X].forEach(bx => {
+                const plat = new THREE.Mesh(new THREE.BoxGeometry(2.35, 0.52, 2.75), dirtMat);
+                plat.position.set(bx, 1.44, 0);
+                plat.castShadow = true;
+                plat.receiveShadow = true;
+                scene.add(plat);
+
+                // White Chalk Batter's Box Outline
+                const outline = new THREE.Mesh(new THREE.RingGeometry(0.75, 0.85, 4), chalkMat);
+                outline.rotation.x = -Math.PI / 2;
+                outline.rotation.z = Math.PI / 4;
+                outline.position.set(bx, 1.71, 0);
+                scene.add(outline);
+            });
+
+            // 4. CENTRAL COAXIAL HUB & TWO INDEPENDENT CHROME SPINNING AXES
+            const hub = new THREE.Mesh(new THREE.CylinderGeometry(1.45, 1.65, 0.42, 32), tinSideMat);
+            hub.position.y = 1.38;
+            hub.castShadow = true;
+            hub.receiveShadow = true;
+            scene.add(hub);
+
+            // Outer stationary bearing housing
+            const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.32, 0.45, 20), chromeMat);
+            collar.position.y = 1.78;
+            scene.add(collar);
+            // Inner coaxial sleeve separating Blue's lower outer axle from Green's taller inner axle
+            const innerSleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.72, 16), new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.25, metalness: 0.9 }));
+            innerSleeve.position.y = 2.18;
+            scene.add(innerSleeve);
+
+            // Independent Rotating Group 1: BLUE ARM (lower outer coaxial shaft, ball starts at -X when angle = 0)
+            blueArmGroup = new THREE.Group();
+            blueArmGroup.position.set(0, 1.80, 0);
+            scene.add(blueArmGroup);
+
+            // Independent Rotating Group 2: GREEN ARM (taller inner coaxial shaft, ball starts at +X when angle = 0)
+            greenArmGroup = new THREE.Group();
+            greenArmGroup.position.set(0, 1.88, 0);
+            scene.add(greenArmGroup);
+
+            // Helper to build a gracefully curved chrome arm attached to its own rotating group
+            function buildCurvedArm(parentGroup, dirX, armHeight, ballColorHex, shaftRadius) {
+                const hubRing = new THREE.Mesh(new THREE.CylinderGeometry(shaftRadius, shaftRadius, 0.24, 16), chromeMat);
+                hubRing.position.y = 0.12;
+                parentGroup.add(hubRing);
+
+                const curve = new THREE.CatmullRomCurve3([
+                    new THREE.Vector3(dirX * 0.04, 0.14, 0),
+                    new THREE.Vector3(dirX * 0.16, armHeight * 0.62, 0),
+                    new THREE.Vector3(dirX * 0.95, armHeight * 0.96, 0),
+                    new THREE.Vector3(dirX * ARM_REACH, armHeight, 0)
+                ]);
+                const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 24, 0.068, 12, false), chromeMat);
+                tube.castShadow = true;
+                parentGroup.add(tube);
+
+                const ball = new THREE.Mesh(
+                    new THREE.SphereGeometry(0.36, 24, 18),
+                    new THREE.MeshStandardMaterial({
+                        color: ballColorHex,
+                        roughness: 0.28,
+                        metalness: 0.15,
+                        emissive: ballColorHex,
+                        emissiveIntensity: 0.15
+                    })
+                );
+                ball.position.set(dirX * ARM_REACH, armHeight, 0);
+                ball.castShadow = true;
+                parentGroup.add(ball);
+                return ball;
+            }
+
+            // Blue Ball LOWER (world Y = 3.28) and Green Ball HIGHER (world Y = 4.50) — clear vertical separation
+            blueBallMesh  = buildCurvedArm(blueArmGroup,  -1, 1.48, 0x3b82f6, 0.21);
+            greenBallMesh = buildCurvedArm(greenArmGroup,  1, 2.62, 0x65a30d, 0.11);
+
+            // 5. TWO VINTAGE PINSTRIPED BATTERS (bat heights matched to their respective ball levels)
+            batterBlue = createBatterFigurine(0x2563eb, 0x8d5524, +1);
+            batterBlue.root.position.set(-BATTER_X, 1.70, 0);
+            batterBlue.batPivot.position.y = 0.48;
+            scene.add(batterBlue.root);
+
+            batterGreen = createBatterFigurine(0x4d7c0f, 0xf1c27d, -1);
+            batterGreen.root.position.set(BATTER_X, 1.70, 0);
+            batterGreen.batPivot.position.y = 0.88;
+            scene.add(batterGreen.root);
+
+            // 6. STRIKE ZONE INDICATOR RINGS (Glow bright when each player's ball enters sweet spot)
+            const zoneGeo = new THREE.RingGeometry(0.42, 0.56, 28);
+            zoneRingBlue = new THREE.Mesh(
+                zoneGeo,
+                new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.22, side: THREE.DoubleSide })
+            );
+            zoneRingBlue.rotation.x = -Math.PI / 2;
+            zoneRingBlue.position.set(-ARM_REACH, 1.24, 0);
+            scene.add(zoneRingBlue);
+
+            zoneRingGreen = new THREE.Mesh(
+                zoneGeo,
+                new THREE.MeshBasicMaterial({ color: 0x4ade80, transparent: true, opacity: 0.22, side: THREE.DoubleSide })
+            );
+            zoneRingGreen.rotation.x = -Math.PI / 2;
+            zoneRingGreen.position.set(ARM_REACH, 1.24, 0);
+            scene.add(zoneRingGreen);
+        }
+
+        // ============================================================================
+        // HELPERS: ANGLE DIFF, SPARK PARTICLES & FLOATING POPUPS
+        // ============================================================================
+        function angleDiff(a, b) {
+            let d = (a - b) % (Math.PI * 2);
+            if (d > Math.PI) d -= Math.PI * 2;
+            if (d < -Math.PI) d += Math.PI * 2;
+            return d;
+        }
+
+        const sparkGeo = new THREE.SphereGeometry(0.065, 6, 6);
+        function spawnSparks(worldPos, colorHex, count = 12) {
+            for (let i = 0; i < count; i++) {
+                const mat = new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 1 });
+                const m = new THREE.Mesh(sparkGeo, mat);
+                m.position.copy(worldPos);
+                scene.add(m);
+                const ang = Math.random() * Math.PI * 2;
+                const spd = 2.5 + Math.random() * 4.5;
+                sparkParticles.push({
+                    mesh: m,
+                    vx: Math.cos(ang) * spd,
+                    vy: 2.0 + Math.random() * 4.0,
+                    vz: Math.sin(ang) * spd,
+                    life: 0.42 + Math.random() * 0.24
+                });
+            }
+        }
+
+        function spawnPopup(worldPos, text, color) {
+            const p = worldPos.clone().project(camera);
+            if (p.z > 1) return;
+            const el = document.createElement('div');
+            el.className = 'floating-feedback';
+            el.style.left = `${(p.x * 0.5 + 0.5) * window.innerWidth}px`;
+            el.style.top = `${(-p.y * 0.5 + 0.5) * window.innerHeight}px`;
+            el.style.color = color;
+            el.textContent = text;
+            document.getElementById('popups-layer').appendChild(el);
+            setTimeout(() => el.remove(), 840);
+        }
+
+        // ============================================================================
+        // SWING & REALISTIC TIMING-BASED IMPACT PHYSICS
+        // ============================================================================
+        function triggerSwing(player) {
+            if (state.phase === 'idle') {
+                startMatch();
+                return;
+            }
+            if (state.phase !== 'playing') return;
+
+            const isP1 = player === 'p1';
+            const arm = isP1 ? state.armP1 : state.armP2;
+            if (arm.cooldown > 0) return;
+
+            arm.swingTime = 0.26;
+            arm.cooldown = SWING_COOLDOWN;
+            flashButton(isP1 ? 'btn-swing-p1' : 'btn-swing-p2');
+
+            // Signed angle relative to this player's strike zone (0 = dead center in front of bat)
+            const diff = angleDiff(arm.angle, 0);
+            const absDiff = Math.abs(diff);
+            const hitWorldPos = new THREE.Vector3(isP1 ? -ARM_REACH : ARM_REACH, isP1 ? 3.28 : 4.50, 0);
+
+            // 1. SWEET SPOT — Maximum realistic transfer of bat momentum -> accelerates faster!
+            if (absDiff <= PERFECT_WINDOW_RAD && !arm.hitThisPass) {
+                arm.hitThisPass = true;
+                const wasReversed = arm.vel < 0;
+
+                if (wasReversed) {
+                    // Clean recovery hit flips reversed spin back into strong forward velocity
+                    arm.vel = Math.min(MAX_ANG_VEL, Math.max(3.4, Math.abs(arm.vel) * 0.8 + 2.6));
+                } else {
+                    arm.vel = Math.min(MAX_ANG_VEL, Math.max(2.6, arm.vel) + 3.6);
+                }
+
+                if (isP1) { state.scoreP1 += 1; state.perfectP1++; }
+                else      { state.scoreP2 += 1; state.perfectP2++; }
+
+                state.shake = 0.20;
+                playSound('perfect');
+                spawnSparks(hitWorldPos, 0xfde047, 18);
+                spawnPopup(hitWorldPos, wasReversed ? 'RECOVERED! +1' : 'PERFECT! ⚡ +1', '#fde047');
+                updateHUD();
+                return;
+            }
+
+            // 2. GOOD TIMING — Solid contact, builds forward speed
+            if (absDiff <= GOOD_WINDOW_RAD && !arm.hitThisPass) {
+                arm.hitThisPass = true;
+                const wasReversed = arm.vel < 0;
+
+                if (wasReversed) {
+                    arm.vel = Math.min(MAX_ANG_VEL, Math.max(2.4, Math.abs(arm.vel) * 0.6 + 1.8));
+                } else {
+                    arm.vel = Math.min(MAX_ANG_VEL, Math.max(2.0, arm.vel) + 1.9);
+                }
+
+                state.shake = 0.10;
+                playSound('crack');
+                spawnSparks(hitWorldPos, isP1 ? 0x38bdf8 : 0x4ade80, 10);
+                spawnPopup(hitWorldPos, wasReversed ? 'RECOVERED!' : 'GOOD HIT!', isP1 ? '#38bdf8' : '#4ade80');
+                updateHUD();
+                return;
+            }
+
+            // 3. POOR TIMING — Awkward graze / off-center clip kills momentum & slows the axle down!
+            if (absDiff <= SLOW_WINDOW_RAD && !arm.hitThisPass) {
+                arm.hitThisPass = true;
+                arm.vel *= 0.36;
+                if (Math.abs(arm.vel) < 0.85) {
+                    arm.vel = (arm.vel >= 0 ? 1 : -1) * 0.85;
+                }
+                state.shake = 0.08;
+                playSound('wrong');
+                spawnSparks(hitWorldPos, 0xfb923c, 8);
+                spawnPopup(hitWorldPos, diff < 0 ? 'TOO EARLY! SLOW' : 'TOO LATE! SLOW', '#fb923c');
+                updateHUD();
+                return;
+            }
+
+            // 4. TERRIBLE TIMING — Bat jams into ball & bounces it in the OPPOSITE direction!
+            if (absDiff <= REVERSE_WINDOW_RAD && !arm.hitThisPass) {
+                arm.hitThisPass = true;
+                const prevDir = arm.vel >= 0 ? 1 : -1;
+                const reboundMag = Math.min(MAX_ANG_VEL * 0.65, Math.max(2.8, Math.abs(arm.vel) * 0.72));
+                arm.vel = -prevDir * reboundMag;
+                arm.cooldown = 0.55; // Brief recoil recovery
+
+                state.shake = 0.18;
+                playSound('wrong');
+                spawnSparks(hitWorldPos, 0xf43f5e, 14);
+                spawnPopup(hitWorldPos, 'REVERSED! ↺', '#fb7185');
+                updateHUD();
+                return;
+            }
+
+            // 5. WHIFF — Swung at empty air
+            playSound('whiff');
+            spawnPopup(hitWorldPos, 'MISS', '#94a3b8');
+        }
+
+        function flashButton(id) {
+            const el = document.getElementById(id);
+            if (!el) return;
+            el.classList.add('swing-pulse');
+            setTimeout(() => el.classList.remove('swing-pulse'), 85);
+        }
+
+        // ============================================================================
+        // MATCH FLOW & COUNTDOWN
+        // ============================================================================
+        function showCountdownBanner(text, colorClass = 'text-amber-300') {
+            const el = document.getElementById('countdown-text');
+            el.className = `text-6xl sm:text-8xl font-black tracking-tight drop-shadow-[0_6px_24px_rgba(0,0,0,0.85)] countdown-pop ${colorClass}`;
+            el.textContent = text;
+            void el.offsetWidth;
+        }
+
+        function startMatch() {
+            if (state.phase === 'countdown') return;
+            state.phase = 'countdown';
+            state.timeLeft = MATCH_DURATION;
+            state.scoreP1 = 0;
+            state.scoreP2 = 0;
+            state.perfectP1 = 0;
+            state.perfectP2 = 0;
+
+            state.armP1 = createArmState(-0.85);
+            state.armP2 = createArmState(-0.85);
+            state.aiDecidedPass = -999;
+
+            document.getElementById('btn-start').classList.add('hidden');
+            document.getElementById('gameover-modal').classList.add('hidden');
+            document.getElementById('gameover-modal').classList.remove('flex');
+            updateHUD();
+
+            const steps = ['3', '2', '1', 'PLAY!'];
+            steps.forEach((txt, idx) => {
+                setTimeout(() => {
+                    if (state.phase !== 'countdown') return;
+                    if (idx < 3) {
+                        playSound('beep');
+                        showCountdownBanner(txt, 'text-amber-300');
+                    } else {
+                        playSound('go');
+                        showCountdownBanner(txt, 'text-emerald-300');
+                        state.phase = 'playing';
+                    }
+                }, idx * 650);
+            });
+        }
+
+        function endMatch() {
+            state.phase = 'ended';
+            playSound('win');
+
+            const p2Name = state.mode === 'ai' ? 'AI Green' : 'Green Player';
+            const titleEl = document.getElementById('win-title');
+            const subEl = document.getElementById('win-subtitle');
+
+            if (state.scoreP1 > state.scoreP2) {
+                titleEl.textContent = 'Blue Wins!';
+                subEl.textContent = `Blue out-batted ${p2Name} with razor-sharp timing!`;
+            } else if (state.scoreP2 > state.scoreP1) {
+                titleEl.textContent = `${p2Name} Wins!`;
+                subEl.textContent = `${p2Name} ruled the mechanical baseball diamond!`;
+            } else {
+                titleEl.textContent = "It's a Tie!";
+                subEl.textContent = 'Neck-and-neck batting showdown!';
+            }
+
+            document.getElementById('win-p1-score').textContent = state.scoreP1;
+            document.getElementById('win-p1-perf').textContent = `${state.perfectP1} Perfects`;
+            document.getElementById('win-p2-label').textContent = state.mode === 'ai' ? 'AI Score' : 'Green Score';
+            document.getElementById('win-p2-score').textContent = state.scoreP2;
+            document.getElementById('win-p2-perf').textContent = `${state.perfectP2} Perfects`;
+
+            const m = document.getElementById('gameover-modal');
+            m.classList.remove('hidden');
+            m.classList.add('flex');
+        }
+
+        // ============================================================================
+        // MAIN SIMULATION & ANIMATION LOOP
+        // ============================================================================
+        function updateGame(dt) {
+            state.elapsed += dt;
+
+            // Idle showcase spin before match starts (each axle gently counter-drifts)
+            if (state.phase === 'idle' || state.phase === 'countdown') {
+                state.armP1.angle += dt * 1.15;
+                state.armP2.angle += dt * 1.35;
+                blueArmGroup.rotation.y  = state.armP1.angle;
+                greenArmGroup.rotation.y = state.armP2.angle;
+            }
+
+            if (state.phase === 'playing') {
+                state.timeLeft = Math.max(0, state.timeLeft - dt);
+                if (state.timeLeft <= 0) {
+                    endMatch();
+                    return;
+                }
+
+                // Integrate each independent axle with realistic bearing friction & lap scoring
+                function stepAxle(arm, isP1) {
+                    if (arm.cooldown > 0) arm.cooldown = Math.max(0, arm.cooldown - dt);
+
+                    // Subtle mechanical bearing friction (keeps a minimum gentle crawl so ball never permanently stalls)
+                    const friction = Math.pow(0.84, dt);
+                    arm.vel *= friction;
+                    if (Math.abs(arm.vel) < 1.15) {
+                        arm.vel = (arm.vel >= 0 ? 1 : -1) * 1.15;
+                    }
+
+                    const dAngle = arm.vel * dt;
+                    arm.angle += dAngle;
+
+                    // Award +1 point for every full forward revolution (2*PI radians)
+                    if (dAngle > 0) {
+                        arm.lapProgress += dAngle;
+                        while (arm.lapProgress >= Math.PI * 2) {
+                            arm.lapProgress -= Math.PI * 2;
+                            if (isP1) state.scoreP1++;
+                            else state.scoreP2++;
+                        }
+                    } else {
+                        // Spinning backwards loses partial lap progress (never below 0)
+                        arm.lapProgress = Math.max(0, arm.lapProgress + dAngle);
+                    }
+
+                    // Reset hit-once-per-pass flag once the ball leaves the full interaction zone
+                    const distFromZone = Math.abs(angleDiff(arm.angle, 0));
+                    if (distFromZone > REVERSE_WINDOW_RAD * 1.35) {
+                        arm.hitThisPass = false;
+                    }
+                    return distFromZone;
+                }
+
+                const distP1 = stepAxle(state.armP1, true);
+                const distP2 = stepAxle(state.armP2, false);
+
+                blueArmGroup.rotation.y  = state.armP1.angle;
+                greenArmGroup.rotation.y = state.armP2.angle;
+
+                // Highlight each batter's strike zone ring when THEIR own ball enters the sweet spot
+                zoneRingBlue.material.opacity  = distP1 < GOOD_WINDOW_RAD ? 0.92 : 0.22;
+                zoneRingGreen.material.opacity = distP2 < GOOD_WINDOW_RAD ? 0.92 : 0.22;
+
+                // AI Opponent Batting Logic (tracks ONLY Green's independent axle!)
+                if (state.mode === 'ai' && state.armP2.cooldown <= 0) {
+                    const passId = Math.floor((state.armP2.angle + Math.PI) / (Math.PI * 2));
+                    if (passId !== state.aiDecidedPass) {
+                        state.aiDecidedPass = passId;
+                        const prof = AI_PROFILES[state.difficulty];
+                        state.aiWillMiss = Math.random() < prof.missChance;
+                        state.aiPlannedOffset = (Math.random() - 0.5) * 2 * prof.reactionErr;
+                    }
+
+                    if (!state.aiWillMiss && !state.armP2.hitThisPass) {
+                        const err = Math.abs(angleDiff(state.armP2.angle, state.aiPlannedOffset));
+                        // Dynamic trigger tolerance scales with current angular velocity
+                        const triggerTol = Math.max(0.09, Math.abs(state.armP2.vel) * dt * 1.4);
+                        if (err <= triggerTol) {
+                            triggerSwing('p2');
+                        }
+                    }
+                }
+
+                // Update independent live RPM readouts (including reverse indicator!)
+                const rpm1 = Math.round((state.armP1.vel / (Math.PI * 2)) * 60);
+                const rpm2 = Math.round((state.armP2.vel / (Math.PI * 2)) * 60);
+                const el1 = document.getElementById('stat-rpm-p1');
+                const el2 = document.getElementById('stat-rpm-p2');
+                el1.textContent = rpm1 < 0 ? `↺ ${Math.abs(rpm1)} RPM` : `${rpm1} RPM`;
+                el1.className = rpm1 < 0 ? 'text-xs font-bold text-rose-400 tabular-nums leading-tight mt-0.5' : 'text-xs font-bold text-sky-200 tabular-nums leading-tight mt-0.5';
+                el2.textContent = rpm2 < 0 ? `↺ ${Math.abs(rpm2)} RPM` : `${rpm2} RPM`;
+                el2.className = rpm2 < 0 ? 'text-xs font-bold text-rose-400 tabular-nums leading-tight mt-0.5' : 'text-xs font-bold text-emerald-200 tabular-nums leading-tight mt-0.5';
+
+                updateHUD();
+            }
+
+            // Animate Blue & Green Batter Swings + Front Mechanical Levers
+            function animateBatter(batter, arm, leverPivot) {
+                if (arm.swingTime > 0) {
+                    arm.swingTime = Math.max(0, arm.swingTime - dt);
+                    const t = 1 - (arm.swingTime / 0.26);
+                    // Snappy forward whip then smooth return
+                    const swingCurve = t < 0.35 ? (t / 0.35) : (1 - (t - 0.35) / 0.65);
+                    batter.swingPivot.rotation.y = THREE.MathUtils.lerp(batter.restY, batter.followY, swingCurve);
+                    leverPivot.rotation.x = THREE.MathUtils.lerp(-0.35, 0.42, swingCurve);
+                } else {
+                    batter.swingPivot.rotation.y = THREE.MathUtils.lerp(batter.swingPivot.rotation.y, batter.restY, Math.min(1, dt * 12));
+                    leverPivot.rotation.x = THREE.MathUtils.lerp(leverPivot.rotation.x, -0.35, Math.min(1, dt * 12));
+                }
+            }
+            animateBatter(batterBlue, state.armP1, leverBluePivot);
+            animateBatter(batterGreen, state.armP2, leverGreenPivot);
+
+            // Update Spark Particles
+            for (let i = sparkParticles.length - 1; i >= 0; i--) {
+                const p = sparkParticles[i];
+                p.life -= dt;
+                p.vy -= 14.0 * dt;
+                p.mesh.position.x += p.vx * dt;
+                p.mesh.position.y += p.vy * dt;
+                p.mesh.position.z += p.vz * dt;
+                p.mesh.material.opacity = Math.max(0, p.life / 0.6);
+                if (p.life <= 0) {
+                    scene.remove(p.mesh);
+                    p.mesh.material.dispose();
+                    sparkParticles.splice(i, 1);
+                }
+            }
+
+            // Subtle camera hit shake
+            state.shake = Math.max(0, state.shake - dt * 0.75);
+            const sx = (Math.random() - 0.5) * state.shake;
+            const sy = (Math.random() - 0.5) * state.shake;
+            camera.position.set(sx, 7.6 + sy, 13.8);
+            camera.lookAt(0, 2.2, 0);
+        }
+
+        // ============================================================================
+        // HUD & CONTROLS
+        // ============================================================================
+        function updateHUD() {
+            document.getElementById('score-p1').textContent = state.scoreP1;
+            document.getElementById('score-p2').textContent = state.scoreP2;
+            const tEl = document.getElementById('stat-timer');
+            tEl.textContent = `${state.timeLeft.toFixed(1)}s`;
+            tEl.className = state.timeLeft <= 8
+                ? 'text-lg font-black text-rose-400 tabular-nums leading-tight'
+                : 'text-lg font-black text-white tabular-nums leading-tight';
+        }
+
+        function applyModeUI() {
+            const isAI = state.mode === 'ai';
+            document.getElementById('ai-diff-wrap').classList.toggle('hidden', !isAI);
+            document.getElementById('p2-score-name').textContent = isAI ? 'AI' : 'GREEN';
+            document.getElementById('p1-key-hint').textContent = isAI ? '[A] OR [SPACE]' : '[A] OR [Q]';
+            document.getElementById('p2-btn-title').textContent = isAI ? 'AI GREEN ⚾' : 'HIT GREEN! ⚾';
+            document.getElementById('p2-key-hint').textContent = isAI ? 'AUTO BATTING' : '[L] OR [→]';
+            document.getElementById('btn-swing-p2').disabled = isAI;
+            document.getElementById('btn-swing-p2').style.opacity = isAI ? '0.6' : '1';
+        }
+
+        function setupUI() {
+            window.addEventListener('keydown', e => {
+                if (e.repeat) return;
+                if (e.code === 'KeyR') { startMatch(); return; }
+
+                // Blue Batter (P1)
+                if (e.code === 'KeyA' || e.code === 'KeyQ' || (state.mode === 'ai' && e.code === 'Space')) {
+                    e.preventDefault();
+                    triggerSwing('p1');
+                }
+                // Green Batter (P2 in 2P PvP)
+                if (state.mode === 'pvp' && (e.code === 'KeyL' || e.code === 'KeyP' || e.code === 'ArrowRight' || e.code === 'Enter')) {
+                    e.preventDefault();
+                    triggerSwing('p2');
+                }
+            });
+
+            document.getElementById('btn-swing-p1').addEventListener('pointerdown', e => {
+                e.preventDefault();
+                triggerSwing('p1');
+            });
+            document.getElementById('btn-swing-p2').addEventListener('pointerdown', e => {
+                e.preventDefault();
+                if (state.mode === 'pvp') triggerSwing('p2');
+            });
+
+            document.getElementById('btn-start').addEventListener('click', startMatch);
+            document.getElementById('btn-play-again').addEventListener('click', startMatch);
+            document.getElementById('btn-reset').addEventListener('click', startMatch);
+
+            document.querySelectorAll('.mode-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    state.mode = btn.dataset.mode;
+                    document.querySelectorAll('.mode-btn').forEach(b => {
+                        b.className = b.dataset.mode === state.mode
+                            ? 'mode-btn seg-btn-active px-2.5 py-1 rounded-lg text-[11px] transition cursor-pointer'
+                            : 'mode-btn seg-btn-inactive px-2.5 py-1 rounded-lg text-[11px] transition cursor-pointer';
+                    });
+                    applyModeUI();
+                    state.phase = 'idle';
+                    state.timeLeft = MATCH_DURATION;
+                    state.scoreP1 = 0; state.scoreP2 = 0;
+                    document.getElementById('btn-start').classList.remove('hidden');
+                    document.getElementById('gameover-modal').classList.add('hidden');
+                    document.getElementById('gameover-modal').classList.remove('flex');
+                    updateHUD();
+                });
+            });
+
+            document.querySelectorAll('.diff-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    state.difficulty = btn.dataset.diff;
+                    document.querySelectorAll('.diff-btn').forEach(b => {
+                        b.className = b.dataset.diff === state.difficulty
+                            ? 'diff-btn seg-btn-active px-2 py-1 rounded-lg text-[10px] transition cursor-pointer'
+                            : 'diff-btn seg-btn-inactive px-2 py-1 rounded-lg text-[10px] transition cursor-pointer';
+                    });
+                });
+            });
+
+            document.getElementById('btn-sound').addEventListener('click', () => {
+                soundEnabled = !soundEnabled;
+                document.getElementById('sound-icon').textContent = soundEnabled ? '🔊' : '🔇';
+            });
+
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            });
+        }
+
+        function init() {
+            try {
+                clock = new THREE.Clock();
+                initScene();
+                applyModeUI();
+                setupUI();
+                updateHUD();
+                animate();
+            } catch (err) {
+                console.error('Failed to initialize Tin Toy Baseball 3D:', err);
+            }
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const dt = Math.min(clock.getDelta(), 0.05);
+            updateGame(dt);
+            renderer.render(scene, camera);
+        }
+
+        window.onload = init;
+    </script>
+</body>
+</html>

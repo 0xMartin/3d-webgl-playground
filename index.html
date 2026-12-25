@@ -179,13 +179,39 @@
             </div>
         </main>
 
+        <!-- Contribute / Idea CTA Banner -->
+        <section class="mt-14">
+            <div class="showcase-card rounded-2xl p-6 sm:p-7 flex flex-col md:flex-row items-start md:items-center justify-between gap-5">
+                <div class="space-y-1.5 max-w-2xl">
+                    <div class="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full bg-sky-500/10 border border-sky-400/25 text-sky-300 text-[11px] font-semibold">
+                        <span>🛠️ Open Source Contributions</span>
+                    </div>
+                    <h2 class="text-lg sm:text-xl font-extrabold text-white tracking-tight">
+                        Want to add your own game or simulation, or have an idea?
+                    </h2>
+                    <p class="text-xs sm:text-sm text-slate-400 leading-relaxed">
+                        Drop a new single-file HTML scene in <code class="font-mono-code text-slate-200 bg-white/5 px-1.5 py-0.5 rounded">data/</code> or pitch a feature—check the contribution guide for details.
+                    </p>
+                </div>
+
+                <a
+                    href="https://github.com/0xMartin/3d-webgl-playground/blob/main/CONTRIBUTING.md"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="flex-shrink-0 px-4 py-2.5 rounded-xl bg-sky-400 hover:bg-sky-300 text-slate-950 font-bold text-xs sm:text-sm transition inline-flex items-center gap-2 shadow-lg shadow-sky-500/20"
+                >
+                    <span>Contribution Guide</span>
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"></path>
+                    </svg>
+                </a>
+            </div>
+        </section>
+
         <!-- Footer -->
-        <footer class="mt-16 pt-6 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
+        <footer class="mt-12 pt-6 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
             <div>
                 Powered by <span class="text-slate-300 font-semibold">Three.js</span> &amp; <span class="text-slate-300 font-semibold">animations.json</span>
-            </div>
-            <div class="font-mono-code text-[11px] text-slate-500">
-                animation/*.html &bull; image/*.png
             </div>
         </footer>
     </div>
@@ -220,8 +246,7 @@
          * ============================================================================
          * 3D WEBGL PLAYGROUND — CATALOG LOADER & UI CONTROLLER
          * ============================================================================
-         * Fetches metadata from ./animations.json. Includes an inline fallback copy
-         * so the page also renders cleanly when opened via file:// or sandbox preview.
+         * Fetches metadata from ./animations.json.
          */
 
         let catalogItems = [];
@@ -253,7 +278,7 @@
             }
         }
 
-        // Load catalog from ./animations.json with graceful fallback
+        // Load catalog from ./animations.json
         async function loadCatalog() {
             let data = null;
             let loadedFromJson = false;
@@ -264,13 +289,13 @@
                 data = await res.json();
                 loadedFromJson = true;
             } catch (err) {
-                console.warn('Could not fetch ./animations.json (using inline fallback):', err.message);
+                console.warn('Could not fetch ./animations.json:', err.message);
             }
 
-            if (data.siteTitle) document.getElementById('site-title').textContent = data.siteTitle;
-            if (data.siteSubtitle) document.getElementById('site-subtitle').textContent = data.siteSubtitle;
+            if (data && data.siteTitle) document.getElementById('site-title').textContent = data.siteTitle;
+            if (data && data.siteSubtitle) document.getElementById('site-subtitle').textContent = data.siteSubtitle;
 
-            catalogItems = Array.isArray(data.items) ? data.items : [];
+            catalogItems = data && Array.isArray(data.items) ? data.items : [];
             shuffle(catalogItems);
             const countLabel = document.getElementById('total-count-label');
             countLabel.textContent = `${catalogItems.length} Projects${loadedFromJson ? '' : ' (Preview)'}`;

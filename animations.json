@@ -267,6 +267,262 @@
             ],
             "controls": "Keys 1 / 2 / 3 or Space • Click 3D Lights • Auto-Timer & Dispatch",
             "featured": true
+        },
+        {
+            "id": "pendulum-clock",
+            "title": "Pendulum Clock 3D",
+            "category": "Simulation",
+            "description": "Experience a mechanical pendulum clock in 3D, complete with an hourly strike and real-time display. Observe the intricate movement of gears and the swinging pendulum as it keeps accurate time.",
+            "htmlPath": "data/pendulum-clock.html",
+            "imagePath": "image/pendulum-clock.png",
+            "emoji": "🕰️",
+            "accentColor": "#f59e0b",
+            "tags": [
+                "Three.js",
+                "Clock",
+                "Simulation",
+                "Web Audio"
+            ],
+            "controls": "Observe the clock • Switch Camera",
+            "featured": true
+        },
+        {
+            "id": "marble-maze",
+            "title": "Marble Maze 3D",
+            "category": "Arcade Game",
+            "description": "Navigate a 3D marble through a challenging maze, testing your dexterity and spatial awareness. The maze features realistic ball physics and collision handling.",
+            "htmlPath": "data/marble-maze.html",
+            "imagePath": "image/marble-maze.png",
+            "emoji": "🎲",
+            "accentColor": "#3b82f6",
+            "tags": [
+                "Three.js",
+                "Maze",
+                "Arcade Game",
+                "Web Audio"
+            ],
+            "controls": "Tilt maze • Guide marble",
+            "featured": true    
+        },
+        {
+            "id": "chess",
+            "title": "3D Chess",
+            "category": "Arcade Game",
+            "description": "Play a 3D chess game against another player, with fully interactive pieces and a dynamic camera view.",
+            "htmlPath": "data/chess.html",
+            "imagePath": "image/chess.png",
+            "emoji": "♟️",
+            "accentColor": "#10b981",
+            "tags": [
+                "Three.js",
+                "Chess",
+                "Arcade Game",
+                "Web Audio"
+            ],
+            "controls": "Move pieces • Rotate camera",
+            "featured": true
+        },
+        {
+            "id": "logic-gate-sandbox",
+            "title": "Logic Gate Sandbox 3D",
+            "category": "Simulation",
+            "description": "Experiment with 3D logic gates and sequential circuits in an interactive sandbox environment. Build and test complex circuits with real-time feedback.",
+            "htmlPath": "data/logic-gate-sandbox.html",
+            "imagePath": "image/logic-gate-sandbox.png",
+            "emoji": "🔌",
+            "accentColor": "#8b5cf6",
+            "tags": [
+                "Three.js",
+                "Logic Gates",
+                "Simulation",
+                "Web Audio"
+            ],
+            "controls": "Place gates • Connect wires • Test circuits",
+            "featured": true
+        },
+        {
+            "id": "shitting-pigeon",
+            "title": "Shitting Pigeon City Sniper",
+            "category": "Arcade Game",
+            "description": "Take on the role of a pigeon sniper in a bustling city. Aim and shoot with precision while avoiding obstacles and civilians.",
+            "htmlPath": "data/shitting-pigeon.html",
+            "imagePath": "image/shitting-pigeon.png",
+            "emoji": "🕊️",
+            "accentColor": "#f59e0b",
+            "tags": [
+                "Three.js",
+                "Arcade Game",
+                "Web Audio"
+            ],
+            "controls": "Aim • Shoot • Reload",
+            "featured": true    
+        },
+        {
+            "id": "pinball",
+            "title": "Pinball",
+            "category": "Arcade Game",
+            "description": "Play a classic pinball game in a 3D environment with realistic physics and interactive elements.",
+            "htmlPath": "data/pinball.html",
+            "imagePath": "image/pinball.png",
+            "emoji": "🎱",
+            "accentColor": "#ef4444",
+            "tags": [
+                "Three.js",
+                "Arcade Game",
+                "Web Audio"
+            ],
+            "controls": "Launch ball • Tilt table • Activate flippers",
+            "featured": true
+        },
+        {
+            "id": "tower-defense",
+            "title": "Tower Defense",
+            "category": "Strategy Game",
+            "description": "Defend your base from waves of enemies by strategically placing towers with different abilities in a 3D environment.",
+            "htmlPath": "data/tower-defense.html",
+            "imagePath": "image/tower-defense.png",
+            "emoji": "🏰",
+            "accentColor": "#10b981",
+            "tags": [
+                "Three.js",
+                "Strategy Game",
+                "Web Audio"
+            ],
+            "controls": "Place towers • Upgrade towers • Manage resources",
+            "featured": true
+        },
+        {
+            "id": "tower-crane-builder",
+            "title": "Tower Crane Builder",
+            "category": "Simulation",
+            "description": "Operate a tower crane to lift and place objects accurately in a 3D construction environment.",
+            "htmlPath": "data/tower-crane-builder.html",
+            "imagePath": "image/tower-crane-builder.png",
+            "emoji": "🏗️",
+            "accentColor": "#f97316",
+            "tags": [
+                "Three.js",
+                "Simulation",
+                "Web Audio"
+            ],
+            "controls": "Move crane • Lift objects • Place objects",
+            "featured": true
+        },
+        {
+            "id": "tug-of-war",
+            "title": "Tug of War",
+            "category": "Arcade Game",
+            "description": "Engage in a classic tug of war game with realistic physics and interactive elements in a 3D environment.",
+            "htmlPath": "data/tug-of-war.html",
+            "imagePath": "image/tug-of-war.png",
+            "emoji": "🤼‍♂️",
+            "accentColor": "#3b82f6",
+            "tags": [
+                "Three.js",
+                "Arcade Game",
+                "Web Audio"
+            ],
+            "controls": "Pull rope • Release rope • Balance team",
+            "featured": true
+        },
+        {
+            "id": "tin-toy-baseball",
+            "title": "Tin Toy Baseball",
+            "category": "Arcade Game",
+            "description": "Play a nostalgic tin toy baseball game with interactive 3D elements and realistic physics.",
+            "htmlPath": "data/tin-toy-baseball.html",
+            "imagePath": "image/tin-toy-baseball.png",
+            "emoji": "⚾",
+            "accentColor": "#f59e0b",
+            "tags": [
+                "Three.js",
+                "Arcade Game",
+                "Web Audio"
+            ],
+            "controls": "Swing bat • Hit ball • Score runs",
+            "featured": true
+        },
+        {
+            "id": "bowling",
+            "title": "Bowling",
+            "category": "Arcade Game",
+            "description": "Enjoy a classic 3D bowling game with realistic physics and interactive elements.",
+            "htmlPath": "data/bowling.html",
+            "imagePath": "image/bowling.png",
+            "emoji": "🎳",
+            "accentColor": "#ef4444",
+            "tags": [
+                "Three.js",
+                "Arcade Game",
+                "Web Audio"
+            ],
+            "controls": "Aim • Roll ball • Knock pins",
+            "featured": true
+        },
+        {
+            "id": "neon-air-hockey",
+            "title": "Neon Air Hockey",
+            "category": "Arcade Game",
+            "description": "Play a futuristic neon air hockey game with interactive 3D elements and realistic physics.",
+            "htmlPath": "data/neon-air-hockey.html",
+            "imagePath": "image/neon-air-hockey.png",
+            "emoji": "🏒",
+            "accentColor": "#10b981",
+            "tags": [
+                "Three.js",
+                "Arcade Game",
+                "Web Audio"
+            ],
+            "controls": "Move paddle • Hit puck • Score goals",
+            "featured": true
+        },
+        {
+            "id": "l-system",
+            "title": "L-System",
+            "category": "Simulation",
+            "description": "Explore procedural plant growth using L-Systems in a 3D environment.",
+            "htmlPath": "data/l-system.html",
+            "imagePath": "image/l-system.png",
+            "emoji": "🌱",
+            "accentColor": "#34d399",
+            "tags": [
+                "Three.js",
+                "Simulation"
+            ],
+            "controls": "Grow plants • Adjust parameters",
+            "featured": true
+        },
+        {
+            "id": "wave-tank-interference",
+            "title": "Wave Tank Interference",
+            "category": "Simulation",
+            "description": "Simulate wave interference patterns in a 3D wave tank environment.",
+            "htmlPath": "data/wave-tank-interference.html",
+            "imagePath": "image/wave-tank-interference.png",
+            "emoji": "🌊",
+            "accentColor": "#3b82f6",
+            "tags": [
+                "Three.js",
+                "Simulation"
+            ],
+            "controls": "Generate waves • Observe interference",
+            "featured": true
+        },
+        {
+            "id": "nuclear-reactor",
+            "title": "Nuclear Reactor",
+            "category": "Simulation",
+            "description": "Simulate the operation of a nuclear reactor with interactive 3D elements.",
+            "htmlPath": "data/nuclear-reactor.html",
+            "imagePath": "image/nuclear-reactor.png",
+            "emoji": "⚛️",
+            "accentColor": "#f59e0b",
+            "tags": [
+                "Three.js",
+                "Simulation"
+            ],
+            "controls": "Start reactor • Adjust parameters • Monitor output",
+            "featured": true
         }
     ]
 }

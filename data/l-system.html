@@ -1,0 +1,1292 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>L-System Procedural Tree & Seasons — 3D Botanical Lab</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+    <!-- Three.js r128 & OrbitControls -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+
+    <style>
+        * {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            font-family: 'Inter', sans-serif;
+            background-color: #0b1320;
+            color: #f8fafc;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+        }
+
+        .hud-panel {
+            background: rgba(12, 18, 30, 0.78);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.42);
+        }
+
+        .code-input {
+            font-family: 'JetBrains Mono', monospace;
+            user-select: text;
+            -webkit-user-select: text;
+        }
+
+        .seg-btn-active {
+            background: #10b981;
+            color: #052e16;
+            font-weight: 700;
+            box-shadow: 0 2px 10px rgba(16, 185, 129, 0.35);
+        }
+
+        .seg-btn-inactive {
+            color: #cbd5e1;
+        }
+
+        .seg-btn-inactive:hover {
+            background: rgba(255, 255, 255, 0.1);
+            color: #ffffff;
+        }
+
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            background: rgba(255, 255, 255, 0.16);
+            height: 5px;
+            border-radius: 9999px;
+            outline: none;
+        }
+
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 14px;
+            height: 14px;
+            border-radius: 50%;
+            background: #34d399;
+            cursor: pointer;
+            border: 2px solid #0f172a;
+            box-shadow: 0 0 8px rgba(52, 211, 153, 0.6);
+        }
+
+        /* Subtle custom scrollbar for studio drawer */
+        .custom-scroll::-webkit-scrollbar {
+            width: 5px;
+        }
+        .custom-scroll::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        .custom-scroll::-webkit-scrollbar-thumb {
+            background: rgba(255, 255, 255, 0.18);
+            border-radius: 9999px;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Full-viewport 3D Canvas -->
+    <div id="canvas-container"></div>
+
+    <!-- Glassmorphism HUD Overlay -->
+    <div class="fixed inset-0 pointer-events-none z-20 p-3 sm:p-4 flex flex-col justify-between gap-2">
+
+        <!-- TOP ROW: Title/Season/Telemetry (Left) & L-System Studio Drawer (Right) -->
+        <div class="flex items-start justify-between gap-3">
+
+            <!-- Top-Left: Title, Seasons Switcher & Live Botanical Telemetry -->
+            <div class="pointer-events-auto hud-panel rounded-2xl p-3 flex flex-col gap-2.5 max-w-[330px]">
+                <div class="flex items-center justify-between gap-3">
+                    <div class="flex items-center gap-2.5">
+                        <span class="text-2xl" aria-hidden="true">🌳</span>
+                        <div>
+                            <h1 class="text-sm sm:text-base font-extrabold tracking-tight text-white leading-tight">L-System Tree Lab</h1>
+                            <p class="text-[10px] text-emerald-300/90 font-medium">Phototropism &amp; Procedural Growth</p>
+                        </div>
+                    </div>
+                    <button id="btn-toggle-studio" class="sm:hidden px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-semibold text-white cursor-pointer">
+                        Studio
+                    </button>
+                </div>
+
+                <!-- 4 Seasons Segmented Control -->
+                <div class="grid grid-cols-4 gap-1 bg-black/40 p-1 rounded-xl border border-white/10 text-[10px]">
+                    <button data-season="spring" class="season-btn seg-btn-inactive py-1.5 rounded-lg transition cursor-pointer">🌸 Spring</button>
+                    <button data-season="summer" class="season-btn seg-btn-active py-1.5 rounded-lg transition cursor-pointer">☀️ Summer</button>
+                    <button data-season="autumn" class="season-btn seg-btn-inactive py-1.5 rounded-lg transition cursor-pointer">🍂 Autumn</button>
+                    <button data-season="winter" class="season-btn seg-btn-inactive py-1.5 rounded-lg transition cursor-pointer">❄️ Winter</button>
+                </div>
+
+                <!-- Telemetry Strip -->
+                <div class="grid grid-cols-3 gap-1.5 text-center text-[10px]">
+                    <div class="bg-white/5 rounded-xl py-1.5 px-2 border border-white/10">
+                        <div class="text-slate-400 text-[9px] uppercase">Branches</div>
+                        <div id="stat-branches" class="font-mono font-bold text-white tabular-nums mt-0.5">0</div>
+                    </div>
+                    <div class="bg-white/5 rounded-xl py-1.5 px-2 border border-white/10">
+                        <div class="text-slate-400 text-[9px] uppercase">Foliage</div>
+                        <div id="stat-leaves" class="font-mono font-bold text-emerald-300 tabular-nums mt-0.5">0</div>
+                    </div>
+                    <div class="bg-white/5 rounded-xl py-1.5 px-2 border border-white/10">
+                        <div class="text-slate-400 text-[9px] uppercase">Symbols</div>
+                        <div id="stat-symbols" class="font-mono font-bold text-sky-300 tabular-nums mt-0.5">0</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Top-Right: Pro L-System Code & Environment Studio -->
+            <div id="studio-panel" class="pointer-events-auto hud-panel rounded-2xl p-3.5 w-72 sm:w-80 max-h-[78vh] overflow-y-auto custom-scroll flex flex-col gap-3">
+                <div class="flex items-center justify-between border-b border-white/10 pb-2">
+                    <span class="text-xs font-bold uppercase tracking-wider text-emerald-300">L-System Studio</span>
+                    <button id="btn-collapse-studio" class="text-[11px] px-2 py-0.5 rounded-md bg-white/10 hover:bg-white/20 text-slate-300 cursor-pointer" title="Collapse Panel">Hide</button>
+                </div>
+
+                <!-- Preset Selector -->
+                <div class="flex flex-col gap-1">
+                    <label for="select-preset" class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Botanical Preset</label>
+                    <select id="select-preset" class="bg-slate-900/90 border border-white/15 rounded-xl px-2.5 py-1.5 text-xs font-medium text-white outline-none focus:border-emerald-400 cursor-pointer">
+                        <option value="oak">Classic Broad Oak</option>
+                        <option value="sakura">Japanese Cherry Bonsai</option>
+                        <option value="pine">Alpine Conifer Pine</option>
+                        <option value="willow">Weeping Willow</option>
+                        <option value="fractal">3D Fractal Bush</option>
+                    </select>
+                </div>
+
+                <!-- Editable Axiom -->
+                <div class="flex flex-col gap-1">
+                    <div class="flex items-center justify-between">
+                        <label for="input-axiom" class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Axiom (Seed)</label>
+                        <span id="clamp-warning" class="hidden text-[9px] font-bold text-amber-300 bg-amber-500/20 px-1.5 py-0.5 rounded">Clamped</span>
+                    </div>
+                    <input id="input-axiom" type="text" value="X" class="code-input bg-black/45 border border-white/15 rounded-xl px-2.5 py-1.5 text-xs text-emerald-300 outline-none focus:border-emerald-400">
+                </div>
+
+                <!-- Editable Production Rules -->
+                <div class="flex flex-col gap-1">
+                    <div class="flex items-center justify-between">
+                        <label for="input-rules" class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Production Rules</label>
+                        <button id="btn-syntax-help" class="text-[10px] text-sky-300 hover:text-sky-200 underline cursor-pointer">Alphabet?</button>
+                    </div>
+                    <textarea id="input-rules" rows="3" spellcheck="false" class="code-input bg-black/45 border border-white/15 rounded-xl px-2.5 py-1.5 text-[11px] leading-relaxed text-amber-200 outline-none focus:border-emerald-400 resize-y"></textarea>
+
+                    <!-- Collapsible 3D Turtle Alphabet Cheat-Sheet -->
+                    <div id="syntax-help-box" class="hidden bg-slate-950/90 border border-sky-400/30 rounded-xl p-2 text-[10px] text-slate-300 space-y-1">
+                        <div><code class="text-emerald-300 font-bold">F</code> Grow branch forward · <code class="text-pink-300 font-bold">L</code> Leaf cluster</div>
+                        <div><code class="text-amber-300 font-bold">+ / -</code> Yaw left / right · <code class="text-amber-300 font-bold">&amp; / ^</code> Pitch down / up</div>
+                        <div><code class="text-amber-300 font-bold">\ / /</code> Roll left / right · <code class="text-sky-300 font-bold">[ ]</code> Push / Pop branch</div>
+                        <div class="text-slate-400">Format: <code>Symbol -&gt; Replacement</code> (one per line)</div>
+                    </div>
+                </div>
+
+                <!-- Structural & Environmental Sliders -->
+                <div class="space-y-2.5 pt-1 border-t border-white/10">
+                    <!-- Iterations -->
+                    <div>
+                        <div class="flex justify-between text-[10px] mb-1">
+                            <span class="text-slate-300">Iterations (Depth)</span>
+                            <span id="val-iter" class="font-mono font-bold text-emerald-300">5</span>
+                        </div>
+                        <input id="slider-iter" type="range" min="1" max="6" step="1" value="5" class="w-full">
+                    </div>
+
+                    <!-- Branch Angle -->
+                    <div>
+                        <div class="flex justify-between text-[10px] mb-1">
+                            <span class="text-slate-300">Branching Angle</span>
+                            <span id="val-angle" class="font-mono font-bold text-emerald-300">26°</span>
+                        </div>
+                        <input id="slider-angle" type="range" min="10" max="55" step="1" value="26" class="w-full">
+                    </div>
+
+                    <!-- Phototropism Strength -->
+                    <div>
+                        <div class="flex justify-between text-[10px] mb-1">
+                            <span class="text-slate-300">Phototropism (Sun Pull)</span>
+                            <span id="val-photo" class="font-mono font-bold text-amber-300">0.28</span>
+                        </div>
+                        <input id="slider-photo" type="range" min="0" max="0.85" step="0.05" value="0.28" class="w-full">
+                    </div>
+
+                    <!-- Sun Azimuth -->
+                    <div>
+                        <div class="flex justify-between text-[10px] mb-1">
+                            <span class="text-slate-300">Sun Position</span>
+                            <span id="val-sun" class="font-mono font-bold text-amber-300">45°</span>
+                        </div>
+                        <input id="slider-sun" type="range" min="0" max="360" step="5" value="45" class="w-full">
+                    </div>
+
+                    <!-- Wind Strength -->
+                    <div>
+                        <div class="flex justify-between text-[10px] mb-1">
+                            <span class="text-slate-300">Wind Breeze</span>
+                            <span id="val-wind" class="font-mono font-bold text-sky-300">0.35</span>
+                        </div>
+                        <input id="slider-wind" type="range" min="0" max="1.0" step="0.05" value="0.35" class="w-full">
+                    </div>
+                </div>
+
+                <!-- Apply & Regrow Action -->
+                <button id="btn-apply" class="w-full py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-[0.98] text-slate-950 font-extrabold text-xs transition shadow-lg cursor-pointer">
+                    ✦ Apply Code &amp; Regrow
+                </button>
+            </div>
+
+            <!-- Floating Re-open Button when Studio is collapsed -->
+            <button id="btn-open-studio" class="pointer-events-auto hidden hud-panel px-3.5 py-2 rounded-2xl text-xs font-bold text-emerald-300 hover:bg-white/10 transition cursor-pointer">
+                🧬 L-System Studio
+            </button>
+        </div>
+
+        <!-- BOTTOM BAR: Growth Scrubber & Playback Controls -->
+        <div class="flex justify-center w-full mt-auto">
+            <div class="pointer-events-auto hud-panel rounded-2xl px-3.5 py-2 flex flex-wrap items-center justify-center gap-3 max-w-full">
+                <button id="btn-play" class="px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs transition shadow cursor-pointer flex items-center gap-1.5">
+                    <span id="play-icon">⏸</span>
+                    <span id="play-text">Growing</span>
+                </button>
+
+                <button id="btn-regrow" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-slate-100 font-semibold text-xs transition border border-white/10 cursor-pointer" title="Regrow from Seed (R)">
+                    🌱 Regrow
+                </button>
+
+                <!-- Growth Progress Scrubber -->
+                <div class="flex items-center gap-2 min-w-[155px] sm:min-w-[200px]">
+                    <span class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Growth</span>
+                    <input id="slider-growth" type="range" min="0" max="1" step="0.005" value="0" class="flex-1">
+                    <span id="val-growth" class="text-[11px] font-mono font-bold text-emerald-300 w-9 text-right tabular-nums">0%</span>
+                </div>
+
+                <div class="h-5 w-px bg-white/15 hidden sm:block"></div>
+
+                <!-- Auto-Cycle Seasons Toggle -->
+                <label class="flex items-center gap-1.5 text-[11px] font-medium text-slate-200 cursor-pointer">
+                    <input id="toggle-cycle" type="checkbox" class="accent-emerald-400 w-3.5 h-3.5 cursor-pointer">
+                    <span>Auto Seasons</span>
+                </label>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * ============================================================================
+         * L-SYSTEM PROCEDURAL TREE & SEASONS (Three.js r128)
+         * ============================================================================
+         * File: data/tree-growth.html
+         * Scientific Basis:
+         * - Lindenmayer Systems (3D Turtle Graphics with push/pop branching stack)
+         * - Phototropism: At every forward step 'F', the turtle heading smoothly rotates
+         *   toward the 3D Sun direction vector proportional to phototropism strength.
+         * - Allometry / Pipe Model: Branch thickness tapers smoothly with branching depth.
+         * - Four Seasons Engine: Continuous color, sky, ground, and falling particle
+         *   simulation (spring petals, summer lush foliage, falling autumn leaves, winter snow).
+         * - High-performance InstancedMesh rendering for thousands of branches & leaf clusters.
+         */
+
+        const MAX_STRING_LEN = 42000;
+        const MAX_BRANCHES = 6500;
+        const MAX_LEAVES = 11000;
+        const WEATHER_COUNT = 260;
+
+        // Curated Botanical Presets
+        const PRESETS = {
+            oak: {
+                axiom: 'X',
+                rules: 'X -> F[+XL][-XL][&XL][^XL]/X\nF -> FF',
+                iterations: 4,
+                angle: 28,
+                stepLen: 0.72,
+                lenDecay: 0.78,
+                baseRadius: 0.34,
+                phototropism: 0.28,
+                droop: 0.04
+            },
+            sakura: {
+                axiom: 'FA',
+                rules: 'A -> [&FL!A]/////[&FL!A]///////[&FL!A]\nF -> S/////F\nS -> FL',
+                iterations: 5,
+                angle: 26,
+                stepLen: 0.85,
+                lenDecay: 0.82,
+                baseRadius: 0.30,
+                phototropism: 0.32,
+                droop: 0.02
+            },
+            pine: {
+                axiom: 'X',
+                rules: 'X -> F[&+FL][&-FL][^+FL][^-FL]/F[&FL][^FL]X\nF -> F',
+                iterations: 5,
+                angle: 44,
+                stepLen: 0.82,
+                lenDecay: 0.86,
+                baseRadius: 0.28,
+                phototropism: 0.14,
+                droop: 0.10
+            },
+            willow: {
+                axiom: 'FX',
+                rules: 'X -> F[+FXL][-FXL][&FXL][^FXL]\nF -> FF',
+                iterations: 4,
+                angle: 32,
+                stepLen: 0.65,
+                lenDecay: 0.80,
+                baseRadius: 0.32,
+                phototropism: 0.08,
+                droop: 0.34
+            },
+            fractal: {
+                axiom: 'F',
+                rules: 'F -> F[+FL][-FL][&FL][^FL]',
+                iterations: 4,
+                angle: 24,
+                stepLen: 0.92,
+                lenDecay: 0.72,
+                baseRadius: 0.26,
+                phototropism: 0.25,
+                droop: 0.0
+            }
+        };
+
+        // Seasonal Color Palettes & Atmosphere
+        const SEASONS = {
+            spring: {
+                sky: new THREE.Color(0x93c5fd),
+                fog: new THREE.Color(0xc7d2fe),
+                ground: new THREE.Color(0x4ade80),
+                sunColor: new THREE.Color(0xfffbeb),
+                sunInt: 1.25,
+                leafScale: 1.05,
+                leafColors: [0xf9a8d4, 0xfbcfe8, 0xf472b6, 0x86efac, 0xffffff],
+                particleColors: [0xfbcfe8, 0xf9a8d4, 0xffffff],
+                particleSpeed: 1.4,
+                particleActive: true
+            },
+            summer: {
+                sky: new THREE.Color(0x38bdf8),
+                fog: new THREE.Color(0x7dd3fc),
+                ground: new THREE.Color(0x2d7a36),
+                sunColor: new THREE.Color(0xfff7ed),
+                sunInt: 1.38,
+                leafScale: 1.15,
+                leafColors: [0x16a34a, 0x22c55e, 0x15803d, 0x4ade80, 0x166534],
+                particleColors: [0x86efac],
+                particleSpeed: 0.8,
+                particleActive: false
+            },
+            autumn: {
+                sky: new THREE.Color(0xfb923c),
+                fog: new THREE.Color(0xfdba74),
+                ground: new THREE.Color(0x7c5329),
+                sunColor: new THREE.Color(0xfed7aa),
+                sunInt: 1.18,
+                leafScale: 0.95,
+                leafColors: [0xea580c, 0xdc2626, 0xf59e0b, 0xd97706, 0xb91c1c],
+                particleColors: [0xf97316, 0xef4444, 0xfacc15, 0xd97706],
+                particleSpeed: 2.1,
+                particleActive: true
+            },
+            winter: {
+                sky: new THREE.Color(0x1e293b),
+                fog: new THREE.Color(0x334155),
+                ground: new THREE.Color(0xe2e8f0),
+                sunColor: new THREE.Color(0xdbeafe),
+                sunInt: 0.95,
+                leafScale: 0.001, // Bare winter branches!
+                leafColors: [0xe2e8f0],
+                particleColors: [0xffffff, 0xe0f2fe],
+                particleSpeed: 2.4,
+                particleActive: true
+            }
+        };
+
+        // Three.js Globals
+        let scene, camera, renderer, controls, clock;
+        let sunLight, hemiLight, sunOrbMesh, groundMesh, groundMat;
+        let branchInstMesh = null;
+        let leafInstMesh = null;
+        let weatherInstMesh = null;
+        let seedSproutMesh = null;
+
+        // Generated Tree Geometry Data
+        let branchData = []; // { start, end, dir, len, radius, depth, birthT, swayWeight }
+        let leafData = [];   // { pos, rot, baseScale, birthT, swayWeight, colorSeed }
+        let weatherParticles = []; // { x, y, z, vx, vy, vz, rx, ry, phase, colorSeed }
+
+        // Reusable Math Scratch Objects (Zero GC in animate loop)
+        const _dummy = new THREE.Object3D();
+        const _up = new THREE.Vector3(0, 1, 0);
+        const _v1 = new THREE.Vector3();
+        const _v2 = new THREE.Vector3();
+        const _q1 = new THREE.Quaternion();
+        const _col = new THREE.Color();
+
+        // Simulation State
+        const state = {
+            presetKey: 'oak',
+            axiom: PRESETS.oak.axiom,
+            rulesText: PRESETS.oak.rules,
+            iterations: PRESETS.oak.iterations,
+            angleDeg: PRESETS.oak.angle,
+            phototropism: PRESETS.oak.phototropism,
+            sunAzimuthDeg: 45,
+            wind: 0.35,
+            droop: PRESETS.oak.droop,
+            stepLen: PRESETS.oak.stepLen,
+            lenDecay: PRESETS.oak.lenDecay,
+            baseRadius: PRESETS.oak.baseRadius,
+
+            season: 'summer',
+            autoCycleSeasons: false,
+            seasonTimer: 0,
+
+            growth: 0,           // 0..1 continuous growth progress
+            growing: true,
+            growthSpeed: 0.16,   // Full tree grows in ~6.2 seconds
+            elapsed: 0
+        };
+
+        // ============================================================================
+        // DETERMINISTIC PSEUDO-RANDOM GENERATOR (Consistent organic jitter per seed)
+        // ============================================================================
+        function mulberry32(seed) {
+            return function() {
+                let t = (seed += 0x6D2B79F5);
+                t = Math.imul(t ^ (t >>> 15), t | 1);
+                t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+                return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+            };
+        }
+
+        // ============================================================================
+        // L-SYSTEM STRING EXPANSION ENGINE
+        // ============================================================================
+        function parseRules(text) {
+            const rules = {};
+            const lines = text.split('\n');
+            for (const raw of lines) {
+                const line = raw.trim();
+                if (!line) continue;
+                const sep = line.includes('->') ? '->' : line.includes('=') ? '=' : ':';
+                const idx = line.indexOf(sep);
+                if (idx === -1) continue;
+                const lhs = line.slice(0, idx).trim();
+                const rhs = line.slice(idx + sep.length).trim();
+                if (lhs.length === 1 && rhs.length > 0) {
+                    rules[lhs] = rhs;
+                }
+            }
+            return rules;
+        }
+
+        function expandLSystem(axiom, rulesMap, iterations) {
+            let current = axiom.trim() || 'F';
+            let clamped = false;
+            for (let it = 0; it < iterations; it++) {
+                let next = '';
+                for (let i = 0; i < current.length; i++) {
+                    const ch = current[i];
+                    next += rulesMap[ch] !== undefined ? rulesMap[ch] : ch;
+                    if (next.length > MAX_STRING_LEN) {
+                        next = next.slice(0, MAX_STRING_LEN);
+                        clamped = true;
+                        break;
+                    }
+                }
+                current = next;
+                if (clamped) break;
+            }
+            return { str: current, clamped };
+        }
+
+        // ============================================================================
+        // 3D TURTLE INTERPRETER WITH PHOTOTROPISM
+        // ============================================================================
+        function getSunDirection() {
+            const az = THREE.MathUtils.degToRad(state.sunAzimuthDeg);
+            const elev = THREE.MathUtils.degToRad(42);
+            return new THREE.Vector3(
+                Math.cos(elev) * Math.cos(az),
+                Math.sin(elev),
+                Math.cos(elev) * Math.sin(az)
+            ).normalize();
+        }
+
+        function buildTreeDataFromLSystem() {
+            const rules = parseRules(state.rulesText);
+            const { str, clamped } = expandLSystem(state.axiom, rules, state.iterations);
+
+            branchData = [];
+            leafData = [];
+
+            const rand = mulberry32(1337);
+            const angleRad = THREE.MathUtils.degToRad(state.angleDeg);
+            const sunDir = getSunDirection();
+            const downDir = new THREE.Vector3(0, -1, 0);
+
+            // Turtle State
+            let pos = new THREE.Vector3(0, 0, 0);
+            let quat = new THREE.Quaternion(); // Heading starts pointing straight UP (+Y)
+            let depth = 0;
+            let curLen = state.stepLen;
+            let curRad = state.baseRadius;
+            let pathDist = 0;
+
+            const stack = [];
+            const qRot = new THREE.Quaternion();
+            const heading = new THREE.Vector3();
+            const axisX = new THREE.Vector3(1, 0, 0);
+            const axisY = new THREE.Vector3(0, 1, 0);
+            const axisZ = new THREE.Vector3(0, 0, 1);
+
+            let maxPathDist = 1;
+            let segmentsClamped = clamped;
+
+            for (let i = 0; i < str.length; i++) {
+                const ch = str[i];
+
+                if (ch === 'F' || ch === 'G') {
+                    if (branchData.length >= MAX_BRANCHES) {
+                        segmentsClamped = true;
+                        break;
+                    }
+
+                    // Current heading vector
+                    heading.set(0, 1, 0).applyQuaternion(quat).normalize();
+
+                    // Phototropism: bend growing branch slightly toward the Sun!
+                    if (state.phototropism > 0 && depth > 0) {
+                        const targetDir = heading.clone().lerp(sunDir, state.phototropism * 0.26).normalize();
+                        qRot.setFromUnitVectors(heading, targetDir);
+                        quat.premultiply(qRot);
+                        heading.copy(targetDir);
+                    }
+
+                    // Gravitropism / Droop (gives Weeping Willow its graceful arch)
+                    if (state.droop > 0 && depth >= 2) {
+                        const drooped = heading.clone().lerp(downDir, state.droop * 0.22).normalize();
+                        qRot.setFromUnitVectors(heading, drooped);
+                        quat.premultiply(qRot);
+                        heading.copy(drooped);
+                    }
+
+                    const start = pos.clone();
+                    const segLen = curLen * (0.86 + rand() * 0.28);
+                    const end = start.clone().addScaledVector(heading, segLen);
+                    const rBottom = Math.max(0.025, curRad);
+                    const rTop = Math.max(0.018, curRad * 0.80);
+
+                    const nextDist = pathDist + segLen;
+                    if (nextDist > maxPathDist) maxPathDist = nextDist;
+
+                    branchData.push({
+                        start,
+                        end,
+                        dir: heading.clone(),
+                        len: segLen,
+                        rBottom,
+                        rTop,
+                        depth,
+                        rawDist: pathDist,
+                        swayWeight: Math.min(1, Math.pow(Math.max(0, start.y) / 7.0, 1.35))
+                    });
+
+                    pos.copy(end);
+                    pathDist = nextDist;
+                    curRad = rTop;
+
+                } else if (ch === 'L') {
+                    if (leafData.length < MAX_LEAVES) {
+                        // Spawn a lush cluster of 2–3 leaf cards around the tip
+                        const clusterCount = 2;
+                        for (let c = 0; c < clusterCount; c++) {
+                            if (leafData.length >= MAX_LEAVES) break;
+                            const offset = new THREE.Vector3(
+                                (rand() - 0.5) * 0.55,
+                                (rand() - 0.5) * 0.45,
+                                (rand() - 0.5) * 0.55
+                            );
+                            leafData.push({
+                                pos: pos.clone().add(offset),
+                                rot: new THREE.Euler(rand() * Math.PI, rand() * Math.PI * 2, rand() * Math.PI),
+                                baseScale: 0.28 + rand() * 0.28,
+                                rawDist: pathDist,
+                                swayWeight: Math.min(1.2, Math.pow(Math.max(0, pos.y) / 6.5, 1.35)),
+                                colorSeed: rand()
+                            });
+                        }
+                    }
+                } else if (ch === '+') {
+                    const a = angleRad * (0.85 + rand() * 0.3);
+                    qRot.setFromAxisAngle(axisZ, a);
+                    quat.multiply(qRot);
+                } else if (ch === '-') {
+                    const a = angleRad * (0.85 + rand() * 0.3);
+                    qRot.setFromAxisAngle(axisZ, -a);
+                    quat.multiply(qRot);
+                } else if (ch === '&') {
+                    const a = angleRad * (0.85 + rand() * 0.3);
+                    qRot.setFromAxisAngle(axisX, a);
+                    quat.multiply(qRot);
+                } else if (ch === '^') {
+                    const a = angleRad * (0.85 + rand() * 0.3);
+                    qRot.setFromAxisAngle(axisX, -a);
+                    quat.multiply(qRot);
+                } else if (ch === '\\') {
+                    const a = angleRad * (0.9 + rand() * 0.2);
+                    qRot.setFromAxisAngle(axisY, a);
+                    quat.multiply(qRot);
+                } else if (ch === '/') {
+                    const a = angleRad * (0.9 + rand() * 0.2);
+                    qRot.setFromAxisAngle(axisY, -a);
+                    quat.multiply(qRot);
+                } else if (ch === '!') {
+                    curRad *= 0.84;
+                } else if (ch === '[') {
+                    stack.push({
+                        pos: pos.clone(),
+                        quat: quat.clone(),
+                        depth,
+                        curLen,
+                        curRad,
+                        pathDist
+                    });
+                    depth++;
+                    curLen *= state.lenDecay;
+                    curRad *= 0.76;
+                    // Subtle golden-angle phyllotaxis twist for natural 3D volume
+                    qRot.setFromAxisAngle(axisY, 0.42 + rand() * 0.5);
+                    quat.multiply(qRot);
+                } else if (ch === ']') {
+                    if (stack.length > 0) {
+                        // Add a natural terminal leaf if user's custom rule didn't include 'L'
+                        if (!str.includes('L') && depth >= 2 && leafData.length < MAX_LEAVES) {
+                            leafData.push({
+                                pos: pos.clone(),
+                                rot: new THREE.Euler(rand() * Math.PI, rand() * Math.PI * 2, rand() * Math.PI),
+                                baseScale: 0.32 + rand() * 0.24,
+                                rawDist: pathDist,
+                                swayWeight: Math.min(1.2, Math.pow(Math.max(0, pos.y) / 6.5, 1.35)),
+                                colorSeed: rand()
+                            });
+                        }
+                        const saved = stack.pop();
+                        pos = saved.pos;
+                        quat = saved.quat;
+                        depth = saved.depth;
+                        curLen = saved.curLen;
+                        curRad = saved.curRad;
+                        pathDist = saved.pathDist;
+                    }
+                }
+            }
+
+            // Normalize birth times [0..0.92] so trunk grows first and tips/leaves bloom last
+            branchData.forEach(b => {
+                b.birthT = Math.min(0.86, (b.rawDist / maxPathDist) * 0.86);
+            });
+            leafData.forEach(l => {
+                l.birthT = Math.min(0.94, (l.rawDist / maxPathDist) * 0.86 + 0.08);
+            });
+
+            // Auto-scale tree if too tall or too tiny so it always frames nicely on the island
+            let maxY = 1;
+            branchData.forEach(b => { if (b.end.y > maxY) maxY = b.end.y; });
+            const idealHeight = 9.2;
+            const scaleFit = maxY > 13.5 ? (idealHeight / maxY) : maxY < 4.0 ? (5.5 / Math.max(1, maxY)) : 1.0;
+
+            if (scaleFit !== 1.0) {
+                branchData.forEach(b => {
+                    b.start.multiplyScalar(scaleFit);
+                    b.end.multiplyScalar(scaleFit);
+                    b.len *= scaleFit;
+                    b.rBottom *= Math.sqrt(scaleFit);
+                    b.rTop *= Math.sqrt(scaleFit);
+                });
+                leafData.forEach(l => {
+                    l.pos.multiplyScalar(scaleFit);
+                    l.baseScale *= Math.max(0.7, Math.sqrt(scaleFit));
+                });
+            }
+
+            rebuildTreeInstancedMeshes();
+
+            // Update telemetry & clamp badge
+            document.getElementById('stat-branches').textContent = branchData.length.toLocaleString();
+            document.getElementById('stat-leaves').textContent = leafData.length.toLocaleString();
+            document.getElementById('stat-symbols').textContent = str.length.toLocaleString();
+            document.getElementById('clamp-warning').classList.toggle('hidden', !segmentsClamped);
+        }
+
+        // ============================================================================
+        // INSTANCED MESH BUILDERS (Branches, Leaves & Seasonal Weather)
+        // ============================================================================
+        function rebuildTreeInstancedMeshes() {
+            if (branchInstMesh) {
+                scene.remove(branchInstMesh);
+                branchInstMesh.geometry.dispose();
+                branchInstMesh.material.dispose();
+                branchInstMesh = null;
+            }
+            if (leafInstMesh) {
+                scene.remove(leafInstMesh);
+                leafInstMesh.geometry.dispose();
+                leafInstMesh.material.dispose();
+                leafInstMesh = null;
+            }
+
+            // 1. Branches InstancedMesh (Tapered cylinder unit height = 1, bottom at y = 0)
+            if (branchData.length > 0) {
+                const cylGeo = new THREE.CylinderGeometry(0.78, 1.0, 1.0, 7, 1);
+                cylGeo.translate(0, 0.5, 0); // Pivot at base of each segment for clean growth scaling!
+                const barkMat = new THREE.MeshStandardMaterial({
+                    color: 0xffffff,
+                    roughness: 0.88,
+                    metalness: 0.04
+                });
+                branchInstMesh = new THREE.InstancedMesh(cylGeo, barkMat, branchData.length);
+                branchInstMesh.castShadow = true;
+                branchInstMesh.receiveShadow = true;
+
+                // Per-instance organic bark shading (darker at base, warmer at twigs)
+                for (let i = 0; i < branchData.length; i++) {
+                    const b = branchData[i];
+                    const t = Math.min(1, b.depth / 5);
+                    _col.setRGB(
+                        THREE.MathUtils.lerp(0.28, 0.42, t),
+                        THREE.MathUtils.lerp(0.19, 0.30, t),
+                        THREE.MathUtils.lerp(0.12, 0.19, t)
+                    );
+                    branchInstMesh.setColorAt(i, _col);
+                }
+                branchInstMesh.instanceColor.needsUpdate = true;
+                scene.add(branchInstMesh);
+            }
+
+            // 2. Foliage / Blossoms InstancedMesh (Stylized faceted leaf cluster)
+            if (leafData.length > 0) {
+                const leafGeo = new THREE.DodecahedronGeometry(0.55, 0);
+                leafGeo.scale(1.15, 0.65, 1.15);
+                const leafMat = new THREE.MeshStandardMaterial({
+                    color: 0xffffff,
+                    roughness: 0.62,
+                    metalness: 0.04
+                });
+                leafInstMesh = new THREE.InstancedMesh(leafGeo, leafMat, leafData.length);
+                leafInstMesh.castShadow = true;
+                leafInstMesh.receiveShadow = true;
+                scene.add(leafInstMesh);
+                applySeasonFoliageColors();
+            }
+        }
+
+        function applySeasonFoliageColors() {
+            if (!leafInstMesh) return;
+            const palette = SEASONS[state.season].leafColors;
+            for (let i = 0; i < leafData.length; i++) {
+                const idx = Math.floor(leafData[i].colorSeed * palette.length) % palette.length;
+                _col.setHex(palette[idx]);
+                // Subtle natural brightness variation
+                _col.offsetHSL(0, 0, (leafData[i].colorSeed - 0.5) * 0.08);
+                leafInstMesh.setColorAt(i, _col);
+            }
+            if (leafInstMesh.instanceColor) leafInstMesh.instanceColor.needsUpdate = true;
+        }
+
+        function initWeatherParticles() {
+            const pGeo = new THREE.PlaneGeometry(0.22, 0.22);
+            const pMat = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, transparent: true, opacity: 0.9 });
+            weatherInstMesh = new THREE.InstancedMesh(pGeo, pMat, WEATHER_COUNT);
+            scene.add(weatherInstMesh);
+
+            weatherParticles = [];
+            for (let i = 0; i < WEATHER_COUNT; i++) {
+                weatherParticles.push({
+                    x: (Math.random() - 0.5) * 16,
+                    y: Math.random() * 13,
+                    z: (Math.random() - 0.5) * 16,
+                    vy: 0.7 + Math.random() * 0.9,
+                    rx: Math.random() * Math.PI,
+                    ry: Math.random() * Math.PI,
+                    phase: Math.random() * Math.PI * 2,
+                    colorSeed: Math.random()
+                });
+            }
+            applySeasonWeatherColors();
+        }
+
+        function applySeasonWeatherColors() {
+            if (!weatherInstMesh) return;
+            const palette = SEASONS[state.season].particleColors;
+            for (let i = 0; i < WEATHER_COUNT; i++) {
+                const idx = Math.floor(weatherParticles[i].colorSeed * palette.length) % palette.length;
+                _col.setHex(palette[idx]);
+                weatherInstMesh.setColorAt(i, _col);
+            }
+            if (weatherInstMesh.instanceColor) weatherInstMesh.instanceColor.needsUpdate = true;
+        }
+
+        // ============================================================================
+        // SCENE, FLOATING ISLAND & MOVABLE 3D SUN
+        // ============================================================================
+        function initScene() {
+            scene = new THREE.Scene();
+            scene.background = SEASONS.summer.sky.clone();
+            scene.fog = new THREE.FogExp2(SEASONS.summer.fog.getHex(), 0.015);
+
+            camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 180);
+            camera.position.set(11.5, 7.6, 13.5);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer.toneMappingExposure = 1.08;
+            document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+            controls = new THREE.OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.06;
+            controls.maxPolarAngle = Math.PI * 0.49;
+            controls.minDistance = 5.5;
+            controls.maxDistance = 32;
+            controls.target.set(0, 4.2, 0);
+
+            // Lighting
+            hemiLight = new THREE.HemisphereLight(0xf0f9ff, 0x1e3a29, 0.72);
+            scene.add(hemiLight);
+
+            sunLight = new THREE.DirectionalLight(0xfff7ed, 1.35);
+            sunLight.castShadow = true;
+            sunLight.shadow.mapSize.width = 2048;
+            sunLight.shadow.mapSize.height = 2048;
+            sunLight.shadow.bias = -0.0005;
+            const d = 14;
+            sunLight.shadow.camera.left = -d; sunLight.shadow.camera.right = d;
+            sunLight.shadow.camera.top = d; sunLight.shadow.camera.bottom = -d;
+            scene.add(sunLight);
+
+            // Glowing Visible 3D Sun Orb (shows phototropism target direction!)
+            sunOrbMesh = new THREE.Mesh(
+                new THREE.SphereGeometry(0.95, 24, 18),
+                new THREE.MeshBasicMaterial({ color: 0xfef08a })
+            );
+            const sunHalo = new THREE.Mesh(
+                new THREE.SphereGeometry(1.45, 20, 14),
+                new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.25 })
+            );
+            sunOrbMesh.add(sunHalo);
+            scene.add(sunOrbMesh);
+
+            // Floating Botanical Meadow Island
+            groundMat = new THREE.MeshStandardMaterial({ color: SEASONS.summer.ground.clone(), roughness: 0.9 });
+            groundMesh = new THREE.Mesh(new THREE.CylinderGeometry(8.6, 8.2, 0.7, 42), groundMat);
+            groundMesh.position.y = -0.35;
+            groundMesh.receiveShadow = true;
+            scene.add(groundMesh);
+
+            // Rocky Under-island Earth Base
+            const earthBase = new THREE.Mesh(
+                new THREE.ConeGeometry(8.2, 3.6, 18),
+                new THREE.MeshStandardMaterial({ color: 0x4b382a, roughness: 0.95 })
+            );
+            earthBase.rotation.x = Math.PI;
+            earthBase.position.y = -2.45;
+            scene.add(earthBase);
+
+            // Rich Soil Mound & Sprouting Seed at Origin
+            const soilMound = new THREE.Mesh(
+                new THREE.SphereGeometry(1.35, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.5),
+                new THREE.MeshStandardMaterial({ color: 0x3b2618, roughness: 0.95 })
+            );
+            soilMound.scale.set(1.2, 0.35, 1.2);
+            soilMound.receiveShadow = true;
+            scene.add(soilMound);
+
+            seedSproutMesh = new THREE.Mesh(
+                new THREE.SphereGeometry(0.22, 12, 10),
+                new THREE.MeshStandardMaterial({ color: 0x854d0e, roughness: 0.7 })
+            );
+            seedSproutMesh.position.y = 0.16;
+            scene.add(seedSproutMesh);
+
+            // Decorative Meadow Rocks
+            const rockMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.85 });
+            [[-4.2, 2.8, 0.6], [4.8, -2.4, 0.75], [-3.1, -4.6, 0.5], [2.9, 4.4, 0.45]].forEach(([rx, rz, rs]) => {
+                const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(rs, 0), rockMat);
+                rock.position.set(rx, rs * 0.35, rz);
+                rock.scale.set(1.3, 0.65, 1.0);
+                rock.rotation.set(0.2, rx, 0);
+                rock.castShadow = true;
+                rock.receiveShadow = true;
+                scene.add(rock);
+            });
+
+            updateSunPosition();
+            initWeatherParticles();
+        }
+
+        function updateSunPosition() {
+            const dir = getSunDirection();
+            sunLight.position.copy(dir).multiplyScalar(22);
+            sunOrbMesh.position.copy(dir).multiplyScalar(24);
+        }
+
+        // ============================================================================
+        // REAL-TIME ANIMATION LOOP (Growth, Wind Sway, Seasons & Weather)
+        // ============================================================================
+        function updateSimulation(dt) {
+            state.elapsed += dt;
+
+            // Advance real-time growth
+            if (state.growing && state.growth < 1) {
+                state.growth = Math.min(1, state.growth + dt * state.growthSpeed);
+                syncGrowthUI();
+                if (state.growth >= 1) {
+                    state.growing = false;
+                    updatePlayButtonUI();
+                }
+            }
+
+            // Optional Auto-Cycle Seasons
+            if (state.autoCycleSeasons) {
+                state.seasonTimer += dt;
+                if (state.seasonTimer >= 7.5) {
+                    state.seasonTimer = 0;
+                    const order = ['spring', 'summer', 'autumn', 'winter'];
+                    const nextIdx = (order.indexOf(state.season) + 1) % 4;
+                    setSeason(order[nextIdx]);
+                }
+            }
+
+            // Smooth Seasonal Sky, Fog, Ground & Sunlight Transitions
+            const sCfg = SEASONS[state.season];
+            const lerpRate = Math.min(1, dt * 2.4);
+            scene.background.lerp(sCfg.sky, lerpRate);
+            scene.fog.color.lerp(sCfg.fog, lerpRate);
+            groundMat.color.lerp(sCfg.ground, lerpRate);
+            sunLight.color.lerp(sCfg.sunColor, lerpRate);
+            sunLight.intensity = THREE.MathUtils.lerp(sunLight.intensity, sCfg.sunInt, lerpRate);
+
+            // Seed shrinks as trunk emerges
+            if (seedSproutMesh) {
+                const seedVis = Math.max(0.001, 1 - state.growth * 12);
+                seedSproutMesh.scale.setScalar(seedVis);
+            }
+
+            // Wind vector oscillation
+            const windWaveX = Math.sin(state.elapsed * 1.9) * state.wind * 0.42 + Math.sin(state.elapsed * 4.1) * state.wind * 0.14;
+            const windWaveZ = Math.cos(state.elapsed * 1.5) * state.wind * 0.28;
+
+            // Update Branches InstancedMesh (Growth + Wind Sway)
+            if (branchInstMesh && branchData.length > 0) {
+                for (let i = 0; i < branchData.length; i++) {
+                    const b = branchData[i];
+                    const localG = THREE.MathUtils.clamp((state.growth - b.birthT) / 0.16, 0, 1);
+                    if (localG <= 0.001) {
+                        _dummy.scale.set(0, 0, 0);
+                        _dummy.updateMatrix();
+                        branchInstMesh.setMatrixAt(i, _dummy.matrix);
+                        continue;
+                    }
+                    // Smooth ease-out cubic growth
+                    const ease = 1 - Math.pow(1 - localG, 3);
+                    const swayX = windWaveX * b.swayWeight;
+                    const swayZ = windWaveZ * b.swayWeight;
+
+                    _dummy.position.set(b.start.x + swayX * 0.55, b.start.y, b.start.z + swayZ * 0.55);
+                    _v1.set(b.dir.x + swayX * 0.12, b.dir.y, b.dir.z + swayZ * 0.12).normalize();
+                    _q1.setFromUnitVectors(_up, _v1);
+                    _dummy.quaternion.copy(_q1);
+                    _dummy.scale.set(b.rBottom * ease, b.len * ease, b.rBottom * ease);
+                    _dummy.updateMatrix();
+                    branchInstMesh.setMatrixAt(i, _dummy.matrix);
+                }
+                branchInstMesh.instanceMatrix.needsUpdate = true;
+            }
+
+            // Update Foliage InstancedMesh (Growth + Seasonal Scale + Wind Flutter)
+            if (leafInstMesh && leafData.length > 0) {
+                const targetLeafMult = sCfg.leafScale;
+                for (let i = 0; i < leafData.length; i++) {
+                    const l = leafData[i];
+                    const localG = THREE.MathUtils.clamp((state.growth - l.birthT) / 0.12, 0, 1);
+                    const sc = l.baseScale * localG * targetLeafMult;
+                    if (sc <= 0.004) {
+                        _dummy.scale.set(0, 0, 0);
+                        _dummy.updateMatrix();
+                        leafInstMesh.setMatrixAt(i, _dummy.matrix);
+                        continue;
+                    }
+                    const flutter = Math.sin(state.elapsed * 4.5 + i * 0.7) * state.wind * 0.12;
+                    const swayX = windWaveX * l.swayWeight + flutter;
+                    const swayZ = windWaveZ * l.swayWeight;
+
+                    _dummy.position.set(l.pos.x + swayX * 0.65, l.pos.y, l.pos.z + swayZ * 0.65);
+                    _dummy.rotation.set(l.rot.x + flutter, l.rot.y + flutter * 0.6, l.rot.z);
+                    _dummy.scale.setScalar(sc);
+                    _dummy.updateMatrix();
+                    leafInstMesh.setMatrixAt(i, _dummy.matrix);
+                }
+                leafInstMesh.instanceMatrix.needsUpdate = true;
+            }
+
+            // Update Falling Seasonal Weather Particles (Petals / Autumn Leaves / Snowflakes)
+            if (weatherInstMesh) {
+                const active = sCfg.particleActive && (state.season === 'winter' || state.growth > 0.55);
+                weatherInstMesh.visible = active;
+                if (active) {
+                    const fallSpeed = sCfg.particleSpeed;
+                    const isSnow = state.season === 'winter';
+                    for (let i = 0; i < WEATHER_COUNT; i++) {
+                        const p = weatherParticles[i];
+                        p.y -= p.vy * fallSpeed * dt;
+                        p.x += (Math.sin(state.elapsed * 2.1 + p.phase) * 0.65 + state.wind * 2.4) * dt;
+                        p.z += Math.cos(state.elapsed * 1.7 + p.phase) * 0.45 * dt;
+                        p.rx += dt * (isSnow ? 0.8 : 2.6);
+                        p.ry += dt * (isSnow ? 0.6 : 2.1);
+
+                        if (p.y < 0.05) {
+                            p.y = isSnow ? 12 + Math.random() * 4 : 4.5 + Math.random() * 6.5;
+                            const spread = isSnow ? 16 : 9;
+                            p.x = (Math.random() - 0.5) * spread - state.wind * 2;
+                            p.z = (Math.random() - 0.5) * spread;
+                        }
+
+                        _dummy.position.set(p.x, p.y, p.z);
+                        _dummy.rotation.set(p.rx, p.ry, p.phase);
+                        _dummy.scale.setScalar(isSnow ? 0.48 : 0.88);
+                        _dummy.updateMatrix();
+                        weatherInstMesh.setMatrixAt(i, _dummy.matrix);
+                    }
+                    weatherInstMesh.instanceMatrix.needsUpdate = true;
+                }
+            }
+        }
+
+        // ============================================================================
+        // UI WIRING & PRESET LOADING
+        // ============================================================================
+        function loadPreset(key, autoRegrow = true) {
+            const p = PRESETS[key];
+            if (!p) return;
+            state.presetKey = key;
+            state.axiom = p.axiom;
+            state.rulesText = p.rules;
+            state.iterations = p.iterations;
+            state.angleDeg = p.angle;
+            state.stepLen = p.stepLen;
+            state.lenDecay = p.lenDecay;
+            state.baseRadius = p.baseRadius;
+            state.phototropism = p.phototropism;
+            state.droop = p.droop;
+
+            document.getElementById('select-preset').value = key;
+            document.getElementById('input-axiom').value = p.axiom;
+            document.getElementById('input-rules').value = p.rules;
+            document.getElementById('slider-iter').value = p.iterations;
+            document.getElementById('val-iter').textContent = p.iterations;
+            document.getElementById('slider-angle').value = p.angle;
+            document.getElementById('val-angle').textContent = `${p.angle}°`;
+            document.getElementById('slider-photo').value = p.phototropism;
+            document.getElementById('val-photo').textContent = p.phototropism.toFixed(2);
+
+            // Auto-match Sakura preset with Spring blossoms and Pine with Winter/Summer
+            if (key === 'sakura') setSeason('spring');
+            else if (key === 'pine') setSeason('winter');
+            else if (key === 'willow') setSeason('autumn');
+            else setSeason('summer');
+
+            buildTreeDataFromLSystem();
+            if (autoRegrow) regrowTree();
+        }
+
+        function setSeason(seasonKey) {
+            state.season = seasonKey;
+            document.querySelectorAll('.season-btn').forEach(b => {
+                b.className = b.dataset.season === seasonKey
+                    ? 'season-btn seg-btn-active py-1.5 rounded-lg transition cursor-pointer'
+                    : 'season-btn seg-btn-inactive py-1.5 rounded-lg transition cursor-pointer';
+            });
+            applySeasonFoliageColors();
+            applySeasonWeatherColors();
+        }
+
+        function regrowTree() {
+            state.growth = 0;
+            state.growing = true;
+            syncGrowthUI();
+            updatePlayButtonUI();
+        }
+
+        function syncGrowthUI() {
+            document.getElementById('slider-growth').value = state.growth.toFixed(3);
+            document.getElementById('val-growth').textContent = `${Math.round(state.growth * 100)}%`;
+        }
+
+        function updatePlayButtonUI() {
+            document.getElementById('play-icon').textContent = state.growing ? '⏸' : '▶';
+            document.getElementById('play-text').textContent = state.growing ? 'Growing' : (state.growth >= 1 ? 'Done' : 'Paused');
+        }
+
+        function setupUI() {
+            // Season Switcher
+            document.querySelectorAll('.season-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    state.seasonTimer = 0;
+                    setSeason(btn.dataset.season);
+                });
+            });
+
+            // Preset Dropdown
+            document.getElementById('select-preset').addEventListener('change', e => {
+                loadPreset(e.target.value, true);
+            });
+
+            // Apply Custom L-System Code
+            document.getElementById('btn-apply').addEventListener('click', () => {
+                state.axiom = document.getElementById('input-axiom').value;
+                state.rulesText = document.getElementById('input-rules').value;
+                buildTreeDataFromLSystem();
+                regrowTree();
+            });
+
+            // Sliders
+            document.getElementById('slider-iter').addEventListener('input', e => {
+                state.iterations = parseInt(e.target.value, 10);
+                document.getElementById('val-iter').textContent = state.iterations;
+                buildTreeDataFromLSystem();
+            });
+
+            document.getElementById('slider-angle').addEventListener('input', e => {
+                state.angleDeg = parseFloat(e.target.value);
+                document.getElementById('val-angle').textContent = `${state.angleDeg}°`;
+                buildTreeDataFromLSystem();
+            });
+
+            document.getElementById('slider-photo').addEventListener('input', e => {
+                state.phototropism = parseFloat(e.target.value);
+                document.getElementById('val-photo').textContent = state.phototropism.toFixed(2);
+                buildTreeDataFromLSystem();
+            });
+
+            document.getElementById('slider-sun').addEventListener('input', e => {
+                state.sunAzimuthDeg = parseFloat(e.target.value);
+                document.getElementById('val-sun').textContent = `${state.sunAzimuthDeg}°`;
+                updateSunPosition();
+                if (state.phototropism > 0) buildTreeDataFromLSystem();
+            });
+
+            document.getElementById('slider-wind').addEventListener('input', e => {
+                state.wind = parseFloat(e.target.value);
+                document.getElementById('val-wind').textContent = state.wind.toFixed(2);
+            });
+
+            // Growth Playback & Scrubber
+            document.getElementById('btn-play').addEventListener('click', () => {
+                if (state.growth >= 1) {
+                    regrowTree();
+                } else {
+                    state.growing = !state.growing;
+                    updatePlayButtonUI();
+                }
+            });
+
+            document.getElementById('btn-regrow').addEventListener('click', regrowTree);
+
+            document.getElementById('slider-growth').addEventListener('input', e => {
+                state.growth = parseFloat(e.target.value);
+                state.growing = false;
+                syncGrowthUI();
+                updatePlayButtonUI();
+            });
+
+            document.getElementById('toggle-cycle').addEventListener('change', e => {
+                state.autoCycleSeasons = e.target.checked;
+                state.seasonTimer = 0;
+            });
+
+            // Alphabet Help Toggle
+            document.getElementById('btn-syntax-help').addEventListener('click', () => {
+                document.getElementById('syntax-help-box').classList.toggle('hidden');
+            });
+
+            // Collapse / Expand Studio Drawer (clean toggle without responsive sm:flex conflict)
+            const studioPanel = document.getElementById('studio-panel');
+            const openBtn = document.getElementById('btn-open-studio');
+            function setStudioOpen(isOpen) {
+                studioPanel.classList.toggle('hidden', !isOpen);
+                studioPanel.classList.toggle('flex', isOpen);
+                openBtn.classList.toggle('hidden', isOpen);
+            }
+            setStudioOpen(window.innerWidth >= 640);
+
+            document.getElementById('btn-collapse-studio').addEventListener('click', () => setStudioOpen(false));
+            openBtn.addEventListener('click', () => setStudioOpen(true));
+            document.getElementById('btn-toggle-studio').addEventListener('click', () => {
+                setStudioOpen(studioPanel.classList.contains('hidden'));
+            });
+
+            // Keyboard shortcut (R to regrow when not typing in input/textarea)
+            window.addEventListener('keydown', e => {
+                const tag = document.activeElement ? document.activeElement.tagName : '';
+                if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+                if (e.code === 'KeyR') regrowTree();
+            });
+
+            // Responsive Resize
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            });
+        }
+
+        // ============================================================================
+        // INIT & MAIN LOOP
+        // ============================================================================
+        function init() {
+            try {
+                clock = new THREE.Clock();
+                initScene();
+                setupUI();
+                loadPreset('oak', true);
+                animate();
+            } catch (err) {
+                console.error('Failed to initialize L-System Tree Lab:', err);
+            }
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const dt = Math.min(clock.getDelta(), 0.05);
+            controls.update();
+            updateSimulation(dt);
+            renderer.render(scene, camera);
+        }
+
+        window.onload = init;
+    </script>
+</body>
+</html>

@@ -1,0 +1,1189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>3D Wave Tank &amp; Double-Slit Interference</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+    <!-- Three.js r128 & OrbitControls -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+
+    <style>
+        * {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            font-family: 'Inter', sans-serif;
+            background-color: #060d18;
+            color: #f8fafc;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: none;
+        }
+
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+        }
+
+        .hud-panel {
+            background: rgba(10, 18, 32, 0.78);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45);
+        }
+
+        .seg-btn-active {
+            background: #22d3ee;
+            color: #042f2e;
+            font-weight: 700;
+            box-shadow: 0 2px 10px rgba(34, 211, 238, 0.38);
+        }
+
+        .seg-btn-inactive {
+            color: #cbd5e1;
+        }
+
+        .seg-btn-inactive:hover {
+            background: rgba(255, 255, 255, 0.1);
+            color: #ffffff;
+        }
+
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            background: rgba(255, 255, 255, 0.16);
+            height: 5px;
+            border-radius: 9999px;
+            outline: none;
+        }
+
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 14px;
+            height: 14px;
+            border-radius: 50%;
+            background: #22d3ee;
+            cursor: pointer;
+            border: 2px solid #0f172a;
+            box-shadow: 0 0 8px rgba(34, 211, 238, 0.65);
+        }
+
+        .custom-scroll::-webkit-scrollbar {
+            width: 5px;
+        }
+        .custom-scroll::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        .custom-scroll::-webkit-scrollbar-thumb {
+            background: rgba(255, 255, 255, 0.18);
+            border-radius: 9999px;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Full-viewport 3D Canvas -->
+    <div id="canvas-container"></div>
+
+    <!-- Glassmorphism HUD Overlay -->
+    <div class="fixed inset-0 pointer-events-none z-20 p-3 sm:p-4 flex flex-col justify-between gap-2">
+
+        <!-- TOP ROW: Title/Presets/Detector (Left) & Wave Lab Drawer (Right) -->
+        <div class="flex items-start justify-between gap-3">
+
+            <!-- Top-Left: Title, Experiment Presets & Live Intensity Fringe Detector -->
+            <div class="pointer-events-auto hud-panel rounded-2xl p-3 flex flex-col gap-2.5 max-w-[335px]">
+                <div class="flex items-center justify-between gap-2">
+                    <div class="flex items-center gap-2.5">
+                        <span class="text-2xl" aria-hidden="true">🌊</span>
+                        <div>
+                            <h1 class="text-sm sm:text-base font-extrabold tracking-tight text-white leading-tight">3D Wave Tank</h1>
+                            <p class="text-[10px] text-cyan-300/90 font-medium">2D Wave Equation · FDTD Lab</p>
+                        </div>
+                    </div>
+                    <button id="btn-mobile-lab" class="sm:hidden px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-semibold text-white cursor-pointer">
+                        Controls
+                    </button>
+                </div>
+
+                <!-- Quick Scientific Experiment Presets -->
+                <div class="grid grid-cols-2 gap-1 bg-black/40 p-1 rounded-xl border border-white/10 text-[10px]">
+                    <button data-exp="double-slit" class="exp-btn seg-btn-active py-1.5 px-2 rounded-lg transition cursor-pointer">Double Slit</button>
+                    <button data-exp="single-slit" class="exp-btn seg-btn-inactive py-1.5 px-2 rounded-lg transition cursor-pointer">Single Slit</button>
+                    <button data-exp="dual-point" class="exp-btn seg-btn-inactive py-1.5 px-2 rounded-lg transition cursor-pointer">2 Dippers</button>
+                    <button data-exp="sandbox" class="exp-btn seg-btn-inactive py-1.5 px-2 rounded-lg transition cursor-pointer">Free Drops</button>
+                </div>
+
+                <!-- Live Far-Wall Interference Intensity Profile ⟨u²⟩ -->
+                <div class="bg-slate-950/75 rounded-xl p-2 border border-white/10">
+                    <div class="flex items-center justify-between text-[9px] uppercase tracking-wider mb-1">
+                        <span class="text-slate-400 font-semibold">Far-Wall Intensity ⟨u²⟩</span>
+                        <span id="detector-tag" class="text-cyan-300 font-mono font-bold">INTERFERENCE</span>
+                    </div>
+                    <canvas id="detector-canvas" width="280" height="46" class="block w-full h-[46px] rounded-md bg-slate-900/90"></canvas>
+                </div>
+            </div>
+
+            <!-- Top-Right: Collapsible Wave Lab Controls Drawer -->
+            <div id="lab-panel" class="pointer-events-auto hud-panel rounded-2xl p-3.5 w-72 sm:w-80 max-h-[78vh] overflow-y-auto custom-scroll flex flex-col gap-3">
+                <div class="flex items-center justify-between border-b border-white/10 pb-2">
+                    <span class="text-xs font-bold uppercase tracking-wider text-cyan-300">Wave Lab Controls</span>
+                    <button id="btn-hide-lab" class="text-[11px] px-2 py-0.5 rounded-md bg-white/10 hover:bg-white/20 text-slate-300 cursor-pointer" title="Hide Controls">Hide</button>
+                </div>
+
+                <!-- Wave Source Selector -->
+                <div class="flex flex-col gap-1">
+                    <span class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Wave Source</span>
+                    <div class="grid grid-cols-4 gap-1 bg-black/40 p-1 rounded-xl border border-white/10 text-[10px]">
+                        <button data-src="none" class="src-btn seg-btn-inactive py-1 rounded-lg transition cursor-pointer">Off</button>
+                        <button data-src="single" class="src-btn seg-btn-inactive py-1 rounded-lg transition cursor-pointer">1 Pt</button>
+                        <button data-src="dual" class="src-btn seg-btn-inactive py-1 rounded-lg transition cursor-pointer">2 Pt</button>
+                        <button data-src="plane" class="src-btn seg-btn-active py-1 rounded-lg transition cursor-pointer">Plane</button>
+                    </div>
+                </div>
+
+                <!-- Barrier Configuration -->
+                <div class="flex flex-col gap-1">
+                    <span class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Acrylic Barrier</span>
+                    <div class="grid grid-cols-4 gap-1 bg-black/40 p-1 rounded-xl border border-white/10 text-[10px]">
+                        <button data-bar="none" class="bar-btn seg-btn-inactive py-1 rounded-lg transition cursor-pointer">None</button>
+                        <button data-bar="single" class="bar-btn seg-btn-inactive py-1 rounded-lg transition cursor-pointer">1 Slit</button>
+                        <button data-bar="double" class="bar-btn seg-btn-active py-1 rounded-lg transition cursor-pointer">2 Slit</button>
+                        <button data-bar="pillar" class="bar-btn seg-btn-inactive py-1 rounded-lg transition cursor-pointer">Pillar</button>
+                    </div>
+                </div>
+
+                <!-- Physics Sliders -->
+                <div class="space-y-2.5 pt-1 border-t border-white/10">
+                    <!-- Frequency -->
+                    <div>
+                        <div class="flex justify-between text-[10px] mb-1">
+                            <span class="text-slate-300">Oscillator Frequency</span>
+                            <span id="val-freq" class="font-mono font-bold text-cyan-300">2.4 Hz</span>
+                        </div>
+                        <input id="slider-freq" type="range" min="0.8" max="4.5" step="0.1" value="2.4" class="w-full">
+                    </div>
+
+                    <!-- Amplitude -->
+                    <div>
+                        <div class="flex justify-between text-[10px] mb-1">
+                            <span class="text-slate-300">Wave Amplitude</span>
+                            <span id="val-amp" class="font-mono font-bold text-cyan-300">1.00</span>
+                        </div>
+                        <input id="slider-amp" type="range" min="0.25" max="1.8" step="0.05" value="1.0" class="w-full">
+                    </div>
+
+                    <!-- Damping -->
+                    <div>
+                        <div class="flex justify-between text-[10px] mb-1">
+                            <span class="text-slate-300">Water Viscosity (Damping)</span>
+                            <span id="val-damp" class="font-mono font-bold text-sky-300">Low</span>
+                        </div>
+                        <input id="slider-damp" type="range" min="0.985" max="0.9985" step="0.0005" value="0.9965" class="w-full">
+                    </div>
+
+                    <!-- Slit Separation (for Double Slit / Dual Point) -->
+                    <div>
+                        <div class="flex justify-between text-[10px] mb-1">
+                            <span class="text-slate-300">Slit / Dipper Separation</span>
+                            <span id="val-sep" class="font-mono font-bold text-amber-300">26%</span>
+                        </div>
+                        <input id="slider-sep" type="range" min="10" max="46" step="2" value="26" class="w-full">
+                    </div>
+
+                    <!-- Slit Opening Width -->
+                    <div>
+                        <div class="flex justify-between text-[10px] mb-1">
+                            <span class="text-slate-300">Slit Aperture Width</span>
+                            <span id="val-width" class="font-mono font-bold text-amber-300">8 cells</span>
+                        </div>
+                        <input id="slider-width" type="range" min="4" max="18" step="2" value="8" class="w-full">
+                    </div>
+                </div>
+
+                <!-- Boundary Condition & Wall Clear -->
+                <div class="pt-1.5 border-t border-white/10 flex items-center justify-between gap-2 text-[11px]">
+                    <label class="flex items-center gap-1.5 text-slate-200 cursor-pointer">
+                        <input id="toggle-absorb" type="checkbox" checked class="accent-cyan-400 w-3.5 h-3.5 cursor-pointer">
+                        <span>Absorbing Edges</span>
+                    </label>
+                    <button id="btn-clear-walls" class="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[10px] font-semibold text-slate-200 cursor-pointer">
+                        Clear Walls
+                    </button>
+                </div>
+            </div>
+
+            <!-- Floating Reopen Button when Lab Panel is hidden -->
+            <button id="btn-open-lab" class="pointer-events-auto hidden hud-panel px-3.5 py-2 rounded-2xl text-xs font-bold text-cyan-300 hover:bg-white/10 transition cursor-pointer">
+                🌊 Wave Controls
+            </button>
+        </div>
+
+        <!-- BOTTOM BAR: Interaction Tool, Playback, Clear & Camera -->
+        <div class="flex justify-center w-full mt-auto">
+            <div class="pointer-events-auto hud-panel rounded-2xl p-2 flex flex-wrap items-center justify-center gap-2 max-w-full">
+
+                <!-- Pointer Tool Mode -->
+                <div class="flex items-center gap-1 bg-black/40 p-1 rounded-xl border border-white/10 text-[11px]">
+                    <button data-tool="drop" class="tool-btn seg-btn-active px-2.5 py-1 rounded-lg transition cursor-pointer" title="Click or drag on water to drop ripples">💧 Drop</button>
+                    <button data-tool="wall" class="tool-btn seg-btn-inactive px-2.5 py-1 rounded-lg transition cursor-pointer" title="Drag on water to draw custom acrylic barriers">🧱 Wall</button>
+                    <button data-tool="orbit" class="tool-btn seg-btn-inactive px-2.5 py-1 rounded-lg transition cursor-pointer" title="Drag anywhere to rotate 3D camera">🎥 Orbit</button>
+                </div>
+
+                <div class="h-5 w-px bg-white/15 hidden sm:block"></div>
+
+                <!-- Play / Pause & Clear Waves -->
+                <button id="btn-play" class="px-3 py-1.5 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-bold text-xs transition shadow cursor-pointer flex items-center gap-1" title="Pause / Resume (Space)">
+                    <span id="play-icon">⏸</span>
+                    <span id="play-text">Pause</span>
+                </button>
+
+                <button id="btn-calm" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-slate-100 font-semibold text-xs transition border border-white/10 cursor-pointer" title="Calm Water Surface (C)">
+                    ↺ Calm
+                </button>
+
+                <div class="h-5 w-px bg-white/15 hidden sm:block"></div>
+
+                <!-- Camera Presets -->
+                <div class="flex items-center gap-1 bg-black/40 p-1 rounded-xl border border-white/10 text-[10px]">
+                    <button data-cam="iso" class="cam-btn seg-btn-active px-2 py-1 rounded-lg transition cursor-pointer">3D</button>
+                    <button data-cam="top" class="cam-btn seg-btn-inactive px-2 py-1 rounded-lg transition cursor-pointer">Top</button>
+                </div>
+
+                <!-- Sound Toggle -->
+                <button id="btn-sound" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs transition cursor-pointer" title="Toggle Water Drop Audio">
+                    <span id="sound-icon">🔊</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * ============================================================================
+         * 3D WAVE TANK & DOUBLE-SLIT INTERFERENCE (Three.js r128)
+         * ============================================================================
+         * File: data/wave-tank.html
+         * Scientific Basis:
+         * - Solves the 2D scalar wave equation: d²u/dt² = c² (d²u/dx² + d²u/dy²)
+         *   using an explicit Finite-Difference Time-Domain (FDTD) 5-point stencil
+         *   on a 128 x 128 grid with CFL stability factor r² = 0.22 (r < 0.5).
+         * - Optional absorbing sponge boundary layer suppresses edge reflections for
+         *   textbook-clean Young's Double-Slit interference & Single-Slit diffraction.
+         * - Real-time time-averaged intensity detector ⟨u²⟩ along the far wall renders
+         *   both on a 3D glowing screen inside the tank and on the 2D HUD plot.
+         */
+
+        const N = 128;              // Grid resolution (128 x 128 = 16,384 nodes)
+        const TANK_SIZE = 14.0;     // World units (X & Z from -7 to +7)
+        const HALF_TANK = TANK_SIZE / 2;
+        const CELL_SIZE = TANK_SIZE / (N - 1);
+        const R2 = 0.22;            // Courant number squared (<= 0.25 for strict 2D FDTD stability)
+
+        // FDTD Wave Field Buffers
+        let uPrev = new Float32Array(N * N);
+        let uCurr = new Float32Array(N * N);
+        let uNext = new Float32Array(N * N);
+        let barrierMask = new Uint8Array(N * N);      // 1 = solid acrylic wall, 0 = water
+        let detectorEnergy = new Float32Array(N);     // Smoothed ⟨u²⟩ along far wall
+
+        // Three.js Globals
+        let scene, camera, renderer, controls, clock;
+        let waterMesh, waterGeo, waterPosAttr, waterColAttr;
+        let barrierInstMesh;
+        let dipperGroup, dipper1Mesh, dipper2Mesh, planeBarMesh;
+        let detectorStripMesh, detectorTex, detectorCanvas3D, detectorCtx3D;
+        let cameraTransition = null;
+
+        // Raycasting for Water Drops & Barrier Painting
+        const raycaster = new THREE.Raycaster();
+        const pointer = new THREE.Vector2();
+        const waterPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+        let isPointerInteracting = false;
+        let lastDropTime = 0;
+
+        // Audio
+        let soundEnabled = true;
+        let audioCtx = null;
+
+        // Simulation State
+        const state = {
+            running: true,
+            source: 'plane',        // 'none' | 'single' | 'dual' | 'plane'
+            barrier: 'double',      // 'none' | 'single' | 'double' | 'pillar' | 'custom'
+            tool: 'drop',           // 'drop' | 'wall' | 'orbit'
+            freqHz: 2.4,
+            amplitude: 1.0,
+            damping: 0.9965,
+            slitSepPct: 26,         // % of grid width
+            slitWidthCells: 8,
+            absorbingWalls: true,
+            phase: 0,
+            elapsed: 0
+        };
+
+        const CAM_PRESETS = {
+            iso: { pos: new THREE.Vector3(10.8, 11.4, 12.6), target: new THREE.Vector3(0, -0.3, 0.2) },
+            top: { pos: new THREE.Vector3(0, 18.8, 0.08),    target: new THREE.Vector3(0, 0, 0) }
+        };
+
+        // ============================================================================
+        // PROCEDURAL WEB AUDIO (Subtle Water Droplet Plop)
+        // ============================================================================
+        function playWaterDropSound() {
+            if (!soundEnabled) return;
+            try {
+                if (!audioCtx) {
+                    const AC = window.AudioContext || window.webkitAudioContext;
+                    if (AC) audioCtx = new AC();
+                }
+                if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+                if (!audioCtx) return;
+
+                const now = audioCtx.currentTime;
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.type = 'sine';
+                const f0 = 360 + Math.random() * 140;
+                osc.frequency.setValueAtTime(f0, now);
+                osc.frequency.exponentialRampToValueAtTime(f0 * 2.1, now + 0.085);
+
+                gain.gain.setValueAtTime(0.001, now);
+                gain.gain.linearRampToValueAtTime(0.11, now + 0.01);
+                gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.11);
+
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.start(now);
+                osc.stop(now + 0.12);
+            } catch (e) {}
+        }
+
+        // ============================================================================
+        // SCENE, ACRYLIC GLASS TANK, WATER MESH & 3D OSCILLATORS
+        // ============================================================================
+        function createTankFloorTexture() {
+            const c = document.createElement('canvas');
+            c.width = 512; c.height = 512;
+            const ctx = c.getContext('2d');
+            ctx.fillStyle = '#071b2e';
+            ctx.fillRect(0, 0, 512, 512);
+
+            ctx.strokeStyle = 'rgba(56, 189, 248, 0.14)';
+            ctx.lineWidth = 1.5;
+            for (let i = 0; i <= 512; i += 32) {
+                ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 512); ctx.stroke();
+                ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(512, i); ctx.stroke();
+            }
+            const t = new THREE.CanvasTexture(c);
+            t.anisotropy = 4;
+            return t;
+        }
+
+        function initScene() {
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x060d18);
+            scene.fog = new THREE.FogExp2(0x060d18, 0.014);
+
+            camera = new THREE.PerspectiveCamera(44, window.innerWidth / window.innerHeight, 0.2, 140);
+            camera.position.copy(CAM_PRESETS.iso.pos);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer.toneMappingExposure = 1.12;
+            document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+            controls = new THREE.OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.065;
+            controls.maxPolarAngle = Math.PI * 0.48;
+            controls.minDistance = 8.0;
+            controls.maxDistance = 32.0;
+            controls.target.copy(CAM_PRESETS.iso.target);
+            controls.addEventListener('start', () => { cameraTransition = null; });
+
+            // Laboratory Studio Lighting (strong specular highlights for wave crests)
+            scene.add(new THREE.HemisphereLight(0xe0f2fe, 0x0c243c, 0.65));
+
+            const keyLight = new THREE.DirectionalLight(0xffffff, 1.35);
+            keyLight.position.set(10, 20, 10);
+            keyLight.castShadow = true;
+            keyLight.shadow.mapSize.width = 2048;
+            keyLight.shadow.mapSize.height = 2048;
+            scene.add(keyLight);
+
+            const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.85);
+            rimLight.position.set(-14, 12, -12);
+            scene.add(rimLight);
+
+            const underGlow = new THREE.PointLight(0x0284c7, 0.9, 22);
+            underGlow.position.set(0, -1.8, 0);
+            scene.add(underGlow);
+
+            // 1. TANK FLOOR & LABORATORY BASE
+            const floorMesh = new THREE.Mesh(
+                new THREE.BoxGeometry(TANK_SIZE + 0.5, 0.4, TANK_SIZE + 0.5),
+                new THREE.MeshStandardMaterial({ map: createTankFloorTexture(), roughness: 0.75, metalness: 0.15 })
+            );
+            floorMesh.position.y = -1.65;
+            floorMesh.receiveShadow = true;
+            scene.add(floorMesh);
+
+            // Dark anodized aluminum frame corners & rim
+            const frameMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.35, metalness: 0.78 });
+            const glassMat = new THREE.MeshPhysicalMaterial({
+                color: 0xbae6fd,
+                transparent: true,
+                opacity: 0.14,
+                roughness: 0.06,
+                metalness: 0.1,
+                side: THREE.DoubleSide
+            });
+
+            // 4 Transparent Acrylic Glass Tank Walls
+            const wallH = 2.65;
+            const wallY = -0.15;
+            [
+                [0, wallY, -HALF_TANK - 0.06, TANK_SIZE + 0.12, wallH, 0.1],
+                [0, wallY,  HALF_TANK + 0.06, TANK_SIZE + 0.12, wallH, 0.1],
+                [-HALF_TANK - 0.06, wallY, 0, 0.1, wallH, TANK_SIZE + 0.12],
+                [ HALF_TANK + 0.06, wallY, 0, 0.1, wallH, TANK_SIZE + 0.12]
+            ].forEach(([x, y, z, w, h, d]) => {
+                const pane = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), glassMat);
+                pane.position.set(x, y, z);
+                scene.add(pane);
+            });
+
+            // Corner aluminum posts
+            [[-1,-1],[1,-1],[-1,1],[1,1]].forEach(([sx, sz]) => {
+                const post = new THREE.Mesh(new THREE.BoxGeometry(0.28, wallH + 0.25, 0.28), frameMat);
+                post.position.set(sx * (HALF_TANK + 0.1), wallY - 0.05, sz * (HALF_TANK + 0.1));
+                scene.add(post);
+            });
+
+            // 2. FAR-WALL 3D INTERFERENCE DETECTOR SCREEN (+Z side of tank)
+            detectorCanvas3D = document.createElement('canvas');
+            detectorCanvas3D.width = 256;
+            detectorCanvas3D.height = 32;
+            detectorCtx3D = detectorCanvas3D.getContext('2d');
+            detectorTex = new THREE.CanvasTexture(detectorCanvas3D);
+
+            detectorStripMesh = new THREE.Mesh(
+                new THREE.PlaneGeometry(TANK_SIZE - 0.2, 0.95),
+                new THREE.MeshBasicMaterial({ map: detectorTex, transparent: true, opacity: 0.92, side: THREE.DoubleSide })
+            );
+            detectorStripMesh.position.set(0, 0.68, HALF_TANK - 0.08);
+            scene.add(detectorStripMesh);
+
+            // 3. DYNAMIC 3D WATER SURFACE MESH (128 x 128 vertices with vertex colors)
+            waterGeo = new THREE.PlaneGeometry(TANK_SIZE, TANK_SIZE, N - 1, N - 1);
+            waterGeo.rotateX(-Math.PI / 2);
+
+            const vCount = waterGeo.attributes.position.count;
+            const colors = new Float32Array(vCount * 3);
+            waterGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+            waterPosAttr = waterGeo.attributes.position;
+            waterColAttr = waterGeo.attributes.color;
+
+            const waterMat = new THREE.MeshPhongMaterial({
+                vertexColors: true,
+                shininess: 145,
+                specular: new THREE.Color(0xe0f2fe),
+                transparent: true,
+                opacity: 0.92,
+                side: THREE.DoubleSide
+            });
+            waterMesh = new THREE.Mesh(waterGeo, waterMat);
+            scene.add(waterMesh);
+
+            // 4. 3D INSTANCED ACRYLIC BARRIER BLOCKS (Renders slit walls & custom painted barriers)
+            const bGeo = new THREE.BoxGeometry(CELL_SIZE * 1.08, 1.35, CELL_SIZE * 1.08);
+            const bMat = new THREE.MeshStandardMaterial({
+                color: 0xe2e8f0,
+                roughness: 0.28,
+                metalness: 0.15,
+                transparent: true,
+                opacity: 0.88
+            });
+            barrierInstMesh = new THREE.InstancedMesh(bGeo, bMat, N * N);
+            barrierInstMesh.count = 0;
+            scene.add(barrierInstMesh);
+
+            // 5. 3D MECHANICAL WAVE OSCILLATOR RIG (Near -Z end of tank)
+            dipperGroup = new THREE.Group();
+            scene.add(dipperGroup);
+
+            const railBar = new THREE.Mesh(new THREE.BoxGeometry(TANK_SIZE + 0.6, 0.16, 0.24), frameMat);
+            railBar.position.set(0, 1.45, -HALF_TANK + 2.1);
+            dipperGroup.add(railBar);
+
+            const dipperMat = new THREE.MeshStandardMaterial({
+                color: 0xf59e0b,
+                emissive: 0xd97706,
+                emissiveIntensity: 0.35,
+                roughness: 0.3,
+                metalness: 0.5
+            });
+
+            function makeDipper() {
+                const g = new THREE.Group();
+                const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 1.45, 10), frameMat);
+                rod.position.y = 0.72;
+                g.add(rod);
+                const tip = new THREE.Mesh(new THREE.SphereGeometry(0.22, 16, 12), dipperMat);
+                g.add(tip);
+                return g;
+            }
+
+            dipper1Mesh = makeDipper();
+            dipper2Mesh = makeDipper();
+            dipperGroup.add(dipper1Mesh, dipper2Mesh);
+
+            // Full-width Plane Wave Generator Bar
+            planeBarMesh = new THREE.Mesh(new THREE.BoxGeometry(TANK_SIZE - 1.6, 0.24, 0.24), dipperMat);
+            dipperGroup.add(planeBarMesh);
+        }
+
+        // ============================================================================
+        // BARRIER BUILDER (Single Slit, Double Slit, Pillar, Custom Paint)
+        // ============================================================================
+        function rebuildBarrierMask() {
+            barrierMask.fill(0);
+            const wallRow = Math.floor(N * 0.44); // Barrier sits just ahead of the wave source
+
+            if (state.barrier === 'single') {
+                const halfOpen = Math.floor(state.slitWidthCells / 2);
+                const center = Math.floor(N / 2);
+                for (let dz = -1; dz <= 1; dz++) {
+                    const row = wallRow + dz;
+                    for (let x = 2; x < N - 2; x++) {
+                        if (Math.abs(x - center) > halfOpen) {
+                            barrierMask[row * N + x] = 1;
+                        }
+                    }
+                }
+            } else if (state.barrier === 'double') {
+                const halfOpen = Math.max(2, Math.floor(state.slitWidthCells / 2));
+                const sepHalf = Math.floor((state.slitSepPct / 100) * N * 0.5);
+                const c1 = Math.floor(N / 2) - sepHalf;
+                const c2 = Math.floor(N / 2) + sepHalf;
+                for (let dz = -1; dz <= 1; dz++) {
+                    const row = wallRow + dz;
+                    for (let x = 2; x < N - 2; x++) {
+                        const inSlit1 = Math.abs(x - c1) <= halfOpen;
+                        const inSlit2 = Math.abs(x - c2) <= halfOpen;
+                        if (!inSlit1 && !inSlit2) {
+                            barrierMask[row * N + x] = 1;
+                        }
+                    }
+                }
+            } else if (state.barrier === 'pillar') {
+                const cx = Math.floor(N / 2);
+                const cz = Math.floor(N * 0.46);
+                const rad = 9;
+                for (let z = cz - rad; z <= cz + rad; z++) {
+                    for (let x = cx - rad; x <= cx + rad; x++) {
+                        if ((x - cx) * (x - cx) + (z - cz) * (z - cz) <= rad * rad) {
+                            barrierMask[z * N + x] = 1;
+                        }
+                    }
+                }
+            }
+
+            syncBarrierInstancedMesh();
+            detectorEnergy.fill(0);
+        }
+
+        const _bDummy = new THREE.Object3D();
+        function syncBarrierInstancedMesh() {
+            let count = 0;
+            for (let z = 0; z < N; z++) {
+                for (let x = 0; x < N; x++) {
+                    if (barrierMask[z * N + x] === 1) {
+                        const wx = (x / (N - 1) - 0.5) * TANK_SIZE;
+                        const wz = (z / (N - 1) - 0.5) * TANK_SIZE;
+                        _bDummy.position.set(wx, 0.05, wz);
+                        _bDummy.updateMatrix();
+                        barrierInstMesh.setMatrixAt(count++, _bDummy.matrix);
+                    }
+                }
+            }
+            barrierInstMesh.count = count;
+            barrierInstMesh.instanceMatrix.needsUpdate = true;
+        }
+
+        function paintBarrierAtGrid(gx, gz, radius = 2) {
+            let changed = false;
+            for (let dz = -radius; dz <= radius; dz++) {
+                for (let dx = -radius; dx <= radius; dx++) {
+                    const x = gx + dx;
+                    const z = gz + dz;
+                    if (x > 2 && x < N - 3 && z > 2 && z < N - 3 && dx * dx + dz * dz <= radius * radius) {
+                        const idx = z * N + x;
+                        if (barrierMask[idx] === 0) {
+                            barrierMask[idx] = 1;
+                            uCurr[idx] = 0;
+                            uPrev[idx] = 0;
+                            changed = true;
+                        }
+                    }
+                }
+            }
+            if (changed) {
+                state.barrier = 'custom';
+                syncBarrierInstancedMesh();
+            }
+        }
+
+        // ============================================================================
+        // DROPLET SPLASH & FDTD 2D WAVE EQUATION SOLVER
+        // ============================================================================
+        function dropRippleAtGrid(gx, gz, strength = 1.45, radius = 3.2) {
+            const rInt = Math.ceil(radius * 2);
+            for (let dz = -rInt; dz <= rInt; dz++) {
+                for (let dx = -rInt; dx <= rInt; dx++) {
+                    const x = gx + dx;
+                    const z = gz + dz;
+                    if (x > 1 && x < N - 2 && z > 1 && z < N - 2) {
+                        const idx = z * N + x;
+                        if (barrierMask[idx] === 1) continue;
+                        const d2 = dx * dx + dz * dz;
+                        const val = Math.exp(-d2 / (2 * radius * radius)) * strength;
+                        uCurr[idx] += val;
+                    }
+                }
+            }
+        }
+
+        function calmWater() {
+            uPrev.fill(0);
+            uCurr.fill(0);
+            uNext.fill(0);
+            detectorEnergy.fill(0);
+        }
+
+        function stepWaveEquation(dt) {
+            state.phase += dt * state.freqHz * Math.PI * 2;
+            const drive = Math.sin(state.phase) * state.amplitude * 0.85;
+
+            // Source Z row near back of tank (-Z)
+            const srcRow = Math.floor(N * 0.16);
+            const srcWorldZ = (srcRow / (N - 1) - 0.5) * TANK_SIZE;
+            const sepHalf = Math.floor((state.slitSepPct / 100) * N * 0.5);
+            const center = Math.floor(N / 2);
+
+            // Position & animate 3D mechanical oscillators
+            dipper1Mesh.visible = state.source === 'single' || state.source === 'dual';
+            dipper2Mesh.visible = state.source === 'dual';
+            planeBarMesh.visible = state.source === 'plane';
+
+            if (state.source === 'single') {
+                dipper1Mesh.position.set(0, drive * 0.45, srcWorldZ);
+                driveGaussianSource(center, srcRow, drive, 2.2);
+            } else if (state.source === 'dual') {
+                const x1 = ((center - sepHalf) / (N - 1) - 0.5) * TANK_SIZE;
+                const x2 = ((center + sepHalf) / (N - 1) - 0.5) * TANK_SIZE;
+                dipper1Mesh.position.set(x1, drive * 0.45, srcWorldZ);
+                dipper2Mesh.position.set(x2, drive * 0.45, srcWorldZ);
+                driveGaussianSource(center - sepHalf, srcRow, drive, 2.0);
+                driveGaussianSource(center + sepHalf, srcRow, drive, 2.0);
+            } else if (state.source === 'plane') {
+                planeBarMesh.position.set(0, drive * 0.35 + 0.08, srcWorldZ);
+                for (let x = 8; x < N - 8; x++) {
+                    const idx = srcRow * N + x;
+                    if (!barrierMask[idx]) uCurr[idx] = drive;
+                }
+            }
+
+            // Perform 2 FDTD substeps per render frame for crisp propagation speed
+            const damp = state.damping;
+            const absorb = state.absorbingWalls;
+            const spongeW = 8;
+
+            for (let sub = 0; sub < 2; sub++) {
+                for (let z = 1; z < N - 1; z++) {
+                    const rowOffset = z * N;
+                    for (let x = 1; x < N - 1; x++) {
+                        const i = rowOffset + x;
+                        if (barrierMask[i] === 1) {
+                            uNext[i] = 0;
+                            continue;
+                        }
+
+                        // 5-point discrete Laplacian
+                        const lap = uCurr[i - 1] + uCurr[i + 1] + uCurr[i - N] + uCurr[i + N] - 4.0 * uCurr[i];
+                        let val = (2.0 * uCurr[i] - uPrev[i] + R2 * lap) * damp;
+
+                        // Smooth absorbing sponge boundary layer near outer tank walls
+                        if (absorb) {
+                            const edgeDist = Math.min(x, N - 1 - x, z, N - 1 - z);
+                            if (edgeDist < spongeW) {
+                                const factor = 0.86 + 0.14 * (edgeDist / spongeW);
+                                val *= factor;
+                            }
+                        }
+
+                        uNext[i] = val;
+                    }
+                }
+
+                // Swap buffers (zero allocation)
+                const tmp = uPrev;
+                uPrev = uCurr;
+                uCurr = uNext;
+                uNext = tmp;
+            }
+
+            // Accumulate Far-Wall Detector Energy ⟨u²⟩ (just inside sponge layer)
+            const detRow = N - 12;
+            const detOffset = detRow * N;
+            for (let x = 0; x < N; x++) {
+                const u = uCurr[detOffset + x];
+                detectorEnergy[x] = detectorEnergy[x] * 0.965 + (u * u) * 0.035;
+            }
+        }
+
+        function driveGaussianSource(cx, cz, val, radius) {
+            const r = Math.ceil(radius);
+            for (let dz = -r; dz <= r; dz++) {
+                for (let dx = -r; dx <= r; dx++) {
+                    const x = cx + dx;
+                    const z = cz + dz;
+                    if (x > 1 && x < N - 2 && z > 1 && z < N - 2) {
+                        const idx = z * N + x;
+                        if (!barrierMask[idx]) {
+                            const w = Math.exp(-(dx * dx + dz * dz) / (2 * radius * radius * 0.5));
+                            uCurr[idx] = val * w;
+                        }
+                    }
+                }
+            }
+        }
+
+        // ============================================================================
+        // UPDATE 3D WATER MESH VERTICES, COLORS & INTERFERENCE DETECTOR PLOTS
+        // ============================================================================
+        function syncWaterVisuals() {
+            const posArr = waterPosAttr.array;
+            const colArr = waterColAttr.array;
+
+            for (let i = 0; i < N * N; i++) {
+                const h = Math.max(-1.35, Math.min(1.35, uCurr[i]));
+                posArr[i * 3 + 1] = h * 0.62;
+
+                // Optical height-based color mapping:
+                // Deep Navy Troughs -> Vibrant Cyan Rest -> Bright Aqua/White Specular Crests
+                const t = Math.max(-1, Math.min(1, h * 1.85));
+                let r, g, b;
+                if (t >= 0) {
+                    r = 0.06 + t * 0.72;
+                    g = 0.48 + t * 0.48;
+                    b = 0.78 + t * 0.22;
+                } else {
+                    const k = -t;
+                    r = 0.06 * (1 - k * 0.6);
+                    g = 0.48 * (1 - k * 0.68);
+                    b = 0.78 * (1 - k * 0.35);
+                }
+                colArr[i * 3] = r;
+                colArr[i * 3 + 1] = g;
+                colArr[i * 3 + 2] = b;
+            }
+
+            waterPosAttr.needsUpdate = true;
+            waterColAttr.needsUpdate = true;
+            waterGeo.computeVertexNormals();
+        }
+
+        function renderDetectorPlots() {
+            // Find dynamic max energy for crisp auto-normalized fringe contrast
+            let maxE = 0.008;
+            for (let x = 6; x < N - 6; x++) {
+                if (detectorEnergy[x] > maxE) maxE = detectorEnergy[x];
+            }
+
+            // 1. Update 3D Glowing Intensity Screen inside the Tank
+            const cw = detectorCanvas3D.width;
+            const ch = detectorCanvas3D.height;
+            detectorCtx3D.fillStyle = '#040a14';
+            detectorCtx3D.fillRect(0, 0, cw, ch);
+
+            for (let x = 0; x < N; x++) {
+                const norm = Math.min(1, detectorEnergy[x] / maxE);
+                const px = (x / N) * cw;
+                const pw = (cw / N) + 1;
+                const glow = Math.pow(norm, 0.7);
+                const r = Math.round(14 + glow * 165);
+                const g = Math.round(45 + glow * 210);
+                const b = Math.round(80 + glow * 175);
+                detectorCtx3D.fillStyle = `rgb(${r},${g},${b})`;
+                detectorCtx3D.fillRect(px, 0, pw, ch);
+            }
+            detectorTex.needsUpdate = true;
+
+            // 2. Update 2D HUD Fringe Intensity Graph
+            const hudCanvas = document.getElementById('detector-canvas');
+            const ctx = hudCanvas.getContext('2d');
+            const w = hudCanvas.width;
+            const h = hudCanvas.height;
+            ctx.clearRect(0, 0, w, h);
+
+            // Subtle reference grid
+            ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(w / 2, 0); ctx.lineTo(w / 2, h);
+            ctx.stroke();
+
+            // Filled glow curve
+            ctx.beginPath();
+            ctx.moveTo(0, h);
+            for (let x = 0; x < N; x++) {
+                const norm = Math.min(1, detectorEnergy[x] / maxE);
+                const gx = (x / (N - 1)) * w;
+                const gy = h - 4 - norm * (h - 10);
+                ctx.lineTo(gx, gy);
+            }
+            ctx.lineTo(w, h);
+            ctx.closePath();
+
+            const grad = ctx.createLinearGradient(0, 0, 0, h);
+            grad.addColorStop(0, 'rgba(34, 211, 238, 0.55)');
+            grad.addColorStop(1, 'rgba(34, 211, 238, 0.04)');
+            ctx.fillStyle = grad;
+            ctx.fill();
+
+            ctx.strokeStyle = '#67e8f9';
+            ctx.lineWidth = 1.8;
+            ctx.stroke();
+        }
+
+        // ============================================================================
+        // INTERACTION (Click/Drag Water Drops & Barrier Painting)
+        // ============================================================================
+        function getGridCoordFromPointer(e) {
+            const rect = renderer.domElement.getBoundingClientRect();
+            pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+            pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+            raycaster.setFromCamera(pointer, camera);
+
+            const hit = new THREE.Vector3();
+            if (!raycaster.ray.intersectPlane(waterPlane, hit)) return null;
+            if (Math.abs(hit.x) > HALF_TANK || Math.abs(hit.z) > HALF_TANK) return null;
+
+            const gx = Math.round(((hit.x / TANK_SIZE) + 0.5) * (N - 1));
+            const gz = Math.round(((hit.z / TANK_SIZE) + 0.5) * (N - 1));
+            return { gx, gz };
+        }
+
+        function handleWaterInteraction(e, isInitialDown) {
+            const pt = getGridCoordFromPointer(e);
+            if (!pt) return false;
+
+            if (state.tool === 'drop') {
+                const now = performance.now();
+                if (isInitialDown || now - lastDropTime > 55) {
+                    lastDropTime = now;
+                    dropRippleAtGrid(pt.gx, pt.gz, isInitialDown ? 1.55 : 0.85, 2.8);
+                    if (isInitialDown) playWaterDropSound();
+                }
+                return true;
+            } else if (state.tool === 'wall') {
+                paintBarrierAtGrid(pt.gx, pt.gz, 2);
+                return true;
+            }
+            return false;
+        }
+
+        // ============================================================================
+        // EXPERIMENT PRESETS & UI WIRING
+        // ============================================================================
+        function applyExperiment(expKey) {
+            calmWater();
+            if (expKey === 'double-slit') {
+                state.source = 'plane';
+                state.barrier = 'double';
+                state.freqHz = 2.4;
+                state.slitSepPct = 26;
+                state.slitWidthCells = 8;
+                state.absorbingWalls = true;
+                document.getElementById('detector-tag').textContent = 'INTERFERENCE';
+            } else if (expKey === 'single-slit') {
+                state.source = 'plane';
+                state.barrier = 'single';
+                state.freqHz = 2.5;
+                state.slitWidthCells = 10;
+                state.absorbingWalls = true;
+                document.getElementById('detector-tag').textContent = 'DIFFRACTION';
+            } else if (expKey === 'dual-point') {
+                state.source = 'dual';
+                state.barrier = 'none';
+                state.freqHz = 2.6;
+                state.slitSepPct = 28;
+                state.absorbingWalls = true;
+                document.getElementById('detector-tag').textContent = '2-SOURCE FRINGES';
+            } else if (expKey === 'sandbox') {
+                state.source = 'none';
+                state.barrier = 'none';
+                state.absorbingWalls = false;
+                document.getElementById('detector-tag').textContent = 'FREE SANDBOX';
+                // Drop a welcome central ripple
+                dropRippleAtGrid(Math.floor(N / 2), Math.floor(N / 2), 1.8, 3.5);
+            }
+
+            syncControlsUI();
+            rebuildBarrierMask();
+        }
+
+        function syncControlsUI() {
+            document.querySelectorAll('.src-btn').forEach(b => {
+                b.className = b.dataset.src === state.source
+                    ? 'src-btn seg-btn-active py-1 rounded-lg transition cursor-pointer'
+                    : 'src-btn seg-btn-inactive py-1 rounded-lg transition cursor-pointer';
+            });
+            document.querySelectorAll('.bar-btn').forEach(b => {
+                b.className = b.dataset.bar === state.barrier
+                    ? 'bar-btn seg-btn-active py-1 rounded-lg transition cursor-pointer'
+                    : 'bar-btn seg-btn-inactive py-1 rounded-lg transition cursor-pointer';
+            });
+
+            document.getElementById('slider-freq').value = state.freqHz;
+            document.getElementById('val-freq').textContent = `${state.freqHz.toFixed(1)} Hz`;
+            document.getElementById('slider-amp').value = state.amplitude;
+            document.getElementById('val-amp').textContent = state.amplitude.toFixed(2);
+            document.getElementById('slider-sep').value = state.slitSepPct;
+            document.getElementById('val-sep').textContent = `${state.slitSepPct}%`;
+            document.getElementById('slider-width').value = state.slitWidthCells;
+            document.getElementById('val-width').textContent = `${state.slitWidthCells} cells`;
+            document.getElementById('toggle-absorb').checked = state.absorbingWalls;
+        }
+
+        function setupUI() {
+            const canvas = renderer.domElement;
+
+            canvas.addEventListener('pointerdown', e => {
+                if (e.button === 2 || state.tool === 'orbit') {
+                    controls.enabled = true;
+                    return;
+                }
+                const hitWater = handleWaterInteraction(e, true);
+                if (hitWater) {
+                    isPointerInteracting = true;
+                    controls.enabled = false;
+                } else {
+                    controls.enabled = true;
+                }
+            });
+
+            window.addEventListener('pointermove', e => {
+                if (!isPointerInteracting) return;
+                handleWaterInteraction(e, false);
+            });
+
+            window.addEventListener('pointerup', () => {
+                isPointerInteracting = false;
+                controls.enabled = true;
+            });
+
+            // Experiment Preset Buttons
+            document.querySelectorAll('.exp-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const exp = btn.dataset.exp;
+                    document.querySelectorAll('.exp-btn').forEach(b => {
+                        b.className = b.dataset.exp === exp
+                            ? 'exp-btn seg-btn-active py-1.5 px-2 rounded-lg transition cursor-pointer'
+                            : 'exp-btn seg-btn-inactive py-1.5 px-2 rounded-lg transition cursor-pointer';
+                    });
+                    applyExperiment(exp);
+                });
+            });
+
+            // Source Mode Buttons
+            document.querySelectorAll('.src-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    state.source = btn.dataset.src;
+                    detectorEnergy.fill(0);
+                    syncControlsUI();
+                });
+            });
+
+            // Barrier Mode Buttons
+            document.querySelectorAll('.bar-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    state.barrier = btn.dataset.bar;
+                    rebuildBarrierMask();
+                    syncControlsUI();
+                });
+            });
+
+            // Pointer Tool Buttons
+            document.querySelectorAll('.tool-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    state.tool = btn.dataset.tool;
+                    document.querySelectorAll('.tool-btn').forEach(b => {
+                        b.className = b.dataset.tool === state.tool
+                            ? 'tool-btn seg-btn-active px-2.5 py-1 rounded-lg transition cursor-pointer'
+                            : 'tool-btn seg-btn-inactive px-2.5 py-1 rounded-lg transition cursor-pointer';
+                    });
+                });
+            });
+
+            // Sliders
+            document.getElementById('slider-freq').addEventListener('input', e => {
+                state.freqHz = parseFloat(e.target.value);
+                document.getElementById('val-freq').textContent = `${state.freqHz.toFixed(1)} Hz`;
+            });
+            document.getElementById('slider-amp').addEventListener('input', e => {
+                state.amplitude = parseFloat(e.target.value);
+                document.getElementById('val-amp').textContent = state.amplitude.toFixed(2);
+            });
+            document.getElementById('slider-damp').addEventListener('input', e => {
+                state.damping = parseFloat(e.target.value);
+                const label = state.damping > 0.995 ? 'Low' : state.damping > 0.99 ? 'Med' : 'High';
+                document.getElementById('val-damp').textContent = label;
+            });
+            document.getElementById('slider-sep').addEventListener('input', e => {
+                state.slitSepPct = parseInt(e.target.value, 10);
+                document.getElementById('val-sep').textContent = `${state.slitSepPct}%`;
+                if (state.barrier === 'double') rebuildBarrierMask();
+                detectorEnergy.fill(0);
+            });
+            document.getElementById('slider-width').addEventListener('input', e => {
+                state.slitWidthCells = parseInt(e.target.value, 10);
+                document.getElementById('val-width').textContent = `${state.slitWidthCells} cells`;
+                if (state.barrier === 'single' || state.barrier === 'double') rebuildBarrierMask();
+            });
+
+            document.getElementById('toggle-absorb').addEventListener('change', e => {
+                state.absorbingWalls = e.target.checked;
+            });
+
+            document.getElementById('btn-clear-walls').addEventListener('click', () => {
+                state.barrier = 'none';
+                rebuildBarrierMask();
+                syncControlsUI();
+            });
+
+            // Play / Pause & Calm
+            const togglePlay = () => {
+                state.running = !state.running;
+                document.getElementById('play-icon').textContent = state.running ? '⏸' : '▶';
+                document.getElementById('play-text').textContent = state.running ? 'Pause' : 'Play';
+            };
+            document.getElementById('btn-play').addEventListener('click', togglePlay);
+            document.getElementById('btn-calm').addEventListener('click', calmWater);
+
+            // Camera Switcher
+            document.querySelectorAll('.cam-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const cam = btn.dataset.cam;
+                    document.querySelectorAll('.cam-btn').forEach(b => {
+                        b.className = b.dataset.cam === cam
+                            ? 'cam-btn seg-btn-active px-2 py-1 rounded-lg transition cursor-pointer'
+                            : 'cam-btn seg-btn-inactive px-2 py-1 rounded-lg transition cursor-pointer';
+                    });
+                    if (CAM_PRESETS[cam]) {
+                        cameraTransition = {
+                            pos: CAM_PRESETS[cam].pos.clone(),
+                            target: CAM_PRESETS[cam].target.clone()
+                        };
+                    }
+                });
+            });
+
+            // Sound Toggle
+            document.getElementById('btn-sound').addEventListener('click', () => {
+                soundEnabled = !soundEnabled;
+                document.getElementById('sound-icon').textContent = soundEnabled ? '🔊' : '🔇';
+            });
+
+            // Clean Collapsible Wave Lab Drawer (zero responsive sm:flex conflict)
+            const labPanel = document.getElementById('lab-panel');
+            const openBtn = document.getElementById('btn-open-lab');
+            function setLabOpen(isOpen) {
+                labPanel.classList.toggle('hidden', !isOpen);
+                labPanel.classList.toggle('flex', isOpen);
+                openBtn.classList.toggle('hidden', isOpen);
+            }
+            setLabOpen(window.innerWidth >= 640);
+
+            document.getElementById('btn-hide-lab').addEventListener('click', () => setLabOpen(false));
+            openBtn.addEventListener('click', () => setLabOpen(true));
+            document.getElementById('btn-mobile-lab').addEventListener('click', () => {
+                setLabOpen(labPanel.classList.contains('hidden'));
+            });
+
+            // Keyboard Shortcuts
+            window.addEventListener('keydown', e => {
+                if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
+                if (e.code === 'KeyC') calmWater();
+            });
+
+            // Responsive Resize
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            });
+        }
+
+        // ============================================================================
+        // INIT & MAIN LOOP
+        // ============================================================================
+        function init() {
+            try {
+                clock = new THREE.Clock();
+                initScene();
+                setupUI();
+                applyExperiment('double-slit');
+                animate();
+            } catch (err) {
+                console.error('Failed to initialize 3D Wave Tank:', err);
+            }
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const dt = Math.min(clock.getDelta(), 0.05);
+
+            if (state.running) {
+                stepWaveEquation(dt);
+                syncWaterVisuals();
+                renderDetectorPlots();
+            }
+
+            if (cameraTransition) {
+                camera.position.lerp(cameraTransition.pos, Math.min(1, dt * 5));
+                controls.target.lerp(cameraTransition.target, Math.min(1, dt * 5));
+                if (camera.position.distanceTo(cameraTransition.pos) < 0.05) {
+                    cameraTransition = null;
+                }
+            }
+
+            controls.update();
+            renderer.render(scene, camera);
+        }
+
+        window.onload = init;
+    </script>
+</body>
+</html>

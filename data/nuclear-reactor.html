@@ -1,0 +1,2102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Nuclear Reactor Operator 3D — PWR Pro Simulator</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet">
+    <!-- Three.js r128 & OrbitControls -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+
+    <style>
+        * {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            font-family: 'Inter', sans-serif;
+            background-color: #070b12;
+            color: #f8fafc;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+        }
+
+        .hud-panel {
+            background: rgba(10, 15, 26, 0.82);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
+        }
+
+        .seg-btn-active {
+            background: #38bdf8;
+            color: #082f49;
+            font-weight: 800;
+            box-shadow: 0 2px 10px rgba(56, 189, 248, 0.4);
+        }
+
+        .seg-btn-inactive {
+            color: #cbd5e1;
+        }
+
+        .seg-btn-inactive:hover {
+            background: rgba(255, 255, 255, 0.1);
+            color: #ffffff;
+        }
+
+        .desk-tab-active {
+            background: rgba(56, 189, 248, 0.22);
+            color: #7dd3fc;
+            border-bottom: 2px solid #38bdf8;
+            font-weight: 800;
+        }
+
+        .desk-tab-inactive {
+            color: #94a3b8;
+            border-bottom: 2px solid transparent;
+        }
+
+        .desk-tab-inactive:hover {
+            color: #e2e8f0;
+            background: rgba(255, 255, 255, 0.05);
+        }
+
+        /* Custom Industrial Range Sliders */
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            background: rgba(255, 255, 255, 0.14);
+            height: 6px;
+            border-radius: 9999px;
+            outline: none;
+        }
+
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            background: #38bdf8;
+            cursor: pointer;
+            border: 2px solid #0f172a;
+            box-shadow: 0 0 10px rgba(56, 189, 248, 0.7);
+        }
+
+        input[type="range"].slider-rods::-webkit-slider-thumb {
+            background: #f59e0b;
+            box-shadow: 0 0 10px rgba(245, 158, 11, 0.7);
+        }
+
+        input[type="range"].slider-turbine::-webkit-slider-thumb {
+            background: #34d399;
+            box-shadow: 0 0 10px rgba(52, 211, 153, 0.7);
+        }
+
+        .alarm-flash {
+            animation: alarmPulse 0.7s infinite alternate;
+        }
+
+        @keyframes alarmPulse {
+            from { border-color: rgba(239, 68, 68, 0.4); box-shadow: 0 0 12px rgba(239, 68, 68, 0.2); }
+            to   { border-color: rgba(239, 68, 68, 0.95); box-shadow: 0 0 28px rgba(239, 68, 68, 0.65); }
+        }
+
+        .scram-btn {
+            background: linear-gradient(180deg, #ef4444 0%, #b91c1c 100%);
+            box-shadow: 0 4px 16px rgba(239, 68, 68, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+        }
+
+        .scram-btn:hover {
+            background: linear-gradient(180deg, #f87171 0%, #dc2626 100%);
+        }
+
+        .scram-btn:active {
+            transform: scale(0.96);
+        }
+
+        .custom-scroll::-webkit-scrollbar {
+            width: 5px;
+        }
+        .custom-scroll::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        .custom-scroll::-webkit-scrollbar-thumb {
+            background: rgba(255, 255, 255, 0.18);
+            border-radius: 9999px;
+        }
+
+        .modal-fade {
+            animation: modalIn 0.24s ease-out forwards;
+        }
+
+        @keyframes modalIn {
+            from { opacity: 0; transform: scale(0.95) translateY(8px); }
+            to   { opacity: 1; transform: scale(1) translateY(0); }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Full-viewport 3D Canvas -->
+    <div id="canvas-container"></div>
+
+    <!-- Glassmorphism Control Room HUD Overlay -->
+    <div class="fixed inset-0 pointer-events-none z-20 p-2.5 sm:p-4 flex flex-col justify-between gap-2">
+
+        <!-- TOP ROW: Plant Status & Alarms (Left), Core & Grid Telemetry (Center), Cameras & System (Right) -->
+        <div class="flex flex-wrap items-start justify-between gap-2">
+
+            <!-- Top-Left: Plant Identity, Status Pill, Grid Breaker Badge & Active Event Alert -->
+            <div id="status-card" class="pointer-events-auto hud-panel rounded-2xl p-3 flex flex-col gap-2 max-w-[345px] order-1">
+                <div class="flex items-center justify-between gap-2.5">
+                    <div class="flex items-center gap-2.5">
+                        <span class="text-2xl" aria-hidden="true">☢️</span>
+                        <div>
+                            <div class="flex items-center gap-1.5 flex-wrap">
+                                <h1 class="text-sm font-black tracking-tight text-white leading-tight">PWR PRO SIM 3D</h1>
+                                <span id="plant-status-pill" class="text-[9px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/35">NOMINAL</span>
+                                <span id="stat-breaker-pill" class="text-[9px] font-mono font-extrabold uppercase px-1.5 py-0.5 rounded-full bg-emerald-500/25 text-emerald-300 border border-emerald-400/40">GRID: SYNC</span>
+                            </div>
+                            <div class="flex items-center gap-2 text-[10px] font-mono text-slate-300 mt-0.5">
+                                <span>Score: <strong id="stat-score" class="text-amber-300">0</strong></span>
+                                <span class="text-white/20">•</span>
+                                <span>Grid: <strong id="stat-freq" class="text-sky-300">50.00Hz</strong></span>
+                            </div>
+                        </div>
+                    </div>
+                    <button id="btn-mobile-desk" class="sm:hidden px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[10px] font-bold text-white cursor-pointer">
+                        Desk
+                    </button>
+                </div>
+
+                <!-- Live Alarm / Fault Banner -->
+                <div id="alarm-bar" class="rounded-xl px-2.5 py-1.5 bg-slate-900/80 border border-white/10 flex items-center justify-between gap-2 text-[10px]">
+                    <span id="alarm-text" class="text-slate-300 font-medium truncate">Match Grid Demand while keeping Temp &lt; 360°C</span>
+                    <button id="btn-fix-fault" class="hidden shrink-0 px-2 py-0.5 rounded-md bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-[10px] cursor-pointer">
+                        🔧 Repair
+                    </button>
+                </div>
+            </div>
+
+            <!-- Top-Center: Main Telemetry Strip (Power vs Demand, Core Temp, Pressure, Reactivity pcm, Integrity) -->
+            <div class="pointer-events-auto hud-panel rounded-2xl px-3.5 py-2 flex flex-wrap items-center justify-center gap-3 order-3 lg:order-2">
+                <!-- Electrical Output vs Grid Demand -->
+                <div class="min-w-[140px]">
+                    <div class="flex justify-between items-baseline text-[10px] font-mono">
+                        <span class="text-slate-400">OUTPUT</span>
+                        <span class="text-amber-300 font-bold">GOAL <span id="stat-demand">500</span> MW</span>
+                    </div>
+                    <div class="flex items-baseline gap-1.5">
+                        <span id="stat-mw" class="text-xl font-mono font-black text-emerald-300 tabular-nums leading-tight">500</span>
+                        <span class="text-[10px] font-bold text-slate-400">MWe</span>
+                        <span id="grid-match-badge" class="ml-auto text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/25 text-emerald-300">SYNCED ✓</span>
+                    </div>
+                    <div class="w-full h-1.5 rounded-full bg-black/60 border border-white/10 overflow-hidden mt-1 relative">
+                        <div id="bar-mw" class="h-full w-1/2 bg-emerald-400 transition-all duration-100"></div>
+                        <div id="marker-demand" class="absolute top-0 bottom-0 w-0.5 bg-amber-300 shadow-[0_0_6px_#fde047]" style="left: 50%"></div>
+                    </div>
+                </div>
+
+                <div class="h-8 w-px bg-white/15 hidden sm:block"></div>
+
+                <!-- Core Temperature -->
+                <div class="text-center min-w-[66px]">
+                    <div class="text-[9px] uppercase tracking-wider text-slate-400 font-semibold">Core Temp</div>
+                    <div id="stat-temp" class="text-base sm:text-lg font-mono font-extrabold text-sky-300 tabular-nums leading-tight mt-0.5">302°C</div>
+                </div>
+
+                <!-- Primary Pressure -->
+                <div class="text-center min-w-[66px]">
+                    <div class="text-[9px] uppercase tracking-wider text-slate-400 font-semibold">Pressure</div>
+                    <div id="stat-press" class="text-base sm:text-lg font-mono font-extrabold text-cyan-300 tabular-nums leading-tight mt-0.5">155 bar</div>
+                </div>
+
+                <!-- Reactivity (pcm) -->
+                <div class="text-center min-w-[70px]">
+                    <div class="text-[9px] uppercase tracking-wider text-slate-400 font-semibold">Reactivity</div>
+                    <div id="stat-pcm" class="text-base sm:text-lg font-mono font-extrabold text-emerald-300 tabular-nums leading-tight mt-0.5">0 pcm</div>
+                </div>
+
+                <!-- Core Integrity -->
+                <div class="text-center min-w-[58px]">
+                    <div class="text-[9px] uppercase tracking-wider text-slate-400 font-semibold">Integrity</div>
+                    <div id="stat-integrity" class="text-base sm:text-lg font-mono font-extrabold text-emerald-300 tabular-nums leading-tight mt-0.5">100%</div>
+                </div>
+            </div>
+
+            <!-- Top-Right: Camera Presets, Faults Mode, Audio & Reset -->
+            <div class="pointer-events-auto hud-panel rounded-2xl p-1.5 flex flex-wrap items-center gap-1.5 order-2 lg:order-3">
+                <div class="flex items-center gap-1 bg-black/40 p-1 rounded-xl border border-white/10 text-[10px]">
+                    <button data-cam="overview" class="cam-btn seg-btn-active px-2 py-1 rounded-lg transition cursor-pointer">Plant</button>
+                    <button data-cam="core" class="cam-btn seg-btn-inactive px-2 py-1 rounded-lg transition cursor-pointer">Core</button>
+                    <button data-cam="turbine" class="cam-btn seg-btn-inactive px-2 py-1 rounded-lg transition cursor-pointer">Turbine</button>
+                </div>
+
+                <button id="btn-faults" class="px-2.5 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/35 text-amber-200 font-bold text-[10px] transition border border-amber-400/35 cursor-pointer" title="Toggle Random Plant Faults">
+                    ⚠️ Faults: On
+                </button>
+
+                <button id="btn-sound" class="px-2 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs transition cursor-pointer" title="Toggle Plant Audio">
+                    <span id="sound-icon">🔊</span>
+                </button>
+
+                <button id="btn-reset" class="px-2 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 text-xs transition cursor-pointer" title="Reset Plant (R)">
+                    ↺
+                </button>
+            </div>
+        </div>
+
+        <!-- MIDDLE-RIGHT: Pro Tabbed Operator Control Desk Drawer -->
+        <div class="flex justify-end items-center my-auto">
+            <div id="desk-panel" class="pointer-events-auto hud-panel rounded-2xl p-3 w-76 sm:w-[340px] max-h-[75vh] overflow-y-auto custom-scroll flex flex-col gap-2.5">
+                <div class="flex items-center justify-between">
+                    <span class="text-xs font-extrabold uppercase tracking-wider text-sky-300">Pro Control Desk</span>
+                    <button id="btn-hide-desk" class="text-[11px] px-2 py-0.5 rounded-md bg-white/10 hover:bg-white/20 text-slate-300 cursor-pointer">Hide</button>
+                </div>
+
+                <!-- Live Oscilloscope Trend Chart (Temp + Power + Demand) -->
+                <div class="bg-slate-950/85 rounded-xl p-2 border border-white/10">
+                    <div class="flex justify-between text-[9px] font-mono mb-1">
+                        <span class="text-emerald-300">■ Output MW</span>
+                        <span class="text-amber-300">--- Demand</span>
+                        <span class="text-rose-400">■ Core °C</span>
+                    </div>
+                    <canvas id="trend-canvas" width="290" height="50" class="block w-full h-[50px] rounded"></canvas>
+                </div>
+
+                <!-- 4-Tab Subsystem Navigation -->
+                <div class="grid grid-cols-4 border-b border-white/15 text-[10px] font-bold uppercase tracking-wider">
+                    <button data-tab="core" class="desk-tab desk-tab-active py-1.5 rounded-t-lg transition cursor-pointer">Core</button>
+                    <button data-tab="primary" class="desk-tab desk-tab-inactive py-1.5 rounded-t-lg transition cursor-pointer">Primary</button>
+                    <button data-tab="turbine" class="desk-tab desk-tab-inactive py-1.5 rounded-t-lg transition cursor-pointer">Turbine</button>
+                    <button data-tab="log" class="desk-tab desk-tab-inactive py-1.5 rounded-t-lg transition cursor-pointer">Scen/Log</button>
+                </div>
+
+                <!-- TAB 1: REACTOR CORE & NEUTRON KINETICS -->
+                <div id="tab-core" class="tab-pane flex flex-col gap-2.5">
+                    <!-- Coarse Control Rods (Bank A) -->
+                    <div class="space-y-1">
+                        <div class="flex justify-between items-center text-[11px]">
+                            <span class="font-semibold text-amber-300">Coarse Rods (Bank A)</span>
+                            <div class="flex items-center gap-1">
+                                <button id="rods-minus" class="w-5 h-5 rounded bg-white/10 hover:bg-white/20 text-xs font-bold cursor-pointer">-</button>
+                                <span id="val-rods" class="font-mono font-bold text-white w-9 text-center">56%</span>
+                                <button id="rods-plus" class="w-5 h-5 rounded bg-white/10 hover:bg-white/20 text-xs font-bold cursor-pointer">+</button>
+                            </div>
+                        </div>
+                        <input id="slider-rods" type="range" min="0" max="100" step="1" value="56" class="w-full slider-rods">
+                    </div>
+
+                    <!-- Fine Regulating Rods (Bank B) -->
+                    <div class="space-y-1">
+                        <div class="flex justify-between items-center text-[11px]">
+                            <span class="font-semibold text-amber-200">Fine Trim Rods (Bank B)</span>
+                            <span id="val-fine" class="font-mono font-bold text-amber-200">50%</span>
+                        </div>
+                        <input id="slider-fine" type="range" min="0" max="100" step="1" value="50" class="w-full slider-rods">
+                    </div>
+
+                    <!-- Kinetics Telemetry Grid -->
+                    <div class="grid grid-cols-2 gap-1.5 text-[10px] font-mono">
+                        <div class="bg-white/5 rounded-lg px-2 py-1 border border-white/10 flex justify-between">
+                            <span class="text-slate-400">Flux:</span>
+                            <strong id="stat-flux" class="text-sky-300">50%</strong>
+                        </div>
+                        <div class="bg-white/5 rounded-lg px-2 py-1 border border-white/10 flex justify-between">
+                            <span class="text-slate-400">Period:</span>
+                            <strong id="stat-period" class="text-emerald-300">∞</strong>
+                        </div>
+                        <div class="bg-white/5 rounded-lg px-2 py-1 border border-white/10 flex justify-between">
+                            <span class="text-slate-400">Xe-135:</span>
+                            <strong id="stat-xe" class="text-fuchsia-300">14%</strong>
+                        </div>
+                        <div class="bg-white/5 rounded-lg px-2 py-1 border border-white/10 flex justify-between">
+                            <span class="text-slate-400">Boron:</span>
+                            <strong id="stat-boron" class="text-purple-300">40 ppm</strong>
+                        </div>
+                    </div>
+
+                    <!-- Boron & Auto-Regulator Controls -->
+                    <div class="grid grid-cols-3 gap-1.5">
+                        <button id="btn-boron-in" class="py-1.5 px-1.5 rounded-xl bg-purple-500/20 hover:bg-purple-500/35 border border-purple-400/35 text-purple-200 font-bold text-[10px] transition cursor-pointer" title="Inject Neutron-Absorbing Boric Acid (B)">
+                            🧪 +Boron
+                        </button>
+                        <button id="btn-boron-dilute" class="py-1.5 px-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/35 text-sky-200 font-bold text-[10px] transition cursor-pointer" title="Dilute Boron with Pure Water">
+                            💧 Dilute
+                        </button>
+                        <button id="btn-auto-rod" class="py-1.5 px-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-slate-200 font-bold text-[10px] transition cursor-pointer" title="Auto-PID Fine Rod Controller">
+                            🤖 PID: Off
+                        </button>
+                    </div>
+                </div>
+
+                <!-- TAB 2: PRIMARY LOOP, PRESSURIZER & ECCS -->
+                <div id="tab-primary" class="tab-pane hidden flex-col gap-2.5">
+                    <div class="space-y-1">
+                        <div class="flex justify-between text-[11px]">
+                            <span class="font-semibold text-sky-300">Primary Coolant Pump</span>
+                            <span id="val-pump1" class="font-mono font-bold text-sky-200">75%</span>
+                        </div>
+                        <input id="slider-pump1" type="range" min="0" max="100" step="1" value="75" class="w-full">
+                    </div>
+
+                    <div class="space-y-1">
+                        <div class="flex justify-between text-[11px]">
+                            <span class="font-semibold text-orange-300">Pressurizer Heaters (+bar)</span>
+                            <span id="val-pzr-heat" class="font-mono font-bold text-orange-200">30%</span>
+                        </div>
+                        <input id="slider-pzr-heat" type="range" min="0" max="100" step="5" value="30" class="w-full slider-rods">
+                    </div>
+
+                    <div class="space-y-1">
+                        <div class="flex justify-between text-[11px]">
+                            <span class="font-semibold text-cyan-300">Pressurizer Spray (-bar)</span>
+                            <span id="val-pzr-spray" class="font-mono font-bold text-cyan-200">0%</span>
+                        </div>
+                        <input id="slider-pzr-spray" type="range" min="0" max="100" step="5" value="0" class="w-full">
+                    </div>
+
+                    <div class="space-y-1">
+                        <div class="flex justify-between text-[11px]">
+                            <span class="font-semibold text-emerald-300">SG Feedwater Makeup</span>
+                            <span id="val-feed" class="font-mono font-bold text-emerald-200">60%</span>
+                        </div>
+                        <input id="slider-feed" type="range" min="0" max="100" step="5" value="60" class="w-full slider-turbine">
+                    </div>
+
+                    <!-- Primary Hydraulics Readout -->
+                    <div class="grid grid-cols-2 gap-1.5 text-[10px] font-mono">
+                        <div class="bg-white/5 rounded-lg px-2 py-1 border border-white/10 flex justify-between">
+                            <span class="text-slate-400">Water:</span>
+                            <strong id="stat-water" class="text-sky-300">96%</strong>
+                        </div>
+                        <div class="bg-white/5 rounded-lg px-2 py-1 border border-white/10 flex justify-between">
+                            <span class="text-slate-400">Void:</span>
+                            <strong id="stat-void" class="text-cyan-300">0.0%</strong>
+                        </div>
+                        <div class="bg-white/5 rounded-lg px-2 py-1 border border-white/10 flex justify-between">
+                            <span class="text-slate-400">Subcool:</span>
+                            <strong id="stat-subcool" class="text-emerald-300">+46°C</strong>
+                        </div>
+                        <div class="bg-white/5 rounded-lg px-2 py-1 border border-white/10 flex justify-between">
+                            <span class="text-slate-400">Rad:</span>
+                            <strong id="stat-rad" class="text-amber-300">0.4 mSv</strong>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-1.5">
+                        <button id="btn-vent" class="py-1.5 px-2 rounded-xl bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/35 text-sky-200 font-bold text-[10px] transition cursor-pointer" title="Hold to Vent PORV Relief Valve (V)">
+                            💨 Hold PORV Vent
+                        </button>
+                        <button id="btn-eccs" class="py-1.5 px-2 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/35 border border-cyan-400/35 text-cyan-200 font-bold text-[10px] transition cursor-pointer" title="Emergency Core Coolant Flood (E)">
+                            ❄️ ECCS Flood
+                        </button>
+                    </div>
+                </div>
+
+                <!-- TAB 3: STEAM TURBINE, CONDENSER & GRID SYNC -->
+                <div id="tab-turbine" class="tab-pane hidden flex-col gap-2.5">
+                    <div class="space-y-1">
+                        <div class="flex justify-between text-[11px]">
+                            <span class="font-semibold text-emerald-300">Main Steam Throttle</span>
+                            <span id="val-valve" class="font-mono font-bold text-emerald-200">62%</span>
+                        </div>
+                        <input id="slider-valve" type="range" min="0" max="100" step="1" value="62" class="w-full slider-turbine">
+                    </div>
+
+                    <div class="space-y-1">
+                        <div class="flex justify-between text-[11px]">
+                            <span class="font-semibold text-amber-300">Condenser Steam Bypass</span>
+                            <span id="val-bypass" class="font-mono font-bold text-amber-200">0%</span>
+                        </div>
+                        <input id="slider-bypass" type="range" min="0" max="100" step="5" value="0" class="w-full slider-rods">
+                    </div>
+
+                    <div class="space-y-1">
+                        <div class="flex justify-between text-[11px]">
+                            <span class="font-semibold text-cyan-300">Cooling Tower Pump</span>
+                            <span id="val-pump2" class="font-mono font-bold text-cyan-200">70%</span>
+                        </div>
+                        <input id="slider-pump2" type="range" min="0" max="100" step="1" value="70" class="w-full">
+                    </div>
+
+                    <!-- Turbine & Condenser Telemetry -->
+                    <div class="grid grid-cols-2 gap-1.5 text-[10px] font-mono">
+                        <div class="bg-white/5 rounded-lg px-2 py-1 border border-white/10 flex justify-between">
+                            <span class="text-slate-400">Turbine:</span>
+                            <strong id="stat-rpm" class="text-emerald-300">3000 RPM</strong>
+                        </div>
+                        <div class="bg-white/5 rounded-lg px-2 py-1 border border-white/10 flex justify-between">
+                            <span class="text-slate-400">Steam:</span>
+                            <strong id="stat-steam" class="text-sky-300">64 bar</strong>
+                        </div>
+                        <div class="bg-white/5 rounded-lg px-2 py-1 border border-white/10 flex justify-between">
+                            <span class="text-slate-400">Condenser:</span>
+                            <strong id="stat-cond" class="text-cyan-300">40°C</strong>
+                        </div>
+                        <div class="bg-white/5 rounded-lg px-2 py-1 border border-white/10 flex justify-between">
+                            <span class="text-slate-400">Efficiency:</span>
+                            <strong id="stat-eff" class="text-amber-300">34%</strong>
+                        </div>
+                    </div>
+
+                    <!-- Main Generator Grid Breaker (Sync at 3000 RPM) -->
+                    <button id="btn-breaker" class="w-full py-2 rounded-xl bg-emerald-500/25 hover:bg-emerald-500/40 border border-emerald-400/50 text-emerald-200 font-extrabold text-[11px] transition cursor-pointer">
+                        ⚡ GRID BREAKER: CLOSED (TRIP)
+                    </button>
+                </div>
+
+                <!-- TAB 4: TRAINING SCENARIOS & LIVE EVENT LOG -->
+                <div id="tab-log" class="tab-pane hidden flex-col gap-2">
+                    <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Operating Scenarios</div>
+                    <div class="grid grid-cols-2 gap-1.5 text-[10px]">
+                        <button data-scen="nominal" class="scen-btn py-1.5 px-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/30 text-emerald-200 font-bold cursor-pointer">🟢 Nominal 500 MW</button>
+                        <button data-scen="startup" class="scen-btn py-1.5 px-2 rounded-xl bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/30 text-sky-200 font-bold cursor-pointer">🌅 Cold Startup</button>
+                        <button data-scen="xenon" class="scen-btn py-1.5 px-2 rounded-xl bg-fuchsia-500/20 hover:bg-fuchsia-500/35 border border-fuchsia-400/30 text-fuchsia-200 font-bold cursor-pointer">🧪 Xenon Pit</button>
+                        <button data-scen="loca" class="scen-btn py-1.5 px-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/30 text-rose-200 font-bold cursor-pointer">🚨 LOCA Leak</button>
+                    </div>
+
+                    <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold mt-1">Control Room Event Log</div>
+                    <div id="event-log-list" class="bg-slate-950/85 border border-white/10 rounded-xl p-2 h-36 overflow-y-auto custom-scroll font-mono text-[10px] space-y-1 text-slate-300">
+                    </div>
+                </div>
+
+                <!-- Iconic AZ-5 / SCRAM Emergency Shutdown Button (Always Accessible) -->
+                <button id="btn-scram" class="scram-btn w-full py-2.5 rounded-xl text-white font-black text-xs tracking-widest uppercase transition cursor-pointer border border-red-300/40 flex items-center justify-center gap-2 mt-0.5" title="Emergency Reactor Shutdown — Drop All Control Rods (Space)">
+                    <span>☢️</span>
+                    <span>AZ-5 / SCRAM SHUTDOWN</span>
+                </button>
+            </div>
+
+            <!-- Floating Reopen Button when Desk is hidden -->
+            <button id="btn-open-desk" class="pointer-events-auto hidden hud-panel px-3.5 py-2 rounded-2xl text-xs font-bold text-sky-300 hover:bg-white/10 transition cursor-pointer">
+                🎛️ Control Desk
+            </button>
+        </div>
+
+        <!-- BOTTOM BAR: Quick Keyboard Hints -->
+        <div class="flex justify-center w-full mt-auto">
+            <div class="pointer-events-auto hidden sm:flex hud-panel rounded-2xl px-4 py-1.5 text-[10px] text-slate-300 items-center gap-3">
+                <span><kbd class="px-1.5 py-0.5 rounded bg-white/15 text-amber-300 font-mono">W/S</kbd> Coarse Rods</span>
+                <span class="text-white/20">•</span>
+                <span><kbd class="px-1.5 py-0.5 rounded bg-white/15 text-sky-300 font-mono">V</kbd> Hold PORV Vent</span>
+                <span class="text-white/20">•</span>
+                <span><kbd class="px-1.5 py-0.5 rounded bg-white/15 text-purple-300 font-mono">B</kbd> Boron</span>
+                <span class="text-white/20">•</span>
+                <span><kbd class="px-1.5 py-0.5 rounded bg-white/15 text-cyan-300 font-mono">E</kbd> ECCS</span>
+                <span class="text-white/20">•</span>
+                <span><kbd class="px-1.5 py-0.5 rounded bg-white/15 text-rose-400 font-mono">Space</kbd> SCRAM</span>
+                <span class="text-white/20">•</span>
+                <span>Drag to Orbit 3D Plant</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Meltdown / Rupture Incident Modal -->
+    <div id="incident-modal" class="fixed inset-0 z-30 hidden items-center justify-center bg-red-950/75 backdrop-blur-md p-4">
+        <div class="hud-panel modal-fade rounded-3xl p-6 max-w-sm w-full text-center border-2 border-red-500/60">
+            <div class="text-5xl mb-2">☢️</div>
+            <h2 id="inc-title" class="text-2xl font-black text-rose-400 tracking-tight">CORE MELTDOWN!</h2>
+            <p id="inc-reason" class="text-xs text-slate-200 mt-1.5 mb-5">Core temperature exceeded 520°C and breached the reactor pressure vessel.</p>
+
+            <div class="grid grid-cols-2 gap-2.5 mb-6">
+                <div class="bg-black/40 rounded-xl p-3 border border-white/10">
+                    <div class="text-[10px] text-slate-400 uppercase">Shift Score</div>
+                    <div id="inc-score" class="text-xl font-mono font-black text-amber-300 mt-0.5">0</div>
+                </div>
+                <div class="bg-black/40 rounded-xl p-3 border border-white/10">
+                    <div class="text-[10px] text-slate-400 uppercase">Peak Output</div>
+                    <div id="inc-peak" class="text-xl font-mono font-black text-emerald-300 mt-0.5">0 MW</div>
+                </div>
+            </div>
+
+            <button id="btn-restart-incident" class="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-sm transition shadow-lg cursor-pointer">
+                ↺ Recommission Reactor
+            </button>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * ============================================================================
+         * NUCLEAR REACTOR OPERATOR 3D — PRO PWR SIMULATOR (Three.js r128)
+         * ============================================================================
+         * File: data/nuclear-reactor.html
+         * Features:
+         * - Detailed 3D cutaway Pressurized Water Reactor (PWR) Power Plant:
+         *   • Cutaway Reactor Pressure Vessel with 16 glowing uranium fuel assemblies
+         *   • Animated Control Rod Cluster, rising coolant bubbles & strobe beacons
+         *   • 3D Pressurizer Vessel (Kompenzátor objemu) with electric heaters & level
+         *   • Primary Coolant Loop with animated flow pulses & spinning impeller pump
+         *   • Steam Generator Heat Exchanger with visible water level & PORV relief plume
+         *   • Cutaway Multi-Stage Steam Turbine, Generator & High-Voltage Grid Transformer
+         *   • Hyperbolic Cooling Tower emitting dynamic 3D vapor clouds
+         * - Pro Reactor Physics:
+         *   • Reactivity in pcm, Reactor Period, Doppler negative temperature feedback
+         *   • Iodine-135 -> Xenon-135 poisoning dynamics ("Xenon Pit")
+         *   • Saturation temperature, Subcooling margin & Core Void Fraction (%)
+         *   • Coarse Bank A + Fine Bank B rods + Auto-PID regulator + Boron injection/dilution
+         *   • Turbine RPM synchronization (3000 RPM / 50Hz) & Main Grid Breaker
+         *   • 4 Operating Scenarios (Nominal, Cold Startup, Xenon Pit, LOCA Leak) + Event Log
+         * - Procedural Web Audio API turbine hum, Geiger counter, steam hiss, alarm & SCRAM.
+         */
+
+        // Three.js Globals
+        let scene, camera, renderer, controls, clock;
+        let controlRodCluster, fuelRodMats = [], coreWaterMat, coreGlowLight;
+        let primaryImpeller, turbineRotor, beaconLightL, beaconLightR, beaconMeshL, beaconMeshR;
+        let sgWaterMesh, gridArcMat, pzrHeaterMat, pzrWaterMesh, gridLineMat;
+        let coolantPulses = [];  // { mesh, curve, t, isHot }
+        let steamParticles = []; // { mesh, vx, vy, vz, life, maxLife, scaleRate }
+        let coreBubbles = [];    // { mesh, y, speed, rx, rz }
+        let cameraTransition = null;
+
+        // Audio Synthesizer Globals
+        let soundEnabled = true;
+        let audioCtx = null;
+        let turbineOsc = null, turbineGain = null, steamNoiseGain = null;
+        let geigerTimer = 0, alarmTimer = 0;
+
+        // Oscilloscope Trend Buffers
+        const TREND_LEN = 65;
+        const trendMW = new Array(TREND_LEN).fill(500);
+        const trendDemand = new Array(TREND_LEN).fill(500);
+        const trendTemp = new Array(TREND_LEN).fill(302);
+        let trendSampleTimer = 0;
+
+        // Camera Presets
+        const CAM_PRESETS = {
+            overview: { pos: new THREE.Vector3(-2.5, 13.5, 22.0), target: new THREE.Vector3(1.8, 3.2, -1.2) },
+            core:     { pos: new THREE.Vector3(-5.8, 5.2, 8.6),   target: new THREE.Vector3(-5.5, 3.4, 0) },
+            turbine:  { pos: new THREE.Vector3(5.6, 5.6, 9.2),    target: new THREE.Vector3(4.8, 2.2, 0) }
+        };
+
+        // Plant Simulation State (Pro PWR Kinetics + Pressurizer + Grid Sync)
+        const sim = {
+            // Operator Controls (0..100)
+            rods: 56,            // Coarse Control Rods Bank A (0 = withdrawn, 100 = inserted)
+            fineRods: 50,        // Fine Regulating Rods Bank B (precision trim)
+            autoRodPID: false,   // Automatic PID fine-rod controller
+            pump1: 75,           // Primary Coolant Pump %
+            pzrHeat: 30,         // Pressurizer Electric Heaters %
+            pzrSpray: 0,         // Pressurizer Cold Spray %
+            feedwater: 60,       // Steam Generator Feedwater Pump %
+            valve: 62,           // Main Steam Turbine Throttle %
+            bypass: 0,           // Condenser Steam Bypass Valve %
+            pump2: 70,           // Cooling Tower Condenser Pump %
+            venting: false,      // Manual PORV Relief Valve
+            breakerClosed: true, // Main Generator Grid Breaker
+
+            // Physical Reactor Telemetry
+            reactivityPcm: 0,    // Net reactivity in pcm
+            periodSec: Infinity, // Reactor period (seconds)
+            flux: 50,            // Neutron flux % (0.05..185)
+            iodine135: 38,       // I-135 precursor concentration (0..100)
+            xenon135: 14,        // Xe-135 neutron poison concentration (0..100)
+            thermalMW: 1480,     // Thermal power (MWth)
+            electricMW: 500,     // Electrical output (MWe)
+            turbineRpm: 3000,    // Synchronous speed = 3000 RPM (50.00 Hz)
+            coreTemp: 302,       // °C (Nominal 290-335, Warn >360, Meltdown >=520)
+            pressure: 155,       // Primary bar (Nominal 145-165, Warn >180, Rupture >=210)
+            subcooling: 46,      // °C below saturation temperature
+            voidFrac: 0,         // % steam boiling voids in core
+            steamPress: 64,      // Secondary steam bar
+            condTemp: 40,        // Condenser temperature °C
+            efficiency: 34,      // Thermal-to-electric efficiency %
+            waterLevel: 96,      // % Primary/SG coolant inventory
+            boronPpm: 40,        // Neutron poison ppm (0..300)
+            radiation: 0.4,      // mSv/h
+            integrity: 100,      // % Core vessel integrity
+
+            // Cooldowns & Safety
+            eccsCooldown: 0,
+            scramActive: false,
+            ended: false,
+
+            // Grid & Shift Gameplay
+            demandMW: 500,
+            demandTimer: 22,
+            gridFreq: 50.0,
+            score: 0,
+            peakMW: 0,
+            faultsEnabled: true,
+            activeFault: null, // { id, title, desc }
+            faultTimer: 30,
+
+            elapsed: 0
+        };
+
+        // Control Room Event Log
+        const eventLog = [];
+        function logEvent(msg, tone = 'info') {
+            const mins = String(Math.floor(sim.elapsed / 60)).padStart(2, '0');
+            const secs = String(Math.floor(sim.elapsed % 60)).padStart(2, '0');
+            eventLog.unshift({ time: `${mins}:${secs}`, msg, tone });
+            if (eventLog.length > 26) eventLog.pop();
+            const el = document.getElementById('event-log-list');
+            if (!el) return;
+            el.innerHTML = eventLog.map(item => {
+                const col = item.tone === 'crit' ? 'text-rose-400'
+                    : item.tone === 'warn' ? 'text-amber-300'
+                    : item.tone === 'ok' ? 'text-emerald-300' : 'text-slate-300';
+                return `<div><span class="text-slate-500">[${item.time}]</span> <span class="${col}">${item.msg}</span></div>`;
+            }).join('');
+        }
+
+        // ============================================================================
+        // PROCEDURAL WEB AUDIO ENGINE (Turbine Hum, Geiger, Steam Vent, SCRAM, Alarm)
+        // ============================================================================
+        function initAudio() {
+            if (!soundEnabled) return;
+            try {
+                if (!audioCtx) {
+                    const AC = window.AudioContext || window.webkitAudioContext;
+                    if (AC) audioCtx = new AC();
+                }
+                if (audioCtx.state === 'suspended') audioCtx.resume();
+                if (turbineOsc) return;
+
+                // Continuous low-frequency generator turbine hum
+                turbineOsc = audioCtx.createOscillator();
+                turbineOsc.type = 'sawtooth';
+                turbineOsc.frequency.value = 50;
+
+                const tFilter = audioCtx.createBiquadFilter();
+                tFilter.type = 'lowpass';
+                tFilter.frequency.value = 180;
+
+                turbineGain = audioCtx.createGain();
+                turbineGain.gain.value = 0.025;
+
+                turbineOsc.connect(tFilter);
+                tFilter.connect(turbineGain);
+                turbineGain.connect(audioCtx.destination);
+                turbineOsc.start();
+
+                // Continuous filtered white noise for PORV steam venting
+                const bufLen = audioCtx.sampleRate * 1.5;
+                const noiseBuf = audioCtx.createBuffer(1, bufLen, audioCtx.sampleRate);
+                const data = noiseBuf.getChannelData(0);
+                for (let i = 0; i < bufLen; i++) data[i] = Math.random() * 2 - 1;
+
+                const noiseSrc = audioCtx.createBufferSource();
+                noiseSrc.buffer = noiseBuf;
+                noiseSrc.loop = true;
+
+                const sFilter = audioCtx.createBiquadFilter();
+                sFilter.type = 'bandpass';
+                sFilter.frequency.value = 1800;
+                sFilter.Q.value = 0.8;
+
+                steamNoiseGain = audioCtx.createGain();
+                steamNoiseGain.gain.value = 0.0001;
+
+                noiseSrc.connect(sFilter);
+                sFilter.connect(steamNoiseGain);
+                steamNoiseGain.connect(audioCtx.destination);
+                noiseSrc.start();
+            } catch (e) {}
+        }
+
+        function updateContinuousAudio(dt) {
+            if (!audioCtx || !turbineGain) return;
+            if (!soundEnabled || sim.ended) {
+                turbineGain.gain.setTargetAtTime(0.0001, audioCtx.currentTime, 0.08);
+                if (steamNoiseGain) steamNoiseGain.gain.setTargetAtTime(0.0001, audioCtx.currentTime, 0.08);
+                return;
+            }
+
+            // Turbine pitch tracks live RPM
+            const rpmRatio = Math.max(0.08, sim.turbineRpm / 3000);
+            turbineOsc.frequency.setTargetAtTime(34 + rpmRatio * 48, audioCtx.currentTime, 0.08);
+            turbineGain.gain.setTargetAtTime(0.014 + Math.min(1, rpmRatio) * 0.032, audioCtx.currentTime, 0.08);
+
+            // Steam hiss when manually venting or overpressure relief triggers
+            const hiss = (sim.venting || sim.pressure > 188) ? 0.085 : 0.0001;
+            if (steamNoiseGain) steamNoiseGain.gain.setTargetAtTime(hiss, audioCtx.currentTime, 0.05);
+
+            // Geiger counter clicks proportional to radiation level
+            geigerTimer -= dt;
+            if (geigerTimer <= 0) {
+                const rate = Math.min(24, 1.4 + sim.radiation * 2.2);
+                geigerTimer = (0.5 + Math.random()) / rate;
+                if (sim.radiation > 1.8) playOneShot('geiger');
+            }
+
+            // Critical alarm klaxon
+            const danger = sim.coreTemp > 385 || sim.pressure > 180 || sim.waterLevel < 35;
+            if (danger) {
+                alarmTimer -= dt;
+                if (alarmTimer <= 0) {
+                    alarmTimer = 1.35;
+                    playOneShot('alarm');
+                }
+            }
+        }
+
+        function playOneShot(kind) {
+            if (!soundEnabled) return;
+            try {
+                if (!audioCtx) initAudio();
+                if (!audioCtx) return;
+                const now = audioCtx.currentTime;
+                const osc = audioCtx.createOscillator();
+                const g = audioCtx.createGain();
+
+                if (kind === 'geiger') {
+                    osc.type = 'square';
+                    osc.frequency.setValueAtTime(2400 + Math.random() * 600, now);
+                    g.gain.setValueAtTime(0.025, now);
+                    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.008);
+                    osc.connect(g); g.connect(audioCtx.destination);
+                    osc.start(now); osc.stop(now + 0.01);
+                } else if (kind === 'alarm') {
+                    osc.type = 'sawtooth';
+                    osc.frequency.setValueAtTime(520, now);
+                    osc.frequency.setValueAtTime(380, now + 0.22);
+                    g.gain.setValueAtTime(0.07, now);
+                    g.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+                    osc.connect(g); g.connect(audioCtx.destination);
+                    osc.start(now); osc.stop(now + 0.46);
+                } else if (kind === 'scram') {
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(140, now);
+                    osc.frequency.exponentialRampToValueAtTime(32, now + 0.36);
+                    g.gain.setValueAtTime(0.22, now);
+                    g.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+                    osc.connect(g); g.connect(audioCtx.destination);
+                    osc.start(now); osc.stop(now + 0.4);
+                } else if (kind === 'button') {
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(640, now);
+                    osc.frequency.exponentialRampToValueAtTime(320, now + 0.05);
+                    g.gain.setValueAtTime(0.06, now);
+                    g.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+                    osc.connect(g); g.connect(audioCtx.destination);
+                    osc.start(now); osc.stop(now + 0.07);
+                } else if (kind === 'meltdown') {
+                    osc.type = 'sawtooth';
+                    osc.frequency.setValueAtTime(110, now);
+                    osc.frequency.exponentialRampToValueAtTime(26, now + 1.2);
+                    g.gain.setValueAtTime(0.24, now);
+                    g.gain.exponentialRampToValueAtTime(0.001, now + 1.25);
+                    osc.connect(g); g.connect(audioCtx.destination);
+                    osc.start(now); osc.stop(now + 1.3);
+                }
+            } catch (e) {}
+        }
+
+        // ============================================================================
+        // 3D NUCLEAR POWER PLANT CUTAWAY SCENE CONSTRUCTION
+        // ============================================================================
+        function createConcreteFloorTex() {
+            const c = document.createElement('canvas');
+            c.width = 512; c.height = 512;
+            const ctx = c.getContext('2d');
+            ctx.fillStyle = '#161f2e';
+            ctx.fillRect(0, 0, 512, 512);
+            ctx.strokeStyle = 'rgba(148, 163, 184, 0.12)';
+            ctx.lineWidth = 2;
+            for (let i = 0; i <= 512; i += 64) {
+                ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 512); ctx.stroke();
+                ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(512, i); ctx.stroke();
+            }
+            const t = new THREE.CanvasTexture(c);
+            t.wrapS = THREE.RepeatWrapping;
+            t.wrapT = THREE.RepeatWrapping;
+            t.repeat.set(8, 8);
+            return t;
+        }
+
+        function initScene() {
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x070b12);
+            scene.fog = new THREE.FogExp2(0x070b12, 0.014);
+
+            camera = new THREE.PerspectiveCamera(44, window.innerWidth / window.innerHeight, 0.2, 160);
+            camera.position.copy(CAM_PRESETS.overview.pos);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer.toneMappingExposure = 1.15;
+            document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+            controls = new THREE.OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.065;
+            controls.maxPolarAngle = Math.PI * 0.48;
+            controls.minDistance = 6.5;
+            controls.maxDistance = 42.0;
+            controls.target.copy(CAM_PRESETS.overview.target);
+            controls.addEventListener('start', () => { cameraTransition = null; });
+
+            // Industrial Power Plant Lighting
+            scene.add(new THREE.HemisphereLight(0x93c5fd, 0x0f172a, 0.62));
+
+            const key = new THREE.DirectionalLight(0xf8fafc, 1.15);
+            key.position.set(14, 24, 18);
+            key.castShadow = true;
+            key.shadow.mapSize.width = 2048;
+            key.shadow.mapSize.height = 2048;
+            const d = 18;
+            key.shadow.camera.left = -d; key.shadow.camera.right = d;
+            key.shadow.camera.top = d; key.shadow.camera.bottom = -d;
+            scene.add(key);
+
+            const fill = new THREE.DirectionalLight(0x38bdf8, 0.45);
+            fill.position.set(-16, 12, -14);
+            scene.add(fill);
+
+            // Shared Industrial Materials
+            const concreteMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.85, metalness: 0.08 });
+            const steelMat    = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.35, metalness: 0.78 });
+            const darkSteelMat= new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.7 });
+            const hotPipeMat  = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.38, metalness: 0.65 });
+            const coldPipeMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.38, metalness: 0.65 });
+            const steamPipeMat= new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.3,  metalness: 0.75 });
+            const copperMat   = new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.32, metalness: 0.82 });
+
+            // 1. PLANT CONCRETE FLOOR & CONTAINMENT PAD
+            const floor = new THREE.Mesh(
+                new THREE.PlaneGeometry(90, 90),
+                new THREE.MeshStandardMaterial({ map: createConcreteFloorTex(), roughness: 0.85, metalness: 0.1 })
+            );
+            floor.rotation.x = -Math.PI / 2;
+            floor.receiveShadow = true;
+            scene.add(floor);
+
+            // Reactor Containment Base Slab (left side, x = -5.5)
+            const containPad = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 4.5, 0.45, 32), concreteMat);
+            containPad.position.set(-5.5, 0.225, 0);
+            containPad.receiveShadow = true;
+            scene.add(containPad);
+
+            // 2. CUTAWAY REACTOR PRESSURE VESSEL AT (-5.5, 0, 0)
+            const reactorGroup = new THREE.Group();
+            reactorGroup.position.set(-5.5, 0, 0);
+            scene.add(reactorGroup);
+
+            // Half-cutaway Heavy Steel Pressure Vessel (open towards front +Z so you see inside!)
+            const vesselShell = new THREE.Mesh(
+                new THREE.CylinderGeometry(2.15, 2.15, 6.2, 28, 1, true, Math.PI * 0.22, Math.PI * 1.56),
+                new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.4, metalness: 0.75, side: THREE.DoubleSide })
+            );
+            vesselShell.position.y = 3.55;
+            vesselShell.castShadow = true;
+            reactorGroup.add(vesselShell);
+
+            // Bottom Vessel Hemisphere & Top Flange Ring
+            const vesselBottom = new THREE.Mesh(
+                new THREE.SphereGeometry(2.15, 24, 12, 0, Math.PI * 2, Math.PI * 0.5, Math.PI * 0.5),
+                darkSteelMat
+            );
+            vesselBottom.position.y = 1.65;
+            reactorGroup.add(vesselBottom);
+
+            const flange = new THREE.Mesh(new THREE.TorusGeometry(2.22, 0.22, 10, 32), steelMat);
+            flange.rotation.x = Math.PI / 2;
+            flange.position.y = 6.65;
+            reactorGroup.add(flange);
+
+            // Translucent Pressurized Coolant Water inside Reactor Core
+            coreWaterMat = new THREE.MeshPhysicalMaterial({
+                color: 0x0ea5e9,
+                emissive: 0x0369a1,
+                emissiveIntensity: 0.4,
+                transparent: true,
+                opacity: 0.36,
+                roughness: 0.1
+            });
+            const coreWater = new THREE.Mesh(new THREE.CylinderGeometry(1.92, 1.92, 4.9, 24), coreWaterMat);
+            coreWater.position.y = 3.6;
+            reactorGroup.add(coreWater);
+
+            // 16 Glowing Uranium Fuel Rod Assemblies (4x4 lattice inside core)
+            fuelRodMats = [];
+            const fuelGeo = new THREE.CylinderGeometry(0.11, 0.11, 3.3, 10);
+            for (let ix = -1.5; ix <= 1.5; ix += 1) {
+                for (let iz = -1.5; iz <= 1.5; iz += 1) {
+                    const fMat = new THREE.MeshStandardMaterial({
+                        color: 0x38bdf8,
+                        emissive: 0x0ea5e9,
+                        emissiveIntensity: 1.1,
+                        roughness: 0.3
+                    });
+                    const rod = new THREE.Mesh(fuelGeo, fMat);
+                    rod.position.set(ix * 0.54, 3.1, iz * 0.54);
+                    reactorGroup.add(rod);
+                    fuelRodMats.push(fMat);
+                }
+            }
+
+            // Dynamic Core Cherenkov / Overheat Point Light
+            coreGlowLight = new THREE.PointLight(0x38bdf8, 3.2, 14);
+            coreGlowLight.position.set(0, 3.4, 0.6);
+            reactorGroup.add(coreGlowLight);
+
+            // Animated Neutron-Absorbing Control Rod Cluster (slides up/down into fuel core!)
+            controlRodCluster = new THREE.Group();
+            const spiderPlate = new THREE.Mesh(new THREE.CylinderGeometry(1.55, 1.55, 0.22, 20), new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.35, metalness: 0.6 }));
+            spiderPlate.position.y = 3.5;
+            controlRodCluster.add(spiderPlate);
+
+            const driveShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 2.2, 12), steelMat);
+            driveShaft.position.y = 4.6;
+            controlRodCluster.add(driveShaft);
+
+            const rodMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4, metalness: 0.85 });
+            for (let ix = -1; ix <= 1; ix++) {
+                for (let iz = -1; iz <= 1; iz++) {
+                    const cRod = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 3.35, 8), rodMat);
+                    cRod.position.set(ix * 0.54, 1.85, iz * 0.54);
+                    controlRodCluster.add(cRod);
+                }
+            }
+            controlRodCluster.position.y = 3.0;
+            reactorGroup.add(controlRodCluster);
+
+            // Rising Coolant Bubbles inside Core
+            const bGeo = new THREE.SphereGeometry(0.08, 6, 6);
+            const bMat = new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.65 });
+            for (let i = 0; i < 28; i++) {
+                const bm = new THREE.Mesh(bGeo, bMat);
+                const rx = (Math.random() - 0.5) * 2.4;
+                const rz = (Math.random() - 0.5) * 2.4;
+                const y = 1.4 + Math.random() * 4.2;
+                bm.position.set(rx, y, rz);
+                reactorGroup.add(bm);
+                coreBubbles.push({ mesh: bm, y, speed: 1.2 + Math.random() * 2.0, rx, rz });
+            }
+
+            // Emergency Strobe Beacons flanking Reactor Vessel
+            beaconMeshL = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 10), new THREE.MeshBasicMaterial({ color: 0x330000 }));
+            beaconMeshL.position.set(-2.6, 6.7, 1.4);
+            reactorGroup.add(beaconMeshL);
+            beaconLightL = new THREE.PointLight(0xff1111, 0, 12);
+            beaconLightL.position.copy(beaconMeshL.position);
+            reactorGroup.add(beaconLightL);
+
+            beaconMeshR = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 10), new THREE.MeshBasicMaterial({ color: 0x330000 }));
+            beaconMeshR.position.set(2.6, 6.7, 1.4);
+            reactorGroup.add(beaconMeshR);
+            beaconLightR = new THREE.PointLight(0xff1111, 0, 12);
+            beaconLightR.position.copy(beaconMeshR.position);
+            reactorGroup.add(beaconLightR);
+
+            // 3. STEAM GENERATOR HEAT EXCHANGER AT (-0.8, 0, -0.8)
+            const sgGroup = new THREE.Group();
+            sgGroup.position.set(-0.8, 0, -0.8);
+            scene.add(sgGroup);
+
+            const sgShell = new THREE.Mesh(
+                new THREE.CylinderGeometry(1.15, 1.15, 6.4, 24, 1, true, Math.PI * 0.25, Math.PI * 1.5),
+                new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.38, metalness: 0.72, side: THREE.DoubleSide })
+            );
+            sgShell.position.y = 3.6;
+            sgShell.castShadow = true;
+            sgGroup.add(sgShell);
+
+            const sgDome = new THREE.Mesh(new THREE.SphereGeometry(1.15, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.5), steelMat);
+            sgDome.position.y = 6.8;
+            sgGroup.add(sgDome);
+
+            const sgBase = new THREE.Mesh(new THREE.CylinderGeometry(1.25, 1.35, 0.7, 20), concreteMat);
+            sgBase.position.y = 0.35;
+            sgGroup.add(sgBase);
+
+            // Visible Boiling Water Column inside Steam Generator
+            sgWaterMesh = new THREE.Mesh(
+                new THREE.CylinderGeometry(1.02, 1.02, 4.6, 18),
+                new THREE.MeshPhysicalMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.45, roughness: 0.1 })
+            );
+            sgWaterMesh.position.y = 2.9;
+            sgGroup.add(sgWaterMesh);
+
+            // Relief Valve Nozzle on top of Steam Generator
+            const ventNozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.30, 0.9, 12), new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.4 }));
+            ventNozzle.position.set(0, 7.8, 0);
+            sgGroup.add(ventNozzle);
+
+            // 3B. PRESSURIZER VESSEL (Kompenzátor objemu) AT (-2.9, 0, -3.2)
+            const pzrGroup = new THREE.Group();
+            pzrGroup.position.set(-2.9, 0, -3.2);
+            scene.add(pzrGroup);
+
+            const pzrShell = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.76, 0.76, 4.4, 20, 1, true, Math.PI * 0.35, Math.PI * 1.3),
+                new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.38, metalness: 0.72, side: THREE.DoubleSide })
+            );
+            pzrShell.position.y = 2.8;
+            pzrShell.castShadow = true;
+            pzrGroup.add(pzrShell);
+
+            const pzrTop = new THREE.Mesh(new THREE.SphereGeometry(0.76, 20, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), steelMat);
+            pzrTop.position.y = 5.0;
+            pzrGroup.add(pzrTop);
+
+            const pzrPed = new THREE.Mesh(new THREE.CylinderGeometry(0.84, 0.9, 0.6, 16), concreteMat);
+            pzrPed.position.y = 0.3;
+            pzrGroup.add(pzrPed);
+
+            pzrWaterMesh = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.66, 0.66, 2.6, 16),
+                new THREE.MeshPhysicalMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.45, roughness: 0.1 })
+            );
+            pzrWaterMesh.position.y = 1.9;
+            pzrGroup.add(pzrWaterMesh);
+
+            pzrHeaterMat = new THREE.MeshStandardMaterial({ color: 0xf97316, emissive: 0xea580c, emissiveIntensity: 0.5 });
+            for (let hx = -0.25; hx <= 0.25; hx += 0.25) {
+                const coil = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 1.2, 8), pzrHeaterMat);
+                coil.position.set(hx, 1.35, 0);
+                pzrGroup.add(coil);
+            }
+
+            // 4. PRIMARY COOLANT PUMP AT (-3.2, 0, 2.3)
+            const pumpGroup = new THREE.Group();
+            pumpGroup.position.set(-3.2, 0, 2.3);
+            scene.add(pumpGroup);
+
+            const pumpHousing = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.05, 1.3, 20), coldPipeMat);
+            pumpHousing.position.y = 0.75;
+            pumpHousing.castShadow = true;
+            pumpGroup.add(pumpHousing);
+
+            primaryImpeller = new THREE.Group();
+            primaryImpeller.position.y = 1.48;
+            for (let i = 0; i < 4; i++) {
+                const blade = new THREE.Mesh(new THREE.BoxGeometry(1.35, 0.14, 0.22), new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.35 }));
+                blade.rotation.y = (i / 4) * Math.PI;
+                primaryImpeller.add(blade);
+            }
+            pumpGroup.add(primaryImpeller);
+
+            // 5. PIPING NETWORK WITH ANIMATED COOLANT FLOW PULSES
+            function addPipe(pts, radius, mat, pulseHex, isHot) {
+                const vecs = pts.map(([x, y, z]) => new THREE.Vector3(x, y, z));
+                const curve = new THREE.CatmullRomCurve3(vecs, false, 'catmullrom', 0.15);
+                const mesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 24, radius, 10, false), mat);
+                mesh.castShadow = true;
+                scene.add(mesh);
+
+                for (let i = 0; i < 5; i++) {
+                    const p = new THREE.Mesh(
+                        new THREE.SphereGeometry(radius * 1.18, 8, 8),
+                        new THREE.MeshBasicMaterial({ color: pulseHex, transparent: true, opacity: 0.85 })
+                    );
+                    scene.add(p);
+                    coolantPulses.push({ mesh: p, curve, t: i / 5, isHot });
+                }
+            }
+
+            // Hot Leg: Reactor -> Steam Generator
+            addPipe([[-3.8, 4.4, -0.4], [-2.4, 4.4, -0.7], [-1.9, 4.0, -0.8]], 0.26, hotPipeMat, 0xfb923c, true);
+            // Cold Leg: Steam Generator -> Primary Pump -> Reactor
+            addPipe([[-0.8, 1.2, 0.5], [-1.8, 1.1, 2.1], [-3.2, 1.1, 2.3], [-4.5, 1.8, 1.5], [-4.2, 2.2, 0.4]], 0.24, coldPipeMat, 0x38bdf8, false);
+            // Main Steam Line: Steam Generator -> Turbine
+            addPipe([[-0.8, 6.8, -0.8], [1.6, 6.8, -0.4], [3.2, 3.6, 0]], 0.24, steamPipeMat, 0xf8fafc, true);
+            // Pressurizer Surge Line: Hot Leg -> Pressurizer
+            addPipe([[-3.1, 4.3, -0.6], [-2.9, 2.6, -2.0], [-2.9, 1.2, -3.2]], 0.16, hotPipeMat, 0xf59e0b, true);
+            // Condenser Return Pipe: Turbine -> Cooling Tower
+            addPipe([[6.2, 1.2, -1.2], [8.8, 1.2, -3.5], [11.2, 1.6, -5.2]], 0.26, coldPipeMat, 0x22d3ee, false);
+
+            // 6. MULTI-STAGE STEAM TURBINE, GENERATOR & TRANSFORMER AT (4.8, 0, 0)
+            const turbGroup = new THREE.Group();
+            turbGroup.position.set(4.8, 0, 0);
+            scene.add(turbGroup);
+
+            const turbDeck = new THREE.Mesh(new THREE.BoxGeometry(6.8, 1.1, 3.6), concreteMat);
+            turbDeck.position.y = 0.55;
+            turbDeck.receiveShadow = true;
+            turbGroup.add(turbDeck);
+
+            // Cutaway Turbine Lower Cradle
+            const cradle = new THREE.Mesh(
+                new THREE.CylinderGeometry(1.35, 1.35, 3.2, 20, 1, true, Math.PI, Math.PI),
+                darkSteelMat
+            );
+            cradle.rotation.z = Math.PI / 2;
+            cradle.position.set(-1.1, 2.25, 0);
+            turbGroup.add(cradle);
+
+            // Spinning Multi-Stage Turbine Rotor Shaft
+            turbineRotor = new THREE.Group();
+            turbineRotor.position.set(-1.1, 2.25, 0);
+            const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 4.6, 14), steamPipeMat);
+            shaft.rotation.z = Math.PI / 2;
+            turbineRotor.add(shaft);
+
+            [-1.1, -0.4, 0.3, 1.0].forEach((xOff, stage) => {
+                const rad = 0.72 + stage * 0.18;
+                const disc = new THREE.Mesh(new THREE.CylinderGeometry(rad, rad, 0.16, 16), steelMat);
+                disc.rotation.z = Math.PI / 2;
+                disc.position.x = xOff;
+                turbineRotor.add(disc);
+
+                for (let b = 0; b < 8; b++) {
+                    const ang = (b / 8) * Math.PI * 2;
+                    const vane = new THREE.Mesh(new THREE.BoxGeometry(0.14, rad * 1.85, 0.08), copperMat);
+                    vane.position.x = xOff;
+                    vane.rotation.x = ang;
+                    turbineRotor.add(vane);
+                }
+            });
+            turbGroup.add(turbineRotor);
+
+            // Electrical Generator Unit
+            const genBody = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.15, 2.4, 20), new THREE.MeshStandardMaterial({ color: 0x065f46, roughness: 0.4, metalness: 0.55 }));
+            genBody.rotation.z = Math.PI / 2;
+            genBody.position.set(1.8, 2.25, 0);
+            genBody.castShadow = true;
+            turbGroup.add(genBody);
+
+            // Grid Output Glowing Energy Ring on Generator
+            gridArcMat = new THREE.MeshBasicMaterial({ color: 0x34d399 });
+            const genRing = new THREE.Mesh(new THREE.TorusGeometry(1.18, 0.07, 10, 24), gridArcMat);
+            genRing.rotation.y = Math.PI / 2;
+            genRing.position.set(1.8, 2.25, 0);
+            turbGroup.add(genRing);
+
+            // Step-Up High-Voltage Grid Transformer & Power Bus next to Generator
+            const xfmr = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.7, 1.8), darkSteelMat);
+            xfmr.position.set(5.2, 0.85, 0);
+            xfmr.castShadow = true;
+            turbGroup.add(xfmr);
+
+            gridLineMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+            [-0.45, 0, 0.45].forEach(iz => {
+                const ins = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.14, 0.9, 10), copperMat);
+                ins.position.set(5.2, 2.15, iz);
+                turbGroup.add(ins);
+
+                const bus = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 3.8, 8), gridLineMat);
+                bus.rotation.z = Math.PI / 2;
+                bus.position.set(7.1, 2.55, iz);
+                turbGroup.add(bus);
+            });
+
+            // 7. ICONIC HYPERBOLIC COOLING TOWER AT (11.8, 0, -5.8)
+            const towerPts = [];
+            for (let i = 0; i <= 16; i++) {
+                const t = i / 16;
+                const y = t * 11.5;
+                const r = 2.45 + Math.pow((t - 0.72) * 2.1, 2) * 1.15;
+                towerPts.push(new THREE.Vector2(r, y));
+            }
+            const towerGeo = new THREE.LatheGeometry(towerPts, 28);
+            const towerMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.88, side: THREE.DoubleSide });
+            const coolingTower = new THREE.Mesh(towerGeo, towerMat);
+            coolingTower.position.set(11.8, 0, -5.8);
+            coolingTower.castShadow = true;
+            coolingTower.receiveShadow = true;
+            scene.add(coolingTower);
+
+            // Red/White Aviation Stripe near top of Cooling Tower
+            const stripe = new THREE.Mesh(
+                new THREE.CylinderGeometry(2.68, 2.62, 0.65, 28, 1, true),
+                new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.7, side: THREE.DoubleSide })
+            );
+            stripe.position.set(11.8, 9.8, -5.8);
+            scene.add(stripe);
+        }
+
+        // ============================================================================
+        // 3D STEAM & COOLING TOWER VAPOR PARTICLES
+        // ============================================================================
+        const _steamGeo = new THREE.DodecahedronGeometry(0.45, 0);
+        function spawnSteamPuff(x, y, z, vy, spread, maxLife, scale0 = 0.7, opacity = 0.55) {
+            if (steamParticles.length > 180) return;
+            const mat = new THREE.MeshBasicMaterial({ color: 0xf1f5f9, transparent: true, opacity });
+            const m = new THREE.Mesh(_steamGeo, mat);
+            m.position.set(x + (Math.random() - 0.5) * spread, y, z + (Math.random() - 0.5) * spread);
+            m.scale.setScalar(scale0);
+            scene.add(m);
+            steamParticles.push({
+                mesh: m,
+                vx: (Math.random() - 0.5) * 0.9,
+                vy: vy * (0.85 + Math.random() * 0.3),
+                vz: (Math.random() - 0.5) * 0.9,
+                life: maxLife,
+                maxLife,
+                scaleRate: 1.35
+            });
+        }
+
+        // ============================================================================
+        // PLANT EVENTS, FAULTS & INCIDENTS
+        // ============================================================================
+        const FAULT_TYPES = [
+            { id: 'pump1_trip', title: 'Primary Pump Cavitation!', desc: 'Primary cooling -45% — click Repair or reduce power!' },
+            { id: 'valve_stick', title: 'Turbine Valve Drift!', desc: 'Steam throttle erratic — click Repair or use Bypass!' },
+            { id: 'tower_fan', title: 'Cooling Tower Fan Trip!', desc: 'Condenser cooling -50% — click Repair!' },
+            { id: 'loca_leak', title: 'Primary Pipe Micro-LOCA!', desc: 'Coolant & pressure leaking — ECCS + Repair immediately!' }
+        ];
+
+        function triggerRandomFault(specificId = null) {
+            if (!specificId && (!sim.faultsEnabled || sim.activeFault || sim.ended)) return;
+            const pick = specificId
+                ? FAULT_TYPES.find(f => f.id === specificId) || FAULT_TYPES[0]
+                : FAULT_TYPES[Math.floor(Math.random() * FAULT_TYPES.length)];
+            sim.activeFault = { ...pick };
+            logEvent(`FAULT: ${pick.title}`, 'crit');
+            playOneShot('alarm');
+            updateAlarmUI();
+        }
+
+        function repairActiveFault() {
+            if (!sim.activeFault) return;
+            logEvent(`REPAIRED: ${sim.activeFault.title}`, 'ok');
+            sim.activeFault = null;
+            playOneShot('button');
+            updateAlarmUI();
+        }
+
+        function updateAlarmUI() {
+            const bar = document.getElementById('alarm-bar');
+            const text = document.getElementById('alarm-text');
+            const fixBtn = document.getElementById('btn-fix-fault');
+            const card = document.getElementById('status-card');
+
+            if (sim.activeFault) {
+                text.textContent = `⚠️ ${sim.activeFault.title} ${sim.activeFault.desc}`;
+                text.className = 'text-amber-300 font-bold truncate';
+                fixBtn.classList.remove('hidden');
+                bar.className = 'rounded-xl px-2.5 py-1.5 bg-amber-950/80 border border-amber-500/60 flex items-center justify-between gap-2 text-[10px]';
+                card.classList.add('alarm-flash');
+                return;
+            }
+
+            fixBtn.classList.add('hidden');
+            if (sim.coreTemp > 385) {
+                text.textContent = '🔥 CRITICAL OVERHEAT! Insert Control Rods, Boron, or SCRAM!';
+                text.className = 'text-rose-300 font-bold truncate';
+                bar.className = 'rounded-xl px-2.5 py-1.5 bg-rose-950/80 border border-rose-500/70 flex items-center justify-between gap-2 text-[10px]';
+                card.classList.add('alarm-flash');
+            } else if (sim.pressure > 180) {
+                text.textContent = '💨 HIGH PRESSURE! Activate Pressurizer Spray or Hold PORV Vent!';
+                text.className = 'text-rose-300 font-bold truncate';
+                bar.className = 'rounded-xl px-2.5 py-1.5 bg-rose-950/80 border border-rose-500/70 flex items-center justify-between gap-2 text-[10px]';
+                card.classList.add('alarm-flash');
+            } else if (sim.waterLevel < 40) {
+                text.textContent = '💧 LOW COOLANT LEVEL! Raise SG Feedwater or Activate ECCS!';
+                text.className = 'text-amber-300 font-bold truncate';
+                bar.className = 'rounded-xl px-2.5 py-1.5 bg-amber-950/80 border border-amber-500/60 flex items-center justify-between gap-2 text-[10px]';
+                card.classList.add('alarm-flash');
+            } else if (!sim.breakerClosed) {
+                text.textContent = '⚡ Grid Isolated — Spin Turbine to 2850–3150 RPM & Sync Breaker!';
+                text.className = 'text-sky-300 font-medium truncate';
+                bar.className = 'rounded-xl px-2.5 py-1.5 bg-slate-900/80 border border-sky-500/35 flex items-center justify-between gap-2 text-[10px]';
+                card.classList.remove('alarm-flash');
+            } else {
+                text.textContent = 'All systems nominal — Track Grid Demand & keep Temp < 360°C';
+                text.className = 'text-slate-300 font-medium truncate';
+                bar.className = 'rounded-xl px-2.5 py-1.5 bg-slate-900/80 border border-white/10 flex items-center justify-between gap-2 text-[10px]';
+                card.classList.remove('alarm-flash');
+            }
+        }
+
+        function triggerIncident(title, reason) {
+            sim.ended = true;
+            playOneShot('meltdown');
+            logEvent(`INCIDENT: ${title}`, 'crit');
+            document.getElementById('inc-title').textContent = title;
+            document.getElementById('inc-reason').textContent = reason;
+            document.getElementById('inc-score').textContent = Math.round(sim.score);
+            document.getElementById('inc-peak').textContent = `${Math.round(sim.peakMW)} MW`;
+            const m = document.getElementById('incident-modal');
+            m.classList.remove('hidden');
+            m.classList.add('flex');
+        }
+
+        // ============================================================================
+        // PRO COUPLED PWR NEUTRON KINETICS & THERMAL-HYDRAULIC PHYSICS ENGINE
+        // ============================================================================
+        function updatePhysics(dt) {
+            if (sim.ended) return;
+            sim.elapsed += dt;
+
+            // Cooldowns
+            if (sim.eccsCooldown > 0) sim.eccsCooldown = Math.max(0, sim.eccsCooldown - dt);
+
+            // Dynamic Grid Demand shifts every ~24 seconds
+            sim.demandTimer -= dt;
+            if (sim.demandTimer <= 0) {
+                sim.demandTimer = 24;
+                const levels = [350, 450, 560, 680, 780, 420, 620];
+                sim.demandMW = levels[Math.floor(Math.random() * levels.length)];
+                logEvent(`Grid Dispatch: New target ${sim.demandMW} MWe`, 'info');
+            }
+
+            // Random Plant Faults timer
+            if (sim.faultsEnabled && !sim.activeFault) {
+                sim.faultTimer -= dt;
+                if (sim.faultTimer <= 0) {
+                    sim.faultTimer = 32 + Math.random() * 20;
+                    triggerRandomFault();
+                }
+            }
+
+            // Effective pump/valve values accounting for active faults
+            const effPump1 = (sim.pump1 / 100) * (sim.activeFault && sim.activeFault.id === 'pump1_trip' ? 0.52 : 1.0);
+            const effPump2 = (sim.pump2 / 100) * (sim.activeFault && sim.activeFault.id === 'tower_fan' ? 0.48 : 1.0);
+            const effValve = (sim.valve / 100) * (sim.activeFault && sim.activeFault.id === 'valve_stick' ? 0.62 : 1.0);
+            const hasLoca  = sim.activeFault && sim.activeFault.id === 'loca_leak';
+
+            // Optional Auto-PID Fine Regulating Rod Controller
+            if (sim.autoRodPID && !sim.scramActive) {
+                const targetFlux = sim.breakerClosed
+                    ? THREE.MathUtils.clamp((sim.demandMW / 9.8), 18, 105)
+                    : 18;
+                const fluxErr = sim.flux - targetFlux;
+                sim.fineRods = THREE.MathUtils.clamp(sim.fineRods + fluxErr * dt * 1.15, 0, 100);
+                document.getElementById('slider-fine').value = Math.round(sim.fineRods);
+                document.getElementById('val-fine').textContent = `${Math.round(sim.fineRods)}%`;
+            }
+
+            // 1. Iodine-135 -> Xenon-135 Poisoning Kinetics
+            const dI = (sim.flux * 0.65 - sim.iodine135 * 0.65) * dt * 0.045;
+            sim.iodine135 = THREE.MathUtils.clamp(sim.iodine135 + dI, 0, 100);
+
+            const xeProd = sim.iodine135 * 0.045;
+            const xeDecay = sim.xenon135 * 0.018;
+            const xeBurnoff = sim.xenon135 * (sim.flux / 100) * 0.095;
+            sim.xenon135 = THREE.MathUtils.clamp(sim.xenon135 + (xeProd - xeDecay - xeBurnoff) * dt, 0, 100);
+
+            // 2. Net Reactivity ρ (pcm)
+            const coarsePcm = (50 - sim.rods) * 40;
+            const finePcm   = (50 - sim.fineRods) * 6.5;
+            const boronPcm  = -sim.boronPpm * 6.2;
+            const xenonPcm  = -sim.xenon135 * 11.5;
+            const tempPcm   = -(sim.coreTemp - 290) * 2.6;
+            const voidPcm   = sim.voidFrac > 12 ? (sim.voidFrac - 12) * 18 : -sim.voidFrac * 4.5;
+
+            sim.reactivityPcm = coarsePcm + finePcm + boronPcm + xenonPcm + tempPcm + voidPcm;
+
+            // 3. Exponential Point-Kinetics Neutron Flux Solver
+            const prevFlux = sim.flux;
+            const sourceTerm = 0.035;
+            const kRate = THREE.MathUtils.clamp(sim.reactivityPcm / 2800, -1.8, 0.95);
+            const dFlux = (sim.flux * kRate + sourceTerm) * dt;
+            sim.flux = THREE.MathUtils.clamp(sim.flux + dFlux, 0.05, 185);
+
+            // Reactor Period (seconds to e-fold)
+            const relRate = (sim.flux - prevFlux) / Math.max(0.001, dt * sim.flux);
+            sim.periodSec = Math.abs(relRate) < 0.004 ? Infinity : (1 / relRate);
+
+            // Thermal Power (MWth)
+            sim.thermalMW = sim.flux * 29.5;
+
+            // 4. Saturation Temp, Subcooling Margin & Core Void Fraction (%)
+            const tSat = 182 + sim.pressure * 1.07;
+            sim.subcooling = tSat - sim.coreTemp;
+            const targetVoid = sim.subcooling < 0 ? THREE.MathUtils.clamp(-sim.subcooling * 1.35, 0, 85) : 0;
+            sim.voidFrac = THREE.MathUtils.lerp(sim.voidFrac, targetVoid, Math.min(1, dt * 1.6));
+
+            // 5. Heat Transfer & Core Temperature (°C)
+            const heatInput = sim.thermalMW * 0.0245;
+            const voidPenalty = 1 - (sim.voidFrac / 100) * 0.58;
+            const coolantFactor = (0.18 + effPump1 * 0.85) * (0.35 + effPump2 * 0.65) * (sim.waterLevel / 100) * voidPenalty;
+            const coolingRemoval = (sim.coreTemp - 85) * coolantFactor * 0.255;
+            const ambientLoss = (sim.coreTemp - 42) * 0.014;
+            sim.coreTemp = Math.max(42, sim.coreTemp + (heatInput - coolingRemoval - ambientLoss) * dt * 2.1);
+
+            // 6. Pressurizer-Controlled Primary Pressure (bar)
+            const heatPzr = (sim.pzrHeat / 100) * 18.0;
+            const sprayPzr = (sim.pzrSpray / 100) * 26.0;
+            const thermalExpand = (sim.coreTemp - 260) * 0.24;
+            const ventDrop = (sim.venting ? 38.0 : 0) + (sim.pressure > 192 ? 20.0 : 0) + (hasLoca ? 18.0 : 0);
+            const dPress = (heatPzr - sprayPzr + thermalExpand - ventDrop) * dt * 0.26;
+            sim.pressure = THREE.MathUtils.clamp(sim.pressure + dPress, 12, 230);
+
+            // 7. Secondary Steam Generator Pressure & Condenser Cooling
+            const boilRate = Math.max(0, (sim.coreTemp - 205) * 0.48 * (0.35 + effPump1 * 0.65));
+            const bypassFactor = sim.bypass / 100;
+            const steamOutflow = (effValve * 0.44 + bypassFactor * 0.48) * sim.steamPress + (sim.venting ? 24 : 0);
+            sim.steamPress = THREE.MathUtils.clamp(sim.steamPress + (boilRate * 0.38 - steamOutflow) * dt * 0.85, 4, 125);
+
+            // Condenser Temperature & Thermodynamic Efficiency
+            const condHeat = (effValve + bypassFactor) * sim.steamPress * 0.35;
+            const targetCondT = 24 + condHeat / Math.max(0.25, effPump2 * 1.15);
+            sim.condTemp = THREE.MathUtils.lerp(sim.condTemp, THREE.MathUtils.clamp(targetCondT, 22, 110), Math.min(1, dt * 0.7));
+            sim.efficiency = THREE.MathUtils.clamp(38 - (sim.condTemp - 30) * 0.22, 18, 38);
+
+            // 8. Coolant Water Inventory (%)
+            const boilOff = (sim.voidFrac * 0.08) + (sim.venting ? 2.2 : 0) + (hasLoca ? 4.8 : 0);
+            const makeup = (sim.feedwater / 100) * 4.4;
+            sim.waterLevel = THREE.MathUtils.clamp(sim.waterLevel + (makeup - boilOff) * dt, 0, 100);
+
+            // 9. Turbine RPM, Grid Breaker Sync & Electrical Output (MWe)
+            const mechPower = sim.steamPress * effValve * (sim.efficiency / 34) * 12.6;
+            if (sim.breakerClosed) {
+                sim.electricMW = THREE.MathUtils.lerp(sim.electricMW, Math.max(0, mechPower), Math.min(1, dt * 1.9));
+                if (sim.electricMW > sim.peakMW) sim.peakMW = sim.electricMW;
+
+                const mwDiff = sim.electricMW - sim.demandMW;
+                const targetFreq = 50.0 + THREE.MathUtils.clamp(mwDiff / 360, -1.8, 1.8);
+                sim.gridFreq = THREE.MathUtils.lerp(sim.gridFreq, targetFreq, Math.min(1, dt * 2.5));
+                sim.turbineRpm = sim.gridFreq * 60;
+
+                if (sim.electricMW < 25 && sim.elapsed > 3) {
+                    sim.breakerClosed = false;
+                    logEvent('BREAKER TRIP: Reverse power (low steam)', 'warn');
+                    playOneShot('alarm');
+                }
+            } else {
+                sim.electricMW = 0;
+                sim.gridFreq = THREE.MathUtils.lerp(sim.gridFreq, 50.0, Math.min(1, dt * 2));
+                const targetRpm = Math.min(3900, mechPower * 8.4);
+                sim.turbineRpm = THREE.MathUtils.lerp(sim.turbineRpm, targetRpm, Math.min(1, dt * 0.95));
+            }
+
+            // Score accumulation when Grid Breaker is CLOSED and matching Grid Demand within ±55 MW
+            if (sim.breakerClosed && Math.abs(sim.electricMW - sim.demandMW) <= 55 && sim.coreTemp < 385 && sim.pressure < 185) {
+                sim.score += dt * 22;
+            }
+
+            // Radiation & Core Vessel Integrity
+            const targetRad = 0.25 + (sim.flux / 100) * 1.3 + Math.max(0, sim.coreTemp - 380) * 0.12 + (hasLoca ? 2.4 : 0);
+            sim.radiation = THREE.MathUtils.lerp(sim.radiation, targetRad, Math.min(1, dt * 2));
+
+            if (sim.coreTemp > 420) sim.integrity -= (sim.coreTemp - 420) * 0.075 * dt;
+            if (sim.pressure > 190) sim.integrity -= (sim.pressure - 190) * 0.25 * dt;
+            if (sim.turbineRpm > 3650) sim.integrity -= 6.0 * dt;
+            sim.integrity = Math.max(0, sim.integrity);
+
+            // Meltdown / Vessel Rupture Check
+            if (sim.coreTemp >= 520 || sim.integrity <= 0) {
+                triggerIncident('CORE MELTDOWN!', 'Thermal runaway exceeded 520°C and breached the reactor fuel cladding.');
+                return;
+            }
+            if (sim.pressure >= 210) {
+                triggerIncident('VESSEL RUPTURE!', 'Primary coolant pressure surpassed 210 bar and ruptured the pressure vessel.');
+                return;
+            }
+
+            // Record trend chart history every 0.35s
+            trendSampleTimer += dt;
+            if (trendSampleTimer >= 0.35) {
+                trendSampleTimer = 0;
+                trendMW.shift(); trendMW.push(sim.electricMW);
+                trendDemand.shift(); trendDemand.push(sim.demandMW);
+                trendTemp.shift(); trendTemp.push(sim.coreTemp);
+                drawTrendChart();
+            }
+        }
+
+        // ============================================================================
+        // 3D VISUAL SYNC (Control Rods, Cherenkov/Overheat Glow, Turbine, Steam, Alarms)
+        // ============================================================================
+        const _cherenkov = new THREE.Color(0x0ea5e9);
+        const _overheat  = new THREE.Color(0xf97316);
+        const _meltRed   = new THREE.Color(0xef4444);
+        const _tmpCol    = new THREE.Color();
+
+        function updateVisuals(dt) {
+            // 1. Control Rod Cluster Height (0% inserted = high y=4.6, 100% inserted = deep y=1.35)
+            const targetRodY = THREE.MathUtils.lerp(4.6, 1.35, sim.rods / 100);
+            controlRodCluster.position.y = THREE.MathUtils.lerp(controlRodCluster.position.y, targetRodY, Math.min(1, dt * (sim.scramActive ? 14 : 6)));
+
+            // 2. Fuel Rod & Core Cherenkov Glow -> Orange/Red Overheat Transition
+            const heatT = THREE.MathUtils.clamp((sim.coreTemp - 335) / 140, 0, 1);
+            if (heatT < 0.5) _tmpCol.copy(_cherenkov).lerp(_overheat, heatT * 2);
+            else _tmpCol.copy(_overheat).lerp(_meltRed, (heatT - 0.5) * 2);
+
+            const glowInt = 0.25 + (sim.flux / 100) * 1.45 + heatT * 1.2;
+            fuelRodMats.forEach(m => {
+                m.color.copy(_tmpCol);
+                m.emissive.copy(_tmpCol);
+                m.emissiveIntensity = glowInt;
+            });
+            coreWaterMat.emissive.copy(_tmpCol);
+            coreWaterMat.emissiveIntensity = 0.15 + glowInt * 0.25;
+            coreGlowLight.color.copy(_tmpCol);
+            coreGlowLight.intensity = 1.2 + glowInt * 2.2;
+
+            // 3. Rising Core Coolant Bubbles (faster when boiling / high void fraction)
+            const bubbleSpd = 0.6 + (sim.coreTemp / 280) * 1.6 + (sim.voidFrac / 100) * 4.5;
+            coreBubbles.forEach(b => {
+                b.y += b.speed * bubbleSpd * dt;
+                if (b.y > 5.8) b.y = 1.4;
+                b.mesh.position.set(b.rx, b.y, b.rz);
+            });
+
+            // 4. Steam Generator Water Level
+            const wScale = Math.max(0.08, sim.waterLevel / 100);
+            sgWaterMesh.scale.y = wScale;
+            sgWaterMesh.position.y = 0.75 + wScale * 2.25;
+
+            // 5. Spinning Primary Pump Impeller & Steam Turbine Rotor
+            primaryImpeller.rotation.y += (sim.pump1 / 100) * dt * 16.0;
+            const turbineSpin = (sim.turbineRpm / 3000) * dt * 20.0;
+            turbineRotor.rotation.x += turbineSpin;
+
+            // Pressurizer Heater Glow & Water Level
+            if (pzrHeaterMat) {
+                pzrHeaterMat.emissiveIntensity = 0.08 + (sim.pzrHeat / 100) * 2.2;
+            }
+            if (pzrWaterMesh) {
+                const pzrFrac = THREE.MathUtils.clamp(0.25 + (sim.pressure / 200) * 0.65, 0.15, 0.95);
+                pzrWaterMesh.scale.y = pzrFrac;
+                pzrWaterMesh.position.y = 0.8 + pzrFrac * 1.25;
+            }
+
+            // Generator grid ring & high-voltage bus bar color
+            const mwErr = Math.abs(sim.electricMW - sim.demandMW);
+            const gridCol = !sim.breakerClosed ? 0x64748b : mwErr <= 55 ? 0x34d399 : mwErr <= 140 ? 0xfacc15 : 0xf43f5e;
+            gridArcMat.color.setHex(gridCol);
+            if (gridLineMat) gridLineMat.color.setHex(sim.breakerClosed ? 0x38bdf8 : 0x334155);
+
+            // 6. Animated Coolant Flow Pulses along Piping
+            const flowSpeed = 0.15 + (sim.pump1 / 100) * 0.85;
+            coolantPulses.forEach(p => {
+                p.t = (p.t + dt * flowSpeed) % 1.0;
+                p.curve.getPointAt(p.t, p.mesh.position);
+            });
+
+            // 7. Cooling Tower Vapor Plumes & Steam Relief Valve Exhaust
+            if (sim.pump2 > 10 && Math.random() < (sim.pump2 / 100) * 0.45) {
+                spawnSteamPuff(11.8, 11.4, -5.8, 2.2 + (sim.pump2 / 100) * 1.6, 2.6, 2.8, 0.9, 0.42);
+            }
+            if ((sim.venting || sim.pressure > 185) && Math.random() < 0.75) {
+                spawnSteamPuff(-0.8, 8.2, -0.8, 5.2, 0.4, 1.35, 0.45, 0.72);
+            }
+
+            for (let i = steamParticles.length - 1; i >= 0; i--) {
+                const s = steamParticles[i];
+                s.life -= dt;
+                s.mesh.position.x += s.vx * dt;
+                s.mesh.position.y += s.vy * dt;
+                s.mesh.position.z += s.vz * dt;
+                s.mesh.scale.addScalar(dt * s.scaleRate);
+                s.mesh.material.opacity = Math.max(0, (s.life / s.maxLife) * 0.52);
+                if (s.life <= 0) {
+                    scene.remove(s.mesh);
+                    s.mesh.material.dispose();
+                    steamParticles.splice(i, 1);
+                }
+            }
+
+            // 8. Emergency Strobe Beacons
+            const danger = sim.coreTemp > 375 || sim.pressure > 175 || !!sim.activeFault;
+            const strobe = danger ? (Math.sin(sim.elapsed * 12) > 0 ? 1 : 0.1) : 0;
+            beaconLightL.intensity = strobe * 4.5;
+            beaconLightR.intensity = (danger && strobe < 0.5 ? 1 : 0) * 4.5;
+            beaconMeshL.material.color.setHex(strobe > 0.5 ? 0xff2222 : 0x330000);
+            beaconMeshR.material.color.setHex(danger && strobe < 0.5 ? 0xff2222 : 0x330000);
+
+            // Smooth camera preset transition
+            if (cameraTransition) {
+                camera.position.lerp(cameraTransition.pos, Math.min(1, dt * 4.5));
+                controls.target.lerp(cameraTransition.target, Math.min(1, dt * 4.5));
+                if (camera.position.distanceTo(cameraTransition.pos) < 0.06) cameraTransition = null;
+            }
+        }
+
+        // ============================================================================
+        // HUD TELEMETRY & OSCILLOSCOPE CHART
+        // ============================================================================
+        function drawTrendChart() {
+            const canvas = document.getElementById('trend-canvas');
+            const ctx = canvas.getContext('2d');
+            const w = canvas.width, h = canvas.height;
+            ctx.clearRect(0, 0, w, h);
+
+            ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+            ctx.lineWidth = 1;
+            ctx.beginPath(); ctx.moveTo(0, h * 0.5); ctx.lineTo(w, h * 0.5); ctx.stroke();
+
+            const plot = (arr, maxVal, color, dashed = false) => {
+                ctx.save();
+                ctx.strokeStyle = color;
+                ctx.lineWidth = 1.6;
+                if (dashed) ctx.setLineDash([4, 3]);
+                ctx.beginPath();
+                for (let i = 0; i < arr.length; i++) {
+                    const x = (i / (arr.length - 1)) * w;
+                    const y = h - 3 - Math.min(1, arr[i] / maxVal) * (h - 6);
+                    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+                }
+                ctx.stroke();
+                ctx.restore();
+            };
+
+            plot(trendDemand, 1000, '#fbbf24', true);
+            plot(trendMW, 1000, '#34d399', false);
+            plot(trendTemp, 520, '#fb7185', false);
+        }
+
+        function updateHUD() {
+            document.getElementById('stat-score').textContent = Math.round(sim.score);
+            document.getElementById('stat-freq').textContent = `${sim.gridFreq.toFixed(2)}Hz`;
+            document.getElementById('stat-demand').textContent = sim.demandMW;
+            document.getElementById('stat-mw').textContent = Math.round(sim.electricMW);
+
+            const bPill = document.getElementById('stat-breaker-pill');
+            bPill.textContent = sim.breakerClosed ? 'GRID: SYNC' : 'GRID: OPEN';
+            bPill.className = sim.breakerClosed
+                ? 'text-[9px] font-mono font-extrabold uppercase px-1.5 py-0.5 rounded-full bg-emerald-500/25 text-emerald-300 border border-emerald-400/40'
+                : 'text-[9px] font-mono font-extrabold uppercase px-1.5 py-0.5 rounded-full bg-amber-500/25 text-amber-300 border border-amber-400/40';
+
+            const mwPct = Math.min(100, (sim.electricMW / 1000) * 100);
+            const demPct = Math.min(100, (sim.demandMW / 1000) * 100);
+            document.getElementById('bar-mw').style.width = `${mwPct}%`;
+            document.getElementById('marker-demand').style.left = `${demPct}%`;
+
+            const diff = sim.electricMW - sim.demandMW;
+            const matchBadge = document.getElementById('grid-match-badge');
+            if (!sim.breakerClosed) {
+                matchBadge.textContent = 'ISOLATED';
+                matchBadge.className = 'ml-auto text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-500/30 text-slate-300';
+            } else if (Math.abs(diff) <= 55) {
+                matchBadge.textContent = 'SYNCED ✓';
+                matchBadge.className = 'ml-auto text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/25 text-emerald-300';
+            } else if (diff < 0) {
+                matchBadge.textContent = 'LOW';
+                matchBadge.className = 'ml-auto text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-500/25 text-amber-300';
+            } else {
+                matchBadge.textContent = 'SURGE';
+                matchBadge.className = 'ml-auto text-[9px] font-bold px-1.5 py-0.5 rounded bg-rose-500/25 text-rose-300';
+            }
+
+            const tempEl = document.getElementById('stat-temp');
+            tempEl.textContent = `${Math.round(sim.coreTemp)}°C`;
+            tempEl.className = sim.coreTemp > 385
+                ? 'text-base sm:text-lg font-mono font-extrabold text-rose-400 tabular-nums leading-tight mt-0.5'
+                : sim.coreTemp > 345
+                ? 'text-base sm:text-lg font-mono font-extrabold text-amber-300 tabular-nums leading-tight mt-0.5'
+                : 'text-base sm:text-lg font-mono font-extrabold text-sky-300 tabular-nums leading-tight mt-0.5';
+
+            const pressEl = document.getElementById('stat-press');
+            pressEl.textContent = `${Math.round(sim.pressure)} bar`;
+            pressEl.className = (sim.pressure > 180 || sim.pressure < 90)
+                ? 'text-base sm:text-lg font-mono font-extrabold text-rose-400 tabular-nums leading-tight mt-0.5'
+                : 'text-base sm:text-lg font-mono font-extrabold text-cyan-300 tabular-nums leading-tight mt-0.5';
+
+            const pcmEl = document.getElementById('stat-pcm');
+            const pcmRound = Math.round(sim.reactivityPcm);
+            pcmEl.textContent = `${pcmRound > 0 ? '+' : ''}${pcmRound} pcm`;
+            pcmEl.className = Math.abs(pcmRound) > 450
+                ? 'text-base sm:text-lg font-mono font-extrabold text-rose-400 tabular-nums leading-tight mt-0.5'
+                : Math.abs(pcmRound) > 140
+                ? 'text-base sm:text-lg font-mono font-extrabold text-amber-300 tabular-nums leading-tight mt-0.5'
+                : 'text-base sm:text-lg font-mono font-extrabold text-emerald-300 tabular-nums leading-tight mt-0.5';
+
+            document.getElementById('stat-integrity').textContent = `${Math.round(sim.integrity)}%`;
+
+            // Core Tab Readouts
+            document.getElementById('stat-flux').textContent = `${sim.flux < 10 ? sim.flux.toFixed(1) : Math.round(sim.flux)}%`;
+            document.getElementById('stat-period').textContent = !isFinite(sim.periodSec) ? '∞' : `${sim.periodSec > 0 ? '+' : ''}${Math.round(sim.periodSec)}s`;
+            document.getElementById('stat-xe').textContent = `${Math.round(sim.xenon135)}%`;
+            document.getElementById('stat-boron').textContent = `${Math.round(sim.boronPpm)} ppm`;
+
+            // Primary Tab Readouts
+            document.getElementById('stat-water').textContent = `${Math.round(sim.waterLevel)}%`;
+            document.getElementById('stat-void').textContent = `${sim.voidFrac.toFixed(1)}%`;
+            document.getElementById('stat-subcool').textContent = `${sim.subcooling >= 0 ? '+' : ''}${Math.round(sim.subcooling)}°C`;
+            document.getElementById('stat-rad').textContent = `${sim.radiation.toFixed(1)} mSv`;
+
+            // Turbine Tab Readouts
+            document.getElementById('stat-rpm').textContent = `${Math.round(sim.turbineRpm)} RPM`;
+            document.getElementById('stat-steam').textContent = `${Math.round(sim.steamPress)} bar`;
+            document.getElementById('stat-cond').textContent = `${Math.round(sim.condTemp)}°C`;
+            document.getElementById('stat-eff').textContent = `${Math.round(sim.efficiency)}%`;
+
+            // Grid Breaker Button State
+            const brkBtn = document.getElementById('btn-breaker');
+            const canSync = sim.turbineRpm >= 2850 && sim.turbineRpm <= 3150;
+            if (sim.breakerClosed) {
+                brkBtn.textContent = '⚡ GRID BREAKER: CLOSED (TRIP)';
+                brkBtn.className = 'w-full py-2 rounded-xl bg-emerald-500/25 hover:bg-emerald-500/40 border border-emerald-400/50 text-emerald-200 font-extrabold text-[11px] transition cursor-pointer';
+            } else if (canSync) {
+                brkBtn.textContent = '✅ SYNC TO 50Hz GRID NOW!';
+                brkBtn.className = 'w-full py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-[11px] transition shadow-lg cursor-pointer';
+            } else {
+                brkBtn.textContent = '⚡ SYNC LOCKED (NEED 2850–3150 RPM)';
+                brkBtn.className = 'w-full py-2 rounded-xl bg-white/10 text-slate-400 border border-white/10 font-bold text-[10px] transition cursor-not-allowed';
+            }
+
+            const eccsBtn = document.getElementById('btn-eccs');
+            eccsBtn.disabled = sim.eccsCooldown > 0;
+            eccsBtn.textContent = sim.eccsCooldown > 0 ? `❄️ ECCS (${Math.ceil(sim.eccsCooldown)}s)` : '❄️ ECCS Flood';
+
+            // Plant Status Pill
+            const pill = document.getElementById('plant-status-pill');
+            if (sim.ended) {
+                pill.textContent = 'MELTDOWN';
+                pill.className = 'text-[9px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full bg-rose-600 text-white';
+            } else if (sim.scramActive) {
+                pill.textContent = 'SCRAM';
+                pill.className = 'text-[9px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-500 text-slate-950';
+            } else if (sim.coreTemp > 385 || sim.pressure > 178) {
+                pill.textContent = 'CRITICAL';
+                pill.className = 'text-[9px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full bg-rose-500/30 text-rose-300 border border-rose-400/50';
+            } else if (sim.coreTemp > 345 || sim.activeFault) {
+                pill.textContent = 'WARNING';
+                pill.className = 'text-[9px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-500/25 text-amber-300 border border-amber-400/40';
+            } else {
+                pill.textContent = 'NOMINAL';
+                pill.className = 'text-[9px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/35';
+            }
+
+            updateAlarmUI();
+        }
+
+        // ============================================================================
+        // OPERATOR ACTIONS & SCENARIOS
+        // ============================================================================
+        function setControlRods(val) {
+            sim.rods = THREE.MathUtils.clamp(Math.round(val), 0, 100);
+            if (sim.rods < 95) sim.scramActive = false;
+            document.getElementById('slider-rods').value = sim.rods;
+            document.getElementById('val-rods').textContent = `${sim.rods}%`;
+        }
+
+        function triggerSCRAM() {
+            if (sim.ended) return;
+            sim.scramActive = true;
+            sim.autoRodPID = false;
+            setControlRods(100);
+            sim.fineRods = 100;
+            sim.pump1 = 100;
+            sim.pump2 = 100;
+            sim.breakerClosed = false;
+            syncSlidersFromSim();
+            logEvent('AZ-5 SCRAM! All control rods dropped & breaker tripped.', 'crit');
+            playOneShot('scram');
+        }
+
+        function injectBoron() {
+            if (sim.ended) return;
+            sim.boronPpm = Math.min(300, sim.boronPpm + 35);
+            logEvent(`Boron injected (+35 ppm -> ${Math.round(sim.boronPpm)} ppm)`, 'info');
+            playOneShot('button');
+        }
+
+        function diluteBoron() {
+            if (sim.ended) return;
+            sim.boronPpm = Math.max(0, sim.boronPpm - 25);
+            logEvent(`Boron diluted (-25 ppm -> ${Math.round(sim.boronPpm)} ppm)`, 'info');
+            playOneShot('button');
+        }
+
+        function triggerECCS() {
+            if (sim.ended || sim.eccsCooldown > 0) return;
+            sim.eccsCooldown = 14;
+            sim.waterLevel = Math.min(100, sim.waterLevel + 38);
+            sim.coreTemp = Math.max(120, sim.coreTemp - 65);
+            sim.pressure = Math.max(85, sim.pressure - 18);
+            logEvent('ECCS Flood activated! Core cooled & water restored.', 'ok');
+            playOneShot('scram');
+        }
+
+        function toggleGridBreaker() {
+            if (sim.ended) return;
+            if (sim.breakerClosed) {
+                sim.breakerClosed = false;
+                logEvent('Grid Breaker manually TRIPPED (Turbine Isolated).', 'warn');
+                playOneShot('button');
+            } else {
+                if (sim.turbineRpm >= 2850 && sim.turbineRpm <= 3150) {
+                    sim.breakerClosed = true;
+                    logEvent('Grid Breaker CLOSED! Synchronized to 50.00 Hz Grid.', 'ok');
+                    playOneShot('scram');
+                } else {
+                    logEvent(`Sync rejected: Turbine at ${Math.round(sim.turbineRpm)} RPM (Need ~3000 RPM).`, 'warn');
+                    playOneShot('alarm');
+                }
+            }
+        }
+
+        function syncSlidersFromSim() {
+            const setS = (sId, vId, val, suffix = '%') => {
+                document.getElementById(sId).value = Math.round(val);
+                document.getElementById(vId).textContent = `${Math.round(val)}${suffix}`;
+            };
+            setS('slider-rods', 'val-rods', sim.rods);
+            setS('slider-fine', 'val-fine', sim.fineRods);
+            setS('slider-pump1', 'val-pump1', sim.pump1);
+            setS('slider-pzr-heat', 'val-pzr-heat', sim.pzrHeat);
+            setS('slider-pzr-spray', 'val-pzr-spray', sim.pzrSpray);
+            setS('slider-feed', 'val-feed', sim.feedwater);
+            setS('slider-valve', 'val-valve', sim.valve);
+            setS('slider-bypass', 'val-bypass', sim.bypass);
+            setS('slider-pump2', 'val-pump2', sim.pump2);
+            document.getElementById('btn-auto-rod').textContent = sim.autoRodPID ? '🤖 PID: On' : '🤖 PID: Off';
+        }
+
+        function loadScenario(scenKey = 'nominal') {
+            sim.venting = false;
+            sim.eccsCooldown = 0;
+            sim.scramActive = false;
+            sim.ended = false;
+            sim.integrity = 100;
+            sim.score = 0;
+            sim.peakMW = 0;
+            sim.activeFault = null;
+            sim.faultTimer = 32;
+            sim.autoRodPID = false;
+
+            if (scenKey === 'startup') {
+                sim.rods = 86; sim.fineRods = 60; sim.pump1 = 45; sim.pzrHeat = 55; sim.pzrSpray = 0;
+                sim.feedwater = 40; sim.valve = 10; sim.bypass = 25; sim.pump2 = 45;
+                sim.breakerClosed = false; sim.flux = 0.8; sim.iodine135 = 0; sim.xenon135 = 0;
+                sim.coreTemp = 125; sim.pressure = 95; sim.steamPress = 12; sim.turbineRpm = 0;
+                sim.electricMW = 0; sim.boronPpm = 60; sim.waterLevel = 98; sim.demandMW = 450;
+                logEvent('SCENARIO: Cold Startup — Raise flux, reach 3000 RPM & Sync Grid!', 'ok');
+            } else if (scenKey === 'xenon') {
+                sim.rods = 42; sim.fineRods = 35; sim.pump1 = 75; sim.pzrHeat = 35; sim.pzrSpray = 0;
+                sim.feedwater = 60; sim.valve = 55; sim.bypass = 0; sim.pump2 = 70;
+                sim.breakerClosed = true; sim.flux = 38; sim.iodine135 = 78; sim.xenon135 = 72;
+                sim.coreTemp = 285; sim.pressure = 152; sim.steamPress = 56; sim.turbineRpm = 3000;
+                sim.electricMW = 390; sim.boronPpm = 55; sim.waterLevel = 95; sim.demandMW = 520;
+                logEvent('SCENARIO: Xenon Pit! Dilute Boron & withdraw rods to overcome Xe-135.', 'warn');
+            } else if (scenKey === 'loca') {
+                sim.rods = 56; sim.fineRods = 50; sim.pump1 = 80; sim.pzrHeat = 40; sim.pzrSpray = 0;
+                sim.feedwater = 75; sim.valve = 60; sim.bypass = 0; sim.pump2 = 75;
+                sim.breakerClosed = true; sim.flux = 54; sim.iodine135 = 40; sim.xenon135 = 15;
+                sim.coreTemp = 342; sim.pressure = 128; sim.steamPress = 60; sim.turbineRpm = 3000;
+                sim.electricMW = 480; sim.boronPpm = 35; sim.waterLevel = 68; sim.demandMW = 500;
+                triggerRandomFault('loca_leak');
+            } else {
+                sim.rods = 56; sim.fineRods = 50; sim.pump1 = 75; sim.pzrHeat = 30; sim.pzrSpray = 0;
+                sim.feedwater = 60; sim.valve = 62; sim.bypass = 0; sim.pump2 = 70;
+                sim.breakerClosed = true; sim.flux = 50; sim.iodine135 = 38; sim.xenon135 = 14;
+                sim.coreTemp = 302; sim.pressure = 155; sim.steamPress = 64; sim.turbineRpm = 3000;
+                sim.electricMW = 500; sim.boronPpm = 40; sim.waterLevel = 96; sim.demandMW = 500;
+                logEvent('SCENARIO: Nominal 500 MWe Power Operation Online.', 'ok');
+            }
+
+            syncSlidersFromSim();
+            trendMW.fill(sim.electricMW); trendDemand.fill(sim.demandMW); trendTemp.fill(sim.coreTemp);
+            drawTrendChart();
+
+            document.getElementById('incident-modal').classList.add('hidden');
+            document.getElementById('incident-modal').classList.remove('flex');
+            updateHUD();
+        }
+
+        function resetPlant() {
+            loadScenario('nominal');
+        }
+
+        // ============================================================================
+        // UI WIRING & KEYBOARD SHORTCUTS
+        // ============================================================================
+        function setupUI() {
+            window.addEventListener('pointerdown', () => initAudio(), { once: true });
+
+            // 4-Tab Control Desk Switcher
+            document.querySelectorAll('.desk-tab').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const target = btn.dataset.tab;
+                    document.querySelectorAll('.desk-tab').forEach(b => {
+                        b.className = b.dataset.tab === target
+                            ? 'desk-tab desk-tab-active py-1.5 rounded-t-lg transition cursor-pointer'
+                            : 'desk-tab desk-tab-inactive py-1.5 rounded-t-lg transition cursor-pointer';
+                    });
+                    document.querySelectorAll('.tab-pane').forEach(p => {
+                        const show = p.id === `tab-${target}`;
+                        p.classList.toggle('hidden', !show);
+                        p.classList.toggle('flex', show);
+                    });
+                });
+            });
+
+            // Core Tab Controls
+            document.getElementById('slider-rods').addEventListener('input', e => {
+                initAudio();
+                setControlRods(parseFloat(e.target.value));
+            });
+            document.getElementById('rods-minus').addEventListener('click', () => { initAudio(); setControlRods(sim.rods - 2); playOneShot('button'); });
+            document.getElementById('rods-plus').addEventListener('click', () => { initAudio(); setControlRods(sim.rods + 2); playOneShot('button'); });
+
+            document.getElementById('slider-fine').addEventListener('input', e => {
+                sim.autoRodPID = false;
+                sim.fineRods = parseInt(e.target.value, 10);
+                document.getElementById('val-fine').textContent = `${sim.fineRods}%`;
+                document.getElementById('btn-auto-rod').textContent = '🤖 PID: Off';
+            });
+
+            document.getElementById('btn-boron-in').addEventListener('click', () => { initAudio(); injectBoron(); });
+            document.getElementById('btn-boron-dilute').addEventListener('click', () => { initAudio(); diluteBoron(); });
+            document.getElementById('btn-auto-rod').addEventListener('click', e => {
+                sim.autoRodPID = !sim.autoRodPID;
+                e.currentTarget.textContent = sim.autoRodPID ? '🤖 PID: On' : '🤖 PID: Off';
+                logEvent(`Auto-PID Fine Rod Controller ${sim.autoRodPID ? 'ENGAGED' : 'DISENGAGED'}`, 'info');
+            });
+
+            // Primary Tab Controls
+            document.getElementById('slider-pump1').addEventListener('input', e => {
+                sim.pump1 = parseInt(e.target.value, 10);
+                document.getElementById('val-pump1').textContent = `${sim.pump1}%`;
+            });
+            document.getElementById('slider-pzr-heat').addEventListener('input', e => {
+                sim.pzrHeat = parseInt(e.target.value, 10);
+                document.getElementById('val-pzr-heat').textContent = `${sim.pzrHeat}%`;
+            });
+            document.getElementById('slider-pzr-spray').addEventListener('input', e => {
+                sim.pzrSpray = parseInt(e.target.value, 10);
+                document.getElementById('val-pzr-spray').textContent = `${sim.pzrSpray}%`;
+            });
+            document.getElementById('slider-feed').addEventListener('input', e => {
+                sim.feedwater = parseInt(e.target.value, 10);
+                document.getElementById('val-feed').textContent = `${sim.feedwater}%`;
+            });
+
+            // Turbine Tab Controls
+            document.getElementById('slider-valve').addEventListener('input', e => {
+                sim.valve = parseInt(e.target.value, 10);
+                document.getElementById('val-valve').textContent = `${sim.valve}%`;
+            });
+            document.getElementById('slider-bypass').addEventListener('input', e => {
+                sim.bypass = parseInt(e.target.value, 10);
+                document.getElementById('val-bypass').textContent = `${sim.bypass}%`;
+            });
+            document.getElementById('slider-pump2').addEventListener('input', e => {
+                sim.pump2 = parseInt(e.target.value, 10);
+                document.getElementById('val-pump2').textContent = `${sim.pump2}%`;
+            });
+            document.getElementById('btn-breaker').addEventListener('click', () => { initAudio(); toggleGridBreaker(); });
+
+            // Scenario Buttons
+            document.querySelectorAll('.scen-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    initAudio();
+                    loadScenario(btn.dataset.scen);
+                });
+            });
+
+            // Hold-to-Vent PORV Valve
+            const ventBtn = document.getElementById('btn-vent');
+            ventBtn.addEventListener('pointerdown', e => { e.preventDefault(); initAudio(); sim.venting = true; });
+            window.addEventListener('pointerup', () => { sim.venting = false; });
+
+            document.getElementById('btn-eccs').addEventListener('click', () => { initAudio(); triggerECCS(); });
+            document.getElementById('btn-scram').addEventListener('click', () => { initAudio(); triggerSCRAM(); });
+            document.getElementById('btn-fix-fault').addEventListener('click', repairActiveFault);
+
+            // Top-Right Camera Presets
+            document.querySelectorAll('.cam-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const cam = btn.dataset.cam;
+                    document.querySelectorAll('.cam-btn').forEach(b => {
+                        b.className = b.dataset.cam === cam
+                            ? 'cam-btn seg-btn-active px-2 py-1 rounded-lg transition cursor-pointer'
+                            : 'cam-btn seg-btn-inactive px-2 py-1 rounded-lg transition cursor-pointer';
+                    });
+                    if (CAM_PRESETS[cam]) {
+                        cameraTransition = {
+                            pos: CAM_PRESETS[cam].pos.clone(),
+                            target: CAM_PRESETS[cam].target.clone()
+                        };
+                    }
+                });
+            });
+
+            // Random Faults Toggle
+            document.getElementById('btn-faults').addEventListener('click', e => {
+                sim.faultsEnabled = !sim.faultsEnabled;
+                e.currentTarget.textContent = sim.faultsEnabled ? '⚠️ Faults: On' : '⚠️ Faults: Off';
+                if (!sim.faultsEnabled && sim.activeFault) repairActiveFault();
+            });
+
+            // Sound & Reset
+            document.getElementById('btn-sound').addEventListener('click', () => {
+                soundEnabled = !soundEnabled;
+                document.getElementById('sound-icon').textContent = soundEnabled ? '🔊' : '🔇';
+                if (soundEnabled) initAudio();
+            });
+            document.getElementById('btn-reset').addEventListener('click', resetPlant);
+            document.getElementById('btn-restart-incident').addEventListener('click', resetPlant);
+
+            // Collapsible Control Desk Drawer
+            const deskPanel = document.getElementById('desk-panel');
+            const openBtn = document.getElementById('btn-open-desk');
+            function setDeskOpen(isOpen) {
+                deskPanel.classList.toggle('hidden', !isOpen);
+                deskPanel.classList.toggle('flex', isOpen);
+                openBtn.classList.toggle('hidden', isOpen);
+            }
+            setDeskOpen(window.innerWidth >= 640);
+
+            document.getElementById('btn-hide-desk').addEventListener('click', () => setDeskOpen(false));
+            openBtn.addEventListener('click', () => setDeskOpen(true));
+            document.getElementById('btn-mobile-desk').addEventListener('click', () => {
+                setDeskOpen(deskPanel.classList.contains('hidden'));
+            });
+
+            // Keyboard Shortcuts
+            window.addEventListener('keydown', e => {
+                initAudio();
+                if (e.code === 'KeyW') setControlRods(sim.rods - 2);
+                if (e.code === 'KeyS') setControlRods(sim.rods + 2);
+                if (e.code === 'KeyV') sim.venting = true;
+                if (e.code === 'KeyB' && !e.repeat) injectBoron();
+                if (e.code === 'KeyE' && !e.repeat) triggerECCS();
+                if (e.code === 'KeyR' && !e.repeat) resetPlant();
+                if (e.code === 'Space') { e.preventDefault(); triggerSCRAM(); }
+            });
+            window.addEventListener('keyup', e => {
+                if (e.code === 'KeyV') sim.venting = false;
+            });
+
+            // Responsive Resize
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            });
+        }
+
+        // ============================================================================
+        // INIT & MAIN LOOP
+        // ============================================================================
+        function init() {
+            try {
+                clock = new THREE.Clock();
+                initScene();
+                setupUI();
+                loadScenario('nominal');
+                animate();
+            } catch (err) {
+                console.error('Failed to initialize Nuclear Reactor Operator 3D:', err);
+            }
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const dt = Math.min(clock.getDelta(), 0.05);
+            updatePhysics(dt);
+            updateVisuals(dt);
+            updateContinuousAudio(dt);
+            updateHUD();
+            controls.update();
+            renderer.render(scene, camera);
+        }
+
+        window.onload = init;
+    </script>
+</body>
+</html>

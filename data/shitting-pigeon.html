@@ -1,0 +1,1032 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Shitting Pigeon — City Sniper 3D</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- Three.js r128 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+    <style>
+        * {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            font-family: 'Inter', sans-serif;
+            background-color: #0b1120;
+            color: #f8fafc;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: none;
+        }
+
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+        }
+
+        .hud-panel {
+            background: rgba(15, 23, 42, 0.72);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.35);
+        }
+
+        .floating-score {
+            position: fixed;
+            font-weight: 800;
+            font-size: 16px;
+            pointer-events: none;
+            z-index: 25;
+            text-shadow: 0 2px 8px rgba(0, 0, 0, 0.65);
+            animation: floatUp 0.9s ease-out forwards;
+            transform: translate(-50%, -50%);
+        }
+
+        @keyframes floatUp {
+            0% { opacity: 1; transform: translate(-50%, -50%) scale(0.85); }
+            25% { transform: translate(-50%, -80%) scale(1.15); }
+            100% { opacity: 0; transform: translate(-50%, -170%) scale(1); }
+        }
+
+        .modal-fade {
+            animation: modalIn 0.22s ease-out forwards;
+        }
+
+        @keyframes modalIn {
+            from { opacity: 0; transform: scale(0.95) translateY(8px); }
+            to   { opacity: 1; transform: scale(1) translateY(0); }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Full-viewport 3D Canvas -->
+    <div id="canvas-container"></div>
+
+    <!-- Floating score popups container -->
+    <div id="popups-layer" class="fixed inset-0 pointer-events-none z-20 overflow-hidden"></div>
+
+    <!-- Minimalist HUD Overlay -->
+    <div class="fixed inset-0 pointer-events-none z-20 p-3 sm:p-4 flex flex-col justify-between gap-2">
+
+        <!-- TOP ROW -->
+        <div class="flex items-start justify-between gap-2">
+            <!-- Top-Left: Title & Score/Combo -->
+            <div class="pointer-events-auto hud-panel rounded-2xl px-4 py-2.5 flex items-center gap-3.5">
+                <span class="text-2xl" aria-hidden="true">🕊️</span>
+                <div>
+                    <div class="flex items-center gap-2">
+                        <h1 class="text-sm sm:text-base font-bold tracking-tight text-white leading-tight">Pigeon City Sniper</h1>
+                        <span id="combo-badge" class="hidden text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 shadow">x2</span>
+                    </div>
+                    <div class="flex items-center gap-3 mt-0.5 text-xs">
+                        <span class="text-slate-300">Score: <strong id="stat-score" class="text-amber-300 tabular-nums">0</strong></span>
+                        <span class="text-white/20">•</span>
+                        <span class="text-slate-300">Hits: <strong id="stat-hits" class="text-emerald-300 tabular-nums">0</strong></span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Top-Right: Timer & Audio/Pause -->
+            <div class="pointer-events-auto hud-panel rounded-2xl px-3.5 py-2 flex items-center gap-3">
+                <div class="text-right">
+                    <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Time Left</div>
+                    <div id="stat-timer" class="text-lg font-extrabold text-white tabular-nums leading-none mt-0.5">01:30</div>
+                </div>
+                <div class="h-7 w-px bg-white/15"></div>
+                <div class="flex items-center gap-1.5">
+                    <button id="btn-pause" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-medium transition cursor-pointer" title="Pause (P)">
+                        <span id="pause-icon">⏸</span>
+                    </button>
+                    <button id="btn-sound" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-medium transition cursor-pointer" title="Toggle Audio">
+                        <span id="sound-icon">🔊</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- BOTTOM BAR: Controls Hint + Quick Touch Buttons -->
+        <div class="flex items-end justify-between gap-2 mt-auto">
+            <!-- Left: Compact Controls Hint -->
+            <div class="pointer-events-auto hud-panel rounded-2xl px-3.5 py-2 text-[11px] text-slate-200 hidden sm:flex items-center gap-3">
+                <span><kbd class="px-1.5 py-0.5 rounded bg-white/15 text-amber-300 font-mono">WASD</kbd> / <kbd class="px-1.5 py-0.5 rounded bg-white/15 text-amber-300 font-mono">Arrows</kbd> Fly</span>
+                <span class="text-white/20">•</span>
+                <span><kbd class="px-1.5 py-0.5 rounded bg-white/15 text-emerald-300 font-mono">SPACE</kbd> / <kbd class="px-1.5 py-0.5 rounded bg-white/15 text-emerald-300 font-mono">Click</kbd> Drop Bomb</span>
+                <span class="text-white/20">•</span>
+                <span class="text-slate-400">Reload: <strong id="ammo-status" class="text-emerald-300">READY</strong></span>
+            </div>
+
+            <!-- Right: Touch / Mouse Fire & Restart -->
+            <div class="pointer-events-auto flex items-center gap-2 ml-auto">
+                <button id="btn-fire" class="hud-panel px-5 py-3 rounded-2xl bg-amber-500 hover:bg-amber-400 active:scale-95 text-slate-950 font-extrabold text-sm transition shadow-lg cursor-pointer flex items-center gap-2 border border-amber-300/60">
+                    <span>💩</span>
+                    <span>DROP!</span>
+                </button>
+                <button id="btn-restart" class="hud-panel px-3 py-3 rounded-2xl bg-white/10 hover:bg-white/20 text-white text-xs font-semibold transition cursor-pointer" title="Restart Game (R)">
+                    ↺
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Game Over Modal -->
+    <div id="gameover-modal" class="fixed inset-0 z-30 hidden items-center justify-center bg-black/65 backdrop-blur-sm p-4">
+        <div class="hud-panel modal-fade rounded-3xl p-6 max-w-sm w-full text-center border border-white/20">
+            <div class="text-5xl mb-2">🏆</div>
+            <h2 class="text-2xl font-extrabold text-white tracking-tight">Time's Up!</h2>
+            <p class="text-xs text-slate-300 mt-1 mb-5">Your aerial bombing run over the city is complete.</p>
+
+            <div class="grid grid-cols-3 gap-2 mb-6">
+                <div class="bg-white/5 rounded-xl p-2.5 border border-white/10">
+                    <div class="text-[10px] text-slate-400">Score</div>
+                    <div id="go-score" class="text-base font-bold text-amber-300 mt-0.5 tabular-nums">0</div>
+                </div>
+                <div class="bg-white/5 rounded-xl p-2.5 border border-white/10">
+                    <div class="text-[10px] text-slate-400">Hits</div>
+                    <div id="go-hits" class="text-base font-bold text-emerald-300 mt-0.5 tabular-nums">0</div>
+                </div>
+                <div class="bg-white/5 rounded-xl p-2.5 border border-white/10">
+                    <div class="text-[10px] text-slate-400">Accuracy</div>
+                    <div id="go-acc" class="text-base font-bold text-sky-300 mt-0.5 tabular-nums">0%</div>
+                </div>
+            </div>
+
+            <button id="go-btn-replay" class="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm transition shadow-lg cursor-pointer">
+                ✦ Fly Again
+            </button>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * ============================================================================
+         * SHITTING PIGEON — CITY SNIPER 3D (Three.js r128)
+         * ============================================================================
+         * Standalone single-file arcade game for 3D WebGL Playground.
+         * - Fly a 3D animated pigeon over a sunny stylized city avenue.
+         * - Ground-projected sniper reticle shows exact ballistic landing point.
+         * - Hit pedestrians (+100), VIP suited targets (+250), and moving cars (+150).
+         * - Build consecutive hit combos before the 90-second timer runs out!
+         */
+
+        const FLIGHT_ALTITUDE = 13.5;
+        const CITY_BOUND_X = 24;
+        const CITY_BOUND_Z = 34;
+        const GRAVITY = 28.0;
+        const FIRE_COOLDOWN = 0.42;
+        const GAME_DURATION = 90;
+
+        // Three.js Globals
+        let scene, camera, renderer, clock;
+        let pigeonGroup, leftWingPivot, rightWingPivot, reticleMesh;
+        let bombs = [];
+        let splats = [];
+        let targets = []; // { mesh, type, x, z, vx, vz, r, points, hitCooldown }
+
+        // Audio
+        let soundEnabled = true;
+        let audioCtx = null;
+
+        // Input
+        const keys = {};
+        let pointerActive = false;
+        let pointerTarget = { x: 0, z: 0 };
+
+        // Game State
+        const state = {
+            running: true,
+            paused: false,
+            ended: false,
+            timeLeft: GAME_DURATION,
+            score: 0,
+            hits: 0,
+            shots: 0,
+            combo: 0,
+            comboTimer: 0,
+            cooldown: 0,
+            px: 0,
+            pz: 0,
+            vx: 0,
+            vz: 0,
+            elapsed: 0
+        };
+
+        // ============================================================================
+        // AUDIO (Procedural Web Audio API)
+        // ============================================================================
+        function playSound(type) {
+            if (!soundEnabled) return;
+            try {
+                if (!audioCtx) {
+                    const AC = window.AudioContext || window.webkitAudioContext;
+                    if (AC) audioCtx = new AC();
+                }
+                if (audioCtx.state === 'suspended') audioCtx.resume();
+                const now = audioCtx.currentTime;
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+
+                if (type === 'drop') {
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(520, now);
+                    osc.frequency.exponentialRampToValueAtTime(140, now + 0.16);
+                    gain.gain.setValueAtTime(0.08, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+                    osc.connect(gain); gain.connect(audioCtx.destination);
+                    osc.start(now); osc.stop(now + 0.2);
+                } else if (type === 'hit') {
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(420 + Math.min(state.combo, 8) * 60, now);
+                    osc.frequency.exponentialRampToValueAtTime(880, now + 0.1);
+                    gain.gain.setValueAtTime(0.14, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+                    osc.connect(gain); gain.connect(audioCtx.destination);
+                    osc.start(now); osc.stop(now + 0.18);
+                } else if (type === 'splat') {
+                    osc.type = 'sawtooth';
+                    osc.frequency.setValueAtTime(180, now);
+                    osc.frequency.exponentialRampToValueAtTime(65, now + 0.08);
+                    gain.gain.setValueAtTime(0.06, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+                    osc.connect(gain); gain.connect(audioCtx.destination);
+                    osc.start(now); osc.stop(now + 0.12);
+                }
+            } catch (e) {}
+        }
+
+        // ============================================================================
+        // SCENE & STYLIZED CITY ENVIRONMENT
+        // ============================================================================
+        function initScene() {
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x7dd3fc);
+            scene.fog = new THREE.FogExp2(0xbae6fd, 0.0085);
+
+            camera = new THREE.PerspectiveCamera(52, window.innerWidth / window.innerHeight, 0.2, 220);
+            camera.position.set(0, 26, 22);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+            // Sunny Day Lighting
+            scene.add(new THREE.HemisphereLight(0xf0f9ff, 0x334155, 0.85));
+            const sun = new THREE.DirectionalLight(0xfffbeb, 1.15);
+            sun.position.set(30, 50, 25);
+            sun.castShadow = true;
+            sun.shadow.mapSize.width = 2048;
+            sun.shadow.mapSize.height = 2048;
+            sun.shadow.camera.near = 10;
+            sun.shadow.camera.far = 140;
+            const d = 42;
+            sun.shadow.camera.left = -d;
+            sun.shadow.camera.right = d;
+            sun.shadow.camera.top = d;
+            sun.shadow.camera.bottom = -d;
+            scene.add(sun);
+
+            buildCity();
+            buildPigeon();
+            buildReticle();
+            spawnInitialTargets();
+        }
+
+        function buildCity() {
+            // Base ground plaza
+            const ground = new THREE.Mesh(
+                new THREE.PlaneGeometry(140, 140),
+                new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.92 })
+            );
+            ground.rotation.x = -Math.PI / 2;
+            ground.receiveShadow = true;
+            scene.add(ground);
+
+            // Central two-lane avenue (Z axis)
+            const roadMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.88 });
+            const road = new THREE.Mesh(new THREE.PlaneGeometry(14, 140), roadMat);
+            road.rotation.x = -Math.PI / 2;
+            road.position.y = 0.02;
+            road.receiveShadow = true;
+            scene.add(road);
+
+            // Dashed yellow road stripes & white edge lines
+            const stripeMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+            const edgeLineMat = new THREE.MeshBasicMaterial({ color: 0xe2e8f0 });
+            for (let z = -60; z <= 60; z += 6) {
+                const s = new THREE.Mesh(new THREE.PlaneGeometry(0.32, 3.0), stripeMat);
+                s.rotation.x = -Math.PI / 2;
+                s.position.set(0, 0.03, z);
+                scene.add(s);
+            }
+            [-6.4, 6.4].forEach(ex => {
+                const line = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 140), edgeLineMat);
+                line.rotation.x = -Math.PI / 2;
+                line.position.set(ex, 0.03, 0);
+                scene.add(line);
+            });
+
+            // Crosswalks
+            [-20, 0, 20].forEach(cz => {
+                for (let x = -5.5; x <= 5.5; x += 1.6) {
+                    const cw = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 3.2), edgeLineMat);
+                    cw.rotation.x = -Math.PI / 2;
+                    cw.position.set(x, 0.035, cz);
+                    scene.add(cw);
+                }
+            });
+
+            // Sidewalks with curbs
+            const swMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.85 });
+            const curbMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.8 });
+            [-11.5, 11.5].forEach(x => {
+                const sw = new THREE.Mesh(new THREE.BoxGeometry(9, 0.22, 140), swMat);
+                sw.position.set(x, 0.11, 0);
+                sw.receiveShadow = true;
+                scene.add(sw);
+
+                const curb = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.26, 140), curbMat);
+                curb.position.set(x > 0 ? x - 4.4 : x + 4.4, 0.13, 0);
+                curb.receiveShadow = true;
+                scene.add(curb);
+            });
+
+            // Procedural Window Facade Texture for Buildings
+            function makeBuildingTex(baseHex, winHex) {
+                const c = document.createElement('canvas');
+                c.width = 256; c.height = 512;
+                const ctx = c.getContext('2d');
+                ctx.fillStyle = baseHex;
+                ctx.fillRect(0, 0, 256, 512);
+                for (let y = 20; y < 490; y += 44) {
+                    for (let x = 18; x < 238; x += 42) {
+                        const lit = Math.random() > 0.22;
+                        ctx.fillStyle = lit ? winHex : '#1e293b';
+                        ctx.fillRect(x, y, 28, 28);
+                        ctx.fillStyle = 'rgba(255,255,255,0.22)';
+                        ctx.fillRect(x + 2, y + 2, 10, 24);
+                    }
+                }
+                const t = new THREE.CanvasTexture(c);
+                t.wrapS = THREE.RepeatWrapping;
+                t.wrapT = THREE.RepeatWrapping;
+                return t;
+            }
+
+            // Detailed City Buildings with Windows & Roof Ledges
+            const bStyles = [
+                { wall: '#475569', win: '#bae6fd' },
+                { wall: '#64748b', win: '#fef08a' },
+                { wall: '#334155', win: '#93c5fd' },
+                { wall: '#78716c', win: '#fde68a' },
+                { wall: '#57534e', win: '#e0f2fe' }
+            ];
+            for (let z = -42; z <= 42; z += 12) {
+                [-26, 26].forEach(x => {
+                    const h = 11 + Math.random() * 17;
+                    const w = 8.5 + Math.random() * 2.5;
+                    const d = 8.5 + Math.random() * 2;
+                    const st = bStyles[Math.floor(Math.random() * bStyles.length)];
+                    const tex = makeBuildingTex(st.wall, st.win);
+                    const b = new THREE.Mesh(
+                        new THREE.BoxGeometry(w, h, d),
+                        new THREE.MeshStandardMaterial({ map: tex, roughness: 0.68, metalness: 0.08 })
+                    );
+                    b.position.set(x, h / 2, z);
+                    b.castShadow = true;
+                    b.receiveShadow = true;
+                    scene.add(b);
+
+                    // Roof ledge
+                    const roof = new THREE.Mesh(
+                        new THREE.BoxGeometry(w + 0.5, 0.55, d + 0.5),
+                        new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.8 })
+                    );
+                    roof.position.set(x, h + 0.25, z);
+                    roof.castShadow = true;
+                    scene.add(roof);
+                });
+            }
+
+            // Streetlamps along sidewalks
+            const poleMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.4, metalness: 0.8 });
+            const bulbMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+            for (let z = -30; z <= 30; z += 15) {
+                [-8.0, 8.0].forEach(x => {
+                    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 4.6, 8), poleMat);
+                    pole.position.set(x, 2.3, z);
+                    pole.castShadow = true;
+                    scene.add(pole);
+
+                    const arm = new THREE.Mesh(new THREE.BoxGeometry(x < 0 ? 1.1 : -1.1, 0.1, 0.1), poleMat);
+                    arm.position.set(x + (x < 0 ? 0.5 : -0.5), 4.55, z);
+                    scene.add(arm);
+
+                    const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 10), bulbMat);
+                    lamp.position.set(x + (x < 0 ? 0.95 : -0.95), 4.45, z);
+                    scene.add(lamp);
+                });
+            }
+
+            // Multi-layered Park Trees along sidewalks
+            const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.9 });
+            const leafMat1 = new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.78 });
+            const leafMat2 = new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.75 });
+            for (let z = -34; z <= 34; z += 17) {
+                [-14.5, 14.5].forEach(x => {
+                    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.34, 2.4, 8), trunkMat);
+                    trunk.position.set(x, 1.2, z);
+                    trunk.castShadow = true;
+                    scene.add(trunk);
+
+                    const crown1 = new THREE.Mesh(new THREE.DodecahedronGeometry(1.65, 1), leafMat1);
+                    crown1.position.set(x, 3.1, z);
+                    crown1.castShadow = true;
+                    scene.add(crown1);
+
+                    const crown2 = new THREE.Mesh(new THREE.DodecahedronGeometry(1.15, 1), leafMat2);
+                    crown2.position.set(x + 0.3, 4.1, z - 0.2);
+                    crown2.castShadow = true;
+                    scene.add(crown2);
+                });
+            }
+        }
+
+        function buildPigeon() {
+            pigeonGroup = new THREE.Group();
+            pigeonGroup.position.set(0, FLIGHT_ALTITUDE, 0);
+
+            const bodyMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.5 });
+            const chestMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.55 });
+            const darkMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.55 });
+            const tipMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.6 });
+            const beakMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.35 });
+            const neckMat = new THREE.MeshStandardMaterial({ color: 0x10b981, emissive: 0x065f46, emissiveIntensity: 0.22, roughness: 0.28, metalness: 0.45 });
+            const eyeMat = new THREE.MeshBasicMaterial({ color: 0x0f172a });
+            const footMat = new THREE.MeshStandardMaterial({ color: 0xf43f5e, roughness: 0.5 });
+
+            // Sculpted teardrop body
+            const body = new THREE.Mesh(new THREE.SphereGeometry(0.68, 16, 14), bodyMat);
+            body.scale.set(0.84, 0.72, 1.42);
+            body.castShadow = true;
+            pigeonGroup.add(body);
+
+            // Soft lighter breast
+            const breast = new THREE.Mesh(new THREE.SphereGeometry(0.54, 14, 12), chestMat);
+            breast.position.set(0, -0.06, -0.35);
+            breast.scale.set(0.82, 0.75, 1.05);
+            pigeonGroup.add(breast);
+
+            // Iridescent green neck collar
+            const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.30, 0.44, 0.58, 14), neckMat);
+            neck.position.set(0, 0.34, -0.74);
+            neck.rotation.x = 0.58;
+            pigeonGroup.add(neck);
+
+            // Rounded Head
+            const head = new THREE.Mesh(new THREE.SphereGeometry(0.33, 14, 12), darkMat);
+            head.position.set(0, 0.58, -1.00);
+            head.castShadow = true;
+            pigeonGroup.add(head);
+
+            // Glossy Eyes
+            [-0.22, 0.22].forEach(ex => {
+                const iris = new THREE.Mesh(new THREE.SphereGeometry(0.068, 8, 8), new THREE.MeshBasicMaterial({ color: 0xf97316 }));
+                iris.position.set(ex, 0.64, -1.16);
+                pigeonGroup.add(iris);
+
+                const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.042, 8, 8), eyeMat);
+                pupil.position.set(ex * 1.12, 0.64, -1.19);
+                pigeonGroup.add(pupil);
+            });
+
+            // Curved Orange Beak
+            const beak = new THREE.Mesh(new THREE.ConeGeometry(0.10, 0.38, 10), beakMat);
+            beak.rotation.x = -Math.PI / 2 - 0.14;
+            beak.position.set(0, 0.52, -1.36);
+            pigeonGroup.add(beak);
+
+            // Tucked Reddish Feet
+            [-0.22, 0.22].forEach(fx => {
+                const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.36, 6), footMat);
+                foot.rotation.x = Math.PI / 2 + 0.25;
+                foot.position.set(fx, -0.38, 0.35);
+                pigeonGroup.add(foot);
+            });
+
+            // Fanned Striped Tail
+            const tailGroup = new THREE.Group();
+            tailGroup.position.set(0, 0.08, 0.92);
+            [-0.28, 0, 0.28].forEach((rotY, idx) => {
+                const feather = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.06, 0.92), idx === 1 ? tipMat : darkMat);
+                feather.rotation.y = rotY;
+                feather.position.z = 0.38;
+                feather.castShadow = true;
+                tailGroup.add(feather);
+            });
+            pigeonGroup.add(tailGroup);
+
+            // Multi-segment Flapping Wings with dark wingtips
+            function makeWing(side) {
+                const pivot = new THREE.Group();
+                pivot.position.set(side * 0.42, 0.14, -0.05);
+
+                const inner = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.08, 0.72), bodyMat);
+                inner.position.set(side * 0.56, 0, 0);
+                inner.castShadow = true;
+                pivot.add(inner);
+
+                const outer = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.06, 0.54), tipMat);
+                outer.position.set(side * 1.48, 0.02, 0.08);
+                outer.rotation.y = side * -0.18;
+                outer.castShadow = true;
+                pivot.add(outer);
+
+                return pivot;
+            }
+
+            leftWingPivot = makeWing(-1);
+            rightWingPivot = makeWing(1);
+            pigeonGroup.add(leftWingPivot);
+            pigeonGroup.add(rightWingPivot);
+
+            scene.add(pigeonGroup);
+        }
+
+        function buildReticle() {
+            const group = new THREE.Group();
+            const outer = new THREE.Mesh(
+                new THREE.RingGeometry(1.05, 1.25, 32),
+                new THREE.MeshBasicMaterial({ color: 0xf43f5e, side: THREE.DoubleSide, transparent: true, opacity: 0.85 })
+            );
+            outer.rotation.x = -Math.PI / 2;
+            group.add(outer);
+
+            const inner = new THREE.Mesh(
+                new THREE.CircleGeometry(0.18, 16),
+                new THREE.MeshBasicMaterial({ color: 0xfef08a, side: THREE.DoubleSide, transparent: true, opacity: 0.9 })
+            );
+            inner.rotation.x = -Math.PI / 2;
+            inner.position.y = 0.01;
+            group.add(inner);
+
+            reticleMesh = group;
+            reticleMesh.position.y = 0.08;
+            scene.add(reticleMesh);
+        }
+
+        // ============================================================================
+        // TARGETS (Pedestrians, VIPs, Cars)
+        // ============================================================================
+        function createPedestrian(isVip) {
+            const g = new THREE.Group();
+            const shirtColor = isVip ? 0xf59e0b : [0xef4444, 0x3b82f6, 0x10b981, 0xa855f7, 0xec4899][Math.floor(Math.random() * 5)];
+            const torso = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.32, 0.36, 1.15, 10),
+                new THREE.MeshStandardMaterial({ color: shirtColor, roughness: 0.7 })
+            );
+            torso.position.y = 0.85;
+            torso.castShadow = true;
+            g.add(torso);
+
+            const head = new THREE.Mesh(
+                new THREE.SphereGeometry(0.28, 10, 10),
+                new THREE.MeshStandardMaterial({ color: 0xfde68a, roughness: 0.65 })
+            );
+            head.position.y = 1.65;
+            head.castShadow = true;
+            g.add(head);
+
+            if (isVip) {
+                const hat = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.24, 0.36, 0.32, 12),
+                    new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4 })
+                );
+                hat.position.y = 1.98;
+                g.add(hat);
+            }
+
+            return g;
+        }
+
+        function createCar() {
+            const g = new THREE.Group();
+            const color = [0xdc2626, 0x2563eb, 0xf8fafc, 0xfacc15, 0x16a34a, 0x9333ea][Math.floor(Math.random() * 6)];
+            const paintMat = new THREE.MeshStandardMaterial({ color, roughness: 0.25, metalness: 0.55 });
+            const glassMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.1, metalness: 0.85 });
+            const tireMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.9 });
+            const rimMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.3, metalness: 0.8 });
+
+            // Lower sculpted chassis
+            const body = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.68, 4.35), paintMat);
+            body.position.y = 0.62;
+            body.castShadow = true;
+            body.receiveShadow = true;
+            g.add(body);
+
+            // Bumpers
+            const bumperMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.6 });
+            [-2.18, 2.18].forEach(bz => {
+                const bmp = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.22, 0.16), bumperMat);
+                bmp.position.set(0, 0.42, bz);
+                g.add(bmp);
+            });
+
+            // Cabin & Tinted Windshield
+            const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.82, 0.64, 2.15), glassMat);
+            cabin.position.set(0, 1.24, -0.15);
+            cabin.castShadow = true;
+            g.add(cabin);
+
+            const roof = new THREE.Mesh(new THREE.BoxGeometry(1.76, 0.12, 1.9), paintMat);
+            roof.position.set(0, 1.58, -0.15);
+            g.add(roof);
+
+            // Glowing Headlights & Taillights
+            const headMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+            const tailMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+            [-0.72, 0.72].forEach(lx => {
+                const hl = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.2, 0.08), headMat);
+                hl.position.set(lx, 0.66, 2.19);
+                g.add(hl);
+
+                const tl = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.18, 0.08), tailMat);
+                tl.position.set(lx, 0.68, -2.19);
+                g.add(tl);
+            });
+
+            // 4 Wheels with Silver Rims
+            const wheelGeo = new THREE.CylinderGeometry(0.4, 0.4, 0.28, 14);
+            const rimGeo = new THREE.CylinderGeometry(0.22, 0.22, 0.30, 10);
+            [[-1.06, 1.32], [1.06, 1.32], [-1.06, -1.32], [1.06, -1.32]].forEach(([wx, wz]) => {
+                const w = new THREE.Mesh(wheelGeo, tireMat);
+                w.rotation.z = Math.PI / 2;
+                w.position.set(wx, 0.4, wz);
+                w.castShadow = true;
+                g.add(w);
+
+                const r = new THREE.Mesh(rimGeo, rimMat);
+                r.rotation.z = Math.PI / 2;
+                r.position.set(wx, 0.4, wz);
+                g.add(r);
+            });
+
+            return g;
+        }
+
+        function spawnInitialTargets() {
+            // Clear old targets
+            targets.forEach(t => scene.remove(t.mesh));
+            targets = [];
+
+            // 10 Pedestrians + 3 VIPs on sidewalks
+            for (let i = 0; i < 13; i++) {
+                const isVip = i < 3;
+                const side = Math.random() < 0.5 ? -1 : 1;
+                const x = side * (9.5 + Math.random() * 3.5);
+                const z = (Math.random() - 0.5) * 60;
+                const vz = (Math.random() < 0.5 ? 1 : -1) * (isVip ? 3.2 : 2.1 + Math.random() * 1.4);
+                const mesh = createPedestrian(isVip);
+                mesh.position.set(x, 0.22, z);
+                scene.add(mesh);
+                targets.push({ mesh, type: isVip ? 'VIP' : 'PED', x, z, vx: 0, vz, r: 1.15, points: isVip ? 250 : 100, hitCooldown: 0 });
+            }
+
+            // 5 Cars driving along the two lanes
+            for (let i = 0; i < 5; i++) {
+                const lane = i % 2 === 0 ? -3.4 : 3.4;
+                const vz = lane < 0 ? 11 + Math.random() * 5 : -(11 + Math.random() * 5);
+                const z = -30 + i * 16;
+                const mesh = createCar();
+                mesh.position.set(lane, 0.02, z);
+                scene.add(mesh);
+                targets.push({ mesh, type: 'CAR', x: lane, z, vx: 0, vz, r: 2.35, points: 150, hitCooldown: 0 });
+            }
+        }
+
+        // ============================================================================
+        // DROPPING POOP BOMBS & SPLATS
+        // ============================================================================
+        function dropBomb() {
+            if (state.paused || state.ended || state.cooldown > 0) return;
+            state.cooldown = FIRE_COOLDOWN;
+            state.shots++;
+
+            const bombGeo = new THREE.SphereGeometry(0.28, 10, 10);
+            const bombMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35 });
+            const mesh = new THREE.Mesh(bombGeo, bombMat);
+            mesh.position.set(state.px, FLIGHT_ALTITUDE - 0.6, state.pz);
+            scene.add(mesh);
+
+            bombs.push({
+                mesh,
+                x: state.px,
+                y: FLIGHT_ALTITUDE - 0.6,
+                z: state.pz,
+                vx: state.vx * 0.25,
+                vy: 0,
+                vz: state.vz * 0.25
+            });
+            playSound('drop');
+        }
+
+        function spawnSplat(x, z, colorHex = 0xf8fafc) {
+            const splat = new THREE.Mesh(
+                new THREE.CircleGeometry(0.95 + Math.random() * 0.4, 14),
+                new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.92 })
+            );
+            splat.rotation.x = -Math.PI / 2;
+            splat.position.set(x, 0.05, z);
+            scene.add(splat);
+            splats.push({ mesh: splat, life: 6.0 });
+        }
+
+        function spawnFloatingText(worldPos, text, color) {
+            const v = worldPos.clone().project(camera);
+            if (v.z > 1) return;
+            const el = document.createElement('div');
+            el.className = 'floating-score';
+            el.style.left = `${(v.x * 0.5 + 0.5) * window.innerWidth}px`;
+            el.style.top = `${(-v.y * 0.5 + 0.5) * window.innerHeight}px`;
+            el.style.color = color;
+            el.textContent = text;
+            document.getElementById('popups-layer').appendChild(el);
+            setTimeout(() => el.remove(), 920);
+        }
+
+        // ============================================================================
+        // MAIN GAME UPDATE
+        // ============================================================================
+        function updateGame(dt) {
+            if (state.paused || state.ended) return;
+
+            state.elapsed += dt;
+            state.timeLeft = Math.max(0, state.timeLeft - dt);
+            if (state.timeLeft <= 0) {
+                endGame();
+                return;
+            }
+
+            if (state.cooldown > 0) state.cooldown = Math.max(0, state.cooldown - dt);
+            if (state.comboTimer > 0) {
+                state.comboTimer -= dt;
+                if (state.comboTimer <= 0) state.combo = 0;
+            }
+
+            // Pigeon Movement
+            let ax = 0, az = 0;
+            if (keys['KeyW'] || keys['ArrowUp']) az -= 1;
+            if (keys['KeyS'] || keys['ArrowDown']) az += 1;
+            if (keys['KeyA'] || keys['ArrowLeft']) ax -= 1;
+            if (keys['KeyD'] || keys['ArrowRight']) ax += 1;
+
+            const speed = 18.0;
+            if (ax !== 0 || az !== 0) {
+                const len = Math.hypot(ax, az);
+                state.vx = THREE.MathUtils.lerp(state.vx, (ax / len) * speed, Math.min(1, dt * 8));
+                state.vz = THREE.MathUtils.lerp(state.vz, (az / len) * speed, Math.min(1, dt * 8));
+            } else if (pointerActive) {
+                const dx = pointerTarget.x - state.px;
+                const dz = pointerTarget.z - state.pz;
+                state.vx = THREE.MathUtils.lerp(state.vx, THREE.MathUtils.clamp(dx * 3, -speed, speed), Math.min(1, dt * 7));
+                state.vz = THREE.MathUtils.lerp(state.vz, THREE.MathUtils.clamp(dz * 3, -speed, speed), Math.min(1, dt * 7));
+            } else {
+                state.vx *= Math.pow(0.08, dt);
+                state.vz *= Math.pow(0.08, dt);
+            }
+
+            state.px = THREE.MathUtils.clamp(state.px + state.vx * dt, -CITY_BOUND_X, CITY_BOUND_X);
+            state.pz = THREE.MathUtils.clamp(state.pz + state.vz * dt, -CITY_BOUND_Z, CITY_BOUND_Z);
+
+            // Pigeon Animation
+            pigeonGroup.position.set(state.px, FLIGHT_ALTITUDE + Math.sin(state.elapsed * 5) * 0.25, state.pz);
+            pigeonGroup.rotation.z = THREE.MathUtils.clamp(-state.vx * 0.032, -0.45, 0.45);
+            pigeonGroup.rotation.x = THREE.MathUtils.clamp(state.vz * 0.015, -0.25, 0.25);
+
+            const flap = Math.sin(state.elapsed * 16) * 0.65;
+            leftWingPivot.rotation.z = flap;
+            rightWingPivot.rotation.z = -flap;
+
+            // Update ground sniper reticle (predicted ballistic landing spot)
+            const tFall = Math.sqrt((2 * FLIGHT_ALTITUDE) / GRAVITY);
+            const predX = state.px + state.vx * 0.25 * tFall;
+            const predZ = state.pz + state.vz * 0.25 * tFall;
+            reticleMesh.position.set(predX, 0.08, predZ);
+            reticleMesh.rotation.y += dt * 1.5;
+
+            // Smooth chase camera
+            camera.position.lerp(new THREE.Vector3(state.px * 0.65, 25.5, state.pz + 18.5), Math.min(1, dt * 4.5));
+            camera.lookAt(state.px * 0.5, 0.5, state.pz - 2.0);
+
+            // Move Targets
+            targets.forEach(t => {
+                t.z += t.vz * dt;
+                if (t.z > 36) t.z = -36;
+                if (t.z < -36) t.z = 36;
+                t.mesh.position.set(t.x, t.type === 'CAR' ? 0.02 : 0.22, t.z);
+                if (t.hitCooldown > 0) t.hitCooldown -= dt;
+            });
+
+            // Update Bombs & Hit Detection
+            for (let i = bombs.length - 1; i >= 0; i--) {
+                const b = bombs[i];
+                b.vy -= GRAVITY * dt;
+                b.x += b.vx * dt;
+                b.y += b.vy * dt;
+                b.z += b.vz * dt;
+                b.mesh.position.set(b.x, b.y, b.z);
+
+                if (b.y <= 0.25) {
+                    // Check hits against all targets
+                    let hitAny = false;
+                    for (const t of targets) {
+                        const dist = Math.hypot(b.x - t.x, b.z - t.z);
+                        if (dist <= t.r && t.hitCooldown <= 0) {
+                            hitAny = true;
+                            t.hitCooldown = 0.8;
+                            state.hits++;
+                            state.combo++;
+                            state.comboTimer = 4.0;
+                            const mult = Math.min(4, 1 + Math.floor((state.combo - 1) / 2));
+                            const pts = t.points * mult;
+                            state.score += pts;
+                            playSound('hit');
+                            spawnFloatingText(new THREE.Vector3(t.x, 2.5, t.z), `+${pts}${mult > 1 ? ` (x${mult})` : ''}`, t.type === 'VIP' ? '#fbbf24' : '#34d399');
+                            spawnSplat(t.x, t.z, 0xfef08a);
+                            break;
+                        }
+                    }
+                    if (!hitAny) {
+                        playSound('splat');
+                        spawnSplat(b.x, b.z, 0xf8fafc);
+                    }
+                    scene.remove(b.mesh);
+                    b.mesh.geometry.dispose();
+                    b.mesh.material.dispose();
+                    bombs.splice(i, 1);
+                }
+            }
+
+            // Fade splats
+            for (let i = splats.length - 1; i >= 0; i--) {
+                splats[i].life -= dt;
+                splats[i].mesh.material.opacity = Math.max(0, splats[i].life / 6.0);
+                if (splats[i].life <= 0) {
+                    scene.remove(splats[i].mesh);
+                    splats[i].mesh.geometry.dispose();
+                    splats[i].mesh.material.dispose();
+                    splats.splice(i, 1);
+                }
+            }
+
+            updateHUD();
+        }
+
+        function updateHUD() {
+            const m = Math.floor(Math.ceil(state.timeLeft) / 60);
+            const s = Math.ceil(state.timeLeft) % 60;
+            const timerEl = document.getElementById('stat-timer');
+            timerEl.textContent = `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+            timerEl.className = state.timeLeft <= 15
+                ? 'text-lg font-extrabold text-rose-400 tabular-nums leading-none mt-0.5'
+                : 'text-lg font-extrabold text-white tabular-nums leading-none mt-0.5';
+
+            document.getElementById('stat-score').textContent = state.score;
+            document.getElementById('stat-hits').textContent = state.hits;
+
+            const comboBadge = document.getElementById('combo-badge');
+            const mult = Math.min(4, 1 + Math.floor((state.combo - 1) / 2));
+            if (state.combo >= 2) {
+                comboBadge.textContent = `x${mult}`;
+                comboBadge.classList.remove('hidden');
+            } else {
+                comboBadge.classList.add('hidden');
+            }
+
+            const ammoEl = document.getElementById('ammo-status');
+            if (state.cooldown <= 0) {
+                ammoEl.textContent = 'READY';
+                ammoEl.className = 'text-emerald-300';
+            } else {
+                ammoEl.textContent = 'LOADING...';
+                ammoEl.className = 'text-amber-300';
+            }
+        }
+
+        function endGame() {
+            state.ended = true;
+            const acc = state.shots > 0 ? Math.round((state.hits / state.shots) * 100) : 0;
+            document.getElementById('go-score').textContent = state.score;
+            document.getElementById('go-hits').textContent = state.hits;
+            document.getElementById('go-acc').textContent = `${acc}%`;
+            const modal = document.getElementById('gameover-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function restartGame() {
+            state.timeLeft = GAME_DURATION;
+            state.score = 0;
+            state.hits = 0;
+            state.shots = 0;
+            state.combo = 0;
+            state.comboTimer = 0;
+            state.cooldown = 0;
+            state.paused = false;
+            state.ended = false;
+            state.px = 0; state.pz = 0; state.vx = 0; state.vz = 0;
+
+            bombs.forEach(b => scene.remove(b.mesh)); bombs = [];
+            splats.forEach(s => scene.remove(s.mesh)); splats = [];
+            spawnInitialTargets();
+
+            document.getElementById('gameover-modal').classList.add('hidden');
+            document.getElementById('gameover-modal').classList.remove('flex');
+            document.getElementById('pause-icon').textContent = '⏸';
+            updateHUD();
+        }
+
+        function setupControls() {
+            window.addEventListener('keydown', e => {
+                keys[e.code] = true;
+                if (e.code === 'Space') { e.preventDefault(); dropBomb(); }
+                if (e.code === 'KeyP') togglePause();
+                if (e.code === 'KeyR') restartGame();
+            });
+            window.addEventListener('keyup', e => { keys[e.code] = false; });
+
+            const container = document.getElementById('canvas-container');
+            container.addEventListener('pointerdown', e => {
+                if (e.target.closest('button')) return;
+                dropBomb();
+            });
+            container.addEventListener('pointermove', e => {
+                if (e.buttons === 1 || e.pointerType === 'touch') {
+                    pointerActive = true;
+                    pointerTarget.x = ((e.clientX / window.innerWidth) - 0.5) * 2 * CITY_BOUND_X;
+                    pointerTarget.z = ((e.clientY / window.innerHeight) - 0.5) * 2 * CITY_BOUND_Z;
+                }
+            });
+            window.addEventListener('pointerup', () => { pointerActive = false; });
+
+            document.getElementById('btn-fire').addEventListener('click', e => { e.stopPropagation(); dropBomb(); });
+            document.getElementById('btn-restart').addEventListener('click', restartGame);
+            document.getElementById('go-btn-replay').addEventListener('click', restartGame);
+            document.getElementById('btn-pause').addEventListener('click', togglePause);
+            document.getElementById('btn-sound').addEventListener('click', () => {
+                soundEnabled = !soundEnabled;
+                document.getElementById('sound-icon').textContent = soundEnabled ? '🔊' : '🔇';
+            });
+
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            });
+        }
+
+        function togglePause() {
+            if (state.ended) return;
+            state.paused = !state.paused;
+            document.getElementById('pause-icon').textContent = state.paused ? '▶' : '⏸';
+        }
+
+        function init() {
+            try {
+                clock = new THREE.Clock();
+                initScene();
+                setupControls();
+                updateHUD();
+                animate();
+            } catch (err) {
+                console.error('Failed to initialize Pigeon City Sniper:', err);
+            }
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const dt = Math.min(clock.getDelta(), 0.05);
+            updateGame(dt);
+            renderer.render(scene, camera);
+        }
+
+        window.onload = init;
+    </script>
+</body>
+</html>
