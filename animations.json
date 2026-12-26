@@ -302,7 +302,7 @@
                 "Web Audio"
             ],
             "controls": "Tilt maze • Guide marble",
-            "featured": true    
+            "featured": true
         },
         {
             "id": "chess",
@@ -355,7 +355,7 @@
                 "Web Audio"
             ],
             "controls": "Aim • Shoot • Reload",
-            "featured": true    
+            "featured": true
         },
         {
             "id": "pinball",
@@ -570,6 +570,24 @@
                 "Arcade Game"
             ],
             "controls": "Aim • Shoot targets",
+            "featured": true
+        },
+        {
+            "id": "dolphin-hoop-rush",
+            "title": "Dolphin Hoop Rush 3D",
+            "category": "Arcade Game",
+            "description": "Race three AI rival dolphins around a sunlit tropical aquatic stadium with animated Fresnel water and underwater caustics. Chain underwater turbo rings, breach through aerial and golden hoops, land 360° mid-air spin tricks, and climb combined Speed + Hoop championship standings across three difficulty presets—complete with synthesized Web Audio dolphin whistles.",
+            "htmlPath": "data/dolphin-hoop-rush.html",
+            "imagePath": "image/dolphin-hoop-rush.png",
+            "emoji": "🐬",
+            "accentColor": "#0ea5e9",
+            "tags": [
+                "Three.js",
+                "Racing",
+                "Shaders",
+                "Web Audio"
+            ],
+            "controls": "WASD Swim & Dive • Space Breach/Spin • Shift Boost • V Chirp • C Camera",
             "featured": true
         }
     ]
