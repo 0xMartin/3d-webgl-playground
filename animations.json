@@ -589,6 +589,22 @@
             ],
             "controls": "WASD Swim & Dive • Space Breach/Spin • Shift Boost • V Chirp • C Camera",
             "featured": true
+        },
+        {
+            "id": "eagle-canyon-rush",
+            "title": "Eagle Canyon Rush",
+            "category": "Arcade Game",
+            "description": "Race through a canyon as an eagle, avoiding obstacles and collecting points in a 3D environment.",
+            "htmlPath": "data/eagle-canyon-rush.html",
+            "imagePath": "image/eagle-canyon-rush.png",
+            "emoji": "🦅",
+            "accentColor": "#f59e0b",
+            "tags": [
+                "Three.js",
+                "Arcade Game"
+            ],
+            "controls": "WASD Fly • Space Dive • Shift Boost",
+            "featured": true
         }
     ]
 }

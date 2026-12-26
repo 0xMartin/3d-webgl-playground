@@ -1,0 +1,2135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Eagle Canyon Rush 3D</title>
+    <!-- Tailwind CSS for responsive dark glassmorphism HUD -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+
+    <!-- Three.js v0.160.0 ES Modules via CDN Importmap -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            font-family: 'Inter', sans-serif;
+            background-color: #1c100b;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+        }
+
+        .glass-panel {
+            background: rgba(24, 14, 10, 0.78);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid rgba(251, 191, 36, 0.22);
+            box-shadow: 0 10px 32px rgba(0, 0, 0, 0.48);
+        }
+
+        /* Center Floating Popups */
+        .center-popup {
+            position: fixed;
+            left: 50%;
+            top: 30%;
+            transform: translate(-50%, -50%);
+            font-weight: 900;
+            pointer-events: none;
+            white-space: nowrap;
+            text-shadow: 0 4px 16px rgba(0, 0, 0, 0.88);
+            animation: popFloat 1.15s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+            z-index: 35;
+        }
+
+        @keyframes popFloat {
+            0%   { opacity: 0; transform: translate(-50%, -25%) scale(0.7); }
+            18%  { opacity: 1; transform: translate(-50%, -55%) scale(1.16); }
+            80%  { opacity: 1; transform: translate(-50%, -88%) scale(1.0); }
+            100% { opacity: 0; transform: translate(-50%, -130%) scale(0.95); }
+        }
+
+        /* High-speed dive vignette */
+        #speed-vignette {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 10;
+            background: radial-gradient(circle at center, transparent 52%, rgba(251, 146, 60, 0.24) 100%);
+            opacity: 0;
+            transition: opacity 0.14s ease;
+        }
+    </style>
+</head>
+<body class="text-amber-50">
+
+    <!-- 3D WebGL Canvas Container -->
+    <div id="canvas-container"></div>
+
+    <!-- High-Speed Dive Vignette -->
+    <div id="speed-vignette"></div>
+
+    <!-- Center Floating Popups Layer -->
+    <div id="popups-layer" class="fixed inset-0 pointer-events-none z-30 overflow-hidden"></div>
+
+    <!-- Countdown Overlay -->
+    <div id="countdown-el" class="hidden fixed inset-0 pointer-events-none z-35 flex items-center justify-center">
+        <div id="countdown-text" class="text-7xl sm:text-8xl font-black text-amber-300 drop-shadow-[0_6px_28px_rgba(0,0,0,0.88)] tracking-tight">3</div>
+    </div>
+
+    <!-- Error Banner -->
+    <div id="error-banner" class="hidden fixed inset-x-4 top-4 z-50 max-w-xl mx-auto bg-rose-950/95 border border-rose-500/60 text-rose-100 rounded-2xl p-4 shadow-2xl">
+        <div class="font-bold text-sm mb-1">WebGL Initialization Error</div>
+        <div id="error-message" class="text-xs text-rose-200 font-mono break-words"></div>
+    </div>
+
+    <!-- Top Glassmorphism HUD -->
+    <div class="fixed inset-x-0 top-0 pointer-events-none z-20 p-3 sm:p-4 flex justify-between items-start gap-3">
+        
+        <!-- Top-Left: Position, Lap, Score, Combo, Overall Rank, Speed, Altitude & Stamina -->
+        <div class="pointer-events-auto glass-panel rounded-2xl p-3 sm:px-4 sm:py-3 flex flex-col gap-2.5 max-w-md">
+            <div class="flex flex-wrap items-center gap-3 sm:gap-4">
+                <div class="flex items-center gap-2 pr-3 border-r border-amber-200/15">
+                    <div class="w-9 h-9 rounded-xl bg-amber-500/20 border border-amber-400/40 flex items-center justify-center text-lg shadow-inner">
+                        🦅
+                    </div>
+                    <div>
+                        <div class="text-[9px] uppercase tracking-wider text-amber-300 font-bold">Position</div>
+                        <div id="hud-pos" class="text-lg sm:text-xl font-black text-white leading-none font-mono">1st <span class="text-xs text-amber-200/60 font-semibold">/ 4</span></div>
+                    </div>
+                </div>
+
+                <div>
+                    <div class="text-[9px] uppercase tracking-wider text-amber-200/70 font-bold">Lap</div>
+                    <div id="hud-lap" class="text-base sm:text-lg font-extrabold text-amber-300 leading-none font-mono">1 / 3</div>
+                </div>
+
+                <div>
+                    <div class="text-[9px] uppercase tracking-wider text-amber-200/70 font-bold">Score</div>
+                    <div id="hud-score" class="text-base sm:text-lg font-extrabold text-emerald-300 leading-none font-mono">0</div>
+                </div>
+
+                <div>
+                    <div class="text-[9px] uppercase tracking-wider text-amber-200/70 font-bold">Combo</div>
+                    <div id="hud-combo" class="text-base sm:text-lg font-extrabold text-orange-300 leading-none font-mono">x1</div>
+                </div>
+
+                <div>
+                    <div class="text-[9px] uppercase tracking-wider text-amber-200/70 font-bold">Overall</div>
+                    <div id="hud-overall" class="text-base sm:text-lg font-extrabold text-yellow-300 leading-none font-mono">1st</div>
+                </div>
+
+                <div class="pl-2 border-l border-amber-200/15">
+                    <div class="text-[9px] uppercase tracking-wider text-amber-200/70 font-bold">Difficulty</div>
+                    <div id="hud-diff-badge" class="text-[11px] font-extrabold px-2 py-0.5 rounded-full bg-amber-500/25 text-amber-200 border border-amber-400/45 leading-tight mt-0.5">Normal</div>
+                </div>
+            </div>
+
+            <!-- Airspeed, Altitude & Stamina Bar -->
+            <div class="flex items-center gap-3 pt-1.5 border-t border-white/10">
+                <div class="text-center pr-2.5 border-r border-white/15 shrink-0 w-16">
+                    <div id="hud-speed" class="text-lg font-black text-white font-mono leading-none">0</div>
+                    <div class="text-[8px] uppercase tracking-wider text-orange-300 font-bold">KM/H</div>
+                </div>
+                <div class="text-center pr-2.5 border-r border-white/15 shrink-0 w-14">
+                    <div id="hud-alt" class="text-lg font-black text-sky-200 font-mono leading-none">18m</div>
+                    <div class="text-[8px] uppercase tracking-wider text-sky-300 font-bold">ALT</div>
+                </div>
+                <div class="flex-1">
+                    <div class="flex items-center justify-between text-[9px] uppercase tracking-wider font-bold mb-1">
+                        <span class="text-amber-300">Wing Stamina (Shift / Space)</span>
+                        <span id="hud-boost-pct" class="text-white font-mono">65%</span>
+                    </div>
+                    <div class="w-full h-2.5 bg-black/45 rounded-full overflow-hidden border border-white/15">
+                        <div id="hud-boost-bar" class="h-full bg-gradient-to-r from-orange-500 via-amber-400 to-yellow-200 rounded-full transition-all duration-75 shadow-[0_0_10px_#f59e0b]" style="width: 65%"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Top-Right: Quick Controls & Live 2D Canyon Minimap -->
+        <div class="pointer-events-auto flex flex-col items-end gap-2">
+            <div class="glass-panel rounded-2xl p-1.5 sm:p-2 flex flex-wrap items-center justify-end gap-1.5 text-xs">
+                <select id="hud-diff-select" title="Switch Difficulty (Restarts Race)" class="bg-stone-950/90 border border-amber-400/35 rounded-xl px-2 py-1.5 text-[11px] text-amber-100 font-bold outline-none cursor-pointer">
+                    <option value="easy">Easy (Fledgling)</option>
+                    <option value="normal" selected>Normal (Hunter)</option>
+                    <option value="hard">Hard (Apex)</option>
+                </select>
+                <button id="btn-screech" title="Eagle Cry (V)" class="px-2.5 py-1.5 rounded-xl bg-amber-500/25 hover:bg-amber-500/40 text-amber-200 border border-amber-400/40 font-bold transition cursor-pointer">
+                    🦅 Cry
+                </button>
+                <button id="btn-cam" title="Switch Camera (C)" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-amber-50 border border-white/15 font-semibold transition cursor-pointer">
+                    🎥 <span id="cam-label">Chase</span>
+                </button>
+                <button id="btn-audio" title="Toggle Sound" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-amber-50 border border-white/15 font-semibold transition cursor-pointer">
+                    🔊
+                </button>
+                <button id="btn-restart" title="Restart Race (R)" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-amber-50 border border-white/15 font-semibold transition cursor-pointer">
+                    ↺
+                </button>
+            </div>
+
+            <!-- Live 2D Canyon Minimap -->
+            <div class="glass-panel rounded-2xl p-2 hidden sm:flex flex-col items-center gap-1">
+                <canvas id="minimap" width="176" height="114" class="block rounded-xl bg-stone-950/70"></canvas>
+                <div class="flex items-center justify-between w-full px-1 text-[9px] text-amber-100/80 font-mono">
+                    <span id="hud-time">00:00.0</span>
+                    <span>Rings: <strong id="hud-rings" class="text-amber-300">0</strong></span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Bottom Controls Hint Bar -->
+    <div class="fixed bottom-3 inset-x-0 z-20 pointer-events-none flex justify-center px-3">
+        <div class="glass-panel rounded-full px-4 py-1.5 text-[10px] sm:text-[11px] text-amber-100/90 font-medium tracking-wide text-center">
+            <kbd class="px-1 rounded bg-white/15 text-white font-mono">W/S</kbd> Dive / Climb •
+            <kbd class="px-1 rounded bg-white/15 text-white font-mono">A/D</kbd> Bank &amp; Steer •
+            <kbd class="px-1 rounded bg-white/15 text-white font-mono">Space</kbd> Flap •
+            <kbd class="px-1 rounded bg-white/15 text-white font-mono">Shift</kbd> Tuck Boost •
+            <kbd class="px-1 rounded bg-white/15 text-white font-mono">E</kbd> Barrel Roll •
+            <kbd class="px-1 rounded bg-white/15 text-white font-mono">V</kbd> Eagle Cry •
+            <kbd class="px-1 rounded bg-white/15 text-white font-mono">C</kbd> Camera
+        </div>
+    </div>
+
+    <!-- Start Overlay -->
+    <div id="start-overlay" class="fixed inset-0 z-40 bg-stone-950/65 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="glass-panel rounded-3xl p-6 sm:p-7 max-w-lg w-full text-center border-2 border-amber-400/45">
+            <div class="text-5xl mb-2">🦅🏜️🌪️</div>
+            <h1 class="text-2xl sm:text-3xl font-black text-white tracking-tight mb-1.5">Eagle Canyon Rush 3D</h1>
+            <p class="text-xs sm:text-sm text-amber-100/85 mb-4 leading-relaxed">
+                Soar through a sunlit red-rock canyon above a rushing river! Catch rising thermal updrafts, dive steeply to build blistering airspeed, thread aerial &amp; river-skimming rings, and outfly 3 rival raptors.
+            </p>
+
+            <!-- Flight Tip Pills -->
+            <div class="grid grid-cols-3 gap-1.5 mb-5 text-[10px]">
+                <div class="bg-white/5 rounded-xl p-2 border border-white/10">
+                    <div class="text-amber-300 font-bold">🌪️ Thermals</div>
+                    <div class="text-amber-100/75 mt-0.5">Rising lift &amp; stamina</div>
+                </div>
+                <div class="bg-white/5 rounded-xl p-2 border border-white/10">
+                    <div class="text-orange-400 font-bold">⚡ Steep Dive</div>
+                    <div class="text-amber-100/75 mt-0.5">Hold W for speed!</div>
+                </div>
+                <div class="bg-white/5 rounded-xl p-2 border border-white/10">
+                    <div class="text-cyan-300 font-bold">🌀 Barrel Roll</div>
+                    <div class="text-amber-100/75 mt-0.5">Press E (+300 pts)</div>
+                </div>
+            </div>
+
+            <!-- 3 Difficulty Preset Cards -->
+            <div class="text-[10px] uppercase tracking-widest text-amber-300 font-bold mb-2">Select Difficulty</div>
+            <div class="grid grid-cols-3 gap-2 mb-5 text-left" id="start-diff-cards">
+                <button data-diff="easy" class="start-diff-card p-2.5 rounded-2xl border transition cursor-pointer bg-white/5 border-white/10 hover:bg-white/10">
+                    <div class="text-xs font-extrabold text-emerald-300">Easy</div>
+                    <div class="text-[10px] text-amber-100/80 font-semibold mb-1">Fledgling</div>
+                    <p class="text-[10px] text-amber-100/60 leading-snug">Gentle rivals, wider rings &amp; strong thermals.</p>
+                </button>
+                <button data-diff="normal" class="start-diff-card p-2.5 rounded-2xl border-2 transition cursor-pointer bg-amber-500/20 border-amber-400 shadow-lg">
+                    <div class="text-xs font-extrabold text-amber-300">Normal</div>
+                    <div class="text-[10px] text-white font-semibold mb-1">Hunter</div>
+                    <p class="text-[10px] text-amber-100/80 leading-snug">Balanced canyon speed &amp; smart rival raptors.</p>
+                </button>
+                <button data-diff="hard" class="start-diff-card p-2.5 rounded-2xl border transition cursor-pointer bg-white/5 border-white/10 hover:bg-white/10">
+                    <div class="text-xs font-extrabold text-rose-400">Hard</div>
+                    <div class="text-[10px] text-amber-100/80 font-semibold mb-1">Apex</div>
+                    <p class="text-[10px] text-amber-100/60 leading-snug">Fast diving rivals &amp; precision rings.</p>
+                </button>
+            </div>
+
+            <button id="btn-start-race" class="w-full py-3.5 px-6 rounded-2xl bg-gradient-to-r from-amber-500 via-orange-400 to-yellow-300 hover:from-amber-400 hover:to-yellow-200 text-stone-950 font-black text-base transition shadow-xl cursor-pointer">
+                Take Flight!
+            </button>
+        </div>
+    </div>
+
+    <!-- Finish / Combined Standings Overlay -->
+    <div id="finish-overlay" class="hidden fixed inset-0 z-40 bg-stone-950/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+        <div class="glass-panel rounded-3xl p-4 sm:p-6 max-w-2xl w-full max-h-[92vh] overflow-y-auto text-center border-2 border-amber-400/55">
+            <div class="flex flex-col items-center mb-3">
+                <div class="flex items-center gap-2.5 mb-1">
+                    <span id="fin-medal" class="text-4xl">🥇</span>
+                    <h2 id="fin-title" class="text-2xl sm:text-3xl font-black text-white tracking-tight">1st Place Overall!</h2>
+                </div>
+                <p id="fin-summary-line" class="text-xs sm:text-sm text-amber-100/90 font-medium mb-2">
+                    Finished 1st in Speed (+1,500) + 1st in Rings (+0) = 1,500 Total Pts
+                </p>
+                <div class="flex flex-wrap items-center justify-center gap-2 text-[11px]">
+                    <span class="font-bold px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-200 border border-amber-400/40" id="fin-diff-badge">
+                        Difficulty: Normal (Hunter)
+                    </span>
+                    <span class="px-2.5 py-0.5 rounded-full bg-white/5 border border-white/10 text-amber-100 font-mono">
+                        ⏱ <strong id="fin-time" class="text-white">00:00.0</strong>
+                    </span>
+                    <span class="px-2.5 py-0.5 rounded-full bg-white/5 border border-white/10 text-amber-200 font-mono">
+                        ⭕ <strong id="fin-rings" class="text-amber-300">0</strong> <span id="fin-rings-label">Rings</span>
+                    </span>
+                    <span class="px-2.5 py-0.5 rounded-full bg-white/5 border border-white/10 text-cyan-200 font-mono">
+                        🌀 <strong id="fin-rolls" class="text-cyan-300">0</strong> <span id="fin-rolls-label">Rolls</span>
+                    </span>
+                </div>
+            </div>
+
+            <!-- Side-by-Side Component Tables -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mb-3 text-left">
+                <div class="bg-stone-950/60 rounded-2xl p-2.5 border border-white/10">
+                    <div class="text-[10px] uppercase tracking-wider text-sky-300 font-extrabold mb-1.5 flex items-center justify-between">
+                        <span>🏁 Finish Order (Speed)</span>
+                        <span class="text-stone-400 font-normal">Speed Pts</span>
+                    </div>
+                    <table class="w-full text-[11px]">
+                        <thead>
+                            <tr class="text-stone-400 border-b border-white/10 text-[10px]">
+                                <th class="py-1 text-left w-7">#</th>
+                                <th class="py-1 text-left">Raptor</th>
+                                <th class="py-1 text-right">Time</th>
+                                <th class="py-1 text-right">Pts</th>
+                            </tr>
+                        </thead>
+                        <tbody id="table-speed-body" class="divide-y divide-white/5"></tbody>
+                    </table>
+                </div>
+
+                <div class="bg-stone-950/60 rounded-2xl p-2.5 border border-white/10">
+                    <div class="text-[10px] uppercase tracking-wider text-amber-300 font-extrabold mb-1.5 flex items-center justify-between">
+                        <span>⭕ Ring &amp; Roll Score</span>
+                        <span class="text-stone-400 font-normal">Ring Pts</span>
+                    </div>
+                    <table class="w-full text-[11px]">
+                        <thead>
+                            <tr class="text-stone-400 border-b border-white/10 text-[10px]">
+                                <th class="py-1 text-left w-7">#</th>
+                                <th class="py-1 text-left">Raptor</th>
+                                <th class="py-1 text-right">R / T</th>
+                                <th class="py-1 text-right">Pts</th>
+                            </tr>
+                        </thead>
+                        <tbody id="table-ring-body" class="divide-y divide-white/5"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Main Overall Championship Table -->
+            <div class="bg-stone-950/75 rounded-2xl p-3 border border-amber-400/35 mb-4 text-left">
+                <div class="text-[11px] uppercase tracking-wider text-amber-300 font-black mb-2 flex items-center justify-between">
+                    <span>🏆 Overall Canyon Championship</span>
+                    <span class="text-[10px] text-amber-100/75 font-semibold">Speed Pts + Ring Pts = Total</span>
+                </div>
+                <table class="w-full text-xs">
+                    <thead>
+                        <tr class="text-stone-400 border-b border-white/15 text-[10px] uppercase">
+                            <th class="py-1.5 text-left w-12">Rank</th>
+                            <th class="py-1.5 text-left">Raptor</th>
+                            <th class="py-1.5 text-right">Speed Pts</th>
+                            <th class="py-1.5 text-right">+ Ring Pts</th>
+                            <th class="py-1.5 text-right">= Total</th>
+                        </tr>
+                    </thead>
+                    <tbody id="table-overall-body" class="divide-y divide-white/10"></tbody>
+                </table>
+            </div>
+
+            <!-- Quick Difficulty Switch & Race Again -->
+            <div class="grid grid-cols-3 gap-1.5 mb-3 text-[11px]">
+                <button data-diff="easy" class="fin-diff-btn py-1.5 rounded-xl font-bold bg-white/10 hover:bg-white/20 text-emerald-300 cursor-pointer transition">Easy</button>
+                <button data-diff="normal" class="fin-diff-btn py-1.5 rounded-xl font-bold bg-amber-400 text-stone-950 cursor-pointer transition">Normal</button>
+                <button data-diff="hard" class="fin-diff-btn py-1.5 rounded-xl font-bold bg-white/10 hover:bg-white/20 text-rose-300 cursor-pointer transition">Hard</button>
+            </div>
+
+            <button id="btn-race-again" class="w-full py-3 px-6 rounded-2xl bg-gradient-to-r from-amber-500 via-orange-400 to-yellow-300 hover:from-amber-400 hover:to-yellow-200 text-stone-950 font-black text-base transition shadow-xl cursor-pointer">
+                Fly Again
+            </button>
+        </div>
+    </div>
+
+    <!-- Main 3D Eagle Canyon Racing Script -->
+    <script type="module">
+        import * as THREE from 'three';
+
+        /**
+         * ============================================================================
+         * EAGLE CANYON RUSH 3D (Three.js v0.160.0 + Procedural Web Audio)
+         * ============================================================================
+         */
+        const $ = (id) => document.getElementById(id);
+
+        // Canyon Circuit Geometry Constants
+        const RX = 112.0;
+        const RZ = 72.0;
+        const TRACK_HALF_W = 20.0;
+        const RIVER_Y = 0.0;
+        const MAX_ALTITUDE = 42.0;
+        const TOTAL_LAPS = 3;
+        const SPEED_POINTS = [1500, 1000, 600, 300];
+        const TRACK_PERIMETER = Math.PI * (3 * (RX + RZ) - Math.sqrt((3 * RX + RZ) * (RX + 3 * RZ)));
+
+        // 3 Difficulty Presets
+        const DIFFICULTIES = {
+            easy: {
+                key: 'easy',
+                name: 'Easy',
+                subtitle: 'Fledgling',
+                aiSpeedMult: 0.85,
+                aiBoostChance: 0.1,
+                ringRadiusMult: 1.25,
+                staminaRegen: 8.5,
+                thermalLift: 26.0,
+                badgeCls: 'bg-emerald-500/25 text-emerald-200 border-emerald-400/45'
+            },
+            normal: {
+                key: 'normal',
+                name: 'Normal',
+                subtitle: 'Hunter',
+                aiSpeedMult: 0.99,
+                aiBoostChance: 0.25,
+                ringRadiusMult: 1.0,
+                staminaRegen: 5.5,
+                thermalLift: 22.0,
+                badgeCls: 'bg-amber-500/25 text-amber-200 border-amber-400/45'
+            },
+            hard: {
+                key: 'hard',
+                name: 'Hard',
+                subtitle: 'Apex',
+                aiSpeedMult: 1.13,
+                aiBoostChance: 0.48,
+                ringRadiusMult: 0.88,
+                staminaRegen: 3.8,
+                thermalLift: 20.0,
+                badgeCls: 'bg-rose-500/25 text-rose-200 border-rose-400/45'
+            }
+        };
+
+        // Core Three.js Objects
+        let scene, camera, renderer, clock;
+        let riverMat, cloudsGroup;
+        let minimapCtx = null;
+
+        // Entities
+        let birds = [];
+        let playerBird = null;
+        let rings = [];
+        let thermals = [];
+        let particles = [];
+        let sonicRings = [];
+
+        // Input State
+        const keys = { up: false, down: false, left: false, right: false, boost: false };
+
+        // Game State
+        const game = {
+            phase: 'start',       // 'start' | 'countdown' | 'racing' | 'finished'
+            difficulty: 'normal', // 'easy' | 'normal' | 'hard'
+            cameraMode: 0,        // 0: Chase, 1: Close-Up, 2: Overhead
+            audioEnabled: true,
+            countdownTimer: 0,
+            lastCountdownNum: 4,
+            raceTime: 0,
+            score: 0,
+            combo: 0,
+            comboTimer: 0,
+            ringsCleared: 0,
+            rollsLanded: 0,
+            elapsedTime: 0
+        };
+
+        const CAM_NAMES = ['Chase', 'Close-Up', 'Overhead'];
+
+        // ============================================================================
+        // ELLIPTICAL CANYON MATH HELPERS
+        // ============================================================================
+        function getTrackPoint(theta, laneOffset = 0) {
+            const cos = Math.cos(theta);
+            const sin = Math.sin(theta);
+            const nx = RZ * cos;
+            const nz = RX * sin;
+            const nLen = Math.hypot(nx, nz) || 1;
+            return new THREE.Vector3(RX * cos + (nx / nLen) * laneOffset, 0, RZ * sin + (nz / nLen) * laneOffset);
+        }
+
+        function getTrackTangent(theta) {
+            const tx = -RX * Math.sin(theta);
+            const tz = RZ * Math.cos(theta);
+            const len = Math.hypot(tx, tz) || 1;
+            return new THREE.Vector3(tx / len, 0, tz / len);
+        }
+
+        function worldToTrack(x, z) {
+            let theta = Math.atan2(z / RZ, x / RX);
+            const diffSq = RZ * RZ - RX * RX;
+            // Refine to the true perpendicular closest point on the ellipse (prevents sliding/teleporting along walls)
+            for (let i = 0; i < 4; i++) {
+                const cos = Math.cos(theta);
+                const sin = Math.sin(theta);
+                const f = diffSq * sin * cos + x * RX * sin - z * RZ * cos;
+                const df = diffSq * (cos * cos - sin * sin) + x * RX * cos + z * RZ * sin;
+                if (df > 1e-3) {
+                    theta -= THREE.MathUtils.clamp(f / df, -0.35, 0.35);
+                }
+            }
+            if (theta > Math.PI) theta -= Math.PI * 2;
+            if (theta < -Math.PI) theta += Math.PI * 2;
+
+            const cos = Math.cos(theta);
+            const sin = Math.sin(theta);
+            const cx = RX * cos;
+            const cz = RZ * sin;
+            const nx = RZ * cos;
+            const nz = RX * sin;
+            const nLen = Math.hypot(nx, nz) || 1;
+            const offset = ((x - cx) * nx + (z - cz) * nz) / nLen;
+            return { theta, offset, nx: nx / nLen, nz: nz / nLen, cx, cz };
+        }
+
+        function lerpAngle(a, b, t) {
+            let diff = b - a;
+            while (diff > Math.PI) diff -= Math.PI * 2;
+            while (diff < -Math.PI) diff += Math.PI * 2;
+            return a + diff * Math.min(1, t);
+        }
+
+        // ============================================================================
+        // SYNTHESIZED WEB AUDIO ENGINE (Eagle Cries + Dynamic Wind Rush + Thermals)
+        // ============================================================================
+        let audioCtx = null;
+        let windGain = null;
+        let windFilter = null;
+
+        function ensureAudio() {
+            if (!game.audioEnabled) return null;
+            try {
+                if (!audioCtx) {
+                    const AC = window.AudioContext || window.webkitAudioContext;
+                    if (!AC) return null;
+                    audioCtx = new AC();
+
+                    // Continuous Procedural Wind Rush (tracks eagle airspeed)
+                    const len = audioCtx.sampleRate * 2;
+                    const buf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+                    const d = buf.getChannelData(0);
+                    let last = 0;
+                    for (let i = 0; i < len; i++) {
+                        const white = Math.random() * 2 - 1;
+                        d[i] = (last + 0.06 * white) / 1.06;
+                        last = d[i];
+                    }
+                    const src = audioCtx.createBufferSource();
+                    src.buffer = buf;
+                    src.loop = true;
+
+                    windFilter = audioCtx.createBiquadFilter();
+                    windFilter.type = 'bandpass';
+                    windFilter.frequency.value = 320;
+                    windFilter.Q.value = 0.85;
+
+                    windGain = audioCtx.createGain();
+                    windGain.gain.value = 0.0;
+
+                    src.connect(windFilter);
+                    windFilter.connect(windGain);
+                    windGain.connect(audioCtx.destination);
+                    src.start();
+                }
+                if (audioCtx.state === 'suspended') audioCtx.resume();
+                return audioCtx;
+            } catch (_) {
+                return null;
+            }
+        }
+
+        function updateWindAudio(speed, isDiving) {
+            if (!audioCtx || !windGain || !windFilter) return;
+            if (!game.audioEnabled || game.phase === 'start') {
+                windGain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.1);
+                return;
+            }
+            const norm = THREE.MathUtils.clamp((speed - 18) / 48, 0, 1);
+            const vol = 0.025 + norm * 0.14 + (isDiving ? 0.05 : 0);
+            const freq = 260 + norm * 1150 + (isDiving ? 320 : 0);
+            windGain.gain.setTargetAtTime(vol, audioCtx.currentTime, 0.08);
+            windFilter.frequency.setTargetAtTime(freq, audioCtx.currentTime, 0.08);
+        }
+
+        function playEagleCry(volume = 0.18, pitchScale = 1.0) {
+            if (!game.audioEnabled || volume < 0.015) return;
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            try {
+                const now = ctx.currentTime;
+                const dur = 0.62 + Math.random() * 0.22;
+
+                // Piercing downward-sweeping hawk/eagle shriek with FM grit
+                const osc = ctx.createOscillator();
+                const osc2 = ctx.createOscillator();
+                const mod = ctx.createOscillator();
+                const modGain = ctx.createGain();
+                const filter = ctx.createBiquadFilter();
+                const out = ctx.createGain();
+
+                osc.type = 'sawtooth';
+                osc2.type = 'triangle';
+                mod.type = 'sine';
+
+                const startF = (3550 + Math.random() * 450) * pitchScale;
+                const endF   = (1680 + Math.random() * 240) * pitchScale;
+
+                osc.frequency.setValueAtTime(startF * 0.92, now);
+                osc.frequency.exponentialRampToValueAtTime(startF, now + 0.06);
+                osc.frequency.exponentialRampToValueAtTime(endF, now + dur);
+
+                osc2.frequency.setValueAtTime(startF * 1.48, now);
+                osc2.frequency.exponentialRampToValueAtTime(endF * 1.45, now + dur);
+
+                mod.frequency.setValueAtTime(42 + Math.random() * 14, now);
+                modGain.gain.setValueAtTime(110, now);
+
+                filter.type = 'bandpass';
+                filter.frequency.setValueAtTime(2600 * pitchScale, now);
+                filter.Q.value = 2.4;
+
+                out.gain.setValueAtTime(0.001, now);
+                out.gain.linearRampToValueAtTime(volume, now + 0.045);
+                out.gain.setValueAtTime(volume * 0.85, now + dur * 0.55);
+                out.gain.exponentialRampToValueAtTime(0.0008, now + dur + 0.05);
+
+                mod.connect(modGain);
+                modGain.connect(osc.frequency);
+                osc.connect(filter);
+                osc2.connect(filter);
+                filter.connect(out);
+                out.connect(ctx.destination);
+
+                osc.start(now); osc2.start(now); mod.start(now);
+                osc.stop(now + dur + 0.06); osc2.stop(now + dur + 0.06); mod.stop(now + dur + 0.06);
+            } catch (_) {}
+        }
+
+        function playWingFlap() {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            try {
+                const now = ctx.currentTime;
+                const len = Math.floor(ctx.sampleRate * 0.16);
+                const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+                const d = buf.getChannelData(0);
+                for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.sin((i / len) * Math.PI);
+                const src = ctx.createBufferSource();
+                src.buffer = buf;
+
+                const filter = ctx.createBiquadFilter();
+                filter.type = 'lowpass';
+                filter.frequency.setValueAtTime(420, now);
+                filter.frequency.exponentialRampToValueAtTime(120, now + 0.15);
+
+                const g = ctx.createGain();
+                g.gain.setValueAtTime(0.22, now);
+                g.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+
+                src.connect(filter); filter.connect(g); g.connect(ctx.destination);
+                src.start(now);
+            } catch (_) {}
+        }
+
+        function playThermalSwell() {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            try {
+                const now = ctx.currentTime;
+                [392.0, 523.25, 659.25].forEach((f, i) => {
+                    const osc = ctx.createOscillator();
+                    const g = ctx.createGain();
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(f, now + i * 0.04);
+                    osc.frequency.exponentialRampToValueAtTime(f * 1.18, now + 0.35);
+                    g.gain.setValueAtTime(0.001, now + i * 0.04);
+                    g.gain.linearRampToValueAtTime(0.055, now + i * 0.04 + 0.08);
+                    g.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
+                    osc.connect(g); g.connect(ctx.destination);
+                    osc.start(now + i * 0.04); osc.stop(now + 0.45);
+                });
+            } catch (_) {}
+        }
+
+        function playRingChime(type = 'canyon', combo = 1) {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            try {
+                const now = ctx.currentTime;
+                const pitchBoost = Math.pow(1.06, Math.min(8, combo - 1));
+                const base = (type === 'golden' ? 880 : (type === 'dive' ? 659.25 : 523.25)) * pitchBoost;
+                const notes = type === 'golden' ? [base, base * 1.25, base * 1.5, base * 2] : [base, base * 1.5];
+                notes.forEach((f, i) => {
+                    const osc = ctx.createOscillator();
+                    const g = ctx.createGain();
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(f, now + i * 0.04);
+                    g.gain.setValueAtTime(0.11, now + i * 0.04);
+                    g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.04 + 0.32);
+                    osc.connect(g); g.connect(ctx.destination);
+                    osc.start(now + i * 0.04); osc.stop(now + i * 0.04 + 0.35);
+                });
+            } catch (_) {}
+        }
+
+        function playCountdownBeep(isGo = false) {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            try {
+                const now = ctx.currentTime;
+                const osc = ctx.createOscillator();
+                const g = ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(isGo ? 880 : 440, now);
+                g.gain.setValueAtTime(0.14, now);
+                g.gain.exponentialRampToValueAtTime(0.001, now + (isGo ? 0.36 : 0.16));
+                osc.connect(g); g.connect(ctx.destination);
+                osc.start(now); osc.stop(now + (isGo ? 0.38 : 0.18));
+            } catch (_) {}
+        }
+
+        function playFinishFanfare() {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            try {
+                const now = ctx.currentTime;
+                [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) => {
+                    const osc = ctx.createOscillator();
+                    const g = ctx.createGain();
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(f, now + i * 0.09);
+                    g.gain.setValueAtTime(0.13, now + i * 0.09);
+                    g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.09 + 0.45);
+                    osc.connect(g); g.connect(ctx.destination);
+                    osc.start(now + i * 0.09); osc.stop(now + i * 0.09 + 0.48);
+                });
+            } catch (_) {}
+        }
+
+        // ============================================================================
+        // CUSTOM CANYON RIVER SHADER (Flowing Turquoise Water + Foam)
+        // ============================================================================
+        function createRiverShaderMaterial() {
+            return new THREE.ShaderMaterial({
+                transparent: true,
+                uniforms: {
+                    uTime: { value: 0 },
+                    uSunDir: { value: new THREE.Vector3(0.65, 0.52, -0.55).normalize() }
+                },
+                vertexShader: `
+                    uniform float uTime;
+                    varying vec3 vWorldPos;
+                    void main() {
+                        vec4 wp = modelMatrix * vec4(position, 1.0);
+                        wp.y += sin(wp.x * 0.18 + uTime * 2.4) * cos(wp.z * 0.18 - uTime * 1.9) * 0.15;
+                        vWorldPos = wp.xyz;
+                        gl_Position = projectionMatrix * viewMatrix * wp;
+                    }
+                `,
+                fragmentShader: `
+                    uniform float uTime;
+                    uniform vec3 uSunDir;
+                    varying vec3 vWorldPos;
+                    void main() {
+                        vec3 viewDir = normalize(cameraPosition - vWorldPos);
+                        vec3 N = normalize(vec3(
+                            sin(vWorldPos.x * 0.3 + uTime * 2.5) * 0.12,
+                            1.0,
+                            cos(vWorldPos.z * 0.3 - uTime * 2.2) * 0.12
+                        ));
+
+                        float fresnel = pow(1.0 - max(dot(viewDir, N), 0.0), 3.0);
+                        vec3 deepCol = vec3(0.04, 0.36, 0.48);
+                        vec3 shallowCol = vec3(0.08, 0.65, 0.68);
+                        vec3 skyCol = vec3(0.98, 0.82, 0.62);
+
+                        float ripple = 0.5 + 0.5 * sin(vWorldPos.x * 0.22 + vWorldPos.z * 0.22 - uTime * 3.0);
+                        vec3 col = mix(deepCol, shallowCol, ripple * 0.65);
+                        col = mix(col, skyCol, fresnel * 0.55);
+
+                        vec3 H = normalize(uSunDir + viewDir);
+                        float spec = pow(max(dot(N, H), 0.0), 80.0);
+                        col += vec3(1.0, 0.92, 0.72) * spec * 1.5;
+
+                        // Canyon riverbank foam
+                        float ell = length(vec2(vWorldPos.x / 112.0, vWorldPos.z / 72.0));
+                        float edge = smoothstep(0.86, 0.80, ell) + smoothstep(1.13, 1.19, ell);
+                        col = mix(col, vec3(0.95, 0.98, 1.0), clamp(edge * 0.65, 0.0, 0.8));
+
+                        gl_FragColor = vec4(col, 0.92);
+                    }
+                `
+            });
+        }
+
+        // ============================================================================
+        // STRATIFIED RED ROCK CANYON ENVIRONMENT
+        // ============================================================================
+        function getCanyonTerrainHeight(x, z) {
+            const tr = worldToTrack(x, z);
+            const absOff = Math.abs(tr.offset);
+
+            // Inside the river gorge: recessed riverbed
+            if (absOff < TRACK_HALF_W - 2.0) {
+                return -2.4 + Math.sin(x * 0.12) * Math.cos(z * 0.12) * 0.5;
+            }
+
+            // Steep stratified sandstone canyon walls rising on both sides
+            const wallDist = absOff - (TRACK_HALF_W - 2.0);
+            const rawRise = Math.min(46.0, wallDist * 1.35);
+            // Stepped mesa ledges (classic Southwest red rock strata)
+            const stepped = Math.floor(rawRise / 7.5) * 7.5 + THREE.MathUtils.smoothstep(rawRise % 7.5, 0, 4.2) * 7.5;
+            const crags = Math.sin(x * 0.075 + z * 0.06) * 4.5 + Math.cos(x * 0.16 - z * 0.14) * 2.2;
+
+            return Math.max(-1.0, stepped + crags);
+        }
+
+        function createCanyonEnvironment() {
+            // 1. Golden-Hour Desert Sky Dome with Glowing Sun
+            const skyGeo = new THREE.SphereGeometry(420, 32, 24);
+            const skyMat = new THREE.ShaderMaterial({
+                side: THREE.BackSide,
+                uniforms: {
+                    topColor:     { value: new THREE.Color(0x0369a1) },
+                    midColor:     { value: new THREE.Color(0x38bdf8) },
+                    horizonColor: { value: new THREE.Color(0xfdba74) },
+                    sunDir:       { value: new THREE.Vector3(0.65, 0.52, -0.55).normalize() }
+                },
+                vertexShader: `
+                    varying vec3 vWorldPos;
+                    void main() {
+                        vec4 wp = modelMatrix * vec4(position, 1.0);
+                        vWorldPos = wp.xyz;
+                        gl_Position = projectionMatrix * viewMatrix * wp;
+                    }
+                `,
+                fragmentShader: `
+                    uniform vec3 topColor;
+                    uniform vec3 midColor;
+                    uniform vec3 horizonColor;
+                    uniform vec3 sunDir;
+                    varying vec3 vWorldPos;
+                    void main() {
+                        vec3 dir = normalize(vWorldPos);
+                        float h = max(dir.y, 0.0);
+                        vec3 col = mix(horizonColor, midColor, pow(h, 0.45));
+                        col = mix(col, topColor, pow(h, 1.1));
+                        float sunDot = max(dot(dir, sunDir), 0.0);
+                        col += vec3(1.0, 0.95, 0.78) * pow(sunDot, 180.0) * 1.8;
+                        col += vec3(1.0, 0.75, 0.45) * pow(sunDot, 12.0) * 0.35;
+                        gl_FragColor = vec4(col, 1.0);
+                    }
+                `
+            });
+            scene.add(new THREE.Mesh(skyGeo, skyMat));
+            scene.fog = new THREE.FogExp2(0xf5c095, 0.0024);
+
+            // 2. Warm Desert Sunlight
+            const hemi = new THREE.HemisphereLight(0xfef3c7, 0x7c2d12, 0.82);
+            scene.add(hemi);
+
+            const sun = new THREE.DirectionalLight(0xffe4b5, 1.55);
+            sun.position.set(130, 105, -110);
+            sun.castShadow = true;
+            sun.shadow.mapSize.width = 2048;
+            sun.shadow.mapSize.height = 2048;
+            sun.shadow.camera.near = 10;
+            sun.shadow.camera.far = 360;
+            const d = 155;
+            sun.shadow.camera.left = -d;
+            sun.shadow.camera.right = d;
+            sun.shadow.camera.top = d;
+            sun.shadow.camera.bottom = -d;
+            sun.shadow.bias = -0.0006;
+            scene.add(sun);
+
+            // 3. Stratified Red Rock Canyon Terrain Mesh (130 x 110 grid)
+            const tGeo = new THREE.PlaneGeometry(340, 260, 130, 105);
+            tGeo.rotateX(-Math.PI / 2);
+            const pos = tGeo.attributes.position;
+            const colors = new Float32Array(pos.count * 3);
+
+            const colRiverbed   = new THREE.Color(0x573b26);
+            const colSandstone1 = new THREE.Color(0xb45309);
+            const colTerracotta = new THREE.Color(0xc2410c);
+            const colRedRock    = new THREE.Color(0x9a3412);
+            const colOchre      = new THREE.Color(0xd97706);
+            const colMesaTop    = new THREE.Color(0xe7a874);
+            const tmp = new THREE.Color();
+
+            for (let i = 0; i < pos.count; i++) {
+                const x = pos.getX(i);
+                const z = pos.getZ(i);
+                const y = getCanyonTerrainHeight(x, z);
+                pos.setY(i, y);
+
+                if (y < 0.8) {
+                    tmp.copy(colRiverbed);
+                } else {
+                    // Horizontal geological strata bands
+                    const band = Math.sin(y * 0.48 + Math.sin(x * 0.03) * 1.5);
+                    if (y > 38) {
+                        tmp.copy(colMesaTop).lerp(colOchre, 0.35);
+                    } else if (band > 0.35) {
+                        tmp.copy(colTerracotta).lerp(colOchre, (band - 0.35) * 1.2);
+                    } else if (band > -0.25) {
+                        tmp.copy(colRedRock).lerp(colSandstone1, 0.5);
+                    } else {
+                        tmp.copy(colRedRock).lerp(colRiverbed, 0.35);
+                    }
+                }
+                colors[i * 3]     = tmp.r;
+                colors[i * 3 + 1] = tmp.g;
+                colors[i * 3 + 2] = tmp.b;
+            }
+            tGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+            tGeo.computeVertexNormals();
+
+            const canyonMesh = new THREE.Mesh(tGeo, new THREE.MeshStandardMaterial({
+                vertexColors: true,
+                roughness: 0.92,
+                metalness: 0.02,
+                flatShading: true
+            }));
+            canyonMesh.receiveShadow = true;
+            canyonMesh.castShadow = true;
+            scene.add(canyonMesh);
+
+            // 4. Animated Turquoise Canyon River at y = 0
+            riverMat = createRiverShaderMaterial();
+            const riverMesh = new THREE.Mesh(new THREE.PlaneGeometry(310, 230, 84, 64), riverMat);
+            riverMesh.rotation.x = -Math.PI / 2;
+            riverMesh.position.y = RIVER_Y;
+            scene.add(riverMesh);
+
+            // 5. Dramatic Natural Red-Rock Arches Spanning the Canyon
+            const archMat = new THREE.MeshStandardMaterial({ color: 0xb5441c, roughness: 0.9, flatShading: true });
+            [Math.PI * 0.35, Math.PI * 1.05, Math.PI * 1.65].forEach(theta => {
+                const pt = getTrackPoint(theta, 0);
+                const tan = getTrackTangent(theta);
+                const arch = new THREE.Mesh(new THREE.TorusGeometry(TRACK_HALF_W + 4.5, 3.6, 8, 18, Math.PI), archMat);
+                arch.position.set(pt.x, 12.0, pt.z);
+                arch.lookAt(pt.x + tan.x, 12.0, pt.z + tan.z);
+                arch.scale.set(1.0, 1.15, 0.75);
+                arch.castShadow = true;
+                arch.receiveShadow = true;
+                scene.add(arch);
+            });
+
+            // 6. Desert Junipers & Saguaro Cacti on Canyon Ledges
+            const cactusMat = new THREE.MeshStandardMaterial({ color: 0x3f6212, roughness: 0.85 });
+            const trunkMat  = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.92 });
+            for (let i = 0; i < 65; i++) {
+                const a = (i / 65) * Math.PI * 2 + Math.random() * 0.1;
+                const side = i % 2 === 0 ? 1 : -1;
+                const off = side * (TRACK_HALF_W + 4 + Math.random() * 16);
+                const pt = getTrackPoint(a, off);
+                const ty = getCanyonTerrainHeight(pt.x, pt.z);
+                if (ty < 3.0) continue;
+
+                const g = new THREE.Group();
+                g.position.set(pt.x, ty, pt.z);
+                if (i % 2 === 0) {
+                    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.4, 2.2, 6), trunkMat);
+                    trunk.position.y = 1.1;
+                    const bush = new THREE.Mesh(new THREE.DodecahedronGeometry(1.6, 0), cactusMat);
+                    bush.position.y = 2.6;
+                    bush.scale.set(1.2, 0.75, 1.0);
+                    g.add(trunk, bush);
+                } else {
+                    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.42, 4.4, 7), cactusMat);
+                    stem.position.y = 2.2;
+                    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.28, 1.8, 6), cactusMat);
+                    arm.position.set(0.65, 2.6, 0);
+                    arm.rotation.z = -0.7;
+                    g.add(stem, arm);
+                }
+                scene.add(g);
+            }
+
+            // 7. Grand Start / Finish Canyon Gate at theta = 0
+            const gatePos = getTrackPoint(0, 0);
+            const gateGroup = new THREE.Group();
+            gateGroup.position.copy(gatePos);
+            const postMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.85 });
+            const bannerMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0xb45309, emissiveIntensity: 0.35, roughness: 0.5 });
+
+            [-TRACK_HALF_W + 1.5, TRACK_HALF_W - 1.5].forEach(px => {
+                const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 1.6, 36, 8), postMat);
+                spire.position.set(px, 18, 0);
+                gateGroup.add(spire);
+            });
+            const topBeam = new THREE.Mesh(new THREE.BoxGeometry(TRACK_HALF_W * 2 - 2, 2.4, 0.8), bannerMat);
+            topBeam.position.set(0, 32, 0);
+            gateGroup.add(topBeam);
+            scene.add(gateGroup);
+
+            // 8. Drifting Warm Clouds
+            cloudsGroup = new THREE.Group();
+            const cloudMat = new THREE.MeshBasicMaterial({ color: 0xfff7ed, transparent: true, opacity: 0.78 });
+            for (let i = 0; i < 18; i++) {
+                const cg = new THREE.Group();
+                const a = (i / 18) * Math.PI * 2;
+                cg.position.set(Math.cos(a) * 210, 82 + Math.random() * 28, Math.sin(a) * 160);
+                for (let k = 0; k < 3; k++) {
+                    const puff = new THREE.Mesh(new THREE.SphereGeometry(7 + Math.random() * 5, 10, 8), cloudMat);
+                    puff.position.set((k - 1) * 7.5, Math.random() * 2.5, (Math.random() - 0.5) * 4);
+                    puff.scale.set(1.6, 0.55, 1.0);
+                    cg.add(puff);
+                }
+                cloudsGroup.add(cg);
+            }
+            scene.add(cloudsGroup);
+        }
+
+        // ============================================================================
+        // THERMAL UPDRAFTS (Termika) & AERIAL RINGS
+        // ============================================================================
+        function createThermalsAndRings() {
+            // 1. 8 Rising Thermal Updraft Columns
+            thermals = [];
+            const thermalCount = 8;
+            const cylGeo = new THREE.CylinderGeometry(4.4, 5.4, 34, 18, 1, true);
+            const ringGeo = new THREE.TorusGeometry(3.8, 0.14, 6, 24);
+            ringGeo.rotateX(Math.PI / 2);
+
+            for (let i = 0; i < thermalCount; i++) {
+                const theta = ((i + 0.5) / thermalCount) * Math.PI * 2;
+                const laneOffset = (i % 2 === 0 ? -1 : 1) * 6.5;
+                const pt = getTrackPoint(theta, laneOffset);
+
+                const group = new THREE.Group();
+                group.position.set(pt.x, 0, pt.z);
+
+                const colMat = new THREE.MeshBasicMaterial({
+                    color: 0xfef08a,
+                    transparent: true,
+                    opacity: 0.08,
+                    side: THREE.DoubleSide,
+                    depthWrite: false,
+                    blending: THREE.AdditiveBlending
+                });
+                const col = new THREE.Mesh(cylGeo, colMat);
+                col.position.y = 17;
+                group.add(col);
+
+                const swirlRings = [];
+                const rMat = new THREE.MeshBasicMaterial({
+                    color: 0xfde68a,
+                    transparent: true,
+                    opacity: 0.42,
+                    blending: THREE.AdditiveBlending,
+                    depthWrite: false
+                });
+                for (let r = 0; r < 5; r++) {
+                    const m = new THREE.Mesh(ringGeo, rMat);
+                    m.position.y = r * 6.8;
+                    group.add(m);
+                    swirlRings.push(m);
+                }
+
+                scene.add(group);
+                thermals.push({
+                    center: new THREE.Vector3(pt.x, 0, pt.z),
+                    radius: 6.2,
+                    height: 36.0,
+                    swirlRings,
+                    phase: i * 1.1
+                });
+            }
+
+            // 2. 14 Aerial Rings (Canyon, Low River-Dive, Golden Spire)
+            rings = [];
+            const totalRings = 14;
+            for (let i = 1; i <= totalRings; i++) {
+                const theta = (i / (totalRings + 1)) * Math.PI * 2;
+                let type = 'canyon';
+                if (i % 3 === 1) type = 'dive';
+                else if (i === 5 || i === 11) type = 'golden';
+
+                const laneOffset = (i % 2 === 0 ? 1 : -1) * (type === 'golden' ? 0 : 5.5);
+                const center = getTrackPoint(theta, laneOffset);
+                const tangent = getTrackTangent(theta);
+
+                let y = 16.0, radius = 4.6, color = 0x2dd4bf, emissive = 0x0f766e;
+                if (type === 'dive') {
+                    y = 6.2; radius = 4.4; color = 0xf97316; emissive = 0xc2410c;
+                } else if (type === 'golden') {
+                    y = 26.5; radius = 4.2; color = 0xfacc15; emissive = 0xb45309;
+                }
+
+                center.y = y;
+                const group = new THREE.Group();
+                group.position.copy(center);
+                group.lookAt(center.clone().add(tangent));
+
+                const ringMat = new THREE.MeshStandardMaterial({
+                    color,
+                    emissive,
+                    emissiveIntensity: 0.55,
+                    roughness: 0.25,
+                    metalness: 0.5
+                });
+                const torus = new THREE.Mesh(new THREE.TorusGeometry(radius, 0.34, 12, 32), ringMat);
+                group.add(torus);
+
+                const innerGlow = new THREE.Mesh(
+                    new THREE.TorusGeometry(radius - 0.42, 0.08, 8, 28),
+                    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.65 })
+                );
+                group.add(innerGlow);
+
+                scene.add(group);
+                rings.push({
+                    id: i,
+                    type,
+                    theta,
+                    laneOffset,
+                    center,
+                    tangent,
+                    radius,
+                    group,
+                    ringMat,
+                    innerGlow,
+                    baseColor: color,
+                    baseEmissive: emissive,
+                    flashTimer: 0,
+                    cooldowns: new Map()
+                });
+            }
+        }
+
+        // ============================================================================
+        // ARTICULATED 3D RAPTORS (Player Golden Eagle + 3 Rival Birds of Prey)
+        // ============================================================================
+        const BIRD_SPECS = [
+            { name: 'Aquila',    isPlayer: true,  body: 0x5c3317, head: 0xb47b38, wing: 0x3f220f, tail: 0xfef3c7, dot: '#f59e0b', lane: -6.5, speedMult: 1.00 },
+            { name: 'Peregrine', isPlayer: false, body: 0x334155, head: 0x0f172a, wing: 0x475569, tail: 0xe2e8f0, dot: '#38bdf8', lane: -2.2, speedMult: 1.03 },
+            { name: 'Talon',     isPlayer: false, body: 0x3b2314, head: 0xf8fafc, wing: 0x26150a, tail: 0xf8fafc, dot: '#f8fafc', lane:  2.2, speedMult: 1.00 },
+            { name: 'Kestrel',   isPlayer: false, body: 0x9a3412, head: 0x7c2d12, wing: 0xb45309, tail: 0xdc2626, dot: '#fb7185', lane:  6.5, speedMult: 0.97 }
+        ];
+
+        class Bird {
+            constructor(spec, index) {
+                this.spec = spec;
+                this.index = index;
+                this.isPlayer = spec.isPlayer;
+
+                this.group = new THREE.Group();
+                this.rollGroup = new THREE.Group();
+                this.group.add(this.rollGroup);
+
+                this.buildGeometry();
+                scene.add(this.group);
+                this.reset();
+            }
+
+            buildGeometry() {
+                const bodyMat = new THREE.MeshStandardMaterial({ color: this.spec.body, roughness: 0.65 });
+                const headMat = new THREE.MeshStandardMaterial({ color: this.spec.head, roughness: 0.6 });
+                const wingMat = new THREE.MeshStandardMaterial({ color: this.spec.wing, roughness: 0.7, side: THREE.DoubleSide });
+                const tailMat = new THREE.MeshStandardMaterial({ color: this.spec.tail, roughness: 0.65, side: THREE.DoubleSide });
+                const beakMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.35 });
+                const eyeMat  = new THREE.MeshBasicMaterial({ color: 0x09090b });
+
+                // Aerodynamic Torso
+                const torsoGeo = new THREE.SphereGeometry(0.62, 14, 10);
+                torsoGeo.scale(0.82, 0.78, 2.0);
+                const torso = new THREE.Mesh(torsoGeo, bodyMat);
+                torso.castShadow = true;
+                this.rollGroup.add(torso);
+
+                // Neck & Head
+                const head = new THREE.Mesh(new THREE.SphereGeometry(0.38, 12, 10), headMat);
+                head.position.set(0, 0.16, 1.15);
+                this.rollGroup.add(head);
+
+                // Hooked Golden Raptor Beak
+                const beak = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.45, 7), beakMat);
+                beak.rotation.x = Math.PI / 2 + 0.22;
+                beak.position.set(0, 0.12, 1.56);
+                this.rollGroup.add(beak);
+
+                // Eyes
+                [-0.25, 0.25].forEach(ex => {
+                    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.06, 6, 6), eyeMat);
+                    eye.position.set(ex, 0.22, 1.32);
+                    this.rollGroup.add(eye);
+                });
+
+                // Articulated Fanning Tail Feathers
+                this.tailPivot = new THREE.Group();
+                this.tailPivot.position.set(0, 0.02, -1.1);
+                const tailFan = new THREE.Mesh(new THREE.ConeGeometry(0.85, 1.35, 5), tailMat);
+                tailFan.scale.set(1.0, 1.0, 0.12);
+                tailFan.rotation.x = Math.PI / 2;
+                tailFan.position.z = -0.62;
+                this.tailPivot.add(tailFan);
+                this.rollGroup.add(this.tailPivot);
+
+                // Articulated Multi-Segment Wings (Inner Wing + Outer Primary Feathers)
+                this.leftWingInner = new THREE.Group();
+                this.leftWingInner.position.set(-0.42, 0.12, 0.18);
+                const lwMesh = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.1, 0.95), wingMat);
+                lwMesh.position.set(-1.0, 0, -0.08);
+                lwMesh.castShadow = true;
+                this.leftWingInner.add(lwMesh);
+
+                this.leftWingOuter = new THREE.Group();
+                this.leftWingOuter.position.set(-2.0, 0, 0);
+                const lwoMesh = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.07, 0.72), wingMat);
+                lwoMesh.position.set(-0.85, 0, -0.14);
+                lwoMesh.rotation.y = 0.18;
+                this.leftWingOuter.add(lwoMesh);
+                this.leftWingInner.add(this.leftWingOuter);
+                this.rollGroup.add(this.leftWingInner);
+
+                this.rightWingInner = new THREE.Group();
+                this.rightWingInner.position.set(0.42, 0.12, 0.18);
+                const rwMesh = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.1, 0.95), wingMat);
+                rwMesh.position.set(1.0, 0, -0.08);
+                rwMesh.castShadow = true;
+                this.rightWingInner.add(rwMesh);
+
+                this.rightWingOuter = new THREE.Group();
+                this.rightWingOuter.position.set(2.0, 0, 0);
+                const rwoMesh = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.07, 0.72), wingMat);
+                rwoMesh.position.set(0.85, 0, -0.14);
+                rwoMesh.rotation.y = -0.18;
+                this.rightWingOuter.add(rwoMesh);
+                this.rightWingInner.add(this.rightWingOuter);
+                this.rollGroup.add(this.rightWingInner);
+            }
+
+            reset() {
+                const startTheta = -0.03;
+                const pt = getTrackPoint(startTheta, this.spec.lane);
+                const tan = getTrackTangent(startTheta);
+
+                this.pos = new THREE.Vector3(pt.x, 16.0, pt.z);
+                this.prevPos = this.pos.clone();
+                this.heading = Math.atan2(tan.x, tan.z);
+                this.pitch = 0;
+                this.bank = 0;
+                this.speed = 0;
+                this.vy = 0;
+                this.stamina = 65;
+                this.isBoosting = false;
+                this.flapAnim = 0;
+                this.wingTuck = 0;
+                this.rollSpin = 0;
+                this.isRolling = false;
+                this.inThermal = false;
+                this.thermalCooldown = 0;
+                this.trailTimer = 0;
+                this.cryTimer = 3.0 + Math.random() * 6.0;
+
+                this.lap = 1;
+                this.lastTheta = startTheta;
+                this.totalAngle = 0;
+                this.finished = false;
+                this.finishTime = 0;
+
+                // Unified per-raptor scoring
+                this.ringScore = 0;
+                this.ringsCleared = 0;
+                this.rollsLanded = 0;
+                this.combo = 0;
+                this.comboTimer = 0;
+
+                this.syncVisuals(0);
+            }
+
+            emitCry() {
+                playEagleCry(0.2, 1.0);
+                spawnSonicRing(this.pos.clone());
+            }
+
+            triggerFlap() {
+                if (this.stamina < 8) return;
+                this.stamina = Math.max(0, this.stamina - 11);
+                this.vy = Math.min(18.0, this.vy + 7.5);
+                this.speed = Math.min(62.0, this.speed + 4.8);
+                this.flapAnim = 1.0;
+                if (this.isPlayer) playWingFlap();
+            }
+
+            triggerBarrelRoll() {
+                if (this.isRolling || this.speed < 20) return;
+                this.isRolling = true;
+                this.rollSpin = 0;
+                this.stamina = Math.min(100, this.stamina + 25);
+                this.ringScore += 300;
+                this.rollsLanded++;
+                if (this.isPlayer) {
+                    game.score = this.ringScore;
+                    game.rollsLanded = this.rollsLanded;
+                    playEagleCry(0.18, 1.12);
+                    showCenterPopup('BARREL ROLL! +300', 'text-cyan-300 text-2xl sm:text-3xl');
+                }
+            }
+
+            update(dt) {
+                this.prevPos.copy(this.pos);
+                const canFly = (game.phase === 'racing' || game.phase === 'finished');
+
+                if (this.comboTimer > 0) {
+                    this.comboTimer -= dt;
+                    if (this.comboTimer <= 0) this.combo = 0;
+                }
+                if (this.thermalCooldown > 0) this.thermalCooldown -= dt;
+
+                if (canFly) {
+                    if (this.isPlayer && !this.finished) this.updatePlayerFlight(dt);
+                    else this.updateAIFlight(dt);
+                } else {
+                    // Hovering lazily at start gate during countdown
+                    this.speed = 0;
+                    this.pos.y = 16.0 + Math.sin(game.elapsedTime * 3.5 + this.index) * 0.45;
+                    this.flapAnim = 0.5 + 0.5 * Math.sin(game.elapsedTime * 7.5 + this.index);
+                }
+
+                // Check Thermal Updraft Columns
+                this.inThermal = false;
+                const diffCfg = DIFFICULTIES[game.difficulty];
+                for (let i = 0; i < thermals.length; i++) {
+                    const th = thermals[i];
+                    const d = Math.hypot(this.pos.x - th.center.x, this.pos.z - th.center.z);
+                    if (d < th.radius && this.pos.y < th.height) {
+                        this.inThermal = true;
+                        this.vy += diffCfg.thermalLift * dt;
+                        this.stamina = Math.min(100, this.stamina + 28.0 * dt);
+                        if (this.isPlayer && this.thermalCooldown <= 0) {
+                            this.thermalCooldown = 2.6;
+                            playThermalSwell();
+                            showCenterPopup('THERMAL LIFT! ↑', 'text-amber-300 text-2xl');
+                        }
+                        break;
+                    }
+                }
+
+                // Apply 3D Motion
+                this.pos.x += Math.sin(this.heading) * this.speed * dt;
+                this.pos.z += Math.cos(this.heading) * this.speed * dt;
+                this.pos.y += this.vy * dt;
+
+                // River Surface Skimming Protection (auto pull-up + water spray!)
+                if (this.pos.y < 1.8) {
+                    this.pos.y = 1.8;
+                    this.vy = Math.max(4.0, this.vy);
+                    this.pitch = Math.max(-0.1, this.pitch);
+                    spawnBurst(new THREE.Vector3(this.pos.x, 0.25, this.pos.z), 8, 0x67e8f9);
+                }
+                if (this.pos.y > MAX_ALTITUDE) {
+                    this.pos.y = MAX_ALTITUDE;
+                    this.vy = Math.min(0, this.vy);
+                }
+
+                // Soft Canyon Cliff Wall Boundary Keep-In
+                const tr = worldToTrack(this.pos.x, this.pos.z);
+                const maxOff = TRACK_HALF_W - 2.2;
+                if (Math.abs(tr.offset) > maxOff) {
+                    const sign = Math.sign(tr.offset);
+                    const clamped = sign * maxOff;
+                    this.pos.x = tr.cx + tr.nx * clamped;
+                    this.pos.z = tr.cz + tr.nz * clamped;
+                    // Gently deflect heading back into the canyon & scrub a bit of speed on wall graze
+                    const tan = getTrackTangent(tr.theta);
+                    const inwardX = tan.x - tr.nx * sign * 0.28;
+                    const inwardZ = tan.z - tr.nz * sign * 0.28;
+                    this.heading = lerpAngle(this.heading, Math.atan2(inwardX, inwardZ), dt * 8.0);
+                    this.speed = Math.max(18.0, this.speed * (1 - dt * 1.2));
+                }
+
+                // Lap Tracking
+                let dTheta = tr.theta - this.lastTheta;
+                while (dTheta < -Math.PI) dTheta += Math.PI * 2;
+                while (dTheta > Math.PI)  dTheta -= Math.PI * 2;
+                this.totalAngle += dTheta;
+                this.lastTheta = tr.theta;
+
+                const newLap = Math.floor(this.totalAngle / (Math.PI * 2)) + 1;
+                if (newLap > this.lap && !this.finished) {
+                    this.lap = newLap;
+                    if (this.isPlayer) {
+                        if (this.lap > TOTAL_LAPS) {
+                            this.finished = true;
+                            this.finishTime = game.raceTime;
+                            finishRace();
+                        } else {
+                            playEagleCry(0.2, 1.05);
+                            showCenterPopup(`LAP ${this.lap} / ${TOTAL_LAPS}`, 'text-amber-300 text-3xl sm:text-4xl');
+                        }
+                    } else if (this.lap > TOTAL_LAPS) {
+                        this.finished = true;
+                        this.finishTime = game.raceTime;
+                    }
+                }
+
+                this.checkRingPasses();
+
+                // High-speed wingtip vortex trails
+                if (this.speed > 36) {
+                    this.trailTimer -= dt;
+                    if (this.trailTimer <= 0) {
+                        const color = this.isBoosting ? 0xfbbf24 : 0xfef3c7;
+                        spawnBurst(this.pos.clone(), 1, color, 0.35);
+                        this.trailTimer = 0.035;
+                    }
+                }
+
+                this.syncVisuals(dt);
+            }
+
+            updatePlayerFlight(dt) {
+                const diffCfg = DIFFICULTIES[game.difficulty];
+
+                // Steering & Banking
+                const steer = (keys.left ? 1 : 0) - (keys.right ? 1 : 0);
+                this.heading += steer * 1.95 * dt;
+                this.bank = THREE.MathUtils.lerp(this.bank, -steer * 0.62, Math.min(1, dt * 8));
+
+                // Pitch Control: W = Dive Down (gain speed), S = Climb Up (trade speed)
+                const pitchInput = (keys.up ? -1 : 0) + (keys.down ? 1 : 0);
+                const targetPitch = pitchInput * 0.52;
+                this.pitch = THREE.MathUtils.lerp(this.pitch, targetPitch, Math.min(1, dt * 5.5));
+
+                // Stamina & Tuck-Boost
+                this.isBoosting = keys.boost && this.stamina > 1.0;
+                if (this.isBoosting) {
+                    this.stamina = Math.max(0, this.stamina - 24.0 * dt);
+                } else {
+                    this.stamina = Math.min(100, this.stamina + diffCfg.staminaRegen * dt);
+                }
+
+                // Energy-Conserving Dive/Climb Aerodynamics
+                const diveAccel = -Math.sin(this.pitch) * 32.0; // Diving accelerates strongly!
+                const boostAccel = this.isBoosting ? 24.0 : 0.0;
+                const cruiseTarget = this.isBoosting ? 58.0 : 34.0;
+                const drag = (this.speed - cruiseTarget) * 0.95;
+
+                this.speed = THREE.MathUtils.clamp(this.speed + (diveAccel + boostAccel - drag) * dt, 18.0, 68.0);
+                const desiredVy = Math.sin(this.pitch) * this.speed * 0.65 - 1.4; // Slight natural glide sink
+                this.vy = THREE.MathUtils.lerp(this.vy, desiredVy, Math.min(1, dt * 4.5));
+
+                const targetTuck = (this.isBoosting || this.pitch < -0.22) ? 1.0 : 0.0;
+                this.wingTuck = THREE.MathUtils.lerp(this.wingTuck, targetTuck, Math.min(1, dt * 8));
+            }
+
+            updateAIFlight(dt) {
+                const diffCfg = DIFFICULTIES[game.difficulty];
+                const tr = worldToTrack(this.pos.x, this.pos.z);
+                const lookAheadTheta = tr.theta + 0.13;
+
+                let targetLane = this.spec.lane;
+                let targetAlt = 16.0;
+                let nextRing = null;
+
+                for (let i = 0; i < rings.length; i++) {
+                    let diff = rings[i].theta - tr.theta;
+                    if (diff < 0) diff += Math.PI * 2;
+                    if (diff > 0.02 && diff < 0.25) {
+                        nextRing = rings[i];
+                        targetLane = nextRing.laneOffset;
+                        targetAlt = nextRing.center.y;
+                        break;
+                    }
+                }
+
+                const targetPt = getTrackPoint(lookAheadTheta, targetLane);
+                const desiredHeading = Math.atan2(targetPt.x - this.pos.x, targetPt.z - this.pos.z);
+                let diff = desiredHeading - this.heading;
+                while (diff > Math.PI) diff -= Math.PI * 2;
+                while (diff < -Math.PI) diff += Math.PI * 2;
+
+                this.heading += THREE.MathUtils.clamp(diff * 4.0, -2.15, 2.15) * dt;
+                this.bank = THREE.MathUtils.lerp(this.bank, -THREE.MathUtils.clamp(diff, -0.55, 0.55), dt * 6);
+
+                // Smooth altitude tracking toward upcoming rings
+                const altDiff = targetAlt - this.pos.y;
+                this.vy = THREE.MathUtils.lerp(this.vy, THREE.MathUtils.clamp(altDiff * 1.6, -15, 15), Math.min(1, dt * 4.5));
+                this.pitch = THREE.MathUtils.clamp(Math.atan2(this.vy, Math.max(12, this.speed)), -0.5, 0.5);
+
+                const baseSpd = 35.5 * diffCfg.aiSpeedMult * this.spec.speedMult;
+                const boostBonus = (Math.random() < diffCfg.aiBoostChance * dt) ? 7.5 : 0;
+                const angleGap = playerBird ? (playerBird.totalAngle - this.totalAngle) : 0;
+                const rubber = THREE.MathUtils.clamp(angleGap * 3.0, -2.5, 3.8);
+                this.speed = THREE.MathUtils.lerp(this.speed, baseSpd + rubber + boostBonus, Math.min(1, dt * 2.5));
+
+                // Occasional AI Barrel Roll tricks
+                if (!this.isRolling && this.pos.y > 10 && Math.random() < (0.14 + diffCfg.aiBoostChance * 0.45) * dt) {
+                    this.triggerBarrelRoll();
+                }
+
+                // Ambient Spatial Eagle Cries from Nearby Rivals
+                this.cryTimer -= dt;
+                if (this.cryTimer <= 0) {
+                    this.cryTimer = 5.5 + Math.random() * 7.5;
+                    if (playerBird) {
+                        const dist = this.pos.distanceTo(playerBird.pos);
+                        if (dist < 65) {
+                            playEagleCry(Math.max(0.02, (1 - dist / 65) * 0.12), 0.9 + this.index * 0.08);
+                        }
+                    }
+                }
+            }
+
+            checkRingPasses() {
+                const now = game.elapsedTime;
+                const rMult = this.isPlayer ? DIFFICULTIES[game.difficulty].ringRadiusMult : 1.0;
+
+                for (let i = 0; i < rings.length; i++) {
+                    const r = rings[i];
+                    const lastHit = r.cooldowns.get(this.index) || -10;
+                    if (now - lastHit < 2.5) continue;
+
+                    const vPrev = this.prevPos.clone().sub(r.center);
+                    const vCur  = this.pos.clone().sub(r.center);
+                    const dPrev = vPrev.dot(r.tangent);
+                    const dCur  = vCur.dot(r.tangent);
+
+                    if ((dPrev <= 0 && dCur >= 0) || (dPrev >= 0 && dCur <= 0)) {
+                        const t = Math.abs(dCur - dPrev) > 0.0001 ? Math.abs(dPrev) / Math.abs(dCur - dPrev) : 0.5;
+                        const crossPt = this.prevPos.clone().lerp(this.pos, t);
+                        if (crossPt.distanceTo(r.center) <= (r.radius + 0.9) * rMult) {
+                            r.cooldowns.set(this.index, now);
+                            this.onRingCleared(r);
+                        }
+                    }
+                }
+            }
+
+            onRingCleared(r) {
+                r.flashTimer = 0.65;
+                r.ringMat.color.setHex(0x10b981);
+                r.ringMat.emissive.setHex(0x10b981);
+
+                this.combo++;
+                this.comboTimer = 5.5;
+                this.ringsCleared++;
+                const comboBonus = 50 * Math.min(this.combo - 1, 4);
+
+                if (this.isPlayer) {
+                    game.combo = this.combo;
+                    game.comboTimer = this.comboTimer;
+                    game.ringsCleared = this.ringsCleared;
+                }
+
+                if (r.type === 'dive') {
+                    const pts = 300 + comboBonus;
+                    this.ringScore += pts;
+                    this.speed = Math.min(68.0, this.speed + 12.0);
+                    this.stamina = Math.min(100, this.stamina + 30);
+                    if (this.isPlayer) {
+                        game.score = this.ringScore;
+                        playRingChime('dive', this.combo);
+                        showCenterPopup(`DIVE RING! +${pts}`, 'text-orange-300 text-2xl sm:text-3xl');
+                    }
+                } else if (r.type === 'golden') {
+                    const pts = 400 + comboBonus;
+                    this.ringScore += pts;
+                    this.stamina = Math.min(100, this.stamina + 60);
+                    this.speed = Math.min(68.0, this.speed + 8.0);
+                    if (this.isPlayer) {
+                        game.score = this.ringScore;
+                        playRingChime('golden', this.combo);
+                        playEagleCry(0.18, 1.08);
+                        showCenterPopup(`GOLDEN SPIRE! +${pts}`, 'text-yellow-300 text-3xl sm:text-4xl');
+                    }
+                } else {
+                    const pts = 250 + comboBonus;
+                    this.ringScore += pts;
+                    this.stamina = Math.min(100, this.stamina + 35);
+                    if (this.isPlayer) {
+                        game.score = this.ringScore;
+                        playRingChime('canyon', this.combo);
+                        showCenterPopup(`+${pts}`, 'text-emerald-300 text-2xl sm:text-3xl');
+                    }
+                }
+
+                spawnBurst(r.center, 18, r.baseColor, 1.3);
+            }
+
+            syncVisuals(dt) {
+                this.group.position.copy(this.pos);
+                this.group.rotation.set(-this.pitch, this.heading, 0, 'YXZ');
+
+                if (this.isRolling) {
+                    this.rollSpin += dt * 11.5;
+                    if (this.rollSpin >= Math.PI * 2) {
+                        this.rollSpin = 0;
+                        this.isRolling = false;
+                    }
+                }
+                this.rollGroup.rotation.z = this.bank + this.rollSpin;
+
+                // Wing Flapping, Gliding & Dive-Tucking Articulation
+                if (this.flapAnim > 0) this.flapAnim = Math.max(0, this.flapAnim - dt * 2.4);
+                const flapAngle = this.flapAnim > 0
+                    ? Math.sin(this.flapAnim * Math.PI * 2) * 0.65
+                    : Math.sin(game.elapsedTime * 2.4 + this.index) * 0.08;
+
+                this.leftWingInner.rotation.z  = -flapAngle;
+                this.rightWingInner.rotation.z = flapAngle;
+                this.leftWingInner.rotation.y  = -this.wingTuck * 0.55;
+                this.rightWingInner.rotation.y = this.wingTuck * 0.55;
+                this.leftWingOuter.rotation.z  = -flapAngle * 0.65;
+                this.rightWingOuter.rotation.z = flapAngle * 0.65;
+
+                this.tailPivot.rotation.x = -this.pitch * 0.45;
+            }
+        }
+
+        // ============================================================================
+        // VFX: WIND PARTICLES & SONIC EAGLE CRY RINGS
+        // ============================================================================
+        const sharedSparkGeo = new THREE.SphereGeometry(0.18, 6, 6);
+        const sharedSonicGeo = new THREE.TorusGeometry(0.85, 0.07, 8, 24);
+
+        function spawnBurst(origin, count = 12, colorHex = 0xfde047, power = 1.0) {
+            const mat = new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.85 });
+            for (let i = 0; i < count; i++) {
+                const m = new THREE.Mesh(sharedSparkGeo, mat.clone());
+                m.position.copy(origin);
+                scene.add(m);
+                const a = Math.random() * Math.PI * 2;
+                const spd = (2.0 + Math.random() * 5.0) * power;
+                particles.push({
+                    mesh: m,
+                    vel: new THREE.Vector3(Math.cos(a) * spd, (Math.random() - 0.3) * 6.0 * power, Math.sin(a) * spd),
+                    life: 0.55 + Math.random() * 0.3,
+                    maxLife: 0.85
+                });
+            }
+        }
+
+        function spawnSonicRing(origin) {
+            const mat = new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.9 });
+            const ring = new THREE.Mesh(sharedSonicGeo, mat);
+            ring.position.copy(origin);
+            ring.lookAt(camera.position);
+            scene.add(ring);
+            sonicRings.push({ mesh: ring, age: 0, duration: 0.65 });
+        }
+
+        function updateVFX(dt) {
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.life -= dt;
+                p.mesh.position.addScaledVector(p.vel, dt);
+                p.mesh.material.opacity = Math.max(0, p.life / p.maxLife);
+                if (p.life <= 0) {
+                    scene.remove(p.mesh);
+                    p.mesh.material.dispose();
+                    particles.splice(i, 1);
+                }
+            }
+            for (let i = sonicRings.length - 1; i >= 0; i--) {
+                const s = sonicRings[i];
+                s.age += dt;
+                const t = s.age / s.duration;
+                s.mesh.scale.setScalar(1 + t * 5.5);
+                s.mesh.lookAt(camera.position);
+                s.mesh.material.opacity = Math.max(0, 1 - t);
+                if (t >= 1) {
+                    scene.remove(s.mesh);
+                    s.mesh.material.dispose();
+                    sonicRings.splice(i, 1);
+                }
+            }
+        }
+
+        // ============================================================================
+        // CAMERA, MINIMAP, STANDINGS & RACE FLOW
+        // ============================================================================
+        const camPosLerp = new THREE.Vector3();
+        const camTgtLerp = new THREE.Vector3();
+
+        function updateCamera(dt) {
+            if (!playerBird) return;
+            const b = playerBird;
+            const backX = -Math.sin(b.heading);
+            const backZ = -Math.cos(b.heading);
+
+            // Dynamic FOV & speed vignette during dives/boosts
+            const speedNorm = THREE.MathUtils.clamp((b.speed - 32) / 34, 0, 1);
+            const targetFov = 58 + speedNorm * 16;
+            if (Math.abs(camera.fov - targetFov) > 0.05) {
+                camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, Math.min(1, dt * 6));
+                camera.updateProjectionMatrix();
+            }
+            $('speed-vignette').style.opacity = String((speedNorm * 0.85).toFixed(2));
+
+            if (game.cameraMode === 0) {
+                camPosLerp.set(b.pos.x + backX * 13.5, Math.max(2.5, b.pos.y + 4.4), b.pos.z + backZ * 13.5);
+                camTgtLerp.set(b.pos.x - backX * 9.0, b.pos.y + 0.6, b.pos.z - backZ * 9.0);
+            } else if (game.cameraMode === 1) {
+                camPosLerp.set(b.pos.x + backX * 7.8, Math.max(2.0, b.pos.y + 2.2), b.pos.z + backZ * 7.8);
+                camTgtLerp.set(b.pos.x - backX * 11.0, b.pos.y + 0.4, b.pos.z - backZ * 11.0);
+            } else {
+                camPosLerp.set(b.pos.x + backX * 24.0, Math.max(18.0, b.pos.y + 20.0), b.pos.z + backZ * 24.0);
+                camTgtLerp.set(b.pos.x, b.pos.y, b.pos.z);
+            }
+
+            camera.position.lerp(camPosLerp, Math.min(1, dt * 6.5));
+            camera.lookAt(camTgtLerp);
+        }
+
+        function drawMinimap() {
+            if (!minimapCtx) return;
+            const ctx = minimapCtx;
+            const w = 176, h = 114;
+            ctx.clearRect(0, 0, w, h);
+
+            const cx = w * 0.5, cy = h * 0.5;
+            const sx = 0.62, sy = 0.62;
+
+            // Canyon river loop
+            ctx.beginPath();
+            ctx.ellipse(cx, cy, RX * sx, RZ * sy, 0, 0, Math.PI * 2);
+            ctx.strokeStyle = 'rgba(245, 158, 11, 0.35)';
+            ctx.lineWidth = 11;
+            ctx.stroke();
+
+            // Thermals
+            thermals.forEach(th => {
+                ctx.beginPath();
+                ctx.arc(cx + th.center.x * sx, cy + th.center.z * sy, 3.0, 0, Math.PI * 2);
+                ctx.fillStyle = 'rgba(253, 224, 71, 0.55)';
+                ctx.fill();
+            });
+
+            // Start Gate
+            ctx.beginPath();
+            ctx.moveTo(cx + (RX - 10) * sx, cy);
+            ctx.lineTo(cx + (RX + 10) * sx, cy);
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 2.5;
+            ctx.stroke();
+
+            // Raptors
+            birds.forEach(b => {
+                ctx.beginPath();
+                ctx.arc(cx + b.pos.x * sx, cy + b.pos.z * sy, b.isPlayer ? 4.8 : 3.4, 0, Math.PI * 2);
+                ctx.fillStyle = b.spec.dot;
+                ctx.fill();
+                if (b.isPlayer) {
+                    ctx.strokeStyle = '#ffffff';
+                    ctx.lineWidth = 1.6;
+                    ctx.stroke();
+                }
+            });
+        }
+
+        function showCenterPopup(text, classes = 'text-amber-300 text-2xl sm:text-3xl') {
+            const el = document.createElement('div');
+            el.className = `center-popup ${classes}`;
+            el.textContent = text;
+            $('popups-layer').appendChild(el);
+            setTimeout(() => el.remove(), 1150);
+        }
+
+        function formatTime(sec) {
+            const m = Math.floor(sec / 60);
+            const s = Math.floor(sec % 60);
+            const tenth = Math.floor((sec % 1) * 10);
+            return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${tenth}`;
+        }
+
+        function ordinal(n) {
+            return n === 1 ? '1st' : (n === 2 ? '2nd' : (n === 3 ? '3rd' : `${n}th`));
+        }
+
+        function computeStandings(isFinal = false) {
+            const totalRaceAngle = TOTAL_LAPS * Math.PI * 2;
+            const diffCfg = DIFFICULTIES[game.difficulty];
+
+            const entries = birds.map(b => {
+                let finalTime = b.finishTime;
+                let finalRingScore = b.ringScore;
+                let finalRings = b.ringsCleared;
+                let finalRolls = b.rollsLanded;
+
+                if (!b.finished) {
+                    const clampedAngle = Math.max(0.01, b.totalAngle);
+                    const remAngle = Math.max(0, totalRaceAngle - b.totalAngle);
+                    const remDist = (remAngle / (Math.PI * 2)) * TRACK_PERIMETER;
+                    const estSpd = Math.max(22, b.speed, 34.5 * diffCfg.aiSpeedMult * b.spec.speedMult);
+                    finalTime = game.raceTime + remDist / estSpd;
+
+                    if (isFinal && remAngle > 0.05) {
+                        const remFrac = remAngle / totalRaceAngle;
+                        const progressFrac = Math.min(1, clampedAngle / totalRaceAngle);
+                        const rateRings = progressFrac > 0.15 ? (b.ringsCleared / progressFrac) : 12;
+                        const estRemRings = Math.max(0, Math.round(rateRings * remFrac));
+                        finalRings = b.ringsCleared + estRemRings;
+                        finalRingScore = b.ringScore + estRemRings * 250;
+                    }
+                }
+
+                return {
+                    bird: b,
+                    name: b.spec.name,
+                    dot: b.spec.dot,
+                    isPlayer: b.isPlayer,
+                    finalTime,
+                    ringScore: finalRingScore,
+                    ringsCleared: finalRings,
+                    rollsLanded: finalRolls,
+                    speedRank: 1,
+                    speedPts: 0,
+                    ringRank: 1,
+                    totalScore: 0,
+                    overallRank: 1
+                };
+            });
+
+            const bySpeed = [...entries].sort((a, b) => a.finalTime - b.finalTime);
+            bySpeed.forEach((e, idx) => { e.speedRank = idx + 1; e.speedPts = SPEED_POINTS[idx] || 300; });
+
+            const byRing = [...entries].sort((a, b) => (b.ringScore - a.ringScore) || (a.finalTime - b.finalTime));
+            byRing.forEach((e, idx) => { e.ringRank = idx + 1; });
+
+            entries.forEach(e => { e.totalScore = e.speedPts + e.ringScore; });
+            const byOverall = [...entries].sort((a, b) => (b.totalScore - a.totalScore) || (a.finalTime - b.finalTime));
+            byOverall.forEach((e, idx) => { e.overallRank = idx + 1; });
+
+            return { bySpeed, byRing, byOverall };
+        }
+
+        function setDifficulty(diffKey, restartIfActive = false) {
+            if (!DIFFICULTIES[diffKey]) return;
+            game.difficulty = diffKey;
+            const cfg = DIFFICULTIES[diffKey];
+
+            $('hud-diff-select').value = diffKey;
+            const badge = $('hud-diff-badge');
+            badge.textContent = cfg.name;
+            badge.className = `text-[11px] font-extrabold px-2 py-0.5 rounded-full border leading-tight mt-0.5 ${cfg.badgeCls}`;
+
+            document.querySelectorAll('.start-diff-card').forEach(btn => {
+                const active = btn.dataset.diff === diffKey;
+                btn.className = active
+                    ? 'start-diff-card p-2.5 rounded-2xl border-2 transition cursor-pointer bg-amber-500/20 border-amber-400 shadow-lg'
+                    : 'start-diff-card p-2.5 rounded-2xl border transition cursor-pointer bg-white/5 border-white/10 hover:bg-white/10';
+            });
+
+            document.querySelectorAll('.fin-diff-btn').forEach(btn => {
+                const active = btn.dataset.diff === diffKey;
+                btn.className = active
+                    ? 'fin-diff-btn py-1.5 rounded-xl font-bold bg-amber-400 text-stone-950 cursor-pointer transition'
+                    : 'fin-diff-btn py-1.5 rounded-xl font-bold bg-white/10 hover:bg-white/20 text-amber-100 cursor-pointer transition';
+            });
+
+            if (restartIfActive && game.phase !== 'start') startRace();
+        }
+
+        function startRace() {
+            ensureAudio();
+            game.raceTime = 0;
+            game.score = 0;
+            game.combo = 0;
+            game.comboTimer = 0;
+            game.ringsCleared = 0;
+            game.rollsLanded = 0;
+
+            birds.forEach(b => b.reset());
+            rings.forEach(r => r.cooldowns.clear());
+
+            $('start-overlay').classList.add('hidden');
+            $('finish-overlay').classList.add('hidden');
+
+            game.phase = 'countdown';
+            game.countdownTimer = 3.2;
+            game.lastCountdownNum = 4;
+            $('countdown-el').classList.remove('hidden');
+        }
+
+        function finishRace() {
+            game.phase = 'finished';
+            playFinishFanfare();
+            playEagleCry(0.22, 1.05);
+
+            const { bySpeed, byRing, byOverall } = computeStandings(true);
+            const pe = byOverall.find(e => e.isPlayer);
+            const cfg = DIFFICULTIES[game.difficulty];
+
+            const medals = ['🥇', '🥈', '🥉', '🦅'];
+            $('fin-medal').textContent = medals[pe.overallRank - 1] || '🦅';
+            $('fin-title').textContent = `${ordinal(pe.overallRank)} Place Overall!`;
+            $('fin-summary-line').textContent =
+                `Finished ${ordinal(pe.speedRank)} in Speed (+${pe.speedPts.toLocaleString()}) + ${ordinal(pe.ringRank)} in Rings (+${pe.ringScore.toLocaleString()}) = ${pe.totalScore.toLocaleString()} Total Pts`;
+            $('fin-diff-badge').textContent = `Difficulty: ${cfg.name} (${cfg.subtitle})`;
+            $('fin-time').textContent = formatTime(pe.finalTime);
+            $('fin-rings').textContent = pe.ringsCleared;
+            $('fin-rings-label').textContent = pe.ringsCleared === 1 ? 'Ring' : 'Rings';
+            $('fin-rolls').textContent = pe.rollsLanded;
+            $('fin-rolls-label').textContent = pe.rollsLanded === 1 ? 'Roll' : 'Rolls';
+
+            const nameCell = (e) => `
+                <span class="inline-flex items-center gap-1.5 font-semibold ${e.isPlayer ? 'text-amber-200 font-bold' : 'text-stone-100'}">
+                    <span class="w-2.5 h-2.5 rounded-full inline-block shrink-0" style="background:${e.dot}"></span>
+                    ${e.name}${e.isPlayer ? ' <span class="text-[9px] px-1 rounded bg-amber-400/25 text-amber-200">YOU</span>' : ''}
+                </span>`;
+
+            $('table-speed-body').innerHTML = bySpeed.map(e => `
+                <tr class="${e.isPlayer ? 'bg-amber-500/15' : ''}">
+                    <td class="py-1 font-mono font-bold text-stone-300">${e.speedRank}</td>
+                    <td class="py-1">${nameCell(e)}</td>
+                    <td class="py-1 text-right font-mono text-stone-300">${formatTime(e.finalTime)}</td>
+                    <td class="py-1 text-right font-mono font-bold text-sky-300">+${e.speedPts}</td>
+                </tr>
+            `).join('');
+
+            $('table-ring-body').innerHTML = byRing.map(e => `
+                <tr class="${e.isPlayer ? 'bg-amber-500/15' : ''}">
+                    <td class="py-1 font-mono font-bold text-stone-300">${e.ringRank}</td>
+                    <td class="py-1">${nameCell(e)}</td>
+                    <td class="py-1 text-right font-mono text-stone-300">${e.ringsCleared} / ${e.rollsLanded}</td>
+                    <td class="py-1 text-right font-mono font-bold text-amber-300">+${e.ringScore.toLocaleString()}</td>
+                </tr>
+            `).join('');
+
+            const rankBadges = ['🥇 1st', '🥈 2nd', '🥉 3rd', '4th'];
+            $('table-overall-body').innerHTML = byOverall.map(e => `
+                <tr class="${e.isPlayer ? 'bg-gradient-to-r from-amber-500/25 via-orange-500/20 to-yellow-500/20 ring-1 ring-inset ring-amber-400/50' : ''}">
+                    <td class="py-2 pl-1.5 font-extrabold ${e.overallRank === 1 ? 'text-amber-300' : 'text-stone-200'}">${rankBadges[e.overallRank - 1]}</td>
+                    <td class="py-2">${nameCell(e)}</td>
+                    <td class="py-2 text-right font-mono text-sky-200">+${e.speedPts.toLocaleString()} <span class="text-[9px] text-stone-400">(${ordinal(e.speedRank)})</span></td>
+                    <td class="py-2 text-right font-mono text-amber-200">+${e.ringScore.toLocaleString()}</td>
+                    <td class="py-2 pr-1.5 text-right font-mono font-black text-white">${e.totalScore.toLocaleString()}</td>
+                </tr>
+            `).join('');
+
+            $('finish-overlay').classList.remove('hidden');
+        }
+
+        function updateHUD() {
+            if (!playerBird) return;
+            const sorted = [...birds].sort((a, b) => b.totalAngle - a.totalAngle);
+            const rank = sorted.indexOf(playerBird) + 1;
+
+            $('hud-pos').innerHTML = `${ordinal(rank)} <span class="text-xs text-amber-200/60 font-semibold">/ 4</span>`;
+            $('hud-lap').textContent = `${Math.min(TOTAL_LAPS, playerBird.lap)} / ${TOTAL_LAPS}`;
+            $('hud-time').textContent = formatTime(game.raceTime);
+            $('hud-score').textContent = game.score.toLocaleString();
+            $('hud-rings').textContent = game.ringsCleared;
+
+            const mult = Math.min(4, 1 + Math.floor(Math.max(0, game.combo - 1) / 3));
+            $('hud-combo').textContent = game.combo > 1 ? `x${mult} (${game.combo})` : 'x1';
+
+            const liveOverall = computeStandings(false).byOverall.find(e => e.isPlayer);
+            if (liveOverall) $('hud-overall').textContent = ordinal(liveOverall.overallRank);
+
+            $('hud-speed').textContent = Math.round(playerBird.speed * 2.6);
+            $('hud-alt').textContent = `${Math.round(playerBird.pos.y)}m`;
+
+            const stamPct = Math.round(playerBird.stamina);
+            $('hud-boost-pct').textContent = `${stamPct}%`;
+            $('hud-boost-bar').style.width = `${stamPct}%`;
+        }
+
+        // ============================================================================
+        // UI & INPUT BINDINGS
+        // ============================================================================
+        function setupUI() {
+            minimapCtx = $('minimap')?.getContext('2d') || null;
+
+            $('btn-start-race').addEventListener('click', startRace);
+            $('btn-race-again').addEventListener('click', startRace);
+            $('btn-restart').addEventListener('click', startRace);
+
+            $('btn-screech').addEventListener('click', () => { if (playerBird) playerBird.emitCry(); });
+
+            $('btn-cam').addEventListener('click', () => {
+                game.cameraMode = (game.cameraMode + 1) % CAM_NAMES.length;
+                $('cam-label').textContent = CAM_NAMES[game.cameraMode];
+            });
+
+            $('btn-audio').addEventListener('click', () => {
+                game.audioEnabled = !game.audioEnabled;
+                $('btn-audio').textContent = game.audioEnabled ? '🔊' : '🔇';
+            });
+
+            $('hud-diff-select').addEventListener('change', (e) => setDifficulty(e.target.value, true));
+            document.querySelectorAll('.start-diff-card').forEach(btn => {
+                btn.addEventListener('click', () => setDifficulty(btn.dataset.diff, false));
+            });
+            document.querySelectorAll('.fin-diff-btn').forEach(btn => {
+                btn.addEventListener('click', () => setDifficulty(btn.dataset.diff, false));
+            });
+
+            window.addEventListener('keydown', (e) => {
+                const k = e.key.toLowerCase();
+                if (k === 'w' || e.key === 'ArrowUp') keys.up = true;
+                if (k === 's' || e.key === 'ArrowDown') keys.down = true;
+                if (k === 'a' || e.key === 'ArrowLeft') keys.left = true;
+                if (k === 'd' || e.key === 'ArrowRight') keys.right = true;
+                if (e.key === 'Shift') keys.boost = true;
+
+                if (e.code === 'Space' && !e.repeat && game.phase === 'racing') {
+                    e.preventDefault();
+                    playerBird.triggerFlap();
+                } else if (k === 'e' && !e.repeat && game.phase === 'racing') {
+                    playerBird.triggerBarrelRoll();
+                } else if (k === 'v' && !e.repeat) {
+                    if (playerBird) playerBird.emitCry();
+                } else if (k === 'c' && !e.repeat) {
+                    game.cameraMode = (game.cameraMode + 1) % CAM_NAMES.length;
+                    $('cam-label').textContent = CAM_NAMES[game.cameraMode];
+                } else if (k === 'r' && !e.repeat && game.phase !== 'start') {
+                    startRace();
+                }
+            });
+
+            window.addEventListener('keyup', (e) => {
+                const k = e.key.toLowerCase();
+                if (k === 'w' || e.key === 'ArrowUp') keys.up = false;
+                if (k === 's' || e.key === 'ArrowDown') keys.down = false;
+                if (k === 'a' || e.key === 'ArrowLeft') keys.left = false;
+                if (k === 'd' || e.key === 'ArrowRight') keys.right = false;
+                if (e.key === 'Shift') keys.boost = false;
+            });
+        }
+
+        // ============================================================================
+        // INITIALIZATION & MAIN ANIMATION LOOP
+        // ============================================================================
+        function init() {
+            try {
+                const container = $('canvas-container');
+                scene = new THREE.Scene();
+
+                camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.3, 620);
+                camera.position.set(118, 22, -20);
+
+                renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+                renderer.setSize(window.innerWidth, window.innerHeight);
+                renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+                renderer.shadowMap.enabled = true;
+                renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+                renderer.toneMapping = THREE.ACESFilmicToneMapping;
+                renderer.toneMappingExposure = 1.08;
+                container.appendChild(renderer.domElement);
+
+                createCanyonEnvironment();
+                createThermalsAndRings();
+
+                birds = BIRD_SPECS.map((spec, idx) => new Bird(spec, idx));
+                playerBird = birds[0];
+
+                setupUI();
+                setDifficulty('normal', false);
+                clock = new THREE.Clock();
+
+                window.addEventListener('resize', () => {
+                    camera.aspect = window.innerWidth / window.innerHeight;
+                    camera.updateProjectionMatrix();
+                    renderer.setSize(window.innerWidth, window.innerHeight);
+                });
+
+                animate();
+            } catch (err) {
+                $('error-message').textContent = err && err.message ? err.message : String(err);
+                $('error-banner').classList.remove('hidden');
+                console.error(err);
+            }
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const dt = Math.min(clock.getDelta(), 0.05);
+            game.elapsedTime += dt;
+
+            if (riverMat) riverMat.uniforms.uTime.value = game.elapsedTime;
+            if (cloudsGroup) cloudsGroup.rotation.y += dt * 0.006;
+
+            // Animate rising thermal swirl rings
+            for (let i = 0; i < thermals.length; i++) {
+                const th = thermals[i];
+                for (let j = 0; j < th.swirlRings.length; j++) {
+                    const rm = th.swirlRings[j];
+                    rm.position.y = (rm.position.y + dt * 9.5) % th.height;
+                    rm.rotation.z += dt * 1.4;
+                    const s = 0.8 + (rm.position.y / th.height) * 0.45;
+                    rm.scale.setScalar(s);
+                }
+            }
+
+            if (game.comboTimer > 0) {
+                game.comboTimer -= dt;
+                if (game.comboTimer <= 0) game.combo = 0;
+            }
+
+            // Countdown State Machine
+            if (game.phase === 'countdown') {
+                game.countdownTimer -= dt;
+                const num = Math.ceil(game.countdownTimer);
+                if (num !== game.lastCountdownNum && num >= 1 && num <= 3) {
+                    game.lastCountdownNum = num;
+                    $('countdown-text').textContent = String(num);
+                    playCountdownBeep(false);
+                }
+                if (game.countdownTimer <= 0) {
+                    game.phase = 'racing';
+                    $('countdown-el').classList.add('hidden');
+                    playCountdownBeep(true);
+                    playEagleCry(0.22, 1.0);
+                    showCenterPopup('SOAR!', 'text-amber-300 text-5xl');
+                }
+            } else if (game.phase === 'racing') {
+                game.raceTime += dt;
+            }
+
+            for (let i = 0; i < birds.length; i++) birds[i].update(dt);
+
+            if (playerBird) {
+                updateWindAudio(playerBird.speed, playerBird.pitch < -0.2);
+            }
+
+            // Animate Rings
+            for (let i = 0; i < rings.length; i++) {
+                const r = rings[i];
+                r.innerGlow.scale.setScalar(0.95 + Math.sin(game.elapsedTime * 4.5 + r.id) * 0.05);
+                if (r.flashTimer > 0) {
+                    r.flashTimer -= dt;
+                    if (r.flashTimer <= 0) {
+                        r.ringMat.color.setHex(r.baseColor);
+                        r.ringMat.emissive.setHex(r.baseEmissive);
+                    }
+                }
+            }
+
+            updateVFX(dt);
+            updateCamera(dt);
+            updateHUD();
+            drawMinimap();
+            renderer.render(scene, camera);
+        }
+
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', init);
+        } else {
+            init();
+        }
+    </script>
+</body>
+</html>
