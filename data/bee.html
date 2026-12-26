@@ -1,16 +1,23 @@
 <!DOCTYPE html>
-<html lang="cs">
+<html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>3D Simulace opylování včelami</title>
-    <!-- Tailwind CSS pro moderní a responzivní UI -->
+    <title>3D Bee Colony &amp; Pollination Simulation</title>
+    <!-- Tailwind CSS for responsive dark glassmorphism UI -->
     <script src="https://cdn.tailwindcss.com"></script>
     <!-- Google Fonts: Inter -->
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <!-- Three.js a OrbitControls přes CDN -->
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+    <!-- Three.js v0.160.0 ES Modules via CDN Importmap -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
 
     <style>
         body {
@@ -18,7 +25,7 @@
             padding: 0;
             overflow: hidden;
             font-family: 'Inter', sans-serif;
-            background-color: #87CEEB;
+            background-color: #101915;
             user-select: none;
             -webkit-user-select: none;
         }
@@ -31,59 +38,64 @@
             z-index: 1;
         }
 
-        /* Skleněný (glassmorphism) styl pro HUD panely */
-        .hud-panel {
-            background: rgba(15, 23, 42, 0.72);
-            backdrop-filter: blur(12px);
-            -webkit-backdrop-filter: blur(12px);
-            border: 1px solid rgba(255, 255, 255, 0.16);
-            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.22);
+        /* Sleek dark glassmorphism panels */
+        .glass-panel {
+            background: rgba(13, 20, 18, 0.78);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.42);
         }
 
-        /* 3D popisky anatomie promítané na obrazovku */
-        .anatomy-label {
+        /* Floating 3D HTML Anatomy Labels */
+        .world-label {
             position: absolute;
             transform: translate(-50%, -100%);
-            background: rgba(15, 23, 42, 0.85);
+            background: rgba(13, 20, 18, 0.88);
             color: #fef08a;
-            border: 1px solid rgba(250, 204, 21, 0.55);
-            padding: 4px 10px;
+            border: 1px solid rgba(250, 204, 21, 0.5);
+            padding: 3px 9px;
             border-radius: 9999px;
-            font-size: 12px;
+            font-size: 11px;
             font-weight: 600;
             white-space: nowrap;
             pointer-events: none;
-            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
-            transition: opacity 0.2s ease;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
             display: flex;
             align-items: center;
-            gap: 6px;
+            gap: 5px;
         }
 
-        .anatomy-label::after {
-            content: '';
-            position: absolute;
-            bottom: -5px;
-            left: 50%;
-            transform: translateX(-50%);
-            border-width: 5px 5px 0;
-            border-style: solid;
-            border-color: rgba(250, 204, 21, 0.7) transparent transparent transparent;
+        .world-label.emerald {
+            color: #d1fae5;
+            border-color: rgba(52, 211, 153, 0.5);
+        }
+
+        .world-label.sky {
+            color: #e0f2fe;
+            border-color: rgba(56, 189, 248, 0.5);
+        }
+
+        .world-label.dance {
+            color: #fde047;
+            background: rgba(120, 53, 15, 0.9);
+            border-color: rgba(251, 191, 36, 0.85);
+            box-shadow: 0 0 14px rgba(251, 191, 36, 0.45);
         }
 
         .label-dot {
-            width: 7px;
-            height: 7px;
+            width: 6px;
+            height: 6px;
             border-radius: 50%;
-            background: #facc15;
-            box-shadow: 0 0 6px #facc15;
+            background: currentColor;
+            box-shadow: 0 0 6px currentColor;
         }
 
-        /* Vlastní styl pro posuvníky */
+        /* Custom range slider */
         input[type="range"] {
             -webkit-appearance: none;
             appearance: none;
-            background: rgba(255, 255, 255, 0.2);
+            background: rgba(255, 255, 255, 0.18);
             height: 6px;
             border-radius: 9999px;
             outline: none;
@@ -92,13 +104,13 @@
         input[type="range"]::-webkit-slider-thumb {
             -webkit-appearance: none;
             appearance: none;
-            width: 16px;
-            height: 16px;
+            width: 15px;
+            height: 15px;
             border-radius: 50%;
             background: #facc15;
             cursor: pointer;
-            border: 2px solid #0f172a;
-            box-shadow: 0 0 8px rgba(250, 204, 21, 0.6);
+            border: 2px solid #0d1412;
+            box-shadow: 0 0 8px rgba(250, 204, 21, 0.65);
             transition: transform 0.15s ease;
         }
 
@@ -106,697 +118,815 @@
             transform: scale(1.15);
         }
 
-        /* Skrytí posuvníku v menších boxech */
         .custom-scroll::-webkit-scrollbar {
-            width: 4px;
+            width: 5px;
+        }
+        .custom-scroll::-webkit-scrollbar-track {
+            background: transparent;
         }
         .custom-scroll::-webkit-scrollbar-thumb {
-            background: rgba(255, 255, 255, 0.25);
-            border-radius: 4px;
+            background: rgba(255, 255, 255, 0.18);
+            border-radius: 9999px;
         }
     </style>
 </head>
 <body class="text-slate-100">
 
-    <!-- Kontejner pro 3D scénu -->
+    <!-- 3D WebGL Canvas Container -->
     <div id="canvas-container"></div>
 
-    <!-- Vrstva pro 3D popisky anatomie -->
+    <!-- Error Banner (shown only on WebGL/init exception) -->
+    <div id="error-banner" class="hidden fixed inset-x-4 top-4 z-50 max-w-xl mx-auto bg-rose-950/95 border border-rose-500/60 text-rose-100 rounded-2xl p-4 shadow-2xl">
+        <div class="font-bold text-sm mb-1">WebGL Initialization Error</div>
+        <div id="error-message" class="text-xs text-rose-200 font-mono break-words"></div>
+    </div>
+
+    <!-- Floating 3D Labels Layer -->
     <div id="labels-layer" class="fixed inset-0 pointer-events-none z-10 overflow-hidden"></div>
 
-    <!-- Uživatelské rozhraní (HUD) -->
-    <div class="fixed inset-0 pointer-events-none z-20 p-3 sm:p-4 flex flex-col justify-between">
+    <!-- Main Glassmorphism HUD -->
+    <div class="fixed inset-x-0 top-0 pointer-events-none z-20 p-3 sm:p-4 flex flex-col md:flex-row justify-between items-start gap-3">
         
-        <!-- Horní řada: Hlavička + Info box vlevo, Statistiky vpravo -->
-        <div class="flex flex-col md:flex-row justify-between items-start gap-3">
-            
-            <!-- Levý horní panel: Název a sbalitelný informační box -->
-            <div class="pointer-events-auto hud-panel rounded-2xl p-3.5 max-w-sm w-full md:w-80">
-                <div class="flex items-center justify-between gap-2">
-                    <div class="flex items-center gap-2.5">
-                        <span class="text-xl" aria-hidden="true">🐝</span>
-                        <div>
-                            <h1 class="text-sm sm:text-base font-bold tracking-tight text-white leading-tight">Bee Pollination</h1>
-                            <p class="text-[11px] text-amber-300/90 font-medium">Interactive 3D Simulation</p>
-                        </div>
+        <!-- Top-Left: Header, Live Stats & Collapsible Educational Guide -->
+        <div class="pointer-events-auto glass-panel rounded-2xl p-3.5 sm:p-4 w-full md:w-80 max-h-[82vh] flex flex-col">
+            <div class="flex items-center justify-between gap-2 mb-3 shrink-0">
+                <div class="flex items-center gap-2.5">
+                    <div class="w-9 h-9 rounded-xl bg-amber-400/20 border border-amber-300/35 flex items-center justify-center text-lg shadow-inner shrink-0">
+                        🐝
                     </div>
-                    <button id="toggle-info-btn" class="text-xs px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-slate-200 transition flex items-center gap-1 cursor-pointer" title="Show/Hide Pollination Steps">
-                        <span>How it Works</span>
-                        <svg id="info-chevron" class="w-3.5 h-3.5 transition-transform duration-200" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path>
-                        </svg>
-                    </button>
+                    <div>
+                        <h1 class="text-sm sm:text-base font-bold text-white leading-tight tracking-tight">3D Bee Colony &amp; Pollination</h1>
+                        <p class="text-[11px] text-amber-300/90 font-medium">Hive, honeycomb &amp; meadow ecology</p>
+                    </div>
                 </div>
-
-                <!-- Sbalitelný popis 3 kroků opylování -->
-                <div id="info-content" class="mt-3 pt-3 border-t border-white/15 space-y-2.5 text-xs text-slate-200 leading-relaxed">
-                    <div class="flex gap-2.5 items-start">
-                        <span class="flex-shrink-0 w-5 h-5 rounded-full bg-amber-400/20 text-amber-300 border border-amber-400/40 flex items-center justify-center font-bold text-[11px]">1</span>
-                        <div>
-                            <strong class="text-white">Pollen Collection:</strong> The bee lands on a flower and while searching for nectar, golden pollen grains from the stamens stick to its body and pollen baskets.
-                        </div>
-                    </div>
-                    <div class="flex gap-2.5 items-start">
-                        <span class="flex-shrink-0 w-5 h-5 rounded-full bg-amber-400/20 text-amber-300 border border-amber-400/40 flex items-center justify-center font-bold text-[11px]">2</span>
-                        <div>
-                            <strong class="text-white">Transfer Between Flowers:</strong> With full pollen baskets, the bee flies to another flower of the same species in the meadow.
-                        </div>
-                    </div>
-                    <div class="flex gap-2.5 items-start">
-                        <span class="flex-shrink-0 w-5 h-5 rounded-full bg-amber-400/20 text-amber-300 border border-amber-400/40 flex items-center justify-center font-bold text-[11px]">3</span>
-                        <div>
-                            <strong class="text-white">Captured on the Stigma:</strong> The pollen is transferred to the sticky stigma of the pistil. The flower is successfully pollinated (golden flash) and can produce seeds.
-                        </div>
-                    </div>
+                <div id="clock-badge" class="text-[11px] font-bold px-2 py-1 rounded-lg bg-white/10 text-amber-200 border border-white/10 shrink-0">
+                    ☀️ 12:00
                 </div>
             </div>
 
-            <!-- Pravý horní panel: Statistiky v reálném čase -->
-            <div class="pointer-events-auto hud-panel rounded-2xl p-3.5 w-full md:w-72">
-                <div class="text-[11px] uppercase tracking-wider text-slate-400 font-semibold mb-2">Real-Time Statistics</div>
-                <div class="grid grid-cols-2 gap-2.5 mb-2.5">
-                    <div class="bg-white/5 rounded-xl p-2.5 border border-white/10">
-                        <div class="text-[11px] text-slate-300">Pollinated Flowers</div>
-                        <div class="text-lg font-bold text-amber-300 mt-0.5"><span id="stat-pollinated">0</span> <span class="text-xs text-slate-400 font-normal">/ 7</span></div>
-                    </div>
-                    <div class="bg-white/5 rounded-xl p-2.5 border border-white/10">
-                        <div class="text-[11px] text-slate-300">Transferred Pollen</div>
-                        <div class="text-lg font-bold text-emerald-300 mt-0.5"><span id="stat-pollen">0</span> <span class="text-[11px] text-slate-400 font-normal">zrn</span></div>
+            <!-- Live Stats Grid -->
+            <div class="grid grid-cols-2 gap-2 mb-2.5 shrink-0">
+                <div class="bg-white/5 rounded-xl p-2 border border-white/10">
+                    <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Pollinated Flowers</div>
+                    <div class="text-base sm:text-lg font-extrabold text-amber-300 mt-0.5">
+                        <span id="stat-pollinated">0</span>
+                        <span class="text-xs text-slate-400 font-normal">/ <span id="stat-total-flowers">14</span></span>
                     </div>
                 </div>
-                <div class="bg-white/5 rounded-xl px-3 py-2 border border-white/10 flex items-center justify-between">
-                    <span class="text-[11px] text-slate-300">Selected Bee #1:</span>
-                    <span id="stat-bee-state" class="text-xs font-semibold px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300 border border-sky-400/30">Searching for Flower</span>
+                <div class="bg-white/5 rounded-xl p-2 border border-white/10">
+                    <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Honey Stored</div>
+                    <div id="stat-honey" class="text-base sm:text-lg font-extrabold text-amber-400 mt-0.5">0%</div>
+                </div>
+                <div class="bg-white/5 rounded-xl p-2 border border-white/10">
+                    <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Pollen Transferred</div>
+                    <div id="stat-pollen" class="text-base sm:text-lg font-extrabold text-emerald-400 mt-0.5">0</div>
+                </div>
+                <div class="bg-white/5 rounded-xl p-2 border border-white/10">
+                    <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Active Foragers</div>
+                    <div id="stat-foragers" class="text-base sm:text-lg font-extrabold text-sky-300 mt-0.5">12</div>
+                </div>
+            </div>
+
+            <!-- Selected Bee #1 Live State -->
+            <div class="bg-white/5 rounded-xl px-3 py-2 border border-white/10 flex items-center justify-between mb-2.5 shrink-0">
+                <span class="text-[11px] text-slate-300 font-medium">Bee #1 Status:</span>
+                <span id="stat-bee-state" class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300 border border-sky-400/30">Foraging</span>
+            </div>
+
+            <!-- Collapsible "How it Works" Guide -->
+            <div class="border-t border-white/10 pt-2 overflow-y-auto custom-scroll pr-1">
+                <button id="btn-toggle-guide" class="w-full flex items-center justify-between text-xs font-semibold text-slate-200 hover:text-amber-300 transition cursor-pointer py-0.5">
+                    <span>How it Works (4 Steps)</span>
+                    <svg id="guide-chevron" class="w-3.5 h-3.5 transition-transform duration-200" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path>
+                    </svg>
+                </button>
+                <div id="guide-content" class="hidden mt-2 space-y-2 text-[11px] text-slate-300 leading-relaxed">
+                    <div class="flex gap-2 items-start">
+                        <span class="w-4 h-4 rounded-full bg-amber-400/20 text-amber-300 border border-amber-400/40 flex items-center justify-center font-bold text-[10px] shrink-0 mt-0.5">1</span>
+                        <div><strong class="text-white">Foraging:</strong> Bees leave the wooden hive to collect nectar and golden pollen from flower anthers into their hind-leg baskets.</div>
+                    </div>
+                    <div class="flex gap-2 items-start">
+                        <span class="w-4 h-4 rounded-full bg-amber-400/20 text-amber-300 border border-amber-400/40 flex items-center justify-center font-bold text-[10px] shrink-0 mt-0.5">2</span>
+                        <div><strong class="text-white">Cross-Pollination:</strong> Visiting another flower transfers pollen onto its sticky stigma, triggering a golden glow and growing a seed pod.</div>
+                    </div>
+                    <div class="flex gap-2 items-start">
+                        <span class="w-4 h-4 rounded-full bg-amber-400/20 text-amber-300 border border-amber-400/40 flex items-center justify-center font-bold text-[10px] shrink-0 mt-0.5">3</span>
+                        <div><strong class="text-white">Hive Return &amp; Honey:</strong> Full bees fly back to the hive and deposit nectar into the 48 hexagonal honeycomb cells visible in Cutaway mode.</div>
+                    </div>
+                    <div class="flex gap-2 items-start">
+                        <span class="w-4 h-4 rounded-full bg-amber-400/20 text-amber-300 border border-amber-400/40 flex items-center justify-center font-bold text-[10px] shrink-0 mt-0.5">4</span>
+                        <div><strong class="text-white">Waggle Dance:</strong> Returning bees perform a figure-8 dance on the landing board to recruit other bees to rich flower patches.</div>
+                    </div>
                 </div>
             </div>
         </div>
 
-        <!-- Spodní řada: Ovládání kamery & popisků + Ovládací panel simulace -->
-        <div class="flex flex-col lg:flex-row justify-between items-stretch lg:items-end gap-3 mt-auto">
-            
-            <!-- Režimy kamery a přepínač popisků -->
-            <div class="pointer-events-auto hud-panel rounded-2xl p-3 flex flex-wrap items-center gap-2">
-                <div class="flex items-center gap-1 bg-black/25 p-1 rounded-xl border border-white/10">
-                    <button data-cam="free" class="cam-btn px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer bg-amber-400 text-slate-950 shadow">Free View</button>
-                    <button data-cam="bee" class="cam-btn px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer text-slate-200 hover:bg-white/10">Follow Bee</button>
-                    <button data-cam="flower" class="cam-btn px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer text-slate-200 hover:bg-white/10">Flower Detail</button>
-                </div>
-
-                <div class="h-6 w-px bg-white/15 hidden sm:block"></div>
-
-                <!-- Přepínač Popisky anatomie -->
-                <label class="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 cursor-pointer transition text-xs font-medium">
-                    <input type="checkbox" id="toggle-labels" class="accent-amber-400 w-3.5 h-3.5 cursor-pointer" checked>
-                    <span>Anatomy Labels</span>
-                </label>
+        <!-- Top-Right: Collapsible Simulation Controls -->
+        <div class="pointer-events-auto glass-panel rounded-2xl p-3.5 w-full md:w-80 max-h-[82vh] flex flex-col">
+            <div class="flex items-center justify-between gap-2 shrink-0">
+                <span class="text-xs font-bold uppercase tracking-wider text-slate-200">Simulation Controls</span>
+                <button id="btn-toggle-panel" class="text-xs px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-slate-200 transition flex items-center gap-1 cursor-pointer">
+                    <span id="panel-toggle-text">Hide</span>
+                    <svg id="panel-chevron" class="w-3.5 h-3.5 transition-transform duration-200" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path>
+                    </svg>
+                </button>
             </div>
 
-            <!-- Hlavní ovládací panel simulace -->
-            <div class="pointer-events-auto hud-panel rounded-2xl p-3 flex flex-wrap items-center gap-3 sm:gap-4">
-                <!-- Tlačítka Spustit/Pozastavit a Reset -->
-                <div class="flex items-center gap-2">
-                    <button id="btn-play-pause" class="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-semibold text-xs transition shadow flex items-center gap-1.5 cursor-pointer">
-                        <span id="play-icon">⏸</span>
-                        <span id="play-text">Pause</span>
+            <div id="control-panel-body" class="mt-3 pt-3 border-t border-white/15 space-y-3 text-xs overflow-y-auto custom-scroll pr-1">
+                
+                <!-- 4 Camera Mode Buttons -->
+                <div>
+                    <div class="text-[11px] text-slate-300 font-medium mb-1">Camera Mode</div>
+                    <div class="grid grid-cols-2 gap-1 bg-black/35 p-1 rounded-xl border border-white/10">
+                        <button data-cam="free" class="cam-btn py-1.5 px-1.5 rounded-lg font-semibold transition cursor-pointer bg-amber-400 text-slate-950 shadow">Free Orbit</button>
+                        <button data-cam="bee" class="cam-btn py-1.5 px-1.5 rounded-lg font-medium transition cursor-pointer text-slate-200 hover:bg-white/10">Follow Bee</button>
+                        <button data-cam="flower" class="cam-btn py-1.5 px-1.5 rounded-lg font-medium transition cursor-pointer text-slate-200 hover:bg-white/10">Flower Detail</button>
+                        <button data-cam="hive" class="cam-btn py-1.5 px-1.5 rounded-lg font-medium transition cursor-pointer text-slate-200 hover:bg-white/10">Beehive</button>
+                    </div>
+                </div>
+
+                <!-- Sliders: Speed & Bee Count -->
+                <div class="space-y-2.5">
+                    <div>
+                        <div class="flex justify-between text-[11px] mb-1">
+                            <span class="text-slate-300">Simulation Speed</span>
+                            <span id="val-speed" class="font-bold text-amber-300">1.00x</span>
+                        </div>
+                        <input type="range" id="slider-speed" min="0.25" max="3" step="0.25" value="1" class="w-full">
+                    </div>
+                    <div>
+                        <div class="flex justify-between text-[11px] mb-1">
+                            <span class="text-slate-300">Bee Count</span>
+                            <span id="val-bees" class="font-bold text-amber-300">12</span>
+                        </div>
+                        <input type="range" id="slider-bees" min="3" max="28" step="1" value="12" class="w-full">
+                    </div>
+                </div>
+
+                <!-- Weather & Day/Night Toggles -->
+                <div class="grid grid-cols-2 gap-1.5">
+                    <button id="btn-weather" class="py-2 px-2 rounded-xl bg-white/10 hover:bg-white/20 text-slate-100 font-semibold transition border border-white/15 flex items-center justify-center gap-1.5 cursor-pointer">
+                        <span id="weather-icon">☀️</span>
+                        <span id="weather-text">Sunny</span>
                     </button>
-                    <button id="btn-reset" class="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white font-medium text-xs transition border border-white/10 cursor-pointer" title="Reset Simulation">
-                        ↺ Reset
+                    <button id="btn-daynight" class="py-2 px-2 rounded-xl bg-white/10 hover:bg-white/20 text-slate-100 font-semibold transition border border-white/15 flex items-center justify-center gap-1.5 cursor-pointer">
+                        <span id="daynight-icon">🌅</span>
+                        <span id="daynight-text">Day Cycle: Off</span>
                     </button>
                 </div>
 
-                <!-- Posuvník Rychlost simulace -->
-                <div class="flex flex-col min-w-[120px]">
-                    <div class="flex justify-between text-[11px] mb-1">
-                        <span class="text-slate-300">Simulation Speed</span>
-                        <span id="val-speed" class="font-semibold text-amber-300">1.00x</span>
+                <!-- Checkboxes: Cutaway, Labels, Trails -->
+                <div class="space-y-1.5">
+                    <div class="grid grid-cols-2 gap-1.5">
+                        <label class="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 cursor-pointer transition">
+                            <input type="checkbox" id="toggle-cutaway" class="accent-amber-400 w-3.5 h-3.5 cursor-pointer" checked>
+                            <span class="text-[11px] font-medium">Hive Cutaway</span>
+                        </label>
+                        <label class="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 cursor-pointer transition">
+                            <input type="checkbox" id="toggle-labels" class="accent-amber-400 w-3.5 h-3.5 cursor-pointer" checked>
+                            <span class="text-[11px] font-medium">Anatomy Labels</span>
+                        </label>
                     </div>
-                    <input type="range" id="slider-speed" min="0.25" max="3" step="0.25" value="1">
+                    <label class="flex items-center justify-between px-2.5 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 cursor-pointer transition">
+                        <div class="flex items-center gap-2">
+                            <input type="checkbox" id="toggle-trails" class="accent-amber-400 w-3.5 h-3.5 cursor-pointer">
+                            <span class="text-[11px] font-medium">Flight Trails</span>
+                        </div>
+                        <span class="text-[10px] text-amber-300/80">Curved paths</span>
+                    </label>
                 </div>
 
-                <!-- Posuvník Počet včel -->
-                <div class="flex flex-col min-w-[115px]">
-                    <div class="flex justify-between text-[11px] mb-1">
-                        <span class="text-slate-300">Bee Count</span>
-                        <span id="val-bees" class="font-semibold text-amber-300">5</span>
+                <!-- Audio, Pause, Reset -->
+                <div class="grid grid-cols-3 gap-1.5 text-[11px]">
+                    <button id="btn-audio" class="py-2 px-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 font-semibold transition border border-white/15 flex items-center justify-center gap-1 cursor-pointer" title="Toggle Procedural Audio">
+                        <span id="audio-icon">🔇</span>
+                        <span id="audio-text">Muted</span>
+                    </button>
+                    <button id="btn-pause" class="py-2 px-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white font-semibold transition border border-white/15 flex items-center justify-center gap-1 cursor-pointer">
+                        <span id="pause-icon">⏸</span>
+                        <span id="pause-text">Pause</span>
+                    </button>
+                    <button id="btn-reset" class="py-2 px-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white font-semibold transition border border-white/15 flex items-center justify-center gap-1 cursor-pointer">
+                        <span>↺</span>
+                        <span>Reset</span>
+                    </button>
+                </div>
+
+                <!-- Plant Flower Action -->
+                <div>
+                    <button id="btn-plant-flower" class="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-300 hover:from-amber-300 hover:to-yellow-200 text-slate-950 font-bold transition shadow-lg flex items-center justify-center gap-2 cursor-pointer">
+                        <span>🌸</span>
+                        <span>Plant Flower</span>
+                    </button>
+                    <div class="text-[10px] text-slate-300/80 text-center mt-1.5">
+                        or <kbd class="px-1 py-0.5 rounded bg-white/15 text-white font-mono">Shift + Click</kbd> on meadow
                     </div>
-                    <input type="range" id="slider-bees" min="1" max="12" step="1" value="5">
                 </div>
             </div>
         </div>
     </div>
 
-    <script>
+    <!-- Main 3D Bee Colony & Pollination Script -->
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
         /**
          * ============================================================================
-         * 3D SIMULACE OPYLOVÁNÍ VČELAMI (Three.js)
+         * 3D BEE COLONY & POLLINATION SIMULATION (Three.js 0.160.0)
          * ============================================================================
-         * Obsahuje:
-         * - Slunečnou louku s terénem, oblohou a instancovanými stébly trávy
-         * - 7 detailních 3D květů (stonek, listy, okvětní lístky, pestík/blizna, tyčinky/prašníky s pylem)
-         * - Animované 3D včely s mávajícími křídly a dynamickými pylovými košíčky
-         * - Částicový systém pylu (sběr, přenos, vzlet/přistání, záblesk opylení)
-         * - 3 režimy kamery a 3D popisky anatomie
          */
+        const $ = (id) => document.getElementById(id);
 
-        // Globální proměnné scény
+        const MEADOW_SIZE = 75.0;
+        const HIVE_POS = new THREE.Vector3(-9.0, 0, -7.0);
+        const POND_POS = { x: 10.5, z: 7.5, radius: 4.2 };
+        const HONEY_CELL_COUNT = 48;
+
+        // Core Three.js objects
         let scene, camera, renderer, controls, clock;
+        let terrainMesh, skyMat, sunLight, hemiLight, pondWaterMesh;
+        let grassUniforms = { uTime: { value: 0 } };
+        let rainSystem = null;
+
+        // Beehive & Honeycomb References
+        let hiveGroup = null;
+        let hiveCutawayMats = [];
+        let hiveInteriorLight = null;
+        let waggleRingMesh = null;
+        let honeycombCells = []; // { mesh, mat, fill }
+        let hiveEntranceWorld = new THREE.Vector3();
+        let hiveLandingWorld = new THREE.Vector3();
+        let hiveInsideWorld = new THREE.Vector3();
+        let hiveFacingAngle = 0;
+
+        // Simulation Entities
         let flowers = [];
         let bees = [];
         let particles = [];
         let pollinationRings = [];
+        let recruitedFlower = null;
+        let recruitTimer = 0;
 
-        // Stav simulace
+        // Raycaster for Shift + Click flower planting
+        const raycaster = new THREE.Raycaster();
+        const pointer = new THREE.Vector2();
+
+        // Simulation State
         const simState = {
             isRunning: true,
             speed: 1.0,
-            beeCount: 5,
-            cameraMode: 'free', // 'free' | 'bee' | 'flower'
+            beeCount: 12,
+            cameraMode: 'free', // 'free' | 'bee' | 'flower' | 'hive'
+            weather: 'sunny',   // 'sunny' | 'rain'
+            dayNightEnabled: false,
+            timeOfDay: 0.48,    // 0..1 (0.5 = noon)
+            isNight: false,
+            hiveCutaway: true,
             showLabels: true,
+            showTrails: false,
+            audioEnabled: false,
             pollinatedCount: 0,
             pollenTransferred: 0,
+            honeyUnits: 0,      // 0..HONEY_CELL_COUNT
             elapsedTime: 0
         };
 
-        // Konfigurace 7 květů na louce
-        const FLOWER_CONFIGS = [
-            { x: 0.0,  z: 0.0,  color: 0xf472b6, name: 'Růžový' },   // Středový květ (hlavní pro Detail květu)
-            { x: -4.2, z: -2.4, color: 0xa78bfa, name: 'Fialový' },
-            { x: 4.3,  z: -2.2, color: 0x60a5fa, name: 'Modrý' },
-            { x: -3.8, z: 3.4,  color: 0xf8fafc, name: 'Bílý' },
-            { x: 3.9,  z: 3.2,  color: 0xfb7185, name: 'Korálový' },
-            { x: 0.2,  z: -5.2, color: 0xc084fc, name: 'Levandulový' },
-            { x: -0.4, z: 5.0,  color: 0x38bdf8, name: 'Azurový' }
+        // 4 Distinct Flower Species
+        const FLOWER_SPECIES = [
+            { name: 'Pink Cosmos',        color: 0xf472b6, inner: 0xfbcfe8, petals: 8,  berry: 0xe11d48 },
+            { name: 'Violet Aster',       color: 0xa78bfa, inner: 0xddd6fe, petals: 11, berry: 0x7c3aed },
+            { name: 'Sky-Blue Cornflower',color: 0x38bdf8, inner: 0xbae6fd, petals: 10, berry: 0x0284c7 },
+            { name: 'Golden Marigold',    color: 0xfbbf24, inner: 0xfef08a, petals: 12, berry: 0xd97706 }
         ];
 
-        // Pomocná funkce pro výšku terénu (jemné zvlnění louky)
-        function getTerrainHeight(x, z) {
-            return Math.sin(x * 0.14) * Math.cos(z * 0.14) * 0.45 + Math.sin(x * 0.07 + z * 0.05) * 0.25;
+        // Initial 14 Flower Placements (Index 0 is the Hero Flower near center)
+        const INITIAL_FLOWERS = [
+            { x:  0.0, z:  0.0, species: 0 }, // Hero flower
+            { x: -3.5, z: -2.0, species: 1 },
+            { x:  4.2, z: -2.8, species: 2 },
+            { x: -3.8, z:  3.8, species: 3 },
+            { x:  3.9, z:  3.4, species: 0 },
+            { x:  0.4, z: -5.8, species: 1 },
+            { x: -0.6, z:  5.5, species: 2 },
+            { x:  7.8, z: -4.2, species: 3 },
+            { x:  8.5, z:  0.8, species: 0 },
+            { x: -6.8, z:  6.4, species: 1 },
+            { x:  4.5, z:  8.2, species: 2 },
+            { x: -1.8, z: -9.5, species: 3 },
+            { x:  5.8, z: -8.6, species: 0 },
+            { x: -7.5, z:  1.2, species: 2 }
+        ];
+
+        // ============================================================================
+        // PROCEDURAL WEB AUDIO ENGINE (Bee Buzz, Pollination Chime, Honey Drop)
+        // ============================================================================
+        let audioCtx = null;
+        let buzzOsc = null;
+        let buzzGain = null;
+
+        function ensureAudio() {
+            if (!simState.audioEnabled) return null;
+            try {
+                if (!audioCtx) {
+                    const AC = window.AudioContext || window.webkitAudioContext;
+                    if (!AC) return null;
+                    audioCtx = new AC();
+
+                    buzzOsc = audioCtx.createOscillator();
+                    const filter = audioCtx.createBiquadFilter();
+                    buzzGain = audioCtx.createGain();
+                    buzzOsc.type = 'sawtooth';
+                    buzzOsc.frequency.value = 148;
+                    filter.type = 'lowpass';
+                    filter.frequency.value = 340;
+                    buzzGain.gain.value = 0.0;
+
+                    buzzOsc.connect(filter);
+                    filter.connect(buzzGain);
+                    buzzGain.connect(audioCtx.destination);
+                    buzzOsc.start();
+                }
+                if (audioCtx.state === 'suspended') audioCtx.resume();
+                return audioCtx;
+            } catch (_) {
+                return null;
+            }
+        }
+
+        function updateBeeBuzz(flyingCount) {
+            if (!audioCtx || !buzzGain) return;
+            const targetVol = (simState.audioEnabled && simState.isRunning && flyingCount > 0)
+                ? Math.min(0.032, flyingCount * 0.0024)
+                : 0.0;
+            buzzGain.gain.setTargetAtTime(targetVol, audioCtx.currentTime, 0.12);
+        }
+
+        function playPollinationChime() {
+            if (!simState.audioEnabled) return;
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            try {
+                const now = ctx.currentTime;
+                [659.25, 880.0].forEach((freq, idx) => {
+                    const osc = ctx.createOscillator();
+                    const g = ctx.createGain();
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(freq, now + idx * 0.06);
+                    g.gain.setValueAtTime(0.001, now + idx * 0.06);
+                    g.gain.linearRampToValueAtTime(0.055, now + idx * 0.06 + 0.015);
+                    g.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.06 + 0.42);
+                    osc.connect(g);
+                    g.connect(ctx.destination);
+                    osc.start(now + idx * 0.06);
+                    osc.stop(now + idx * 0.06 + 0.45);
+                });
+            } catch (_) {}
+        }
+
+        function playHoneyDropTone() {
+            if (!simState.audioEnabled) return;
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            try {
+                const now = ctx.currentTime;
+                const osc = ctx.createOscillator();
+                const g = ctx.createGain();
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(360, now);
+                osc.frequency.exponentialRampToValueAtTime(540, now + 0.11);
+                g.gain.setValueAtTime(0.05, now);
+                g.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+                osc.connect(g);
+                g.connect(ctx.destination);
+                osc.start(now);
+                osc.stop(now + 0.16);
+            } catch (_) {}
         }
 
         // ============================================================================
-        // TŘÍDA KVĚTU (Flower)
+        // TERRAIN HEIGHT FUNCTION (Includes Pond Basin & Flat Hive Clearing)
+        // ============================================================================
+        function getTerrainHeight(x, z) {
+            let h = Math.sin(x * 0.12) * Math.cos(z * 0.12) * 0.45 +
+                    Math.sin(x * 0.06 + z * 0.05) * 0.28;
+
+            // Gentle basin for the garden pond
+            const distPond = Math.hypot(x - POND_POS.x, z - POND_POS.z);
+            if (distPond < POND_POS.radius + 1.8) {
+                const t = THREE.MathUtils.smoothstep(distPond, POND_POS.radius + 1.8, 0.5);
+                h -= t * 1.15;
+            }
+
+            // Slight flattening around the beehive stand
+            const distHive = Math.hypot(x - HIVE_POS.x, z - HIVE_POS.z);
+            if (distHive < 3.6) {
+                const t = THREE.MathUtils.smoothstep(distHive, 3.6, 1.2);
+                h = THREE.MathUtils.lerp(h, 0.25, t);
+            }
+            return h;
+        }
+
+        // ============================================================================
+        // WOODEN BEEHIVE WITH CUTAWAY HEXAGONAL HONEYCOMB INTERIOR
+        // ============================================================================
+        function createBeehive() {
+            const groundY = getTerrainHeight(HIVE_POS.x, HIVE_POS.z);
+            HIVE_POS.y = groundY;
+
+            hiveGroup = new THREE.Group();
+            hiveGroup.position.copy(HIVE_POS);
+
+            // Face toward meadow center (0, 0)
+            hiveFacingAngle = Math.atan2(-HIVE_POS.x, -HIVE_POS.z);
+            hiveGroup.rotation.y = hiveFacingAngle;
+
+            const woodMat = new THREE.MeshStandardMaterial({ color: 0xb47b44, roughness: 0.82 });
+            const darkWoodMat = new THREE.MeshStandardMaterial({ color: 0x6b4226, roughness: 0.88 });
+            const roofMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.72, metalness: 0.15 });
+
+            // Cutaway material (becomes semi-transparent when Hive Cutaway is enabled)
+            const cutawayMat = new THREE.MeshStandardMaterial({
+                color: 0xc28b52,
+                roughness: 0.78,
+                transparent: true,
+                opacity: simState.hiveCutaway ? 0.18 : 1.0,
+                depthWrite: !simState.hiveCutaway
+            });
+            hiveCutawayMats.push(cutawayMat);
+
+            // 1. Wooden Stand Legs
+            const legGeo = new THREE.BoxGeometry(0.18, 0.75, 0.18);
+            [[-0.85, -0.75], [0.85, -0.75], [-0.85, 0.75], [0.85, 0.75]].forEach(([lx, lz]) => {
+                const leg = new THREE.Mesh(legGeo, darkWoodMat);
+                leg.position.set(lx, 0.375, lz);
+                leg.castShadow = true;
+                hiveGroup.add(leg);
+            });
+
+            // 2. Bottom Board & Extended Landing Board (facing +Z local)
+            const bottomBoard = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.16, 2.35), darkWoodMat);
+            bottomBoard.position.set(0, 0.82, 0.25);
+            bottomBoard.castShadow = true;
+            bottomBoard.receiveShadow = true;
+            hiveGroup.add(bottomBoard);
+
+            // Entrance Slot (dark opening at front base)
+            const entranceSlot = new THREE.Mesh(
+                new THREE.BoxGeometry(1.1, 0.14, 0.12),
+                new THREE.MeshBasicMaterial({ color: 0x0c0704 })
+            );
+            entranceSlot.position.set(0, 0.96, 0.98);
+            hiveGroup.add(entranceSlot);
+
+            // 3. Hive Walls (Back & Left solid, Front & Right use cutawayMat to reveal honeycomb)
+            const boxH = 1.95;
+            const boxY = 0.9 + boxH * 0.5;
+
+            const backWall = new THREE.Mesh(new THREE.BoxGeometry(2.05, boxH, 0.12), woodMat);
+            backWall.position.set(0, boxY, -0.94);
+            backWall.castShadow = true;
+            hiveGroup.add(backWall);
+
+            const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.12, boxH, 1.95), woodMat);
+            leftWall.position.set(-0.96, boxY, 0);
+            leftWall.castShadow = true;
+            hiveGroup.add(leftWall);
+
+            const frontWall = new THREE.Mesh(new THREE.BoxGeometry(2.05, boxH, 0.1), cutawayMat);
+            frontWall.position.set(0, boxY + 0.08, 0.95);
+            hiveGroup.add(frontWall);
+
+            const rightWall = new THREE.Mesh(new THREE.BoxGeometry(0.1, boxH, 1.95), cutawayMat);
+            rightWall.position.set(0.96, boxY, 0);
+            hiveGroup.add(rightWall);
+
+            // Decorative horizontal box seam trim
+            const seam = new THREE.Mesh(new THREE.BoxGeometry(2.12, 0.07, 2.02), darkWoodMat);
+            seam.position.set(0, 1.88, 0);
+            hiveGroup.add(seam);
+
+            // 4. Pitched Shingle Roof
+            const roofGroup = new THREE.Group();
+            roofGroup.position.set(0, 2.95, 0);
+            const slopeGeo = new THREE.BoxGeometry(2.55, 0.14, 1.48);
+
+            const roofL = new THREE.Mesh(slopeGeo, roofMat);
+            roofL.position.set(0, 0.22, -0.62);
+            roofL.rotation.x = -0.34;
+            roofL.castShadow = true;
+            roofGroup.add(roofL);
+
+            const roofR = new THREE.Mesh(slopeGeo, roofMat);
+            roofR.position.set(0, 0.22, 0.62);
+            roofR.rotation.x = 0.34;
+            roofR.castShadow = true;
+            roofGroup.add(roofR);
+
+            const ridge = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 2.58, 8), darkWoodMat);
+            ridge.rotation.z = Math.PI / 2;
+            ridge.position.set(0, 0.48, 0);
+            roofGroup.add(ridge);
+            hiveGroup.add(roofGroup);
+
+            // 5. Internal 3D Hexagonal Honeycomb Frame (48 individual cells: 8 cols x 6 rows)
+            const frameGroup = new THREE.Group();
+            frameGroup.position.set(0, 1.88, 0.05);
+
+            // Wooden frame border
+            const fTop = new THREE.Mesh(new THREE.BoxGeometry(1.76, 0.08, 0.22), darkWoodMat);
+            fTop.position.y = 0.78;
+            const fBot = new THREE.Mesh(new THREE.BoxGeometry(1.76, 0.08, 0.22), darkWoodMat);
+            fBot.position.y = -0.78;
+            frameGroup.add(fTop, fBot);
+
+            const hexGeo = new THREE.CylinderGeometry(0.092, 0.092, 0.18, 6);
+            hexGeo.rotateX(Math.PI / 2);
+
+            const cols = 8;
+            const rows = 6;
+            const dx = 0.195;
+            const dy = 0.17;
+            honeycombCells = [];
+
+            for (let r = 0; r < rows; r++) {
+                for (let c = 0; c < cols; c++) {
+                    const mat = new THREE.MeshStandardMaterial({
+                        color: 0x78552b,
+                        emissive: 0xf59e0b,
+                        emissiveIntensity: 0.05,
+                        roughness: 0.55
+                    });
+                    const cell = new THREE.Mesh(hexGeo, mat);
+                    const offsetX = (r % 2 === 1) ? dx * 0.5 : 0;
+                    const cx = (c - (cols - 1) * 0.5) * dx + offsetX - 0.05;
+                    const cy = (r - (rows - 1) * 0.5) * dy;
+                    cell.position.set(cx, cy, 0);
+                    frameGroup.add(cell);
+                    honeycombCells.push({ mesh: cell, mat, fill: 0 });
+                }
+            }
+            hiveGroup.add(frameGroup);
+
+            // 6. Warm Interior PointLight (glows warmly at night & inside cutaway)
+            hiveInteriorLight = new THREE.PointLight(0xf59e0b, 0.8, 9);
+            hiveInteriorLight.position.set(0, 1.85, 0.45);
+            hiveGroup.add(hiveInteriorLight);
+
+            // 7. Pulsing Golden Waggle Dance Ring on Landing Board
+            const waggleGeo = new THREE.RingGeometry(0.18, 0.27, 28);
+            waggleGeo.rotateX(-Math.PI / 2);
+            waggleRingMesh = new THREE.Mesh(waggleGeo, new THREE.MeshBasicMaterial({
+                color: 0xfde047,
+                side: THREE.DoubleSide,
+                transparent: true,
+                opacity: 0.0
+            }));
+            waggleRingMesh.position.set(0, 0.92, 1.22);
+            hiveGroup.add(waggleRingMesh);
+
+            scene.add(hiveGroup);
+            hiveGroup.updateMatrixWorld(true);
+
+            // Compute key world positions for bee navigation
+            hiveEntranceWorld.set(0, 1.0, 1.05).applyMatrix4(hiveGroup.matrixWorld);
+            hiveLandingWorld.set(0, 1.02, 1.28).applyMatrix4(hiveGroup.matrixWorld);
+            hiveInsideWorld.set(0, 1.45, 0.25).applyMatrix4(hiveGroup.matrixWorld);
+        }
+
+        function depositHoneyUnit(amount = 0.65) {
+            simState.honeyUnits = Math.min(HONEY_CELL_COUNT, simState.honeyUnits + amount);
+            playHoneyDropTone();
+
+            // Progressively fill & illuminate hexagonal cells
+            let rem = simState.honeyUnits;
+            for (let i = 0; i < honeycombCells.length; i++) {
+                const c = honeycombCells[i];
+                const fill = THREE.MathUtils.clamp(rem, 0, 1);
+                c.fill = fill;
+                rem = Math.max(0, rem - 1);
+
+                if (fill > 0.05) {
+                    c.mat.color.setHex(0x78552b).lerp(new THREE.Color(0xf59e0b), fill);
+                    c.mat.emissiveIntensity = 0.08 + fill * 0.72;
+                    c.mesh.scale.set(1, 1, 0.8 + fill * 0.4);
+                } else {
+                    c.mat.color.setHex(0x78552b);
+                    c.mat.emissiveIntensity = 0.05;
+                    c.mesh.scale.set(1, 1, 0.8);
+                }
+            }
+            updateStatsUI();
+        }
+
+        // ============================================================================
+        // DIVERSE 3D FLOWER CLASS (Nectar, Pollen, Seed/Berry Growth)
         // ============================================================================
         class Flower {
-            constructor(id, config) {
+            constructor(id, x, z, speciesIdx) {
                 this.id = id;
-                this.baseColor = new THREE.Color(config.color);
+                this.species = FLOWER_SPECIES[speciesIdx % FLOWER_SPECIES.length];
+                this.baseColor = new THREE.Color(this.species.color);
                 this.isPollinated = false;
-                this.glowIntensity = 0;
+                this.nectar = 1.0; // 0..1
+                this.seedGrowth = 0.0;
+                this.glowIntensity = 0.0;
 
-                const groundY = getTerrainHeight(config.x, config.z);
-                this.position = new THREE.Vector3(config.x, groundY, config.z);
+                const groundY = getTerrainHeight(x, z);
+                this.position = new THREE.Vector3(x, groundY, z);
+                this.stemHeight = 1.75 + (id % 4) * 0.2;
 
                 this.group = new THREE.Group();
                 this.group.position.copy(this.position);
 
-                this.stemHeight = 1.9 + (id % 3) * 0.22;
-                this.petalMeshes = [];
-                this.antherPositionsLocal = [];
-
                 this.buildGeometry();
                 scene.add(this.group);
 
-                // Světové souřadnice klíčových bodů pro včely a popisky
-                this.headPos = new THREE.Vector3(config.x, groundY + this.stemHeight, config.z);
-                this.stigmaWorldPos = new THREE.Vector3(config.x, groundY + this.stemHeight + 0.42, config.z);
-                this.antherWorldPos = new THREE.Vector3(config.x + 0.34, groundY + this.stemHeight + 0.32, config.z);
+                this.headPos = new THREE.Vector3(x, groundY + this.stemHeight, z);
+                this.stigmaWorldPos = new THREE.Vector3(x, groundY + this.stemHeight + 0.42, z);
+                this.antherWorldPos = new THREE.Vector3(x + 0.32, groundY + this.stemHeight + 0.32, z);
             }
 
             buildGeometry() {
-                // 1. Stonek (mírně zakřivený)
+                // 1. Curved Stem
                 const stemCurve = new THREE.CatmullRomCurve3([
                     new THREE.Vector3(0, 0, 0),
-                    new THREE.Vector3(0.08, this.stemHeight * 0.5, -0.05),
+                    new THREE.Vector3(0.07, this.stemHeight * 0.5, -0.05),
                     new THREE.Vector3(0, this.stemHeight, 0)
                 ]);
-                const stemGeo = new THREE.TubeGeometry(stemCurve, 12, 0.065, 8, false);
-                const stemMat = new THREE.MeshStandardMaterial({ color: 0x2e7d32, roughness: 0.75 });
-                const stem = new THREE.Mesh(stemGeo, stemMat);
+                const stem = new THREE.Mesh(
+                    new THREE.TubeGeometry(stemCurve, 10, 0.06, 7, false),
+                    new THREE.MeshStandardMaterial({ color: 0x2e7d32, roughness: 0.78 })
+                );
                 stem.castShadow = true;
-                stem.receiveShadow = true;
                 this.group.add(stem);
 
-                // 2. Listy na stonku
+                // 2. Leaves
                 const leafShape = new THREE.Shape();
                 leafShape.moveTo(0, 0);
-                leafShape.quadraticCurveTo(0.22, 0.25, 0, 0.65);
+                leafShape.quadraticCurveTo(0.22, 0.25, 0, 0.62);
                 leafShape.quadraticCurveTo(-0.22, 0.25, 0, 0);
-                const leafGeo = new THREE.ExtrudeGeometry(leafShape, { depth: 0.02, bevelEnabled: true, bevelThickness: 0.01, bevelSize: 0.01, bevelSegments: 2 });
-                const leafMat = new THREE.MeshStandardMaterial({ color: 0x388e3c, roughness: 0.65, side: THREE.DoubleSide });
+                const leafGeo = new THREE.ExtrudeGeometry(leafShape, { depth: 0.02, bevelEnabled: false });
+                const leafMat = new THREE.MeshStandardMaterial({ color: 0x388e3c, roughness: 0.68, side: THREE.DoubleSide });
 
                 for (let i = 0; i < 2; i++) {
                     const leaf = new THREE.Mesh(leafGeo, leafMat);
-                    leaf.position.set(0, this.stemHeight * (0.35 + i * 0.25), 0);
+                    leaf.position.set(0, this.stemHeight * (0.34 + i * 0.26), 0);
                     leaf.rotation.y = i * Math.PI + this.id * 1.1;
                     leaf.rotation.x = 0.85;
                     leaf.castShadow = true;
                     this.group.add(leaf);
                 }
 
-                // Květová hlava (skupina na vrcholu stonku)
+                // Flower Head
                 this.headGroup = new THREE.Group();
                 this.headGroup.position.set(0, this.stemHeight, 0);
                 this.group.add(this.headGroup);
 
-                // 3. Květní lůžko (kalich)
-                const calyxGeo = new THREE.ConeGeometry(0.26, 0.25, 10);
-                const calyxMat = new THREE.MeshStandardMaterial({ color: 0x2e7d32, roughness: 0.7 });
-                const calyx = new THREE.Mesh(calyxGeo, calyxMat);
+                // 3. Calyx
+                const calyx = new THREE.Mesh(
+                    new THREE.ConeGeometry(0.25, 0.24, 10),
+                    new THREE.MeshStandardMaterial({ color: 0x2e7d32, roughness: 0.7 })
+                );
                 calyx.rotation.x = Math.PI;
                 calyx.position.y = -0.08;
                 this.headGroup.add(calyx);
 
-                // 4. Okvětní lístky (9 lístků do kruhu)
+                // 4. Layered Petals
                 const petalShape = new THREE.Shape();
                 petalShape.moveTo(0, 0);
-                petalShape.bezierCurveTo(0.32, 0.22, 0.36, 0.78, 0, 0.98);
-                petalShape.bezierCurveTo(-0.36, 0.78, -0.32, 0.22, 0, 0);
-                const petalGeo = new THREE.ExtrudeGeometry(petalShape, { depth: 0.025, bevelEnabled: true, bevelThickness: 0.012, bevelSize: 0.012, bevelSegments: 2 });
+                petalShape.bezierCurveTo(0.3, 0.22, 0.34, 0.74, 0, 0.94);
+                petalShape.bezierCurveTo(-0.34, 0.74, -0.3, 0.22, 0, 0);
+                const petalGeo = new THREE.ExtrudeGeometry(petalShape, { depth: 0.022, bevelEnabled: false });
 
                 this.petalMat = new THREE.MeshStandardMaterial({
                     color: this.baseColor,
                     roughness: 0.45,
-                    metalness: 0.05,
                     emissive: new THREE.Color(0x000000),
                     emissiveIntensity: 0
                 });
 
-                const petalCount = 9;
-                for (let i = 0; i < petalCount; i++) {
-                    const angle = (i / petalCount) * Math.PI * 2;
-                    const petalHolder = new THREE.Group();
-                    petalHolder.rotation.y = angle;
-
+                const count = this.species.petals;
+                for (let i = 0; i < count; i++) {
+                    const angle = (i / count) * Math.PI * 2;
+                    const holder = new THREE.Group();
+                    holder.rotation.y = angle;
                     const petal = new THREE.Mesh(petalGeo, this.petalMat);
-                    petal.rotation.x = Math.PI * 0.36; // mírně rozevřené
-                    petal.position.set(0, 0.02, 0.14);
+                    petal.rotation.x = Math.PI * 0.36;
+                    petal.position.set(0, 0.02, 0.13);
                     petal.castShadow = true;
-                    petal.receiveShadow = true;
-
-                    petalHolder.add(petal);
-                    this.headGroup.add(petalHolder);
-                    this.petalMeshes.push(petal);
+                    holder.add(petal);
+                    this.headGroup.add(holder);
                 }
 
-                // 5. Středový pestík s bliznou (Stigma)
-                const pistilGeo = new THREE.CylinderGeometry(0.055, 0.095, 0.36, 12);
-                const pistilMat = new THREE.MeshStandardMaterial({ color: 0xa3e635, roughness: 0.5 });
-                const pistil = new THREE.Mesh(pistilGeo, pistilMat);
+                // 5. Central Pistil & Sticky Stigma
+                const pistil = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.055, 0.09, 0.35, 10),
+                    new THREE.MeshStandardMaterial({ color: 0xa3e635, roughness: 0.5 })
+                );
                 pistil.position.y = 0.20;
                 this.headGroup.add(pistil);
 
-                const stigmaGeo = new THREE.SphereGeometry(0.115, 16, 12);
+                const stigmaGeo = new THREE.SphereGeometry(0.11, 12, 10);
                 stigmaGeo.scale(1.15, 0.72, 1.15);
                 this.stigmaMat = new THREE.MeshStandardMaterial({
-                    color: 0xd9f99d, // Světle zelenožlutá před opylením
+                    color: 0xd9f99d,
                     roughness: 0.35,
                     emissive: new THREE.Color(0xf59e0b),
                     emissiveIntensity: 0.0
                 });
-                this.stigmaMesh = new THREE.Mesh(stigmaGeo, this.stigmaMat);
-                this.stigmaMesh.position.y = 0.41;
-                this.headGroup.add(this.stigmaMesh);
+                const stigma = new THREE.Mesh(stigmaGeo, this.stigmaMat);
+                stigma.position.y = 0.41;
+                this.headGroup.add(stigma);
 
-                // 6. Tyčinky s prašníky (Anthers) a viditelnými pylovými zrny
-                const stamenCount = 7;
-                const filamentMat = new THREE.MeshStandardMaterial({ color: 0xfef9c3, roughness: 0.6 });
-                const antherMat = new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.45, emissive: 0xca8a04, emissiveIntensity: 0.2 });
-                const pollenMat = new THREE.MeshStandardMaterial({ color: 0xfde047, roughness: 0.3, emissive: 0xfacc15, emissiveIntensity: 0.35 });
-                const pollenGeo = new THREE.SphereGeometry(0.024, 6, 6);
+                // 6. 7 Stamens with Golden Pollen-Dusted Anthers
+                const filMat = new THREE.MeshStandardMaterial({ color: 0xfef9c3, roughness: 0.6 });
+                const anthMat = new THREE.MeshStandardMaterial({ color: 0xeab308, emissive: 0xca8a04, emissiveIntensity: 0.2, roughness: 0.45 });
+                const polMat = new THREE.MeshStandardMaterial({ color: 0xfde047, emissive: 0xfacc15, emissiveIntensity: 0.35, roughness: 0.3 });
+                const polGeo = new THREE.SphereGeometry(0.022, 5, 5);
 
-                for (let i = 0; i < stamenCount; i++) {
-                    const angle = (i / stamenCount) * Math.PI * 2 + 0.25;
-                    const radius = 0.28;
+                for (let i = 0; i < 7; i++) {
+                    const a = (i / 7) * Math.PI * 2 + 0.2;
+                    const sg = new THREE.Group();
+                    sg.rotation.y = a;
 
-                    const stamenGroup = new THREE.Group();
-                    stamenGroup.rotation.y = angle;
-
-                    // Nitka tyčinky
-                    const filGeo = new THREE.CylinderGeometry(0.014, 0.018, 0.32, 6);
-                    const fil = new THREE.Mesh(filGeo, filamentMat);
-                    fil.position.set(radius * 0.65, 0.18, 0);
+                    const fil = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.017, 0.3, 5), filMat);
+                    fil.position.set(0.18, 0.17, 0);
                     fil.rotation.z = -0.45;
-                    stamenGroup.add(fil);
+                    sg.add(fil);
 
-                    // Prašník
-                    const antherGeo = new THREE.SphereGeometry(0.062, 10, 8);
-                    antherGeo.scale(1.3, 0.85, 0.85);
-                    const anther = new THREE.Mesh(antherGeo, antherMat);
-                    anther.position.set(radius, 0.32, 0);
-                    stamenGroup.add(anther);
+                    const anth = new THREE.Mesh(new THREE.SphereGeometry(0.058, 8, 6), anthMat);
+                    anth.position.set(0.28, 0.31, 0);
+                    sg.add(anth);
 
-                    // Viditelná žlutá pylová zrna na povrchu prašníku
-                    for (let p = 0; p < 5; p++) {
-                        const grain = new THREE.Mesh(pollenGeo, pollenMat);
-                        const pa = (p / 5) * Math.PI * 2;
-                        grain.position.set(
-                            radius + Math.cos(pa) * 0.055,
-                            0.32 + Math.sin(pa) * 0.04 + 0.02,
-                            Math.sin(pa * 1.7) * 0.045
-                        );
-                        stamenGroup.add(grain);
+                    for (let p = 0; p < 3; p++) {
+                        const grain = new THREE.Mesh(polGeo, polMat);
+                        const pa = (p / 3) * Math.PI * 2;
+                        grain.position.set(0.28 + Math.cos(pa) * 0.05, 0.33, Math.sin(pa) * 0.045);
+                        sg.add(grain);
                     }
-
-                    this.headGroup.add(stamenGroup);
+                    this.headGroup.add(sg);
                 }
+
+                // 7. Glossy Seed Pod / Berry Cluster (grows after pollination)
+                this.seedPodGroup = new THREE.Group();
+                this.seedPodGroup.position.set(0, 0.12, 0);
+                this.seedPodGroup.scale.setScalar(0.001);
+                const berryMat = new THREE.MeshStandardMaterial({
+                    color: this.species.berry,
+                    roughness: 0.18,
+                    metalness: 0.15
+                });
+                const berryGeo = new THREE.SphereGeometry(0.085, 8, 8);
+                for (let i = 0; i < 5; i++) {
+                    const a = (i / 5) * Math.PI * 2;
+                    const b = new THREE.Mesh(berryGeo, berryMat);
+                    b.position.set(Math.cos(a) * 0.11, 0.02, Math.sin(a) * 0.11);
+                    this.seedPodGroup.add(b);
+                }
+                this.headGroup.add(this.seedPodGroup);
             }
 
-            // Vizuální reakce na úspěšné opylení
             pollinate() {
                 if (!this.isPollinated) {
                     this.isPollinated = true;
                     simState.pollinatedCount++;
+                    playPollinationChime();
                     updateStatsUI();
                 }
 
-                // Změna barvy blizny na sytě zlatavě oranžovou a rozjasnění středu
                 this.stigmaMat.color.setHex(0xf59e0b);
                 this.stigmaMat.emissive.setHex(0xfbbf24);
                 this.stigmaMat.emissiveIntensity = 0.85;
 
-                // Mírné rozjasnění okvětních lístků
                 this.petalMat.emissive.copy(this.baseColor);
                 this.petalMat.emissiveIntensity = 0.22;
                 this.glowIntensity = 1.0;
 
-                // Zlatý prstenec a záblesk částic
                 spawnPollinationRing(this.stigmaWorldPos);
-                spawnPollenBurst(this.stigmaWorldPos, 24, 0xfde047, 1.3);
-            }
-
-            reset() {
-                this.isPollinated = false;
-                this.glowIntensity = 0;
-                this.stigmaMat.color.setHex(0xd9f99d);
-                this.stigmaMat.emissiveIntensity = 0.0;
-                this.petalMat.emissiveIntensity = 0.0;
+                spawnPollenBurst(this.stigmaWorldPos, 20, 0xfde047, 1.25);
             }
 
             update(dt, time) {
-                // Jemné pohupování květu ve větru
-                this.group.rotation.z = Math.sin(time * 1.3 + this.id) * 0.025;
-                this.group.rotation.x = Math.cos(time * 1.1 + this.id * 0.7) * 0.02;
+                this.group.rotation.z = Math.sin(time * 1.25 + this.id) * 0.024;
+                this.group.rotation.x = Math.cos(time * 1.05 + this.id * 0.7) * 0.018;
 
-                // Uklidnění počátečního záblesku po opylení (zůstane jemně rozjasněný)
-                if (this.isPollinated && this.glowIntensity > 0.35) {
-                    this.glowIntensity = Math.max(0.35, this.glowIntensity - dt * 0.45);
-                    this.stigmaMat.emissiveIntensity = 0.45 + this.glowIntensity * 0.4;
-                    this.petalMat.emissiveIntensity = 0.1 + this.glowIntensity * 0.12;
-                }
-            }
-        }
+                // Slowly regenerate nectar
+                this.nectar = Math.min(1.0, this.nectar + dt * 0.035);
 
-        // ============================================================================
-        // TŘÍDA VČELY (Bee)
-        // ============================================================================
-        class Bee {
-            constructor(id) {
-                this.id = id;
-                this.group = new THREE.Group();
-
-                // Stavový automat: 'SEARCHING' | 'COLLECTING' | 'POLLINATING'
-                this.state = 'SEARCHING';
-                this.pollenLoad = 0;          // 0.0 až 1.0 (množství pylu v košíčcích)
-                this.lastPollenSourceId = -1; // ID květu, odkud včela naposledy nabrala pyl
-                this.stateTimer = 0;
-
-                // Letová trajektorie (kvadratická Bézierova křivka)
-                this.startPos = new THREE.Vector3();
-                this.controlPos = new THREE.Vector3();
-                this.endPos = new THREE.Vector3();
-                this.flightProgress = 0;
-                this.flightDuration = 3.0;
-                this.targetFlower = null;
-                this.particleCooldown = 0;
-
-                this.buildGeometry();
-
-                // Počáteční pozice nad loukou
-                const angle = (id / 12) * Math.PI * 2;
-                const radius = 3.5 + Math.random() * 3.5;
-                this.group.position.set(
-                    Math.cos(angle) * radius,
-                    2.6 + Math.random() * 1.2,
-                    Math.sin(angle) * radius
-                );
-
-                scene.add(this.group);
-                this.pickNextFlower();
-            }
-
-            buildGeometry() {
-                const yellowMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.4 });
-                const blackMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.55 });
-                const wingMat = new THREE.MeshStandardMaterial({
-                    color: 0xffffff,
-                    transparent: true,
-                    opacity: 0.48,
-                    roughness: 0.15,
-                    metalness: 0.1,
-                    side: THREE.DoubleSide
-                });
-
-                // Tělo (zadeček se žluto-černými pruhy + hruď)
-                const bodyGroup = new THREE.Group();
-                this.group.add(bodyGroup);
-
-                // Pruhy na zadečku
-                const segments = [
-                    { z: -0.22, r: 0.09, mat: blackMat },
-                    { z: -0.15, r: 0.125, mat: yellowMat },
-                    { z: -0.07, r: 0.14, mat: blackMat },
-                    { z: 0.01,  r: 0.135, mat: yellowMat },
-                    { z: 0.09,  r: 0.12, mat: blackMat },   // Hruď
-                    { z: 0.16,  r: 0.105, mat: yellowMat }  // Přední část hrudi
-                ];
-
-                segments.forEach(seg => {
-                    const geo = new THREE.SphereGeometry(seg.r, 12, 10);
-                    geo.scale(0.95, 0.9, 0.85);
-                    const mesh = new THREE.Mesh(geo, seg.mat);
-                    mesh.position.z = seg.z;
-                    mesh.castShadow = true;
-                    bodyGroup.add(mesh);
-                });
-
-                // Hlava
-                const headGeo = new THREE.SphereGeometry(0.088, 12, 10);
-                const head = new THREE.Mesh(headGeo, blackMat);
-                head.position.set(0, 0.01, 0.25);
-                bodyGroup.add(head);
-
-                // Oči
-                const eyeGeo = new THREE.SphereGeometry(0.025, 8, 8);
-                const eyeMat = new THREE.MeshStandardMaterial({ color: 0x09090b, roughness: 0.1, metalness: 0.4 });
-                [-1, 1].forEach(side => {
-                    const eye = new THREE.Mesh(eyeGeo, eyeMat);
-                    eye.position.set(side * 0.06, 0.03, 0.29);
-                    bodyGroup.add(eye);
-                });
-
-                // Tykadla
-                const antGeo = new THREE.CylinderGeometry(0.006, 0.008, 0.12, 5);
-                [-1, 1].forEach(side => {
-                    const ant = new THREE.Mesh(antGeo, blackMat);
-                    ant.position.set(side * 0.035, 0.09, 0.31);
-                    ant.rotation.x = 0.65;
-                    ant.rotation.z = -side * 0.35;
-                    bodyGroup.add(ant);
-                });
-
-                // Křídla (levé a pravé křídlo s vlastním kloubem pro mávání)
-                const wingShape = new THREE.Shape();
-                wingShape.ellipse(0, 0, 0.16, 0.075, 0, Math.PI * 2, false, 0);
-                const wingGeo = new THREE.ShapeGeometry(wingShape);
-
-                this.leftWingPivot = new THREE.Group();
-                this.leftWingPivot.position.set(-0.06, 0.10, 0.07);
-                const leftWing = new THREE.Mesh(wingGeo, wingMat);
-                leftWing.rotation.x = -Math.PI / 2;
-                leftWing.position.set(-0.14, 0, -0.02);
-                this.leftWingPivot.add(leftWing);
-                bodyGroup.add(this.leftWingPivot);
-
-                this.rightWingPivot = new THREE.Group();
-                this.rightWingPivot.position.set(0.06, 0.10, 0.07);
-                const rightWing = new THREE.Mesh(wingGeo, wingMat);
-                rightWing.rotation.x = -Math.PI / 2;
-                rightWing.position.set(0.14, 0, -0.02);
-                this.rightWingPivot.add(rightWing);
-                bodyGroup.add(this.rightWingPivot);
-
-                // Zadní nohy a Pylové košíčky (vizuálně se zvětšují podle pylu)
-                const legGeo = new THREE.CylinderGeometry(0.01, 0.01, 0.14, 5);
-                const basketGeo = new THREE.SphereGeometry(0.065, 10, 8);
-                const basketMat = new THREE.MeshStandardMaterial({
-                    color: 0xfde047,
-                    roughness: 0.4,
-                    emissive: 0xeab308,
-                    emissiveIntensity: 0.35
-                });
-
-                this.pollenBaskets = [];
-                [-1, 1].forEach(side => {
-                    const leg = new THREE.Mesh(legGeo, blackMat);
-                    leg.position.set(side * 0.08, -0.10, -0.04);
-                    leg.rotation.z = side * 0.35;
-                    leg.rotation.x = -0.25;
-                    bodyGroup.add(leg);
-
-                    const basket = new THREE.Mesh(basketGeo, basketMat);
-                    basket.position.set(side * 0.115, -0.11, -0.05);
-                    basket.scale.setScalar(0.001); // Zpočátku prázdné
-                    bodyGroup.add(basket);
-                    this.pollenBaskets.push(basket);
-                });
-            }
-
-            pickNextFlower() {
-                if (flowers.length === 0) return;
-
-                // Výběr jiného květu než aktuálního (pokud nese pyl, preferuje neopyelný květ)
-                let candidates = flowers.filter(f => f !== this.targetFlower);
-                if (this.pollenLoad > 0.25) {
-                    const unpollinated = candidates.filter(f => !f.isPollinated && f.id !== this.lastPollenSourceId);
-                    if (unpollinated.length > 0) {
-                        candidates = unpollinated;
+                if (this.isPollinated) {
+                    if (this.glowIntensity > 0.32) {
+                        this.glowIntensity = Math.max(0.32, this.glowIntensity - dt * 0.45);
+                        this.stigmaMat.emissiveIntensity = 0.45 + this.glowIntensity * 0.4;
+                        this.petalMat.emissiveIntensity = 0.08 + this.glowIntensity * 0.12;
+                    }
+                    if (this.seedGrowth < 1.0) {
+                        this.seedGrowth = Math.min(1.0, this.seedGrowth + dt * 0.35);
+                        this.seedPodGroup.scale.setScalar(Math.max(0.001, this.seedGrowth));
                     }
                 }
-
-                const nextFlower = candidates[Math.floor(Math.random() * candidates.length)];
-                this.targetFlower = nextFlower;
-
-                this.startPos.copy(this.group.position);
-                this.endPos.copy(nextFlower.stigmaWorldPos).add(new THREE.Vector3(0, 0.26, 0));
-
-                // Středový kontrolní bod oblouku pro přirozenou 3D trajektorii
-                const mid = new THREE.Vector3().addVectors(this.startPos, this.endPos).multiplyScalar(0.5);
-                mid.y += 1.4 + Math.random() * 1.1;
-                mid.x += (Math.random() - 0.5) * 2.2;
-                mid.z += (Math.random() - 0.5) * 2.2;
-                this.controlPos.copy(mid);
-
-                const dist = this.startPos.distanceTo(this.endPos);
-                this.flightDuration = Math.max(1.8, dist * 0.42 + Math.random() * 0.5);
-                this.flightProgress = 0;
-                this.state = 'SEARCHING';
-            }
-
-            // Kvadratická Bézierova křivka pro plynulý let
-            getBezierPoint(t, targetVec) {
-                const invT = 1 - t;
-                targetVec.x = invT * invT * this.startPos.x + 2 * invT * t * this.controlPos.x + t * t * this.endPos.x;
-                targetVec.y = invT * invT * this.startPos.y + 2 * invT * t * this.controlPos.y + t * t * this.endPos.y;
-                targetVec.z = invT * invT * this.startPos.z + 2 * invT * t * this.controlPos.z + t * t * this.endPos.z;
-                return targetVec;
-            }
-
-            update(dt, time) {
-                // Rychlé mávání křídly
-                const flapSpeed = this.state === 'SEARCHING' ? 58 : 42;
-                const flapAngle = Math.sin(time * flapSpeed + this.id * 2) * 0.65;
-                this.leftWingPivot.rotation.z = flapAngle + 0.25;
-                this.rightWingPivot.rotation.z = -flapAngle - 0.25;
-
-                // Plynulá aktualizace velikosti pylových košíčků
-                const targetScale = Math.max(0.001, this.pollenLoad * 1.15);
-                this.pollenBaskets.forEach(b => {
-                    const s = THREE.MathUtils.lerp(b.scale.x, targetScale, Math.min(1, dt * 6));
-                    b.scale.setScalar(s);
-                });
-
-                this.particleCooldown -= dt;
-
-                if (this.state === 'SEARCHING') {
-                    this.flightProgress += dt / this.flightDuration;
-
-                    if (this.flightProgress >= 1.0) {
-                        this.flightProgress = 1.0;
-                        this.group.position.copy(this.endPos);
-
-                        // Jemný obláček pylu při přistání
-                        spawnPollenBurst(this.targetFlower.stigmaWorldPos, 7, 0xfef08a, 0.55);
-
-                        // Rozhodnutí: nese pyl z jiného květu -> Opyluje, jinak -> Sbírá pyl
-                        if (this.pollenLoad >= 0.3 && this.lastPollenSourceId !== this.targetFlower.id) {
-                            this.state = 'POLLINATING';
-                            this.stateTimer = 1.8;
-                        } else {
-                            this.state = 'COLLECTING';
-                            this.stateTimer = 2.0;
-                        }
-                    } else {
-                        // Plynulý pohyb po křivce s lehkým pohupováním
-                        const prevPos = this.group.position.clone();
-                        this.getBezierPoint(this.flightProgress, this.group.position);
-                        this.group.position.y += Math.sin(time * 7 + this.id) * 0.06;
-
-                        // Natočení včely ve směru letu
-                        const lookTarget = this.group.position.clone().sub(prevPos).add(this.group.position);
-                        if (prevPos.distanceToSquared(this.group.position) > 0.00001) {
-                            this.group.lookAt(lookTarget);
-                        }
-                    }
-                } else if (this.state === 'COLLECTING') {
-                    // Kroužení a sběr pylu u prašníků
-                    this.stateTimer -= dt;
-                    const orbitAngle = time * 3.5 + this.id;
-                    this.group.position.set(
-                        this.targetFlower.headPos.x + Math.cos(orbitAngle) * 0.25,
-                        this.targetFlower.stigmaWorldPos.y + 0.14 + Math.sin(time * 8) * 0.04,
-                        this.targetFlower.headPos.z + Math.sin(orbitAngle) * 0.25
-                    );
-                    this.group.lookAt(this.targetFlower.stigmaWorldPos);
-
-                    // Zvyšování množství pylu v košíčcích
-                    this.pollenLoad = Math.min(1.0, this.pollenLoad + dt * 0.55);
-                    this.lastPollenSourceId = this.targetFlower.id;
-
-                    // Částice pylu přichycující se na tělo včely
-                    if (this.particleCooldown <= 0) {
-                        spawnDirectedPollen(this.targetFlower.antherWorldPos, this.group.position, 0xfde047);
-                        this.particleCooldown = 0.16;
-                    }
-
-                    if (this.stateTimer <= 0) {
-                        // Obláček pylu při vzletu
-                        spawnPollenBurst(this.group.position, 8, 0xfde047, 0.65);
-                        this.pickNextFlower();
-                    }
-                } else if (this.state === 'POLLINATING') {
-                    // Přenos pylu na bliznu nového květu
-                    this.stateTimer -= dt;
-                    const hoverAngle = time * 2.8 + this.id;
-                    this.group.position.set(
-                        this.targetFlower.stigmaWorldPos.x + Math.cos(hoverAngle) * 0.16,
-                        this.targetFlower.stigmaWorldPos.y + 0.18 + Math.sin(time * 9) * 0.03,
-                        this.targetFlower.stigmaWorldPos.z + Math.sin(hoverAngle) * 0.16
-                    );
-                    this.group.lookAt(this.targetFlower.stigmaWorldPos);
-
-                    // Částice pylu letící ze včely na bliznu
-                    if (this.particleCooldown <= 0) {
-                        spawnDirectedPollen(this.group.position, this.targetFlower.stigmaWorldPos, 0xf59e0b);
-                        simState.pollenTransferred += 3;
-                        updateStatsUI();
-                        this.particleCooldown = 0.15;
-                    }
-
-                    if (this.stateTimer <= 0) {
-                        // Dokončení opylení květu
-                        this.targetFlower.pollinate();
-                        this.pollenLoad = Math.max(0.2, this.pollenLoad - 0.35);
-                        this.lastPollenSourceId = this.targetFlower.id;
-                        // Následně včela vzlétne na další květ
-                        spawnPollenBurst(this.group.position, 9, 0xfde047, 0.7);
-                        this.pickNextFlower();
-                    }
-                }
-            }
-
-            getBasketWorldPos(targetVec) {
-                this.pollenBaskets[0].getWorldPosition(targetVec);
-                return targetVec;
             }
 
             dispose() {
@@ -804,8 +934,461 @@
             }
         }
 
+        function plantFlowerAt(x, z, speciesIdx = null) {
+            if (Math.hypot(x - POND_POS.x, z - POND_POS.z) < POND_POS.radius + 1.0) return null;
+            if (Math.hypot(x - HIVE_POS.x, z - HIVE_POS.z) < 3.2) return null;
+
+            const sp = speciesIdx !== null ? speciesIdx : Math.floor(Math.random() * FLOWER_SPECIES.length);
+            const f = new Flower(flowers.length, x, z, sp);
+            flowers.push(f);
+            spawnPollenBurst(f.stigmaWorldPos, 10, f.species.color, 0.8);
+            updateStatsUI();
+            return f;
+        }
+
+        function plantRandomFlower() {
+            for (let attempt = 0; attempt < 30; attempt++) {
+                const a = Math.random() * Math.PI * 2;
+                const r = 2.5 + Math.random() * 13.5;
+                const x = Math.cos(a) * r;
+                const z = Math.sin(a) * r;
+                if (plantFlowerAt(x, z)) return;
+            }
+        }
+
         // ============================================================================
-        // ČÁSTICOVÝ SYSTÉM PYLU A ZLATÝ PRSTENEC OPYLENÍ
+        // REALISTIC 3D BEE CLASS & FULL COLONY LIFECYCLE FSM
+        // ============================================================================
+        const sharedBeeMats = {
+            yellow: new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.4 }),
+            black:  new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.55 }),
+            eye:    new THREE.MeshStandardMaterial({ color: 0x09090b, roughness: 0.1, metalness: 0.4 }),
+            wing:   new THREE.MeshStandardMaterial({
+                color: 0xffffff,
+                transparent: true,
+                opacity: 0.48,
+                roughness: 0.15,
+                side: THREE.DoubleSide
+            }),
+            basket: new THREE.MeshStandardMaterial({
+                color: 0xfde047,
+                emissive: 0xeab308,
+                emissiveIntensity: 0.35,
+                roughness: 0.4
+            })
+        };
+
+        class Bee {
+            constructor(id) {
+                this.id = id;
+                this.group = new THREE.Group();
+
+                // FSM: 'LEAVING_HIVE' | 'FORAGING_FLIGHT' | 'COLLECTING' | 'POLLINATING' | 'RETURNING_HIVE' | 'WAGGLE_DANCING' | 'RESTING_IN_HIVE'
+                this.state = 'LEAVING_HIVE';
+                this.pollenLoad = 0;
+                this.nectarCrop = 0;
+                this.lastPollenSourceId = -1;
+                this.lastRichFlower = null;
+                this.stateTimer = 0.4 + Math.random() * 1.6;
+
+                // Bezier Flight
+                this.startPos = new THREE.Vector3();
+                this.controlPos = new THREE.Vector3();
+                this.endPos = new THREE.Vector3();
+                this.flightProgress = 0;
+                this.flightDuration = 2.5;
+                this.targetFlower = null;
+                this.particleCooldown = 0;
+
+                this.buildGeometry();
+                this.buildTrail();
+
+                this.group.position.copy(hiveEntranceWorld).add(new THREE.Vector3(
+                    (Math.random() - 0.5) * 0.4,
+                    (Math.random() - 0.5) * 0.15,
+                    (Math.random() - 0.5) * 0.4
+                ));
+                scene.add(this.group);
+            }
+
+            buildGeometry() {
+                const body = new THREE.Group();
+                this.group.add(body);
+
+                const segments = [
+                    { z: -0.22, r: 0.09,  mat: sharedBeeMats.black },
+                    { z: -0.15, r: 0.125, mat: sharedBeeMats.yellow },
+                    { z: -0.07, r: 0.14,  mat: sharedBeeMats.black },
+                    { z:  0.01, r: 0.135, mat: sharedBeeMats.yellow },
+                    { z:  0.09, r: 0.12,  mat: sharedBeeMats.black },
+                    { z:  0.16, r: 0.105, mat: sharedBeeMats.yellow }
+                ];
+                segments.forEach(s => {
+                    const g = new THREE.SphereGeometry(s.r, 10, 8);
+                    g.scale(0.95, 0.9, 0.85);
+                    const m = new THREE.Mesh(g, s.mat);
+                    m.position.z = s.z;
+                    m.castShadow = true;
+                    body.add(m);
+                });
+
+                const head = new THREE.Mesh(new THREE.SphereGeometry(0.088, 10, 8), sharedBeeMats.black);
+                head.position.set(0, 0.01, 0.25);
+                body.add(head);
+
+                const eyeGeo = new THREE.SphereGeometry(0.024, 6, 6);
+                const antGeo = new THREE.CylinderGeometry(0.006, 0.008, 0.12, 4);
+                [-1, 1].forEach(side => {
+                    const eye = new THREE.Mesh(eyeGeo, sharedBeeMats.eye);
+                    eye.position.set(side * 0.06, 0.03, 0.29);
+                    body.add(eye);
+
+                    const ant = new THREE.Mesh(antGeo, sharedBeeMats.black);
+                    ant.position.set(side * 0.035, 0.09, 0.31);
+                    ant.rotation.x = 0.65;
+                    ant.rotation.z = -side * 0.35;
+                    body.add(ant);
+                });
+
+                // Translucent Flapping Wings
+                const wingShape = new THREE.Shape();
+                wingShape.ellipse(0, 0, 0.16, 0.075, 0, Math.PI * 2, false, 0);
+                const wingGeo = new THREE.ShapeGeometry(wingShape);
+
+                this.leftWingPivot = new THREE.Group();
+                this.leftWingPivot.position.set(-0.06, 0.10, 0.07);
+                const lw = new THREE.Mesh(wingGeo, sharedBeeMats.wing);
+                lw.rotation.x = -Math.PI / 2;
+                lw.position.set(-0.14, 0, -0.02);
+                this.leftWingPivot.add(lw);
+                body.add(this.leftWingPivot);
+
+                this.rightWingPivot = new THREE.Group();
+                this.rightWingPivot.position.set(0.06, 0.10, 0.07);
+                const rw = new THREE.Mesh(wingGeo, sharedBeeMats.wing);
+                rw.rotation.x = -Math.PI / 2;
+                rw.position.set(0.14, 0, -0.02);
+                this.rightWingPivot.add(rw);
+                body.add(this.rightWingPivot);
+
+                // Hind Legs & Dynamically Growing Pollen Baskets
+                const legGeo = new THREE.CylinderGeometry(0.01, 0.01, 0.14, 4);
+                const basketGeo = new THREE.SphereGeometry(0.065, 8, 6);
+                this.pollenBaskets = [];
+
+                [-1, 1].forEach(side => {
+                    const leg = new THREE.Mesh(legGeo, sharedBeeMats.black);
+                    leg.position.set(side * 0.08, -0.10, -0.04);
+                    leg.rotation.z = side * 0.35;
+                    leg.rotation.x = -0.25;
+                    body.add(leg);
+
+                    const basket = new THREE.Mesh(basketGeo, sharedBeeMats.basket);
+                    basket.position.set(side * 0.115, -0.11, -0.05);
+                    basket.scale.setScalar(0.001);
+                    body.add(basket);
+                    this.pollenBaskets.push(basket);
+                });
+            }
+
+            buildTrail() {
+                this.trailLen = 36;
+                this.trailHistory = [];
+                const positions = new Float32Array(this.trailLen * 3);
+                const geo = new THREE.BufferGeometry();
+                geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+                const mat = new THREE.LineBasicMaterial({
+                    color: 0xfde047,
+                    transparent: true,
+                    opacity: 0.42
+                });
+                this.trailLine = new THREE.Line(geo, mat);
+                this.trailLine.frustumCulled = false;
+                this.trailLine.visible = simState.showTrails;
+                scene.add(this.trailLine);
+            }
+
+            updateTrail() {
+                this.trailLine.visible = simState.showTrails && this.group.visible;
+                if (!this.trailLine.visible) return;
+
+                this.trailHistory.push(this.group.position.clone());
+                if (this.trailHistory.length > this.trailLen) this.trailHistory.shift();
+
+                const arr = this.trailLine.geometry.attributes.position.array;
+                for (let i = 0; i < this.trailLen; i++) {
+                    const pt = this.trailHistory[Math.min(i, this.trailHistory.length - 1)] || this.group.position;
+                    arr[i * 3]     = pt.x;
+                    arr[i * 3 + 1] = pt.y;
+                    arr[i * 3 + 2] = pt.z;
+                }
+                this.trailLine.geometry.attributes.position.needsUpdate = true;
+            }
+
+            setupBezierTo(destPos, arcHeight = 1.6) {
+                this.startPos.copy(this.group.position);
+                this.endPos.copy(destPos);
+                const mid = new THREE.Vector3().addVectors(this.startPos, this.endPos).multiplyScalar(0.5);
+                mid.y = Math.max(this.startPos.y, this.endPos.y) + arcHeight + Math.random() * 0.9;
+                mid.x += (Math.random() - 0.5) * 2.0;
+                mid.z += (Math.random() - 0.5) * 2.0;
+                this.controlPos.copy(mid);
+
+                const dist = this.startPos.distanceTo(this.endPos);
+                this.flightDuration = Math.max(1.4, dist * 0.34 + Math.random() * 0.4);
+                this.flightProgress = 0;
+            }
+
+            flyToNextFlower() {
+                if (flowers.length === 0) return;
+
+                let chosen = null;
+                // Prefer recruited flower from a Waggle Dance
+                if (recruitedFlower && recruitTimer > 0 && recruitedFlower !== this.targetFlower && Math.random() < 0.65) {
+                    chosen = recruitedFlower;
+                } else {
+                    let candidates = flowers.filter(f => f !== this.targetFlower);
+                    if (this.pollenLoad >= 0.3) {
+                        const unpol = candidates.filter(f => !f.isPollinated && f.id !== this.lastPollenSourceId);
+                        if (unpol.length > 0) candidates = unpol;
+                    }
+                    // Sort by nectar richness
+                    candidates.sort((a, b) => b.nectar - a.nectar);
+                    const topPool = candidates.slice(0, Math.min(4, candidates.length));
+                    chosen = topPool[Math.floor(Math.random() * topPool.length)] || flowers[0];
+                }
+
+                this.targetFlower = chosen;
+                const dest = chosen.stigmaWorldPos.clone().add(new THREE.Vector3(0, 0.25, 0));
+                this.setupBezierTo(dest, 1.5);
+                this.state = 'FORAGING_FLIGHT';
+            }
+
+            flyBackToHive() {
+                const dest = hiveLandingWorld.clone().add(new THREE.Vector3(
+                    (Math.random() - 0.5) * 0.5,
+                    0.08,
+                    (Math.random() - 0.5) * 0.3
+                ));
+                this.setupBezierTo(dest, 1.8);
+                this.state = 'RETURNING_HIVE';
+            }
+
+            getBezierPoint(t, out) {
+                const inv = 1 - t;
+                out.x = inv * inv * this.startPos.x + 2 * inv * t * this.controlPos.x + t * t * this.endPos.x;
+                out.y = inv * inv * this.startPos.y + 2 * inv * t * this.controlPos.y + t * t * this.endPos.y;
+                out.z = inv * inv * this.startPos.z + 2 * inv * t * this.controlPos.z + t * t * this.endPos.z;
+                return out;
+            }
+
+            shouldShelter() {
+                return simState.isNight || simState.weather === 'rain';
+            }
+
+            update(dt, time) {
+                // Wing flapping
+                const flapSpeed = (this.state === 'FORAGING_FLIGHT' || this.state === 'RETURNING_HIVE') ? 60 : 42;
+                const flapAngle = Math.sin(time * flapSpeed + this.id * 2.1) * 0.65;
+                this.leftWingPivot.rotation.z = flapAngle + 0.25;
+                this.rightWingPivot.rotation.z = -flapAngle - 0.25;
+
+                // Pollen basket size
+                const targetScale = Math.max(0.001, this.pollenLoad * 1.2);
+                for (let i = 0; i < this.pollenBaskets.length; i++) {
+                    const s = THREE.MathUtils.lerp(this.pollenBaskets[i].scale.x, targetScale, Math.min(1, dt * 6));
+                    this.pollenBaskets[i].scale.setScalar(s);
+                }
+
+                this.particleCooldown -= dt;
+
+                // Force shelter if night or rain begins
+                if (this.shouldShelter() && (this.state === 'FORAGING_FLIGHT' || this.state === 'COLLECTING' || this.state === 'POLLINATING')) {
+                    this.flyBackToHive();
+                }
+
+                if (this.state === 'RESTING_IN_HIVE') {
+                    this.group.visible = false;
+                    this.group.position.copy(hiveInsideWorld);
+                    if (!this.shouldShelter()) {
+                        this.stateTimer -= dt;
+                        if (this.stateTimer <= 0) {
+                            this.group.visible = true;
+                            this.group.position.copy(hiveEntranceWorld);
+                            this.state = 'LEAVING_HIVE';
+                            this.stateTimer = 0.6;
+                        }
+                    }
+                    this.updateTrail();
+                    return;
+                }
+
+                this.group.visible = true;
+
+                if (this.state === 'LEAVING_HIVE') {
+                    this.stateTimer -= dt;
+                    this.group.position.lerp(hiveLandingWorld, Math.min(1, dt * 4));
+                    this.group.rotation.y = hiveFacingAngle;
+                    if (this.stateTimer <= 0) {
+                        if (this.shouldShelter()) {
+                            this.state = 'RESTING_IN_HIVE';
+                            this.stateTimer = 1.0 + Math.random() * 2.0;
+                        } else {
+                            this.flyToNextFlower();
+                        }
+                    }
+                } else if (this.state === 'FORAGING_FLIGHT') {
+                    this.flightProgress += dt / this.flightDuration;
+                    if (this.flightProgress >= 1.0) {
+                        this.group.position.copy(this.endPos);
+                        spawnPollenBurst(this.targetFlower.stigmaWorldPos, 6, 0xfef08a, 0.5);
+                        if (this.pollenLoad >= 0.3 && this.lastPollenSourceId !== this.targetFlower.id) {
+                            this.state = 'POLLINATING';
+                            this.stateTimer = 1.5;
+                        } else {
+                            this.state = 'COLLECTING';
+                            this.stateTimer = 1.7;
+                        }
+                    } else {
+                        const prev = this.group.position.clone();
+                        this.getBezierPoint(this.flightProgress, this.group.position);
+                        this.group.position.y += Math.sin(time * 7 + this.id) * 0.055;
+                        if (prev.distanceToSquared(this.group.position) > 0.00001) {
+                            this.group.lookAt(this.group.position.clone().sub(prev).add(this.group.position));
+                        }
+                    }
+                } else if (this.state === 'COLLECTING') {
+                    this.stateTimer -= dt;
+                    const oa = time * 3.6 + this.id;
+                    this.group.position.set(
+                        this.targetFlower.headPos.x + Math.cos(oa) * 0.25,
+                        this.targetFlower.stigmaWorldPos.y + 0.14 + Math.sin(time * 8) * 0.035,
+                        this.targetFlower.headPos.z + Math.sin(oa) * 0.25
+                    );
+                    this.group.lookAt(this.targetFlower.stigmaWorldPos);
+
+                    this.pollenLoad = Math.min(1.0, this.pollenLoad + dt * 0.55);
+                    const sip = Math.min(this.targetFlower.nectar, dt * 0.38);
+                    this.targetFlower.nectar -= sip;
+                    this.nectarCrop = Math.min(1.0, this.nectarCrop + sip * 1.25);
+                    this.lastPollenSourceId = this.targetFlower.id;
+                    if (this.targetFlower.nectar > 0.3) this.lastRichFlower = this.targetFlower;
+
+                    if (this.particleCooldown <= 0) {
+                        spawnDirectedPollen(this.targetFlower.antherWorldPos, this.group.position, 0xfde047);
+                        this.particleCooldown = 0.18;
+                    }
+
+                    if (this.stateTimer <= 0) {
+                        spawnPollenBurst(this.group.position, 7, 0xfde047, 0.6);
+                        if (this.nectarCrop >= 0.85) {
+                            this.flyBackToHive();
+                        } else {
+                            this.flyToNextFlower();
+                        }
+                    }
+                } else if (this.state === 'POLLINATING') {
+                    this.stateTimer -= dt;
+                    const ha = time * 2.8 + this.id;
+                    this.group.position.set(
+                        this.targetFlower.stigmaWorldPos.x + Math.cos(ha) * 0.15,
+                        this.targetFlower.stigmaWorldPos.y + 0.18 + Math.sin(time * 9) * 0.03,
+                        this.targetFlower.stigmaWorldPos.z + Math.sin(ha) * 0.15
+                    );
+                    this.group.lookAt(this.targetFlower.stigmaWorldPos);
+
+                    if (this.particleCooldown <= 0) {
+                        spawnDirectedPollen(this.group.position, this.targetFlower.stigmaWorldPos, 0xf59e0b);
+                        simState.pollenTransferred += 3;
+                        updateStatsUI();
+                        this.particleCooldown = 0.16;
+                    }
+
+                    if (this.stateTimer <= 0) {
+                        this.targetFlower.pollinate();
+                        this.pollenLoad = Math.max(0.2, this.pollenLoad - 0.35);
+                        this.nectarCrop = Math.min(1.0, this.nectarCrop + 0.38);
+                        this.lastPollenSourceId = this.targetFlower.id;
+                        if (this.nectarCrop >= 0.85) {
+                            this.flyBackToHive();
+                        } else {
+                            this.flyToNextFlower();
+                        }
+                    }
+                } else if (this.state === 'RETURNING_HIVE') {
+                    this.flightProgress += dt / this.flightDuration;
+                    if (this.flightProgress >= 1.0) {
+                        this.group.position.copy(this.endPos);
+                        if (this.shouldShelter()) {
+                            if (this.nectarCrop > 0.15) depositHoneyUnit(this.nectarCrop * 0.8);
+                            this.nectarCrop = 0;
+                            this.pollenLoad = 0;
+                            this.state = 'RESTING_IN_HIVE';
+                            this.stateTimer = 0.8 + Math.random() * 2.5;
+                        } else {
+                            // Perform Waggle Dance on landing board & deposit nectar
+                            this.state = 'WAGGLE_DANCING';
+                            this.stateTimer = 2.4;
+                            if (this.lastRichFlower) {
+                                recruitedFlower = this.lastRichFlower;
+                                recruitTimer = 8.0;
+                            }
+                        }
+                    } else {
+                        const prev = this.group.position.clone();
+                        this.getBezierPoint(this.flightProgress, this.group.position);
+                        this.group.position.y += Math.sin(time * 7 + this.id) * 0.05;
+                        if (prev.distanceToSquared(this.group.position) > 0.00001) {
+                            this.group.lookAt(this.group.position.clone().sub(prev).add(this.group.position));
+                        }
+                    }
+                } else if (this.state === 'WAGGLE_DANCING') {
+                    this.stateTimer -= dt;
+                    // Figure-8 waggle dance on the landing board
+                    const t = time * 5.2 + this.id;
+                    const figX = Math.sin(t) * 0.24;
+                    const figZ = Math.sin(t * 2) * 0.11;
+                    const localPt = new THREE.Vector3(figX, 1.02, 1.24 + figZ);
+                    localPt.applyMatrix4(hiveGroup.matrixWorld);
+                    const prev = this.group.position.clone();
+                    this.group.position.copy(localPt);
+                    if (prev.distanceToSquared(localPt) > 0.00001) {
+                        this.group.lookAt(localPt.clone().sub(prev).add(localPt));
+                    }
+
+                    if (this.stateTimer <= 0) {
+                        if (this.nectarCrop > 0.1) {
+                            depositHoneyUnit(this.nectarCrop * 0.85);
+                            this.nectarCrop = 0;
+                        }
+                        this.pollenLoad = 0;
+                        if (this.shouldShelter()) {
+                            this.state = 'RESTING_IN_HIVE';
+                            this.stateTimer = 1.0 + Math.random() * 2.0;
+                        } else {
+                            this.flyToNextFlower();
+                        }
+                    }
+                }
+
+                this.updateTrail();
+            }
+
+            getBasketWorldPos(out) {
+                this.pollenBaskets[0].getWorldPosition(out);
+                return out;
+            }
+
+            dispose() {
+                scene.remove(this.group);
+                scene.remove(this.trailLine);
+                this.trailLine.geometry.dispose();
+                this.trailLine.material.dispose();
+            }
+        }
+
+        // ============================================================================
+        // PARTICLES & GOLDEN POLLINATION RINGS
         // ============================================================================
         const sharedParticleGeo = new THREE.SphereGeometry(0.032, 6, 6);
 
@@ -814,17 +1397,15 @@
             for (let i = 0; i < count; i++) {
                 const mesh = new THREE.Mesh(sharedParticleGeo, mat.clone());
                 mesh.position.copy(origin);
-                const angle = Math.random() * Math.PI * 2;
-                const up = 0.4 + Math.random() * 1.1;
+                const a = Math.random() * Math.PI * 2;
                 const spd = (0.4 + Math.random() * 0.9) * speedScale;
-
                 scene.add(mesh);
                 particles.push({
                     mesh,
                     type: 'burst',
-                    velocity: new THREE.Vector3(Math.cos(angle) * spd, up * speedScale, Math.sin(angle) * spd),
-                    life: 0.7 + Math.random() * 0.6,
-                    maxLife: 1.3
+                    velocity: new THREE.Vector3(Math.cos(a) * spd, (0.4 + Math.random() * 1.1) * speedScale, Math.sin(a) * spd),
+                    life: 0.65 + Math.random() * 0.5,
+                    maxLife: 1.15
                 });
             }
         }
@@ -832,38 +1413,28 @@
         function spawnDirectedPollen(fromPos, toPos, colorHex) {
             const mat = new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 1.0 });
             const mesh = new THREE.Mesh(sharedParticleGeo, mat);
-            const start = fromPos.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.15, (Math.random() - 0.5) * 0.1, (Math.random() - 0.5) * 0.15));
+            const start = fromPos.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.14, 0, (Math.random() - 0.5) * 0.14));
             mesh.position.copy(start);
             scene.add(mesh);
-
             particles.push({
                 mesh,
                 type: 'directed',
                 startPos: start,
                 targetPos: toPos.clone(),
                 progress: 0,
-                speed: 2.2 + Math.random() * 0.8
+                speed: 2.3 + Math.random() * 0.7
             });
         }
 
         function spawnPollinationRing(pos) {
-            const ringGeo = new THREE.RingGeometry(0.18, 0.28, 32);
-            const ringMat = new THREE.MeshBasicMaterial({
-                color: 0xfde047,
-                side: THREE.DoubleSide,
-                transparent: true,
-                opacity: 0.9
-            });
-            const ring = new THREE.Mesh(ringGeo, ringMat);
+            const ring = new THREE.Mesh(
+                new THREE.RingGeometry(0.18, 0.28, 28),
+                new THREE.MeshBasicMaterial({ color: 0xfde047, side: THREE.DoubleSide, transparent: true, opacity: 0.9 })
+            );
             ring.position.copy(pos).add(new THREE.Vector3(0, 0.05, 0));
             ring.rotation.x = -Math.PI / 2;
             scene.add(ring);
-
-            pollinationRings.push({
-                mesh: ring,
-                age: 0,
-                duration: 1.1
-            });
+            pollinationRings.push({ mesh: ring, age: 0, duration: 1.05 });
         }
 
         function updateParticles(dt) {
@@ -871,20 +1442,18 @@
                 const p = particles[i];
                 if (p.type === 'burst') {
                     p.life -= dt;
-                    p.velocity.y -= 1.2 * dt; // lehká gravitace
+                    p.velocity.y -= 1.2 * dt;
                     p.mesh.position.addScaledVector(p.velocity, dt);
                     p.mesh.material.opacity = Math.max(0, p.life / p.maxLife);
-
                     if (p.life <= 0) {
                         scene.remove(p.mesh);
                         p.mesh.material.dispose();
                         particles.splice(i, 1);
                     }
-                } else if (p.type === 'directed') {
+                } else {
                     p.progress += dt * p.speed;
                     p.mesh.position.lerpVectors(p.startPos, p.targetPos, Math.min(1, p.progress));
                     p.mesh.position.y += Math.sin(p.progress * Math.PI) * 0.14;
-
                     if (p.progress >= 1.0) {
                         scene.remove(p.mesh);
                         p.mesh.material.dispose();
@@ -893,16 +1462,13 @@
                 }
             }
 
-            // Aktualizace zlatých prstenců opylení
             for (let i = pollinationRings.length - 1; i >= 0; i--) {
                 const r = pollinationRings[i];
                 r.age += dt;
                 const t = r.age / r.duration;
-                const scale = 1 + t * 4.5;
-                r.mesh.scale.set(scale, scale, 1);
-                r.mesh.position.y += dt * 0.35;
+                r.mesh.scale.setScalar(1 + t * 4.2);
+                r.mesh.position.y += dt * 0.3;
                 r.mesh.material.opacity = Math.max(0, 1 - t);
-
                 if (t >= 1.0) {
                     scene.remove(r.mesh);
                     r.mesh.geometry.dispose();
@@ -913,33 +1479,33 @@
         }
 
         // ============================================================================
-        // PROSTŘEDÍ: OBLOHA, TERÉN A TRÁVA
+        // SUNLIT MEADOW ENVIRONMENT (Sky, Terrain, Grass, Pond, Trees, Rain)
         // ============================================================================
         function createEnvironment() {
-            // 1. Obloha s jemným přechodem (ShaderMaterial na velké kouli)
-            const skyGeo = new THREE.SphereGeometry(95, 32, 24);
-            const skyMat = new THREE.ShaderMaterial({
+            // 1. Gradient Sky Dome
+            const skyGeo = new THREE.SphereGeometry(120, 32, 24);
+            skyMat = new THREE.ShaderMaterial({
                 side: THREE.BackSide,
                 uniforms: {
-                    topColor: { value: new THREE.Color(0x38bdf8) },
+                    topColor:     { value: new THREE.Color(0x38bdf8) },
                     horizonColor: { value: new THREE.Color(0xe0f2fe) },
-                    bottomColor: { value: new THREE.Color(0x86efac) }
+                    bottomColor:  { value: new THREE.Color(0x86efac) }
                 },
                 vertexShader: `
-                    varying vec3 vWorldPosition;
+                    varying vec3 vWorldPos;
                     void main() {
-                        vec4 worldPosition = modelMatrix * vec4(position, 1.0);
-                        vWorldPosition = worldPosition.xyz;
-                        gl_Position = projectionMatrix * viewMatrix * worldPosition;
+                        vec4 wp = modelMatrix * vec4(position, 1.0);
+                        vWorldPos = wp.xyz;
+                        gl_Position = projectionMatrix * viewMatrix * wp;
                     }
                 `,
                 fragmentShader: `
                     uniform vec3 topColor;
                     uniform vec3 horizonColor;
                     uniform vec3 bottomColor;
-                    varying vec3 vWorldPosition;
+                    varying vec3 vWorldPos;
                     void main() {
-                        float h = normalize(vWorldPosition).y;
+                        float h = normalize(vWorldPos).y;
                         vec3 col = mix(horizonColor, topColor, pow(max(h, 0.0), 0.65));
                         col = mix(col, bottomColor, smoothstep(0.0, -0.15, h));
                         gl_FragColor = vec4(col, 1.0);
@@ -947,22 +1513,20 @@
                 `
             });
             scene.add(new THREE.Mesh(skyGeo, skyMat));
+            scene.fog = new THREE.FogExp2(0xdff4ff, 0.011);
 
-            // Jemná sluneční mlha v dálce
-            scene.fog = new THREE.FogExp2(0xdff4ff, 0.014);
-
-            // 2. Světla (sluneční světlo s měkkými stíny + hemisférické světlo)
-            const hemiLight = new THREE.HemisphereLight(0xf0f9ff, 0x3f6212, 0.72);
+            // 2. Lighting
+            hemiLight = new THREE.HemisphereLight(0xf0f9ff, 0x3f6212, 0.78);
             scene.add(hemiLight);
 
-            const sunLight = new THREE.DirectionalLight(0xfffbeb, 1.15);
-            sunLight.position.set(14, 22, 12);
+            sunLight = new THREE.DirectionalLight(0xfffbeb, 1.3);
+            sunLight.position.set(18, 28, 16);
             sunLight.castShadow = true;
             sunLight.shadow.mapSize.width = 2048;
             sunLight.shadow.mapSize.height = 2048;
             sunLight.shadow.camera.near = 2;
-            sunLight.shadow.camera.far = 55;
-            const d = 14;
+            sunLight.shadow.camera.far = 75;
+            const d = 24;
             sunLight.shadow.camera.left = -d;
             sunLight.shadow.camera.right = d;
             sunLight.shadow.camera.top = d;
@@ -970,142 +1534,343 @@
             sunLight.shadow.bias = -0.0005;
             scene.add(sunLight);
 
-            // 3. Zelený zvlněný terén louky
-            const terrainGeo = new THREE.PlaneGeometry(75, 75, 64, 64);
+            // 3. Vertex-Colored 75x75 Meadow Terrain
+            const terrainGeo = new THREE.PlaneGeometry(MEADOW_SIZE, MEADOW_SIZE, 80, 80);
             terrainGeo.rotateX(-Math.PI / 2);
-            const posAttr = terrainGeo.attributes.position;
-            for (let i = 0; i < posAttr.count; i++) {
-                const x = posAttr.getX(i);
-                const z = posAttr.getZ(i);
-                posAttr.setY(i, getTerrainHeight(x, z));
+            const pos = terrainGeo.attributes.position;
+            const colors = new Float32Array(pos.count * 3);
+
+            const grassA = new THREE.Color(0x4d9e38);
+            const grassB = new THREE.Color(0x65a30d);
+            const dirt   = new THREE.Color(0x7c5a3c);
+            const sand   = new THREE.Color(0x9a8860);
+            const tmp    = new THREE.Color();
+
+            for (let i = 0; i < pos.count; i++) {
+                const x = pos.getX(i);
+                const z = pos.getZ(i);
+                const y = getTerrainHeight(x, z);
+                pos.setY(i, y);
+
+                const distHive = Math.hypot(x - HIVE_POS.x, z - HIVE_POS.z);
+                const distPond = Math.hypot(x - POND_POS.x, z - POND_POS.z);
+                const n = Math.sin(x * 0.2) * Math.cos(z * 0.2) * 0.5 + 0.5;
+
+                tmp.copy(grassA).lerp(grassB, n);
+                if (distHive < 3.5) {
+                    tmp.lerp(dirt, THREE.MathUtils.smoothstep(distHive, 3.5, 1.4));
+                }
+                if (distPond < POND_POS.radius + 1.2) {
+                    tmp.lerp(sand, THREE.MathUtils.smoothstep(distPond, POND_POS.radius + 1.2, POND_POS.radius - 0.5));
+                }
+
+                colors[i * 3] = tmp.r;
+                colors[i * 3 + 1] = tmp.g;
+                colors[i * 3 + 2] = tmp.b;
             }
+            terrainGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
             terrainGeo.computeVertexNormals();
 
-            const terrainMat = new THREE.MeshStandardMaterial({
-                color: 0x4d9e38,
-                roughness: 0.92,
-                metalness: 0.0
-            });
-            const terrain = new THREE.Mesh(terrainGeo, terrainMat);
-            terrain.receiveShadow = true;
-            scene.add(terrain);
+            terrainMesh = new THREE.Mesh(terrainGeo, new THREE.MeshStandardMaterial({
+                vertexColors: true,
+                roughness: 0.92
+            }));
+            terrainMesh.receiveShadow = true;
+            scene.add(terrainMesh);
 
-            // 4. Stébla trávy pomocí InstancedMesh (vysoký výkon)
-            const grassCount = 1600;
-            const bladeGeo = new THREE.ConeGeometry(0.032, 0.55, 3);
-            bladeGeo.translate(0, 0.275, 0);
-            const bladeMat = new THREE.MeshStandardMaterial({ color: 0x65a30d, roughness: 0.8 });
-            const grassMesh = new THREE.InstancedMesh(bladeGeo, bladeMat, grassCount);
-            grassMesh.receiveShadow = true;
+            // 4. Reflective Garden Pond with Cattail Reeds
+            pondWaterMesh = new THREE.Mesh(
+                new THREE.CircleGeometry(POND_POS.radius, 32),
+                new THREE.MeshPhysicalMaterial({
+                    color: 0x0ea5e9,
+                    roughness: 0.12,
+                    metalness: 0.15,
+                    clearcoat: 0.9,
+                    transparent: true,
+                    opacity: 0.8
+                })
+            );
+            pondWaterMesh.rotation.x = -Math.PI / 2;
+            pondWaterMesh.position.set(POND_POS.x, -0.32, POND_POS.z);
+            pondWaterMesh.receiveShadow = true;
+            scene.add(pondWaterMesh);
 
-            const dummy = new THREE.Object3D();
-            const color = new THREE.Color();
-            const grassShades = [0x4d7c0f, 0x65a30d, 0x84cc16, 0x3f6212];
+            const reedMat = new THREE.MeshStandardMaterial({ color: 0x3f6212, roughness: 0.8 });
+            const headMat = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.9 });
+            for (let i = 0; i < 16; i++) {
+                const a = (i / 16) * Math.PI * 2 + 0.3;
+                const r = POND_POS.radius + 0.25 + Math.random() * 0.5;
+                const rx = POND_POS.x + Math.cos(a) * r;
+                const rz = POND_POS.z + Math.sin(a) * r;
+                const ry = getTerrainHeight(rx, rz);
 
-            for (let i = 0; i < grassCount; i++) {
-                const angle = Math.random() * Math.PI * 2;
-                const radius = Math.sqrt(Math.random()) * 20;
-                const x = Math.cos(angle) * radius;
-                const z = Math.sin(angle) * radius;
-                const y = getTerrainHeight(x, z);
+                const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.035, 1.35, 5), reedMat);
+                stalk.position.set(rx, ry + 0.65, rz);
+                stalk.rotation.z = (Math.random() - 0.5) * 0.2;
+                scene.add(stalk);
 
-                dummy.position.set(x, y - 0.03, z);
-                dummy.rotation.set(
-                    (Math.random() - 0.5) * 0.35,
-                    Math.random() * Math.PI * 2,
-                    (Math.random() - 0.5) * 0.35
-                );
-                const scaleY = 0.6 + Math.random() * 1.1;
-                dummy.scale.set(0.8 + Math.random() * 0.5, scaleY, 0.8 + Math.random() * 0.5);
-                dummy.updateMatrix();
-                grassMesh.setMatrixAt(i, dummy.matrix);
-
-                color.setHex(grassShades[Math.floor(Math.random() * grassShades.length)]);
-                grassMesh.setColorAt(i, color);
+                if (i % 2 === 0) {
+                    const top = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.26, 6), headMat);
+                    top.position.set(rx, ry + 1.15, rz);
+                    scene.add(top);
+                }
             }
+
+            // 5. 1800 Swaying Instanced Grass Blades
+            const grassCount = 1800;
+            const bladeGeo = new THREE.ConeGeometry(0.036, 0.58, 3);
+            bladeGeo.translate(0, 0.29, 0);
+            const bladeMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.82 });
+
+            bladeMat.onBeforeCompile = (shader) => {
+                shader.uniforms.uTime = grassUniforms.uTime;
+                shader.vertexShader = `uniform float uTime;\n` + shader.vertexShader;
+                shader.vertexShader = shader.vertexShader.replace(
+                    '#include <begin_vertex>',
+                    `
+                    #include <begin_vertex>
+                    float sway = sin(uTime * 2.1 + instanceMatrix[3][0] * 0.5 + instanceMatrix[3][2] * 0.5) * 0.14;
+                    transformed.x += sway * position.y;
+                    `
+                );
+            };
+
+            const grassMesh = new THREE.InstancedMesh(bladeGeo, bladeMat, grassCount);
+            const dummy = new THREE.Object3D();
+            const gCol = new THREE.Color();
+            const shades = [0x4d7c0f, 0x65a30d, 0x84cc16, 0x3f6212];
+
+            let placed = 0;
+            for (let i = 0; i < grassCount * 2 && placed < grassCount; i++) {
+                const a = Math.random() * Math.PI * 2;
+                const r = Math.sqrt(Math.random()) * 25;
+                const gx = Math.cos(a) * r;
+                const gz = Math.sin(a) * r;
+                if (Math.hypot(gx - POND_POS.x, gz - POND_POS.z) < POND_POS.radius + 0.6) continue;
+                if (Math.hypot(gx - HIVE_POS.x, gz - HIVE_POS.z) < 2.2) continue;
+                const gy = getTerrainHeight(gx, gz);
+
+                dummy.position.set(gx, gy - 0.03, gz);
+                dummy.rotation.set((Math.random() - 0.5) * 0.25, Math.random() * Math.PI * 2, (Math.random() - 0.5) * 0.25);
+                dummy.scale.set(0.8 + Math.random() * 0.5, 0.65 + Math.random() * 1.05, 0.8 + Math.random() * 0.5);
+                dummy.updateMatrix();
+                grassMesh.setMatrixAt(placed, dummy.matrix);
+
+                gCol.setHex(shades[Math.floor(Math.random() * shades.length)]);
+                grassMesh.setColorAt(placed, gCol);
+                placed++;
+            }
+            grassMesh.count = placed;
             grassMesh.instanceMatrix.needsUpdate = true;
             if (grassMesh.instanceColor) grassMesh.instanceColor.needsUpdate = true;
             scene.add(grassMesh);
+
+            // 6. Stylized Pine & Oak Trees around the Outer Rim
+            const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.9 });
+            const pineMat  = new THREE.MeshStandardMaterial({ color: 0x166534, roughness: 0.82 });
+            const oakMat   = new THREE.MeshStandardMaterial({ color: 0x3f6212, roughness: 0.82 });
+
+            for (let i = 0; i < 24; i++) {
+                const a = (i / 24) * Math.PI * 2 + (Math.random() - 0.5) * 0.15;
+                const r = 21.5 + Math.random() * 9.5;
+                const tx = Math.cos(a) * r;
+                const tz = Math.sin(a) * r;
+                const ty = getTerrainHeight(tx, tz);
+
+                const tree = new THREE.Group();
+                tree.position.set(tx, ty, tz);
+                tree.scale.setScalar(0.85 + Math.random() * 0.7);
+
+                const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.34, 1.8, 7), trunkMat);
+                trunk.position.y = 0.9;
+                trunk.castShadow = true;
+                tree.add(trunk);
+
+                if (i % 2 === 0) {
+                    // Pine
+                    [{ y: 2.3, r: 1.6, h: 2.2 }, { y: 3.6, r: 1.15, h: 1.8 }].forEach(t => {
+                        const c = new THREE.Mesh(new THREE.ConeGeometry(t.r, t.h, 8), pineMat);
+                        c.position.y = t.y;
+                        c.castShadow = true;
+                        tree.add(c);
+                    });
+                } else {
+                    // Stylized Oak
+                    const crown = new THREE.Mesh(new THREE.DodecahedronGeometry(1.55, 1), oakMat);
+                    crown.position.y = 2.85;
+                    crown.scale.set(1.1, 0.85, 1.0);
+                    crown.castShadow = true;
+                    tree.add(crown);
+                }
+                scene.add(tree);
+            }
+
+            // 7. Raindrop Particle System (hidden when sunny)
+            const rainCount = 1400;
+            const rainGeo = new THREE.BufferGeometry();
+            const rainPos = new Float32Array(rainCount * 3);
+            for (let i = 0; i < rainCount; i++) {
+                rainPos[i * 3]     = (Math.random() - 0.5) * 48;
+                rainPos[i * 3 + 1] = Math.random() * 22;
+                rainPos[i * 3 + 2] = (Math.random() - 0.5) * 48;
+            }
+            rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPos, 3));
+            rainSystem = new THREE.Points(rainGeo, new THREE.PointsMaterial({
+                color: 0xbae6fd,
+                size: 0.16,
+                transparent: true,
+                opacity: 0.72
+            }));
+            rainSystem.visible = false;
+            scene.add(rainSystem);
+        }
+
+        function updateWeatherAndDayNight(dt) {
+            if (simState.dayNightEnabled) {
+                simState.timeOfDay = (simState.timeOfDay + dt * 0.014) % 1.0;
+            } else {
+                simState.timeOfDay = 0.48;
+            }
+
+            const sunAngle = (simState.timeOfDay - 0.25) * Math.PI * 2;
+            const sunH = Math.sin(sunAngle);
+            simState.isNight = sunH < -0.05;
+
+            const dayFactor = THREE.MathUtils.clamp((sunH + 0.15) / 0.5, 0, 1);
+            const duskFactor = Math.exp(-Math.pow((sunH + 0.02) / 0.18, 2));
+            const rainDim = simState.weather === 'rain' ? 0.62 : 1.0;
+
+            sunLight.position.set(Math.cos(sunAngle) * 38, Math.max(7, Math.abs(sunH) * 42), 16);
+            sunLight.intensity = THREE.MathUtils.lerp(0.22, 1.32, dayFactor) * rainDim;
+            sunLight.color.setHex(dayFactor > 0.22 ? 0xfffbeb : 0x93c5fd);
+            hemiLight.intensity = THREE.MathUtils.lerp(0.24, 0.78, dayFactor) * rainDim;
+
+            const topDay = new THREE.Color(simState.weather === 'rain' ? 0x475569 : 0x38bdf8);
+            const topNight = new THREE.Color(0x020617);
+            const horDay = new THREE.Color(simState.weather === 'rain' ? 0x94a3b8 : 0xe0f2fe);
+            const horDusk = new THREE.Color(0xf97316);
+            const horNight = new THREE.Color(0x0f172a);
+            const fogDay = new THREE.Color(simState.weather === 'rain' ? 0x94a3b8 : 0xdff4ff);
+            const fogNight = new THREE.Color(0x090e17);
+
+            skyMat.uniforms.topColor.value.copy(topNight).lerp(topDay, dayFactor);
+            skyMat.uniforms.horizonColor.value.copy(horNight).lerp(horDay, dayFactor).lerp(horDusk, duskFactor * 0.6);
+            scene.fog.color.copy(fogNight).lerp(fogDay, dayFactor);
+
+            // Warm hive interior light glows brighter at night
+            if (hiveInteriorLight) {
+                hiveInteriorLight.intensity = simState.isNight ? 2.6 : 0.75;
+            }
+
+            // Rain animation
+            if (rainSystem) {
+                rainSystem.visible = simState.weather === 'rain';
+                if (rainSystem.visible) {
+                    const pos = rainSystem.geometry.attributes.position;
+                    for (let i = 0; i < pos.count; i++) {
+                        let y = pos.getY(i) - 18.0 * dt;
+                        if (y < 0) y = 22;
+                        pos.setY(i, y);
+                    }
+                    pos.needsUpdate = true;
+                }
+            }
+
+            // Update clock badge
+            const badge = $('clock-badge');
+            if (badge) {
+                const mins = Math.floor(simState.timeOfDay * 24 * 60);
+                const hh = String(Math.floor(mins / 60)).padStart(2, '0');
+                const mm = String(mins % 60).padStart(2, '0');
+                const icon = simState.weather === 'rain' ? '🌧️' : (simState.isNight ? '🌙' : '☀️');
+                badge.textContent = `${icon} ${hh}:${mm}`;
+            }
         }
 
         // ============================================================================
-        // 3D POPISKY ANATOMIE (Promítání 3D -> 2D)
+        // 3D FLOATING ANATOMY LABELS
         // ============================================================================
-        const anatomyLabelsData = [
-            { id: 'lbl-anthers', text: 'Anthers with Pollen' },
-            { id: 'lbl-stigma',  text: 'Stigma / Pistil' },
-            { id: 'lbl-baskets', text: 'Pollen Baskets' },
-            { id: 'lbl-pollinated', text: 'Pollinated Flower' }
-        ];
         const labelElements = {};
-        const tempProjVec = new THREE.Vector3();
+        const tempProj = new THREE.Vector3();
 
-        function initAnatomyLabels() {
-            const container = document.getElementById('labels-layer');
-            container.innerHTML = '';
-            anatomyLabelsData.forEach(item => {
+        function initLabels() {
+            const layer = $('labels-layer');
+            layer.innerHTML = '';
+            const defs = [
+                { id: 'hive',       text: 'Beehive & Honeycomb', cls: '' },
+                { id: 'anthers',    text: 'Anthers (Pollen)',    cls: '' },
+                { id: 'stigma',     text: 'Stigma (Pistil)',     cls: 'emerald' },
+                { id: 'baskets',    text: 'Pollen Baskets',      cls: '' },
+                { id: 'pollinated', text: 'Pollinated Flower',   cls: 'emerald' },
+                { id: 'waggle',     text: 'Waggle Dance!',       cls: 'dance' }
+            ];
+            defs.forEach(d => {
                 const el = document.createElement('div');
-                el.id = item.id;
-                el.className = 'anatomy-label';
-                el.innerHTML = `<span class="label-dot"></span><span>${item.text}</span>`;
+                el.className = `world-label ${d.cls}`;
+                el.innerHTML = `<span class="label-dot"></span><span>${d.text}</span>`;
                 el.style.display = 'none';
-                container.appendChild(el);
-                labelElements[item.id] = el;
+                layer.appendChild(el);
+                labelElements[d.id] = el;
             });
         }
 
         function projectLabel(el, worldPos) {
-            if (!simState.showLabels || !worldPos) {
+            if (!el || !simState.showLabels || !worldPos) {
+                if (el) el.style.display = 'none';
+                return;
+            }
+            tempProj.copy(worldPos).project(camera);
+            if (tempProj.z > 1) {
                 el.style.display = 'none';
                 return;
             }
-            tempProjVec.copy(worldPos).project(camera);
-            // Skrýt, pokud je bod za kamerou
-            if (tempProjVec.z > 1) {
-                el.style.display = 'none';
-                return;
-            }
-            const x = (tempProjVec.x * 0.5 + 0.5) * window.innerWidth;
-            const y = (-tempProjVec.y * 0.5 + 0.5) * window.innerHeight;
-
+            const x = (tempProj.x * 0.5 + 0.5) * window.innerWidth;
+            const y = (-tempProj.y * 0.5 + 0.5) * window.innerHeight;
             if (x < -80 || x > window.innerWidth + 80 || y < -40 || y > window.innerHeight + 40) {
                 el.style.display = 'none';
                 return;
             }
             el.style.display = 'flex';
             el.style.left = `${x}px`;
-            el.style.top = `${y - 10}px`;
+            el.style.top = `${y - 8}px`;
         }
 
-        function updateAnatomyLabels() {
-            const mainFlower = flowers[0];
-            if (mainFlower) {
-                projectLabel(labelElements['lbl-anthers'], mainFlower.antherWorldPos);
-                projectLabel(labelElements['lbl-stigma'], mainFlower.stigmaWorldPos);
+        function updateLabels() {
+            projectLabel(labelElements['hive'], new THREE.Vector3(HIVE_POS.x, HIVE_POS.y + 3.55, HIVE_POS.z));
+
+            const hero = flowers[0];
+            if (hero) {
+                projectLabel(labelElements['anthers'], hero.antherWorldPos);
+                projectLabel(labelElements['stigma'], hero.stigmaWorldPos);
             }
 
-            if (bees.length > 0) {
-                const basketPos = bees[0].getBasketWorldPos(new THREE.Vector3());
-                projectLabel(labelElements['lbl-baskets'], basketPos);
+            if (bees.length > 0 && bees[0].group.visible) {
+                const bp = bees[0].getBasketWorldPos(new THREE.Vector3());
+                projectLabel(labelElements['baskets'], bp);
             } else {
-                labelElements['lbl-baskets'].style.display = 'none';
+                labelElements['baskets'].style.display = 'none';
             }
 
-            // Zobrazit popisek „Opylený květ“ u prvního opyleného květu (mimo středový, pokud je jiný)
-            const pollinatedFlower = flowers.find(f => f.isPollinated && f.id !== 0) || flowers.find(f => f.isPollinated);
-            if (pollinatedFlower) {
-                const pos = pollinatedFlower.stigmaWorldPos.clone().add(new THREE.Vector3(0, 0.35, 0));
-                projectLabel(labelElements['lbl-pollinated'], pos);
+            const pol = flowers.find(f => f.isPollinated && f.id !== 0) || flowers.find(f => f.isPollinated);
+            if (pol) {
+                projectLabel(labelElements['pollinated'], pol.stigmaWorldPos.clone().add(new THREE.Vector3(0, 0.42, 0)));
             } else {
-                labelElements['lbl-pollinated'].style.display = 'none';
+                labelElements['pollinated'].style.display = 'none';
+            }
+
+            const dancer = bees.find(b => b.state === 'WAGGLE_DANCING');
+            if (dancer) {
+                projectLabel(labelElements['waggle'], dancer.group.position.clone().add(new THREE.Vector3(0, 0.45, 0)));
+            } else {
+                labelElements['waggle'].style.display = 'none';
             }
         }
 
         // ============================================================================
-        // REŽIMY KAMERY A STATISTIKY UI
+        // CAMERA MODES, STATS & COLONY MANAGEMENT
         // ============================================================================
-        const camTargetLerp = new THREE.Vector3();
         const camPosLerp = new THREE.Vector3();
+        const camTgtLerp = new THREE.Vector3();
 
         function updateCamera(dt) {
             if (simState.cameraMode === 'free') {
@@ -1114,137 +1879,105 @@
             } else if (simState.cameraMode === 'bee' && bees.length > 0) {
                 controls.enabled = false;
                 const bee = bees[0];
-                const beePos = bee.group.position;
-
-                // Dynamický pohled zblízka sledující vybranou včelu
-                const offset = new THREE.Vector3(1.15, 0.72, 1.35);
-                camPosLerp.copy(beePos).add(offset);
+                const p = bee.group.position;
+                camPosLerp.set(p.x + 1.35, p.y + 0.85, p.z + 1.55);
+                camTgtLerp.copy(p);
                 camera.position.lerp(camPosLerp, Math.min(1, dt * 4.5));
-
-                camTargetLerp.copy(beePos);
-                controls.target.lerp(camTargetLerp, Math.min(1, dt * 6.0));
+                controls.target.lerp(camTgtLerp, Math.min(1, dt * 6.0));
                 camera.lookAt(controls.target);
             } else if (simState.cameraMode === 'flower' && flowers.length > 0) {
                 controls.enabled = false;
-                const flower = flowers[0];
-                // Detailní přiblížení na středový květ pro sledování prašníků a blizny
-                const angle = simState.elapsedTime * 0.22;
-                camPosLerp.set(
-                    flower.stigmaWorldPos.x + Math.cos(angle) * 2.1,
-                    flower.stigmaWorldPos.y + 1.05,
-                    flower.stigmaWorldPos.z + Math.sin(angle) * 2.1
-                );
+                const f = flowers[0];
+                const a = simState.elapsedTime * 0.22;
+                camPosLerp.set(f.stigmaWorldPos.x + Math.cos(a) * 2.2, f.stigmaWorldPos.y + 1.1, f.stigmaWorldPos.z + Math.sin(a) * 2.2);
                 camera.position.lerp(camPosLerp, Math.min(1, dt * 3.5));
-                controls.target.lerp(flower.stigmaWorldPos, Math.min(1, dt * 4.5));
+                controls.target.lerp(f.stigmaWorldPos, Math.min(1, dt * 4.5));
+                camera.lookAt(controls.target);
+            } else if (simState.cameraMode === 'hive') {
+                controls.enabled = false;
+                // Frame the front/side cutaway honeycomb & landing board
+                const localCam = new THREE.Vector3(2.8, 2.35, 3.8).applyMatrix4(hiveGroup.matrixWorld);
+                const localTgt = new THREE.Vector3(0, 1.55, 0.45).applyMatrix4(hiveGroup.matrixWorld);
+                camera.position.lerp(localCam, Math.min(1, dt * 3.5));
+                controls.target.lerp(localTgt, Math.min(1, dt * 4.5));
                 camera.lookAt(controls.target);
             }
         }
 
-        function updateStatsUI() {
-            document.getElementById('stat-pollinated').textContent = simState.pollinatedCount;
-            document.getElementById('stat-pollen').textContent = simState.pollenTransferred;
-
-            if (bees.length > 0) {
-                const stateEl = document.getElementById('stat-bee-state');
-                const st = bees[0].state;
-                if (st === 'SEARCHING') {
-                    stateEl.textContent = 'Finding flower';
-                    stateEl.className = 'text-xs font-semibold px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300 border border-sky-400/30';
-                } else if (st === 'COLLECTING') {
-                    stateEl.textContent = 'Collecting pollen';
-                    stateEl.className = 'text-xs font-semibold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-400/30';
-                } else if (st === 'POLLINATING') {
-                    stateEl.textContent = 'Pollinating';
-                    stateEl.className = 'text-xs font-semibold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/30';
-                }
-            }
-        }
-
-        function syncBeeCount(targetCount) {
-            while (bees.length < targetCount) {
-                bees.push(new Bee(bees.length));
-            }
-            while (bees.length > targetCount) {
-                const removed = bees.pop();
-                removed.dispose();
-            }
-        }
-
-        function resetSimulation() {
-            simState.pollinatedCount = 0;
-            simState.pollenTransferred = 0;
-            flowers.forEach(f => f.reset());
-
-            // Znovu vytvořit včely
-            bees.forEach(b => b.dispose());
-            bees = [];
-            syncBeeCount(simState.beeCount);
-
+        function syncBeeCount(target) {
+            while (bees.length < target) bees.push(new Bee(bees.length));
+            while (bees.length > target) bees.pop().dispose();
             updateStatsUI();
         }
 
+        function resetSimulation() {
+            flowers.forEach(f => f.dispose());
+            flowers = [];
+            bees.forEach(b => b.dispose());
+            bees = [];
+
+            simState.pollinatedCount = 0;
+            simState.pollenTransferred = 0;
+            simState.honeyUnits = 0;
+            recruitedFlower = null;
+            recruitTimer = 0;
+
+            depositHoneyUnit(0);
+            INITIAL_FLOWERS.forEach((cfg, idx) => flowers.push(new Flower(idx, cfg.x, cfg.z, cfg.species)));
+            syncBeeCount(simState.beeCount);
+            updateStatsUI();
+        }
+
+        const BEE_STATE_LABELS = {
+            LEAVING_HIVE:    { text: 'Leaving Hive',    cls: 'bg-sky-500/20 text-sky-300 border-sky-400/30' },
+            FORAGING_FLIGHT: { text: 'Foraging',        cls: 'bg-sky-500/20 text-sky-300 border-sky-400/30' },
+            COLLECTING:      { text: 'Collecting',      cls: 'bg-amber-500/20 text-amber-300 border-amber-400/30' },
+            POLLINATING:     { text: 'Pollinating',     cls: 'bg-emerald-500/20 text-emerald-300 border-emerald-400/30' },
+            RETURNING_HIVE:  { text: 'Returning Home',  cls: 'bg-indigo-500/20 text-indigo-300 border-indigo-400/30' },
+            WAGGLE_DANCING:  { text: 'Waggle Dance!',   cls: 'bg-amber-400/30 text-yellow-200 border-yellow-300/60' },
+            RESTING_IN_HIVE: { text: 'Resting in Hive', cls: 'bg-slate-600/40 text-slate-300 border-slate-400/30' }
+        };
+
+        function updateStatsUI() {
+            $('stat-pollinated').textContent = simState.pollinatedCount;
+            $('stat-total-flowers').textContent = flowers.length;
+            $('stat-honey').textContent = `${Math.round((simState.honeyUnits / HONEY_CELL_COUNT) * 100)}%`;
+            $('stat-pollen').textContent = simState.pollenTransferred;
+
+            const activeForagers = bees.filter(b => b.state !== 'RESTING_IN_HIVE').length;
+            $('stat-foragers').textContent = activeForagers;
+
+            if (bees.length > 0) {
+                const info = BEE_STATE_LABELS[bees[0].state] || BEE_STATE_LABELS.FORAGING_FLIGHT;
+                const el = $('stat-bee-state');
+                el.textContent = info.text;
+                el.className = `text-[11px] font-bold px-2 py-0.5 rounded-full border ${info.cls}`;
+            }
+        }
+
         // ============================================================================
-        // PROPOJENÍ OVLÁDACÍCH PRVKŮ UI
+        // UI & POINTER EVENT BINDINGS
         // ============================================================================
         function setupUI() {
-            // Sbalitelný informační box
-            const infoBtn = document.getElementById('toggle-info-btn');
-            const infoContent = document.getElementById('info-content');
-            const chevron = document.getElementById('info-chevron');
-            let infoOpen = true;
-
-            // Na menších obrazovkách začít sbalený
-            if (window.innerWidth < 768) {
-                infoOpen = false;
-                infoContent.classList.add('hidden');
-                chevron.style.transform = 'rotate(-90deg)';
-            }
-
-            infoBtn.addEventListener('click', () => {
-                infoOpen = !infoOpen;
-                infoContent.classList.toggle('hidden', !infoOpen);
-                chevron.style.transform = infoOpen ? 'rotate(0deg)' : 'rotate(-90deg)';
+            // Collapsible "How it Works" guide
+            let guideOpen = false;
+            $('btn-toggle-guide').addEventListener('click', () => {
+                guideOpen = !guideOpen;
+                $('guide-content').classList.toggle('hidden', !guideOpen);
+                $('guide-chevron').style.transform = guideOpen ? 'rotate(180deg)' : 'rotate(0deg)';
             });
 
-            // Spustit / Pozastavit
-            const btnPlay = document.getElementById('btn-play-pause');
-            const playIcon = document.getElementById('play-icon');
-            const playText = document.getElementById('play-text');
+            // Collapsible Right Controls Panel
+            let panelOpen = window.innerWidth >= 768;
+            const syncPanel = () => {
+                $('control-panel-body').classList.toggle('hidden', !panelOpen);
+                $('panel-toggle-text').textContent = panelOpen ? 'Hide' : 'Show';
+                $('panel-chevron').style.transform = panelOpen ? 'rotate(0deg)' : 'rotate(180deg)';
+            };
+            syncPanel();
+            $('btn-toggle-panel').addEventListener('click', () => { panelOpen = !panelOpen; syncPanel(); });
 
-            btnPlay.addEventListener('click', () => {
-                simState.isRunning = !simState.isRunning;
-                if (simState.isRunning) {
-                    playIcon.textContent = '⏸';
-                    playText.textContent = 'Pozastavit';
-                    btnPlay.className = 'px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-semibold text-xs transition shadow flex items-center gap-1.5 cursor-pointer';
-                } else {
-                    playIcon.textContent = '▶';
-                    playText.textContent = 'Spustit';
-                    btnPlay.className = 'px-3.5 py-2 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-semibold text-xs transition shadow flex items-center gap-1.5 cursor-pointer';
-                }
-            });
-
-            // Reset
-            document.getElementById('btn-reset').addEventListener('click', resetSimulation);
-
-            // Rychlost simulace
-            const sliderSpeed = document.getElementById('slider-speed');
-            const valSpeed = document.getElementById('val-speed');
-            sliderSpeed.addEventListener('input', (e) => {
-                simState.speed = parseFloat(e.target.value);
-                valSpeed.textContent = `${simState.speed.toFixed(2)}x`;
-            });
-
-            // Počet včel
-            const sliderBees = document.getElementById('slider-bees');
-            const valBees = document.getElementById('val-bees');
-            sliderBees.addEventListener('input', (e) => {
-                simState.beeCount = parseInt(e.target.value, 10);
-                valBees.textContent = simState.beeCount;
-                syncBeeCount(simState.beeCount);
-            });
-
-            // Režimy kamery
+            // Camera Mode Buttons
             const camBtns = document.querySelectorAll('.cam-btn');
             camBtns.forEach(btn => {
                 btn.addEventListener('click', () => {
@@ -1252,59 +1985,122 @@
                     camBtns.forEach(b => {
                         const active = b.dataset.cam === simState.cameraMode;
                         b.className = active
-                            ? 'cam-btn px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer bg-amber-400 text-slate-950 shadow'
-                            : 'cam-btn px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer text-slate-200 hover:bg-white/10';
+                            ? 'cam-btn py-1.5 px-1.5 rounded-lg font-semibold transition cursor-pointer bg-amber-400 text-slate-950 shadow'
+                            : 'cam-btn py-1.5 px-1.5 rounded-lg font-medium transition cursor-pointer text-slate-200 hover:bg-white/10';
                     });
                 });
             });
 
-            // Přepínač popisků anatomie
-            document.getElementById('toggle-labels').addEventListener('change', (e) => {
-                simState.showLabels = e.target.checked;
+            // Sliders
+            $('slider-speed').addEventListener('input', (e) => {
+                simState.speed = parseFloat(e.target.value);
+                $('val-speed').textContent = `${simState.speed.toFixed(2)}x`;
+            });
+            $('slider-bees').addEventListener('input', (e) => {
+                simState.beeCount = parseInt(e.target.value, 10);
+                $('val-bees').textContent = simState.beeCount;
+                syncBeeCount(simState.beeCount);
+            });
+
+            // Weather Toggle
+            $('btn-weather').addEventListener('click', () => {
+                simState.weather = simState.weather === 'sunny' ? 'rain' : 'sunny';
+                const isRain = simState.weather === 'rain';
+                $('weather-icon').textContent = isRain ? '🌧️' : '☀️';
+                $('weather-text').textContent = isRain ? 'Light Rain' : 'Sunny';
+                $('btn-weather').classList.toggle('bg-sky-500/30', isRain);
+                $('btn-weather').classList.toggle('border-sky-400/50', isRain);
+            });
+
+            // Day / Night Toggle
+            $('btn-daynight').addEventListener('click', () => {
+                simState.dayNightEnabled = !simState.dayNightEnabled;
+                $('daynight-text').textContent = simState.dayNightEnabled ? 'Day Cycle: On' : 'Day Cycle: Off';
+                $('btn-daynight').classList.toggle('bg-amber-500/25', simState.dayNightEnabled);
+                $('btn-daynight').classList.toggle('border-amber-400/50', simState.dayNightEnabled);
+            });
+
+            // Checkboxes
+            $('toggle-cutaway').addEventListener('change', (e) => {
+                simState.hiveCutaway = e.target.checked;
+                hiveCutawayMats.forEach(m => {
+                    m.opacity = simState.hiveCutaway ? 0.18 : 1.0;
+                    m.depthWrite = !simState.hiveCutaway;
+                });
+            });
+            $('toggle-labels').addEventListener('change', (e) => { simState.showLabels = e.target.checked; });
+            $('toggle-trails').addEventListener('change', (e) => { simState.showTrails = e.target.checked; });
+
+            // Audio, Pause, Reset, Plant Flower
+            $('btn-audio').addEventListener('click', () => {
+                simState.audioEnabled = !simState.audioEnabled;
+                if (simState.audioEnabled) ensureAudio();
+                $('audio-icon').textContent = simState.audioEnabled ? '🔊' : '🔇';
+                $('audio-text').textContent = simState.audioEnabled ? 'Audio' : 'Muted';
+            });
+
+            $('btn-pause').addEventListener('click', () => {
+                simState.isRunning = !simState.isRunning;
+                $('pause-icon').textContent = simState.isRunning ? '⏸' : '▶';
+                $('pause-text').textContent = simState.isRunning ? 'Pause' : 'Resume';
+            });
+
+            $('btn-reset').addEventListener('click', resetSimulation);
+            $('btn-plant-flower').addEventListener('click', plantRandomFlower);
+
+            // Shift + Click on terrain to plant flower
+            renderer.domElement.addEventListener('pointerdown', (e) => {
+                if (!e.shiftKey || e.button !== 0) return;
+                pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
+                pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
+                raycaster.setFromCamera(pointer, camera);
+                const hits = raycaster.intersectObject(terrainMesh);
+                if (hits.length > 0) {
+                    plantFlowerAt(hits[0].point.x, hits[0].point.z);
+                }
             });
         }
 
         // ============================================================================
-        // INICIALIZACE A HLAVNÍ ANIMAČNÍ SMYČKA
+        // INITIALIZATION & ANIMATION LOOP
         // ============================================================================
+        function showErrorBanner(err) {
+            $('error-message').textContent = err && err.message ? err.message : String(err);
+            $('error-banner').classList.remove('hidden');
+            console.error('3D Bee Colony Error:', err);
+        }
+
         function init() {
             try {
-                const container = document.getElementById('canvas-container');
+                const container = $('canvas-container');
                 scene = new THREE.Scene();
 
-                camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.1, 200);
-                camera.position.set(8.5, 6.2, 9.8);
+                camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.1, 220);
+                camera.position.set(11, 9.5, 13.5);
 
                 renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
                 renderer.setSize(window.innerWidth, window.innerHeight);
                 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
                 renderer.shadowMap.enabled = true;
                 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-                renderer.toneMapping = THREE.ACESFilmicToneMapping;
-                renderer.toneMappingExposure = 1.05;
                 container.appendChild(renderer.domElement);
 
-                // OrbitControls pro volný pohled
-                controls = new THREE.OrbitControls(camera, renderer.domElement);
+                controls = new OrbitControls(camera, renderer.domElement);
                 controls.enableDamping = true;
                 controls.dampingFactor = 0.06;
-                controls.maxPolarAngle = Math.PI * 0.47; // Zabrání průniku pod terén
+                controls.maxPolarAngle = Math.PI * 0.47;
                 controls.minDistance = 2.0;
-                controls.maxDistance = 26.0;
-                controls.target.set(0, 1.8, 0);
+                controls.maxDistance = 42.0;
+                controls.target.set(-1.5, 1.5, -1.0);
 
                 clock = new THREE.Clock();
 
-                // Vytvoření prostředí, 7 květů a včel
                 createEnvironment();
-                FLOWER_CONFIGS.forEach((cfg, idx) => flowers.push(new Flower(idx, cfg)));
-                syncBeeCount(simState.beeCount);
-
-                initAnatomyLabels();
+                createBeehive();
+                initLabels();
                 setupUI();
-                updateStatsUI();
+                resetSimulation();
 
-                // Responzivní změna velikosti okna
                 window.addEventListener('resize', () => {
                     camera.aspect = window.innerWidth / window.innerHeight;
                     camera.updateProjectionMatrix();
@@ -1313,7 +2109,7 @@
 
                 animate();
             } catch (err) {
-                console.error('Chyba při inicializaci 3D simulace:', err);
+                showErrorBanner(err);
             }
         }
 
@@ -1325,20 +2121,46 @@
 
             if (simState.isRunning) {
                 simState.elapsedTime += dt;
+                grassUniforms.uTime.value = simState.elapsedTime;
+                if (recruitTimer > 0) recruitTimer = Math.max(0, recruitTimer - dt);
 
-                flowers.forEach(f => f.update(dt, simState.elapsedTime));
-                bees.forEach(b => b.update(dt, simState.elapsedTime));
+                for (let i = 0; i < flowers.length; i++) flowers[i].update(dt, simState.elapsedTime);
+
+                let anyDancing = false;
+                let flyingCount = 0;
+                for (let i = 0; i < bees.length; i++) {
+                    bees[i].update(dt, simState.elapsedTime);
+                    if (bees[i].state === 'WAGGLE_DANCING') anyDancing = true;
+                    if (bees[i].state !== 'RESTING_IN_HIVE') flyingCount++;
+                }
+
+                // Animate golden waggle dance ring on landing board
+                if (waggleRingMesh) {
+                    if (anyDancing) {
+                        const pulse = 0.5 + 0.5 * Math.sin(simState.elapsedTime * 8);
+                        waggleRingMesh.material.opacity = 0.45 + pulse * 0.45;
+                        waggleRingMesh.scale.setScalar(0.95 + pulse * 0.35);
+                    } else {
+                        waggleRingMesh.material.opacity = Math.max(0, waggleRingMesh.material.opacity - dt * 2.5);
+                    }
+                }
+
                 updateParticles(dt);
+                updateWeatherAndDayNight(dt);
+                updateBeeBuzz(flyingCount);
                 updateStatsUI();
             }
 
             updateCamera(rawDt);
-            updateAnatomyLabels();
+            updateLabels();
             renderer.render(scene, camera);
         }
 
-        // Spuštění po načtení okna
-        window.onload = init;
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', init);
+        } else {
+            init();
+        }
     </script>
 </body>
 </html>
