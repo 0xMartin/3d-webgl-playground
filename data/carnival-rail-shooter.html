@@ -4,7 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Carnival Rail Shooter 3D</title>
-    <!-- Tailwind CSS for sleek glassmorphism HUD -->
+    <script src="../fps_limiter.js"></script>
+    <!-- Tailwind CSS for sleek HUD layout -->
     <script src="https://cdn.tailwindcss.com"></script>
     <!-- Google Fonts: Inter -->
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
@@ -43,27 +44,33 @@
             cursor: default;
         }
 
-        .glass-panel {
-            background: rgba(24, 14, 18, 0.78);
-            backdrop-filter: blur(14px);
-            -webkit-backdrop-filter: blur(14px);
-            border: 1px solid rgba(255, 224, 178, 0.18);
-            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.48);
+        /* Sleek translucent dark panels WITHOUT expensive backdrop-filter blur readbacks */
+        .hud-panel {
+            background: rgba(24, 14, 18, 0.90);
+            border: 1px solid rgba(255, 224, 178, 0.20);
+            box-shadow: 0 8px 28px rgba(0, 0, 0, 0.48);
         }
 
-        /* Custom Crisp Reticle */
+        /* Compositor-only reticle positioning (outer div translates, inner SVG scales) */
         #reticle {
             position: fixed;
+            left: 0;
+            top: 0;
             width: 44px;
             height: 44px;
-            transform: translate(-50%, -50%);
             pointer-events: none;
             z-index: 30;
+            will-change: transform;
+        }
+
+        #reticle-inner {
+            width: 100%;
+            height: 100%;
             transition: transform 0.06s ease-out;
         }
 
-        #reticle.recoil {
-            transform: translate(-50%, -50%) scale(1.32);
+        #reticle.recoil #reticle-inner {
+            transform: scale(1.32);
         }
 
         /* Floating Score Popups */
@@ -73,7 +80,7 @@
             font-weight: 900;
             pointer-events: none;
             white-space: nowrap;
-            text-shadow: 0 3px 10px rgba(0, 0, 0, 0.85);
+            text-shadow: 0 2px 6px rgba(0, 0, 0, 0.9);
             animation: popFloat 0.95s cubic-bezier(0.16, 1, 0.3, 1) forwards;
         }
 
@@ -86,13 +93,21 @@
         /* Hitmarker flash */
         #hitmarker {
             position: fixed;
+            left: 0;
+            top: 0;
             width: 28px;
             height: 28px;
-            transform: translate(-50%, -50%) rotate(45deg);
             pointer-events: none;
             z-index: 31;
             opacity: 0;
+            will-change: transform, opacity;
             transition: opacity 0.12s ease-out;
+        }
+
+        #hitmarker-inner {
+            width: 100%;
+            height: 100%;
+            transform: rotate(45deg);
         }
 
         #hitmarker.active {
@@ -108,26 +123,35 @@
     <!-- Floating Score Popups Layer -->
     <div id="popups-layer" class="fixed inset-0 pointer-events-none z-20 overflow-hidden"></div>
 
-    <!-- Custom Aiming Reticle -->
+    <!-- Custom Aiming Reticle (no CSS drop-shadow filter; dark SVG outline instead) -->
     <div id="reticle" class="hidden">
-        <svg viewBox="0 0 44 44" class="w-full h-full drop-shadow-[0_0_6px_rgba(0,0,0,0.8)]">
-            <circle cx="22" cy="22" r="15" fill="none" stroke="rgba(254,243,199,0.85)" stroke-width="1.8" stroke-dasharray="6 4"/>
-            <line x1="22" y1="2" x2="22" y2="11" stroke="#fbbf24" stroke-width="2.2" stroke-linecap="round"/>
-            <line x1="22" y1="33" x2="22" y2="42" stroke="#fbbf24" stroke-width="2.2" stroke-linecap="round"/>
-            <line x1="2" y1="22" x2="11" y2="22" stroke="#fbbf24" stroke-width="2.2" stroke-linecap="round"/>
-            <line x1="33" y1="22" x2="42" y2="22" stroke="#fbbf24" stroke-width="2.2" stroke-linecap="round"/>
-            <circle cx="22" cy="22" r="2.4" fill="#ef4444"/>
-        </svg>
+        <div id="reticle-inner">
+            <svg viewBox="0 0 44 44" class="w-full h-full">
+                <circle cx="22" cy="22" r="15" fill="none" stroke="rgba(0,0,0,0.65)" stroke-width="3.6" stroke-dasharray="6 4"/>
+                <circle cx="22" cy="22" r="15" fill="none" stroke="rgba(254,243,199,0.9)" stroke-width="1.8" stroke-dasharray="6 4"/>
+                <line x1="22" y1="2" x2="22" y2="11" stroke="#000" stroke-width="4" stroke-linecap="round"/>
+                <line x1="22" y1="33" x2="22" y2="42" stroke="#000" stroke-width="4" stroke-linecap="round"/>
+                <line x1="2" y1="22" x2="11" y2="22" stroke="#000" stroke-width="4" stroke-linecap="round"/>
+                <line x1="33" y1="22" x2="42" y2="22" stroke="#000" stroke-width="4" stroke-linecap="round"/>
+                <line x1="22" y1="2" x2="22" y2="11" stroke="#fbbf24" stroke-width="2.2" stroke-linecap="round"/>
+                <line x1="22" y1="33" x2="22" y2="42" stroke="#fbbf24" stroke-width="2.2" stroke-linecap="round"/>
+                <line x1="2" y1="22" x2="11" y2="22" stroke="#fbbf24" stroke-width="2.2" stroke-linecap="round"/>
+                <line x1="33" y1="22" x2="42" y2="22" stroke="#fbbf24" stroke-width="2.2" stroke-linecap="round"/>
+                <circle cx="22" cy="22" r="2.4" fill="#ef4444"/>
+            </svg>
+        </div>
     </div>
 
     <!-- Hitmarker Cross -->
     <div id="hitmarker">
-        <svg viewBox="0 0 28 28" class="w-full h-full">
-            <line x1="14" y1="2" x2="14" y2="9" stroke="#fde047" stroke-width="3" stroke-linecap="round"/>
-            <line x1="14" y1="19" x2="14" y2="26" stroke="#fde047" stroke-width="3" stroke-linecap="round"/>
-            <line x1="2" y1="14" x2="9" y2="14" stroke="#fde047" stroke-width="3" stroke-linecap="round"/>
-            <line x1="19" y1="14" x2="26" y2="14" stroke="#fde047" stroke-width="3" stroke-linecap="round"/>
-        </svg>
+        <div id="hitmarker-inner">
+            <svg viewBox="0 0 28 28" class="w-full h-full">
+                <line x1="14" y1="2" x2="14" y2="9" stroke="#fde047" stroke-width="3" stroke-linecap="round"/>
+                <line x1="14" y1="19" x2="14" y2="26" stroke="#fde047" stroke-width="3" stroke-linecap="round"/>
+                <line x1="2" y1="14" x2="9" y2="14" stroke="#fde047" stroke-width="3" stroke-linecap="round"/>
+                <line x1="19" y1="14" x2="26" y2="14" stroke="#fde047" stroke-width="3" stroke-linecap="round"/>
+            </svg>
+        </div>
     </div>
 
     <!-- Error Banner -->
@@ -136,11 +160,11 @@
         <div id="error-message" class="text-xs text-rose-200 font-mono break-words"></div>
     </div>
 
-    <!-- Top Glassmorphism HUD -->
+    <!-- Top HUD -->
     <div class="fixed inset-x-0 top-0 pointer-events-none z-20 p-3 sm:p-4 flex flex-col lg:flex-row justify-between items-start gap-3">
         
         <!-- Top-Left: Score, Timer, Combo, Accuracy, Best -->
-        <div class="pointer-events-auto glass-panel rounded-2xl px-4 py-2.5 flex flex-wrap items-center gap-3 sm:gap-5">
+        <div class="pointer-events-auto hud-panel rounded-2xl px-4 py-2.5 flex flex-wrap items-center gap-3 sm:gap-5">
             <div class="flex items-center gap-2.5 pr-2 border-r border-amber-200/15">
                 <div class="w-9 h-9 rounded-xl bg-amber-500/20 border border-amber-400/40 flex items-center justify-center text-lg shadow-inner">
                     🎯
@@ -173,7 +197,7 @@
         </div>
 
         <!-- Top-Right: Compact Controls -->
-        <div class="pointer-events-auto glass-panel rounded-2xl p-2 flex flex-wrap items-center gap-1.5 text-xs">
+        <div class="pointer-events-auto hud-panel rounded-2xl p-2 flex flex-wrap items-center gap-1.5 text-xs">
             <div class="flex bg-black/35 p-0.5 rounded-xl border border-white/10">
                 <button data-mode="arcade" class="mode-btn px-2.5 py-1.5 rounded-lg font-bold transition cursor-pointer bg-amber-400 text-slate-950 shadow">60s Arcade</button>
                 <button data-mode="free" class="mode-btn px-2.5 py-1.5 rounded-lg font-medium transition cursor-pointer text-amber-100 hover:bg-white/10">Free Play</button>
@@ -193,7 +217,7 @@
     <!-- Bottom-Right: Ammo Chamber Indicator & Tier Legend -->
     <div class="fixed bottom-3 inset-x-3 z-20 pointer-events-none flex justify-between items-end gap-3">
         <!-- Target Tier Legend -->
-        <div class="glass-panel rounded-2xl px-3.5 py-2 hidden sm:flex items-center gap-4 text-[11px]">
+        <div class="hud-panel rounded-2xl px-3.5 py-2 hidden sm:flex items-center gap-4 text-[11px]">
             <div class="flex items-center gap-1.5">
                 <span class="w-3 h-3 rounded-full bg-rose-500 border border-white"></span>
                 <span class="font-semibold text-white">1x</span>
@@ -215,7 +239,7 @@
         </div>
 
         <!-- Ammo Chamber Bar -->
-        <div class="glass-panel rounded-2xl px-4 py-2.5 ml-auto flex items-center gap-3">
+        <div class="hud-panel rounded-2xl px-4 py-2.5 ml-auto flex items-center gap-3">
             <div>
                 <div class="flex items-center justify-between gap-3 mb-1">
                     <span class="text-[10px] uppercase tracking-wider text-amber-300 font-bold">Cork Repeater</span>
@@ -226,9 +250,9 @@
         </div>
     </div>
 
-    <!-- Start Overlay -->
-    <div id="start-overlay" class="fixed inset-0 z-40 bg-black/55 backdrop-blur-sm flex items-center justify-center p-4">
-        <div class="glass-panel rounded-3xl p-6 sm:p-8 max-w-md w-full text-center border-2 border-amber-400/35">
+    <!-- Start Overlay (no fullscreen backdrop-blur over live WebGL) -->
+    <div id="start-overlay" class="fixed inset-0 z-40 bg-black/68 flex items-center justify-center p-4">
+        <div class="hud-panel rounded-3xl p-6 sm:p-8 max-w-md w-full text-center border-2 border-amber-400/35">
             <div class="text-5xl mb-3">🎪🎯</div>
             <h1 class="text-2xl sm:text-3xl font-black text-white tracking-tight mb-2">Carnival Rail Shooter 3D</h1>
             <p class="text-xs sm:text-sm text-amber-100/85 mb-5 leading-relaxed">
@@ -258,8 +282,8 @@
     </div>
 
     <!-- Round Summary Overlay -->
-    <div id="summary-overlay" class="hidden fixed inset-0 z-40 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4">
-        <div class="glass-panel rounded-3xl p-6 sm:p-8 max-w-md w-full text-center border-2 border-amber-400/45">
+    <div id="summary-overlay" class="hidden fixed inset-0 z-40 bg-black/72 flex items-center justify-center p-4">
+        <div class="hud-panel rounded-3xl p-6 sm:p-8 max-w-md w-full text-center border-2 border-amber-400/45">
             <div class="text-5xl mb-2">🏆</div>
             <h2 class="text-2xl sm:text-3xl font-black text-white tracking-tight mb-1">Time's Up!</h2>
             <p id="summary-new-best" class="hidden text-xs font-bold uppercase tracking-widest text-yellow-300 mb-3">★ New High Score! ★</p>
@@ -300,10 +324,14 @@
 
         /**
          * ============================================================================
-         * CARNIVAL RAIL SHOOTER 3D (Three.js v0.160.0 + Procedural Web Audio)
+         * CARNIVAL RAIL SHOOTER 3D (GPU-Optimized for Apple Silicon & 120Hz Displays)
          * ============================================================================
          */
         const $ = (id) => document.getElementById(id);
+
+        const TARGET_FPS = 60;
+        const FRAME_INTERVAL = (1000 / TARGET_FPS) - 1.5; // Safe 60 FPS cap on both 60Hz & 120Hz
+        const MAX_DPR = 1.5;
 
         const PROJ_SPEED = 46.0;
         const PROJ_GRAVITY = 4.6;
@@ -315,21 +343,34 @@
         // Core Three.js objects
         let scene, camera, renderer, clock;
         let tracksGroup = null;
-        let weaponRig, gunPivot, muzzleNode, muzzleLight;
-        let festoonBulbs = [];
+        let weaponRig, gunPivot, muzzleNode, muzzleFlashMesh;
+        let railMat, postMat;
+
+        // Shared target geometries & materials (fixes VRAM leak on spawn/despawn)
+        let targetAssets = null;
+        let sharedTracerMat = null;
 
         // Tracks & Active Entities
-        let tracks = [];      // { curve, dir, speedScale, spawnTimer }
-        let targets = [];     // Active moving targets
-        let projectiles = []; // Active flying corks
-        let particles = [];   // Wood chips, sparks, smoke
+        let tracks = [];
+        let targets = [];
+        let projectiles = [];
+        let bursts = []; // Grouped particle bursts: 1 material per burst instead of 1 per chip
 
-        // Aiming state (normalized -1..+1 screen coordinates)
+        // Reusable vectors to avoid per-frame GC allocations
         const mouseNDC = new THREE.Vector2(0, 0);
         const raycaster = new THREE.Raycaster();
         const aimWorldPoint = new THREE.Vector3(0, 3.2, -10);
         const baseCamPos = new THREE.Vector3(0, 4.1, 12.8);
         const baseCamLook = new THREE.Vector3(0, 3.2, -6.0);
+        const tmpVecA = new THREE.Vector3();
+        const tmpVecB = new THREE.Vector3();
+
+        // Rendering loop throttling & idle skip
+        let lastFrameTime = 0;
+        let needsStaticRender = true;
+        let lastHudTimeStr = '';
+        let pointerClientX = window.innerWidth * 0.5;
+        let pointerClientY = window.innerHeight * 0.5;
 
         // Game State
         const game = {
@@ -364,7 +405,6 @@
                 radius: 1.12,
                 speed: 5.8,
                 color: 0xef4444,
-                accent: 0xffffff,
                 weight: 0.56
             },
             special: {
@@ -374,7 +414,6 @@
                 radius: 0.82,
                 speed: 8.2,
                 color: 0x06b6d4,
-                accent: 0xe2e8f0,
                 weight: 0.30
             },
             gold: {
@@ -384,7 +423,6 @@
                 radius: 0.58,
                 speed: 10.8,
                 color: 0xfacc15,
-                accent: 0xf59e0b,
                 weight: 0.14
             }
         };
@@ -413,7 +451,6 @@
             if (!ctx) return;
             try {
                 const now = ctx.currentTime;
-                // Punchy cork-gun pop
                 const osc = ctx.createOscillator();
                 const gain = ctx.createGain();
                 osc.type = 'triangle';
@@ -426,7 +463,6 @@
                 osc.start(now);
                 osc.stop(now + 0.11);
 
-                // Crisp air burst
                 const len = Math.floor(ctx.sampleRate * 0.06);
                 const buf = ctx.createBuffer(1, len, ctx.sampleRate);
                 const d = buf.getChannelData(0);
@@ -447,7 +483,6 @@
             if (!ctx) return;
             try {
                 const now = ctx.currentTime;
-                // Wooden thwack
                 const thwack = ctx.createOscillator();
                 const tGain = ctx.createGain();
                 thwack.type = 'square';
@@ -460,7 +495,6 @@
                 thwack.start(now);
                 thwack.stop(now + 0.06);
 
-                // Carnival bell DING! (ascending pitch per tier)
                 const baseFreq = tierId === 'gold' ? 1174.66 : (tierId === 'special' ? 880.0 : 659.25);
                 const freqs = isBullseye ? [baseFreq, baseFreq * 1.25, baseFreq * 1.5] : [baseFreq];
                 freqs.forEach((f, idx) => {
@@ -539,10 +573,8 @@
         }
 
         // ============================================================================
-        // PROCEDURAL CANVAS TEXTURES FOR TARGETS (1x, 2x, 4x)
+        // PROCEDURAL CANVAS TEXTURES & SHARED TARGET ASSETS
         // ============================================================================
-        const targetTextures = {};
-
         function createTargetTexture(tier) {
             const c = document.createElement('canvas');
             c.width = 256;
@@ -550,7 +582,6 @@
             const ctx = c.getContext('2d');
             const cx = 128, cy = 128;
 
-            // Concentric bullseye rings
             const rings = tier.id === 'basic'
                 ? ['#ef4444', '#ffffff', '#ef4444', '#ffffff', '#ef4444']
                 : tier.id === 'special'
@@ -565,14 +596,12 @@
                 ctx.fill();
             });
 
-            // Outer rim border
             ctx.beginPath();
             ctx.arc(cx, cy, 122, 0, Math.PI * 2);
             ctx.lineWidth = 8;
             ctx.strokeStyle = '#3b1d0e';
             ctx.stroke();
 
-            // Center star / multiplier badge
             ctx.fillStyle = tier.id === 'gold' ? '#78350f' : '#ffffff';
             ctx.font = '900 44px Inter, sans-serif';
             ctx.textAlign = 'center';
@@ -584,6 +613,40 @@
             return tex;
         }
 
+        function initSharedAssets() {
+            railMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.35, metalness: 0.78 });
+            postMat = new THREE.MeshLambertMaterial({ color: 0x6b4426 });
+            sharedTracerMat = new THREE.LineBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.85 });
+
+            const cartGeo = new THREE.BoxGeometry(0.75, 0.26, 0.48);
+            const cartMat = new THREE.MeshLambertMaterial({ color: 0x3b495e });
+            const stickMat = new THREE.MeshLambertMaterial({ color: 0x925f31 });
+            const sideMat = new THREE.MeshLambertMaterial({ color: 0x6b3e1e });
+
+            const tiers = {};
+            Object.values(TIERS).forEach((tier) => {
+                const stickH = 0.65 + tier.radius;
+                const stickGeo = new THREE.CylinderGeometry(0.055, 0.065, stickH, 8);
+                const discGeo = new THREE.CylinderGeometry(tier.radius, tier.radius, 0.14, 24);
+                discGeo.rotateX(Math.PI / 2);
+
+                const faceMat = new THREE.MeshLambertMaterial({
+                    map: createTargetTexture(tier),
+                    emissive: tier.id === 'gold' ? 0xd97706 : 0x000000,
+                    emissiveIntensity: tier.id === 'gold' ? 0.3 : 0.0
+                });
+
+                tiers[tier.id] = {
+                    stickH,
+                    stickGeo,
+                    discGeo,
+                    discMats: [sideMat, faceMat, faceMat]
+                };
+            });
+
+            targetAssets = { cartGeo, cartMat, stickMat, tiers };
+        }
+
         // ============================================================================
         // STYLIZED 3D CARNIVAL SHOOTING GALLERY ENVIRONMENT
         // ============================================================================
@@ -591,15 +654,15 @@
             scene.background = new THREE.Color(0x1b1024);
             scene.fog = new THREE.FogExp2(0x1b1024, 0.014);
 
-            // Warm Dramatic Lighting
-            const hemi = new THREE.HemisphereLight(0xfef3c7, 0x3b1d2a, 0.72);
+            // Lightweight lighting: 1 HemisphereLight + 1 Shadow-casting DirectionalLight (zero PointLights!)
+            const hemi = new THREE.HemisphereLight(0xfef3c7, 0x4b2434, 1.05);
             scene.add(hemi);
 
-            const stageSpot = new THREE.DirectionalLight(0xfffbeb, 1.35);
+            const stageSpot = new THREE.DirectionalLight(0xfffbeb, 1.5);
             stageSpot.position.set(4, 16, 12);
             stageSpot.castShadow = true;
-            stageSpot.shadow.mapSize.width = 2048;
-            stageSpot.shadow.mapSize.height = 2048;
+            stageSpot.shadow.mapSize.width = 1024;
+            stageSpot.shadow.mapSize.height = 1024;
             stageSpot.shadow.camera.near = 2;
             stageSpot.shadow.camera.far = 48;
             const d = 24;
@@ -607,26 +670,18 @@
             stageSpot.shadow.camera.right = d;
             stageSpot.shadow.camera.top = d;
             stageSpot.shadow.camera.bottom = -d;
-            stageSpot.shadow.bias = -0.0005;
+            stageSpot.shadow.bias = -0.0007;
             scene.add(stageSpot);
 
-            // Warm accent lights inside booth
-            const warmL = new THREE.PointLight(0xf59e0b, 1.8, 32);
-            warmL.position.set(-10, 8.5, 0);
-            scene.add(warmL);
-            const warmR = new THREE.PointLight(0xf59e0b, 1.8, 32);
-            warmR.position.set(10, 8.5, 0);
-            scene.add(warmR);
-
-            // Materials
-            const woodFloorMat = new THREE.MeshStandardMaterial({ color: 0x4a2c18, roughness: 0.85 });
-            const counterMat   = new THREE.MeshStandardMaterial({ color: 0x7c4a24, roughness: 0.65 });
-            const redStripeMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.6 });
-            const creamMat     = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.65 });
-            const darkWallMat  = new THREE.MeshStandardMaterial({ color: 0x261630, roughness: 0.9 });
-            const hillMat1     = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.85 });
-            const hillMat2     = new THREE.MeshStandardMaterial({ color: 0x166534, roughness: 0.85 });
-            const cloudMat     = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.7 });
+            // Matte painted wood backdrop uses cheap Lambert shading instead of full PBR
+            const woodFloorMat = new THREE.MeshLambertMaterial({ color: 0x5c361e });
+            const counterMat   = new THREE.MeshLambertMaterial({ color: 0x875129 });
+            const redStripeMat = new THREE.MeshLambertMaterial({ color: 0xdc2626 });
+            const creamMat     = new THREE.MeshLambertMaterial({ color: 0xfef3c7 });
+            const darkWallMat  = new THREE.MeshLambertMaterial({ color: 0x2f1b3c });
+            const hillMat1     = new THREE.MeshLambertMaterial({ color: 0x16a34a });
+            const hillMat2     = new THREE.MeshLambertMaterial({ color: 0x15803d });
+            const cloudMat     = new THREE.MeshLambertMaterial({ color: 0xf8fafc });
             const goldStarMat  = new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xd97706, emissiveIntensity: 0.4, roughness: 0.3, metalness: 0.6 });
 
             // 1. Stage Floor
@@ -643,13 +698,12 @@
             scene.add(backWall);
 
             // 3. Painted Wooden Backdrop Cutouts (Hills, Clouds, Hanging Stars)
-            const hillPositions = [
+            [
                 { x: -12, y: 0, z: -18.5, r: 9.5, mat: hillMat2 },
                 { x: 11,  y: 0, z: -18.8, r: 10.5, mat: hillMat2 },
                 { x: -2,  y: 0, z: -17.5, r: 7.5, mat: hillMat1 },
                 { x: 16,  y: 0, z: -17.8, r: 6.5, mat: hillMat1 }
-            ];
-            hillPositions.forEach(h => {
+            ].forEach(h => {
                 const m = new THREE.Mesh(new THREE.CylinderGeometry(h.r, h.r, 0.35, 24, 1, false, 0, Math.PI), h.mat);
                 m.rotation.z = Math.PI / 2;
                 m.rotation.y = Math.PI / 2;
@@ -672,16 +726,15 @@
             });
 
             // Hanging Golden Stars
+            const starGeo = new THREE.OctahedronGeometry(0.42, 0);
             for (let i = -3; i <= 3; i++) {
-                const sx = i * 5.2;
-                const sy = 12.2 + (i % 2 === 0 ? 0.6 : -0.5);
-                const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.42, 0), goldStarMat);
-                star.position.set(sx, sy, -16.8);
+                const star = new THREE.Mesh(starGeo, goldStarMat);
+                star.position.set(i * 5.2, 12.2 + (i % 2 === 0 ? 0.6 : -0.5), -16.8);
                 star.scale.set(1, 1, 0.35);
                 scene.add(star);
             }
 
-            // 4. Side Wooden Tunnel Walls & Curtains (left x = -21, right x = +21)
+            // 4. Side Wooden Tunnel Walls & Curtains
             [-21, 21].forEach(sideX => {
                 const tunnelWall = new THREE.Mesh(new THREE.BoxGeometry(2.2, 16, 26), redStripeMat);
                 tunnelWall.position.set(sideX, 8, -7);
@@ -697,16 +750,18 @@
             const stripeCount = 18;
             const awningWidth = 44;
             const sw = awningWidth / stripeCount;
+            const plankGeo = new THREE.BoxGeometry(sw + 0.02, 0.22, 6.5);
+            const scallopGeo = new THREE.CylinderGeometry(sw * 0.5, sw * 0.5, 0.18, 12);
+            scallopGeo.rotateX(Math.PI / 2);
             for (let i = 0; i < stripeCount; i++) {
                 const sx = -awningWidth * 0.5 + (i + 0.5) * sw;
                 const mat = i % 2 === 0 ? redStripeMat : creamMat;
-                const plank = new THREE.Mesh(new THREE.BoxGeometry(sw + 0.02, 0.22, 6.5), mat);
+                const plank = new THREE.Mesh(plankGeo, mat);
                 plank.position.set(sx, 11.2, 6.2);
                 plank.rotation.x = 0.28;
                 scene.add(plank);
 
-                const scallop = new THREE.Mesh(new THREE.CylinderGeometry(sw * 0.5, sw * 0.5, 0.18, 12), mat);
-                scallop.rotation.x = Math.PI / 2;
+                const scallop = new THREE.Mesh(scallopGeo, mat);
                 scallop.position.set(sx, 10.2, 9.2);
                 scene.add(scallop);
             }
@@ -730,19 +785,19 @@
                 new THREE.Vector3(20, 10.0, 2)
             ]);
             const cable = new THREE.Mesh(
-                new THREE.TubeGeometry(stringCurve, 40, 0.04, 6, false),
+                new THREE.TubeGeometry(stringCurve, 32, 0.04, 6, false),
                 new THREE.MeshBasicMaterial({ color: 0x111827 })
             );
             scene.add(cable);
 
             const bulbGeo = new THREE.SphereGeometry(0.18, 10, 8);
+            const bulbMatA = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+            const bulbMatB = new THREE.MeshBasicMaterial({ color: 0xfbbf24 });
             for (let i = 1; i <= 15; i++) {
                 const pt = stringCurve.getPoint(i / 16);
-                const mat = new THREE.MeshBasicMaterial({ color: i % 2 === 0 ? 0xfef08a : 0xfbbf24 });
-                const bulb = new THREE.Mesh(bulbGeo, mat);
+                const bulb = new THREE.Mesh(bulbGeo, i % 2 === 0 ? bulbMatA : bulbMatB);
                 bulb.position.copy(pt).add(new THREE.Vector3(0, -0.22, 0));
                 scene.add(bulb);
-                festoonBulbs.push(bulb);
             }
         }
 
@@ -750,7 +805,6 @@
         // PROCEDURAL CURVED 3D MECHANICAL RAILS (4 TRACKS)
         // ============================================================================
         function generateRandomTracks() {
-            // Clear existing tracks & active targets
             if (tracksGroup) {
                 scene.remove(tracksGroup);
                 tracksGroup.traverse(o => {
@@ -763,19 +817,14 @@
             tracksGroup = new THREE.Group();
             tracks = [];
 
-            const railMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.35, metalness: 0.78 });
-            const postMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.85 });
-
-            // 4 depth lanes from front to back
             const baseZ = [-1.8, -5.8, -10.2, -14.4];
             const baseY = [1.45, 2.35, 3.35, 4.45];
 
             for (let i = 0; i < 4; i++) {
-                const dir = i % 2 === 0 ? 1 : -1; // Alternate L->R and R->L
+                const dir = i % 2 === 0 ? 1 : -1;
                 const startX = -22 * dir;
                 const endX = 22 * dir;
 
-                // Control points: enters from one side tunnel, curves closer/deeper in Z & undulates in Y, exits opposite side
                 const pts = [];
                 const midCount = 5;
                 for (let k = 0; k <= midCount; k++) {
@@ -791,13 +840,11 @@
 
                 const curve = new THREE.CatmullRomCurve3(pts);
 
-                // Twin metallic rail tubes
-                const tubeMain = new THREE.Mesh(new THREE.TubeGeometry(curve, 64, 0.11, 8, false), railMat);
+                const tubeMain = new THREE.Mesh(new THREE.TubeGeometry(curve, 52, 0.11, 8, false), railMat);
                 tubeMain.castShadow = true;
                 tubeMain.receiveShadow = true;
                 tracksGroup.add(tubeMain);
 
-                // Support posts anchored to the stage floor
                 for (let p = 1; p <= 7; p++) {
                     const pt = curve.getPoint(p / 8);
                     const postH = pt.y;
@@ -816,6 +863,7 @@
             }
 
             scene.add(tracksGroup);
+            needsStaticRender = true;
         }
 
         // ============================================================================
@@ -830,56 +878,56 @@
             weaponRig.add(gunPivot);
 
             const brassMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.28, metalness: 0.78 });
-            const woodMat  = new THREE.MeshStandardMaterial({ color: 0x7c2d12, roughness: 0.65 });
+            const woodMat  = new THREE.MeshLambertMaterial({ color: 0x7c2d12 });
             const steelMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.4, metalness: 0.7 });
-            const gloveMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.75 });
-            const cuffMat  = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.7 });
+            const gloveMat = new THREE.MeshLambertMaterial({ color: 0xfef3c7 });
+            const cuffMat  = new THREE.MeshLambertMaterial({ color: 0xdc2626 });
 
-            // Chunky Brass Barrel
-            const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.082, 0.92, 14), brassMat);
+            // Local +Z points forward toward aimWorldPoint when gunPivot.lookAt() is called
+            const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.082, 0.068, 0.92, 14), brassMat);
             barrel.rotation.x = Math.PI / 2;
-            barrel.position.set(0, 0.08, -0.35);
+            barrel.position.set(0, 0.08, 0.35);
             gunPivot.add(barrel);
 
-            // Flared Blunderbuss Muzzle Ring
             const muzzleRim = new THREE.Mesh(new THREE.TorusGeometry(0.082, 0.022, 10, 18), brassMat);
-            muzzleRim.position.set(0, 0.08, -0.81);
+            muzzleRim.position.set(0, 0.08, 0.81);
             gunPivot.add(muzzleRim);
 
-            // Receiver Body
             const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.22, 0.46), steelMat);
-            receiver.position.set(0, 0.02, 0.02);
+            receiver.position.set(0, 0.02, -0.02);
             gunPivot.add(receiver);
 
-            // Wooden Grip
             const grip = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.34, 0.16), woodMat);
-            grip.position.set(0, -0.18, 0.12);
+            grip.position.set(0, -0.18, -0.12);
             grip.rotation.x = 0.28;
             gunPivot.add(grip);
 
-            // Stylized Gloved Hand holding the grip
             const hand = new THREE.Mesh(new THREE.SphereGeometry(0.12, 12, 10), gloveMat);
             hand.scale.set(0.9, 1.0, 1.15);
-            hand.position.set(0.01, -0.16, 0.14);
+            hand.position.set(-0.01, -0.16, -0.14);
             gunPivot.add(hand);
 
             const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 0.16, 12), cuffMat);
             cuff.rotation.x = Math.PI / 2.6;
-            cuff.position.set(0.03, -0.27, 0.26);
+            cuff.position.set(-0.03, -0.27, -0.26);
             gunPivot.add(cuff);
 
-            // Muzzle Tip Reference & Flash Light
             muzzleNode = new THREE.Object3D();
-            muzzleNode.position.set(0, 0.08, -0.86);
+            muzzleNode.position.set(0, 0.08, 0.86);
             gunPivot.add(muzzleNode);
 
-            muzzleLight = new THREE.PointLight(0xfde047, 0, 8);
-            muzzleLight.position.set(0, 0.12, -0.95);
-            gunPivot.add(muzzleLight);
+            // Cheap glowing muzzle flash mesh (replaces expensive per-pixel PointLight)
+            muzzleFlashMesh = new THREE.Mesh(
+                new THREE.OctahedronGeometry(0.22, 0),
+                new THREE.MeshBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.92 })
+            );
+            muzzleFlashMesh.position.set(0, 0.08, 0.94);
+            muzzleFlashMesh.visible = false;
+            gunPivot.add(muzzleFlashMesh);
         }
 
         // ============================================================================
-        // MOVING TARGETS ON RAIL CARTS
+        // MOVING TARGETS ON RAIL CARTS (100% Shared Geometries & Materials)
         // ============================================================================
         function pickTier() {
             const r = Math.random();
@@ -890,41 +938,24 @@
 
         function spawnTargetOnTrack(track) {
             const tier = pickTier();
+            const asset = targetAssets.tiers[tier.id];
             const group = new THREE.Group();
 
-            // Wheeled Mechanical Rail Cart
-            const cartMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.45, metalness: 0.7 });
-            const cart = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.26, 0.48), cartMat);
+            const cart = new THREE.Mesh(targetAssets.cartGeo, targetAssets.cartMat);
             cart.castShadow = true;
             group.add(cart);
 
-            // Spring-Loaded Hinge Pivot
             const hingePivot = new THREE.Group();
             hingePivot.position.set(0, 0.14, 0);
             group.add(hingePivot);
 
-            const stickH = 0.65 + tier.radius;
-            const stick = new THREE.Mesh(
-                new THREE.CylinderGeometry(0.055, 0.065, stickH, 8),
-                new THREE.MeshStandardMaterial({ color: 0x8b5a2b, roughness: 0.85 })
-            );
-            stick.position.y = stickH * 0.5;
+            const stick = new THREE.Mesh(asset.stickGeo, targetAssets.stickMat);
+            stick.position.y = asset.stickH * 0.5;
             stick.castShadow = true;
             hingePivot.add(stick);
 
-            // Wooden Target Disc facing the player (+Z)
-            const discGeo = new THREE.CylinderGeometry(tier.radius, tier.radius, 0.14, 24);
-            discGeo.rotateX(Math.PI / 2);
-            const faceMat = new THREE.MeshStandardMaterial({
-                map: targetTextures[tier.id],
-                roughness: 0.42,
-                metalness: tier.id === 'gold' ? 0.45 : 0.08,
-                emissive: tier.id === 'gold' ? 0xd97706 : 0x000000,
-                emissiveIntensity: tier.id === 'gold' ? 0.28 : 0.0
-            });
-            const sideMat = new THREE.MeshStandardMaterial({ color: 0x6b3e1e, roughness: 0.8 });
-            const disc = new THREE.Mesh(discGeo, [sideMat, faceMat, faceMat]);
-            disc.position.y = stickH;
+            const disc = new THREE.Mesh(asset.discGeo, asset.discMats);
+            disc.position.y = asset.stickH;
             disc.castShadow = true;
             hingePivot.add(disc);
 
@@ -949,13 +980,7 @@
         // PROJECTILE PHYSICS & CONTINUOUS SWEPT COLLISION
         // ============================================================================
         const sharedCorkGeo = new THREE.SphereGeometry(0.13, 10, 8);
-        const sharedCorkMat = new THREE.MeshStandardMaterial({
-            color: 0xfde047,
-            emissive: 0xf59e0b,
-            emissiveIntensity: 0.75,
-            roughness: 0.25,
-            metalness: 0.4
-        });
+        const sharedCorkMat = new THREE.MeshBasicMaterial({ color: 0xfde047 });
 
         function fireProjectile() {
             if (game.phase !== 'playing') return;
@@ -974,32 +999,26 @@
             game.recoilAmount = 1.0;
             game.muzzleFlashTimer = 0.06;
             updateAmmoUI();
-            updateHUD();
+            updateHUD(true);
 
-            // Reticle kick
             const ret = $('reticle');
             ret.classList.add('recoil');
             setTimeout(() => ret.classList.remove('recoil'), 85);
 
-            // Spawn position from 3D muzzle tip
             const startPos = new THREE.Vector3();
             muzzleNode.getWorldPosition(startPos);
 
-            // Compute velocity vector toward aimed 3D point
-            const dir = aimWorldPoint.clone().sub(startPos).normalize();
-            const velocity = dir.multiplyScalar(PROJ_SPEED);
+            const dir = tmpVecA.copy(aimWorldPoint).sub(startPos).normalize();
+            const velocity = dir.clone().multiplyScalar(PROJ_SPEED);
 
             const mesh = new THREE.Mesh(sharedCorkGeo, sharedCorkMat);
             mesh.position.copy(startPos);
             scene.add(mesh);
 
-            // Tracer Tail Line
             const tGeo = new THREE.BufferGeometry().setFromPoints([startPos.clone(), startPos.clone()]);
-            const tMat = new THREE.LineBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.8 });
-            const tracer = new THREE.Line(tGeo, tMat);
+            const tracer = new THREE.Line(tGeo, sharedTracerMat);
             scene.add(tracer);
 
-            // Small barrel smoke puff
             spawnBurst(startPos, 4, 0xe2e8f0, 0.55);
 
             projectiles.push({
@@ -1024,20 +1043,17 @@
             updateAmmoUI();
         }
 
-        // Continuous swept segment vs. Target 3D disc plane (facing +Z)
         function checkProjectileHits(proj) {
             const p0 = proj.prevPos;
             const p1 = proj.pos;
-            const discCenter = new THREE.Vector3();
 
             for (let i = 0; i < targets.length; i++) {
                 const t = targets[i];
                 if (!t.alive || t.hit) continue;
 
-                t.disc.getWorldPosition(discCenter);
-                const tz = discCenter.z;
+                t.disc.getWorldPosition(tmpVecB);
+                const tz = tmpVecB.z;
 
-                // Check if segment [p0.z, p1.z] crosses target's Z plane (with thickness tolerance)
                 const minZ = Math.min(p0.z, p1.z) - 0.18;
                 const maxZ = Math.max(p0.z, p1.z) + 0.18;
                 if (tz < minZ || tz > maxZ) continue;
@@ -1047,8 +1063,8 @@
                 const hitX = THREE.MathUtils.lerp(p0.x, p1.x, frac);
                 const hitY = THREE.MathUtils.lerp(p0.y, p1.y, frac);
 
-                const dist = Math.hypot(hitX - discCenter.x, hitY - discCenter.y);
-                const hitRadius = t.tier.radius + 0.14; // + projectile radius
+                const dist = Math.hypot(hitX - tmpVecB.x, hitY - tmpVecB.y);
+                const hitRadius = t.tier.radius + 0.14;
 
                 if (dist <= hitRadius) {
                     const isBullseye = dist <= t.tier.radius * 0.35;
@@ -1061,7 +1077,7 @@
 
         function onTargetHit(target, hitPos, isBullseye) {
             target.hit = true;
-            target.flipVel = -14.5; // Physically flip backward on hinge
+            target.flipVel = -14.5;
 
             game.shotsHit++;
             game.combo++;
@@ -1077,37 +1093,41 @@
 
             playHitSound(target.tier.id, isBullseye);
             flashHitmarker();
-            spawnBurst(hitPos, isBullseye ? 22 : 12, isBullseye ? 0xfde047 : target.tier.color, isBullseye ? 1.5 : 1.0);
+            spawnBurst(hitPos, isBullseye ? 18 : 10, isBullseye ? 0xfde047 : target.tier.color, isBullseye ? 1.5 : 1.0);
             spawnScorePopup(hitPos, pts, target.tier, isBullseye);
-            updateHUD();
+            updateHUD(true);
         }
 
         // ============================================================================
-        // PARTICLES, HITMARKER & FLOATING SCORE POPUPS
+        // PARTICLES (1 shared material per burst), HITMARKER & SCORE POPUPS
         // ============================================================================
         const sharedChipGeo = new THREE.BoxGeometry(0.11, 0.11, 0.11);
 
         function spawnBurst(origin, count, colorHex, power = 1.0) {
             const mat = new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 1.0 });
+            const items = [];
             for (let i = 0; i < count; i++) {
-                const m = new THREE.Mesh(sharedChipGeo, mat.clone());
+                const m = new THREE.Mesh(sharedChipGeo, mat);
                 m.position.copy(origin);
                 scene.add(m);
                 const a = Math.random() * Math.PI * 2;
                 const spd = (1.5 + Math.random() * 4.5) * power;
-                particles.push({
+                items.push({
                     mesh: m,
-                    vel: new THREE.Vector3(Math.cos(a) * spd, (1.5 + Math.random() * 4.0) * power, (Math.random() - 0.2) * 3.5),
-                    life: 0.55 + Math.random() * 0.35,
-                    maxLife: 0.9
+                    vel: new THREE.Vector3(Math.cos(a) * spd, (1.5 + Math.random() * 4.0) * power, (Math.random() - 0.2) * 3.5)
                 });
             }
+            bursts.push({
+                items,
+                mat,
+                life: 0.72,
+                maxLife: 0.72
+            });
         }
 
         function flashHitmarker() {
             const hm = $('hitmarker');
-            hm.style.left = `${(mouseNDC.x * 0.5 + 0.5) * window.innerWidth}px`;
-            hm.style.top  = `${(-mouseNDC.y * 0.5 + 0.5) * window.innerHeight}px`;
+            hm.style.transform = `translate3d(${pointerClientX}px, ${pointerClientY}px, 0) translate(-50%, -50%)`;
             hm.classList.add('active');
             setTimeout(() => hm.classList.remove('active'), 130);
         }
@@ -1138,8 +1158,24 @@
         }
 
         // ============================================================================
-        // GAME FLOW & HUD UPDATES
+        // GAME FLOW & THROTTLED HUD UPDATES
         // ============================================================================
+        function clearDynamicEntities() {
+            targets.forEach(t => scene.remove(t.group));
+            targets = [];
+            projectiles.forEach(p => {
+                scene.remove(p.mesh);
+                scene.remove(p.tracer);
+                p.tracer.geometry.dispose();
+            });
+            projectiles = [];
+            bursts.forEach(b => {
+                b.items.forEach(it => scene.remove(it.mesh));
+                b.mat.dispose();
+            });
+            bursts = [];
+        }
+
         function startGame() {
             ensureAudio();
             playBellSound(false);
@@ -1157,12 +1193,9 @@
             game.ammo = MAX_AMMO;
             game.reloading = false;
             game.fireTimer = 0;
+            lastHudTimeStr = '';
 
-            // Clear old targets & projectiles
-            targets.forEach(t => scene.remove(t.group));
-            targets = [];
-            projectiles.forEach(p => { scene.remove(p.mesh); scene.remove(p.tracer); });
-            projectiles = [];
+            clearDynamicEntities();
 
             $('start-overlay').classList.add('hidden');
             $('summary-overlay').classList.add('hidden');
@@ -1170,7 +1203,8 @@
             document.body.classList.remove('show-cursor');
 
             updateAmmoUI();
-            updateHUD();
+            updateHUD(true);
+            needsStaticRender = true;
         }
 
         function finishArcadeRound() {
@@ -1196,16 +1230,23 @@
             $('summary-overlay').classList.remove('hidden');
             $('reticle').classList.add('hidden');
             document.body.classList.add('show-cursor');
-            updateHUD();
+            updateHUD(true);
+            needsStaticRender = true;
         }
 
-        function updateHUD() {
-            $('hud-score').textContent = game.score.toLocaleString();
-            $('hud-time').textContent = game.mode === 'arcade' ? `${Math.max(0, game.timeLeft).toFixed(1)}s` : '∞ Free';
-            $('hud-time').className = (game.mode === 'arcade' && game.timeLeft <= 10)
-                ? 'text-lg sm:text-xl font-extrabold text-rose-400 leading-none font-mono'
-                : 'text-lg sm:text-xl font-extrabold text-amber-300 leading-none font-mono';
+        function updateHUD(force = false) {
+            const timeStr = game.mode === 'arcade' ? `${Math.max(0, game.timeLeft).toFixed(1)}s` : '∞ Free';
+            if (force || timeStr !== lastHudTimeStr) {
+                lastHudTimeStr = timeStr;
+                $('hud-time').textContent = timeStr;
+                $('hud-time').className = (game.mode === 'arcade' && game.timeLeft <= 10)
+                    ? 'text-lg sm:text-xl font-extrabold text-rose-400 leading-none font-mono'
+                    : 'text-lg sm:text-xl font-extrabold text-amber-300 leading-none font-mono';
+            }
 
+            if (!force) return;
+
+            $('hud-score').textContent = game.score.toLocaleString();
             const comboMult = Math.min(4, 1 + Math.floor(game.combo / 5));
             $('hud-combo').textContent = game.combo > 1 ? `x${comboMult} (${game.combo})` : 'x1';
 
@@ -1262,18 +1303,18 @@
                             : 'mode-btn px-2.5 py-1.5 rounded-lg font-medium transition cursor-pointer text-amber-100 hover:bg-white/10';
                     });
                     if (game.phase !== 'start') startGame();
-                    else updateHUD();
+                    else updateHUD(true);
                 });
             });
 
-            // Smooth mouse aiming (no Pointer Lock required)
             window.addEventListener('pointermove', (e) => {
+                pointerClientX = e.clientX;
+                pointerClientY = e.clientY;
                 mouseNDC.x = (e.clientX / window.innerWidth) * 2 - 1;
                 mouseNDC.y = -(e.clientY / window.innerHeight) * 2 + 1;
 
-                const ret = $('reticle');
-                ret.style.left = `${e.clientX}px`;
-                ret.style.top = `${e.clientY}px`;
+                // GPU-compositor transform instead of layout-triggering left/top
+                $('reticle').style.transform = `translate3d(${e.clientX}px, ${e.clientY}px, 0) translate(-50%, -50%)`;
             });
 
             renderer.domElement.addEventListener('pointerdown', (e) => {
@@ -1312,24 +1353,23 @@
                 camera.lookAt(baseCamLook);
                 scene.add(camera);
 
-                renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+                renderer = new THREE.WebGLRenderer({
+                    antialias: true,
+                    powerPreference: 'default'
+                });
                 renderer.setSize(window.innerWidth, window.innerHeight);
-                renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+                renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, MAX_DPR));
                 renderer.shadowMap.enabled = true;
-                renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+                renderer.shadowMap.type = THREE.PCFShadowMap;
                 container.appendChild(renderer.domElement);
 
-                // Pre-generate crisp procedural target textures
-                targetTextures.basic   = createTargetTexture(TIERS.basic);
-                targetTextures.special = createTargetTexture(TIERS.special);
-                targetTextures.gold    = createTargetTexture(TIERS.gold);
-
+                initSharedAssets();
                 createCarnivalEnvironment();
                 createWeaponRig();
                 generateRandomTracks();
                 setupUI();
                 updateAmmoUI();
-                updateHUD();
+                updateHUD(true);
 
                 clock = new THREE.Clock();
 
@@ -1337,17 +1377,43 @@
                     camera.aspect = window.innerWidth / window.innerHeight;
                     camera.updateProjectionMatrix();
                     renderer.setSize(window.innerWidth, window.innerHeight);
+                    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, MAX_DPR));
+                    needsStaticRender = true;
                 });
 
-                animate();
+                // Render initial frame once and pause idle GPU usage while menu overlay is open
+                camera.updateMatrixWorld(true);
+                gunPivot.lookAt(aimWorldPoint);
+                renderer.render(scene, camera);
+                needsStaticRender = false;
+
+                requestAnimationFrame(animate);
             } catch (err) {
                 showError(err);
             }
         }
 
-        function animate() {
+        function animate(now = 0) {
             requestAnimationFrame(animate);
+
+            // Skip work when tab is hidden
+            if (document.hidden) return;
+
+            // Built-in 60 FPS cap (prevents 120Hz burn on MacBook ProMotion even without external limiter)
+            if (now - lastFrameTime < FRAME_INTERVAL) return;
+            lastFrameTime = now;
+
             const dt = Math.min(clock.getDelta(), 0.05);
+
+            // When sitting on the Start or Summary overlay, only render if something actually changed (0% idle GPU!)
+            if (game.phase !== 'playing') {
+                if (needsStaticRender) {
+                    renderer.render(scene, camera);
+                    needsStaticRender = false;
+                }
+                return;
+            }
+
             game.elapsedTime += dt;
 
             // 1. Subtle camera parallax & aiming toward mouse reticle
@@ -1357,54 +1423,51 @@
             camera.position.y = THREE.MathUtils.lerp(camera.position.y, targetCamY, dt * 7);
             camera.lookAt(baseCamLook.x + mouseNDC.x * 1.4, baseCamLook.y + mouseNDC.y * 0.9, baseCamLook.z);
 
-            // Compute 3D aim point along ray from camera through reticle
             raycaster.setFromCamera(mouseNDC, camera);
             raycaster.ray.at(21.0, aimWorldPoint);
 
-            // Smoothly aim 3D gun barrel toward aimWorldPoint + recoil animation
             if (game.recoilAmount > 0) game.recoilAmount = Math.max(0, game.recoilAmount - dt * 6.5);
             if (game.muzzleFlashTimer > 0) {
                 game.muzzleFlashTimer -= dt;
-                muzzleLight.intensity = 4.5;
+                muzzleFlashMesh.visible = true;
+                muzzleFlashMesh.rotation.z += dt * 40;
             } else {
-                muzzleLight.intensity = 0;
+                muzzleFlashMesh.visible = false;
             }
 
             gunPivot.position.z = -1.25 + game.recoilAmount * 0.16;
             gunPivot.position.y = -0.52 - (game.reloading ? Math.sin((1 - game.reloadTimer / RELOAD_TIME) * Math.PI) * 0.22 : 0);
             gunPivot.lookAt(aimWorldPoint);
-            gunPivot.rotateX(game.recoilAmount * 0.24);
+            gunPivot.rotateX(-game.recoilAmount * 0.24);
 
             // 2. Gameplay Timers & Target Spawning
-            if (game.phase === 'playing') {
-                if (game.fireTimer > 0) game.fireTimer -= dt;
-                if (game.reloading) {
-                    game.reloadTimer -= dt;
-                    if (game.reloadTimer <= 0) {
-                        game.reloading = false;
-                        game.ammo = MAX_AMMO;
-                        updateAmmoUI();
-                    }
+            if (game.fireTimer > 0) game.fireTimer -= dt;
+            if (game.reloading) {
+                game.reloadTimer -= dt;
+                if (game.reloadTimer <= 0) {
+                    game.reloading = false;
+                    game.ammo = MAX_AMMO;
+                    updateAmmoUI();
                 }
+            }
 
-                if (game.mode === 'arcade') {
-                    game.timeLeft -= dt;
-                    if (game.timeLeft <= 0) {
-                        game.timeLeft = 0;
-                        finishArcadeRound();
-                    }
-                    updateHUD();
+            if (game.mode === 'arcade') {
+                game.timeLeft -= dt;
+                if (game.timeLeft <= 0) {
+                    game.timeLeft = 0;
+                    finishArcadeRound();
+                    return;
                 }
+                updateHUD(false);
+            }
 
-                // Ramping spawn intensity in final 15s of Arcade mode
-                const frenzy = (game.mode === 'arcade' && game.timeLeft < 15) ? 0.65 : 1.0;
-                for (let i = 0; i < tracks.length; i++) {
-                    const tr = tracks[i];
-                    tr.spawnTimer -= dt;
-                    if (tr.spawnTimer <= 0) {
-                        spawnTargetOnTrack(tr);
-                        tr.spawnTimer = (2.1 + Math.random() * 1.8) * frenzy;
-                    }
+            const frenzy = (game.mode === 'arcade' && game.timeLeft < 15) ? 0.65 : 1.0;
+            for (let i = 0; i < tracks.length; i++) {
+                const tr = tracks[i];
+                tr.spawnTimer -= dt;
+                if (tr.spawnTimer <= 0) {
+                    spawnTargetOnTrack(tr);
+                    tr.spawnTimer = (2.1 + Math.random() * 1.8) * frenzy;
                 }
             }
 
@@ -1419,10 +1482,8 @@
                     continue;
                 }
 
-                const pos = t.track.curve.getPointAt(t.t);
-                t.group.position.copy(pos);
+                t.track.curve.getPointAt(t.t, t.group.position);
 
-                // Spring-loaded backward flip when hit
                 if (t.hit) {
                     t.flipVel += (-Math.PI * 0.52 - t.flipAngle) * 28.0 * dt;
                     t.flipVel *= Math.exp(-5.5 * dt);
@@ -1440,10 +1501,9 @@
                 p.pos.addScaledVector(p.vel, dt);
                 p.mesh.position.copy(p.pos);
 
-                // Update tracer tail
-                const tailPos = p.pos.clone().addScaledVector(p.vel, -0.045);
+                tmpVecA.copy(p.pos).addScaledVector(p.vel, -0.045);
                 const arr = p.tracer.geometry.attributes.position.array;
-                arr[0] = tailPos.x; arr[1] = tailPos.y; arr[2] = tailPos.z;
+                arr[0] = tmpVecA.x; arr[1] = tmpVecA.y; arr[2] = tmpVecA.z;
                 arr[3] = p.pos.x;   arr[4] = p.pos.y;   arr[5] = p.pos.z;
                 p.tracer.geometry.attributes.position.needsUpdate = true;
 
@@ -1451,12 +1511,11 @@
                 if (checkProjectileHits(p)) {
                     remove = true;
                 } else if (p.pos.z <= -20.0 || p.pos.y <= 0.1 || p.life <= 0) {
-                    // Missed shot hit wall or floor
                     if (p.pos.z <= -20.0 || p.pos.y <= 0.1) {
                         spawnBurst(p.pos, 5, 0x94a3b8, 0.5);
                         playMissThud();
                         game.combo = 0;
-                        updateHUD();
+                        updateHUD(true);
                     }
                     remove = true;
                 }
@@ -1465,24 +1524,28 @@
                     scene.remove(p.mesh);
                     scene.remove(p.tracer);
                     p.tracer.geometry.dispose();
-                    p.tracer.material.dispose();
                     projectiles.splice(i, 1);
                 }
             }
 
-            // 5. Update Particles
-            for (let i = particles.length - 1; i >= 0; i--) {
-                const pt = particles[i];
-                pt.life -= dt;
-                pt.vel.y -= 12.0 * dt;
-                pt.mesh.position.addScaledVector(pt.vel, dt);
-                pt.mesh.rotation.x += dt * 7;
-                pt.mesh.rotation.y += dt * 5;
-                pt.mesh.material.opacity = Math.max(0, pt.life / pt.maxLife);
-                if (pt.life <= 0) {
-                    scene.remove(pt.mesh);
-                    pt.mesh.material.dispose();
-                    particles.splice(i, 1);
+            // 5. Update Grouped Particle Bursts
+            for (let i = bursts.length - 1; i >= 0; i--) {
+                const b = bursts[i];
+                b.life -= dt;
+                b.mat.opacity = Math.max(0, b.life / b.maxLife);
+                for (let j = 0; j < b.items.length; j++) {
+                    const it = b.items[j];
+                    it.vel.y -= 12.0 * dt;
+                    it.mesh.position.addScaledVector(it.vel, dt);
+                    it.mesh.rotation.x += dt * 7;
+                    it.mesh.rotation.y += dt * 5;
+                }
+                if (b.life <= 0) {
+                    for (let j = 0; j < b.items.length; j++) {
+                        scene.remove(b.items[j].mesh);
+                    }
+                    b.mat.dispose();
+                    bursts.splice(i, 1);
                 }
             }
 

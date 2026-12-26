@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Forest Hunter 3D</title>
+    <script src="../fps_limiter.js"></script>
     <!-- Tailwind CSS for dark glassmorphism HUD -->
     <script src="https://cdn.tailwindcss.com"></script>
     <!-- Google Fonts: Inter -->
@@ -353,6 +354,14 @@
 
         // Aiming & Camera
         const mouseNDC = new THREE.Vector2(0, 0);
+        const scopedAimNDC = new THREE.Vector2(0, 0);
+        const scopeAim = new THREE.Vector2(0, 0); // Relative sniper pan/tilt offsets in world units at baseCamLook.z
+        const SCOPE_MAX_X = 26.0;
+        const SCOPE_MIN_Y = -4.0;
+        const SCOPE_MAX_Y = 8.0;
+        const SCOPE_SENSITIVITY = 0.032;
+        let pointerLockActive = false;
+
         const raycaster = new THREE.Raycaster();
         const aimWorldPoint = new THREE.Vector3(0, 2.0, -18);
         const baseCamPos = new THREE.Vector3(0, 4.4, 13.5);
@@ -1406,10 +1415,42 @@
         }
 
         function setScoped(active) {
-            game.scoped = active && game.phase === 'playing';
+            const nextScoped = active && game.phase === 'playing';
+            const entering = nextScoped && !game.scoped;
+            const exiting = !nextScoped && game.scoped;
+            game.scoped = nextScoped;
+
             $('scope-overlay').classList.toggle('hidden', !game.scoped);
             $('crosshair').classList.toggle('hidden', game.scoped || game.phase !== 'playing');
             rifleRig.visible = !game.scoped;
+
+            if (entering) {
+                // Start zoomed view directly on the point where hip-fire crosshair was aiming
+                const dz = aimWorldPoint.z - baseCamPos.z;
+                if (Math.abs(dz) > 0.01) {
+                    const tPlane = (baseCamLook.z - baseCamPos.z) / dz;
+                    const lookX = baseCamPos.x + (aimWorldPoint.x - baseCamPos.x) * tPlane;
+                    const lookY = baseCamPos.y + (aimWorldPoint.y - baseCamPos.y) * tPlane;
+                    scopeAim.x = THREE.MathUtils.clamp(lookX - baseCamLook.x, -SCOPE_MAX_X, SCOPE_MAX_X);
+                    scopeAim.y = THREE.MathUtils.clamp(lookY - baseCamLook.y, SCOPE_MIN_Y, SCOPE_MAX_Y);
+                } else {
+                    scopeAim.set(mouseNDC.x * 3.2, mouseNDC.y * 1.5);
+                }
+
+                // Request Pointer Lock so hidden cursor never hits screen edges in sniper mode
+                try {
+                    if (renderer && renderer.domElement && renderer.domElement.requestPointerLock) {
+                        const req = renderer.domElement.requestPointerLock();
+                        if (req && typeof req.catch === 'function') req.catch(() => {});
+                    }
+                } catch (_) {}
+            } else if (exiting) {
+                try {
+                    if (document.pointerLockElement === renderer?.domElement && document.exitPointerLock) {
+                        document.exitPointerLock();
+                    }
+                } catch (_) {}
+            }
         }
 
         function startHunt() {
@@ -1426,6 +1467,7 @@
             game.reloading = false;
             game.fireTimer = 0;
             game.spawnTimer = 0.4;
+            scopeAim.set(0, 0);
 
             actors.forEach(a => scene.remove(a.group));
             actors = [];
@@ -1556,7 +1598,22 @@
                 });
             });
 
+            document.addEventListener('pointerlockchange', () => {
+                pointerLockActive = (document.pointerLockElement === renderer?.domElement);
+            });
+
             window.addEventListener('pointermove', (e) => {
+                if (game.scoped) {
+                    if (pointerLockActive) {
+                        scopeAim.x = THREE.MathUtils.clamp(scopeAim.x + (e.movementX || 0) * SCOPE_SENSITIVITY, -SCOPE_MAX_X, SCOPE_MAX_X);
+                        scopeAim.y = THREE.MathUtils.clamp(scopeAim.y - (e.movementY || 0) * SCOPE_SENSITIVITY, SCOPE_MIN_Y, SCOPE_MAX_Y);
+                    } else {
+                        mouseNDC.x = (e.clientX / window.innerWidth) * 2 - 1;
+                        mouseNDC.y = -(e.clientY / window.innerHeight) * 2 + 1;
+                    }
+                    return;
+                }
+
                 mouseNDC.x = (e.clientX / window.innerWidth) * 2 - 1;
                 mouseNDC.y = -(e.clientY / window.innerHeight) * 2 + 1;
                 $('crosshair').style.left = `${e.clientX}px`;
@@ -1637,16 +1694,35 @@
                 camera.updateProjectionMatrix();
             }
 
-            const panScale = game.scoped ? 5.5 : 3.2;
-            const tiltScale = game.scoped ? 2.6 : 1.5;
-            camera.lookAt(
-                baseCamLook.x + mouseNDC.x * panScale,
-                baseCamLook.y + mouseNDC.y * tiltScale,
-                baseCamLook.z
-            );
+            if (game.scoped) {
+                // Fallback continuous edge-panning if browser/iframe blocks Pointer Lock
+                if (!pointerLockActive) {
+                    const edge = 0.75;
+                    const panSpeed = 16.0;
+                    if (Math.abs(mouseNDC.x) > edge) {
+                        const strength = (Math.abs(mouseNDC.x) - edge) / (1 - edge);
+                        scopeAim.x = THREE.MathUtils.clamp(scopeAim.x + Math.sign(mouseNDC.x) * strength * panSpeed * dt, -SCOPE_MAX_X, SCOPE_MAX_X);
+                    }
+                    if (Math.abs(mouseNDC.y) > edge) {
+                        const strength = (Math.abs(mouseNDC.y) - edge) / (1 - edge);
+                        scopeAim.y = THREE.MathUtils.clamp(scopeAim.y + Math.sign(mouseNDC.y) * strength * panSpeed * 0.65 * dt, SCOPE_MIN_Y, SCOPE_MAX_Y);
+                    }
+                }
+                camera.lookAt(
+                    baseCamLook.x + scopeAim.x,
+                    baseCamLook.y + scopeAim.y,
+                    baseCamLook.z
+                );
+            } else {
+                camera.lookAt(
+                    baseCamLook.x + mouseNDC.x * 3.2,
+                    baseCamLook.y + mouseNDC.y * 1.5,
+                    baseCamLook.z
+                );
+            }
 
             // Compute 3D aim point along ray
-            const aimCoords = game.scoped ? new THREE.Vector2(0, 0) : mouseNDC;
+            const aimCoords = game.scoped ? scopedAimNDC : mouseNDC;
             raycaster.setFromCamera(aimCoords, camera);
             raycaster.ray.at(28.0, aimWorldPoint);
             flashlightTarget.position.copy(aimWorldPoint);
