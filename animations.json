@@ -605,6 +605,22 @@
             ],
             "controls": "WASD Fly • Space Dive • Shift Boost",
             "featured": true
+        },
+        {
+            "id": "living-world",
+            "title": "Living World",
+            "category": "Simulation",
+            "description": "Explore a vibrant 3D ecosystem filled with interactive flora and fauna.",
+            "htmlPath": "data/living-world.html",
+            "imagePath": "image/living-world.png",
+            "emoji": "🌿",
+            "accentColor": "#34d399",
+            "tags": [
+                "Three.js",
+                "Arcade Game"
+            ],
+            "controls": "WASD Move • Space Interact • Shift Sprint",
+            "featured": true
         }
     ]
 }
