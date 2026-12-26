@@ -1,0 +1,1648 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Living World – 3D Forest Ecosystem Simulator</title>
+    <!-- Tailwind CSS for clean HUD layout -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+
+    <!-- Three.js v0.160.0 ES Modules via CDN Importmap -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            font-family: 'Inter', sans-serif;
+            background-color: #0b1310;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        .font-mono-num {
+            font-family: 'JetBrains Mono', monospace;
+            font-variant-numeric: tabular-nums;
+        }
+
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+        }
+
+        /* GPU-friendly translucent dark panels (no expensive backdrop-filter blur readbacks) */
+        .hud-panel {
+            background: rgba(11, 18, 15, 0.90);
+            border: 1px solid rgba(167, 243, 208, 0.16);
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.48);
+        }
+
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            background: rgba(255, 255, 255, 0.16);
+            height: 5px;
+            border-radius: 9999px;
+            outline: none;
+        }
+
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 14px;
+            height: 14px;
+            border-radius: 50%;
+            background: #34d399;
+            cursor: pointer;
+            border: 2px solid #0b1310;
+            box-shadow: 0 0 8px rgba(52, 211, 153, 0.7);
+            transition: transform 0.12s ease;
+        }
+
+        input[type="range"]::-webkit-slider-thumb:hover {
+            transform: scale(1.16);
+        }
+
+        .thin-scroll::-webkit-scrollbar { width: 4px; }
+        .thin-scroll::-webkit-scrollbar-thumb {
+            background: rgba(148, 163, 184, 0.35);
+            border-radius: 9999px;
+        }
+    </style>
+</head>
+<body class="text-emerald-50">
+
+    <!-- 3D WebGL Canvas -->
+    <div id="canvas-container"></div>
+
+    <!-- Toast Feedback -->
+    <div id="toast" class="hidden fixed top-4 left-1/2 -translate-x-1/2 z-40 hud-panel px-4 py-2 rounded-full text-xs font-bold text-emerald-200 border border-emerald-400/45 pointer-events-none"></div>
+
+    <!-- Error Banner -->
+    <div id="error-banner" class="hidden fixed inset-x-4 top-4 z-50 max-w-xl mx-auto bg-rose-950/95 border border-rose-500/60 text-rose-100 rounded-2xl p-4 shadow-2xl">
+        <div class="font-bold text-sm mb-1">WebGL Initialization Error</div>
+        <div id="error-message" class="text-xs text-rose-200 font-mono break-words"></div>
+    </div>
+
+    <!-- Main HUD Overlay -->
+    <div class="fixed inset-0 pointer-events-none z-20 p-3 sm:p-4 flex flex-col justify-between gap-2.5">
+
+        <!-- Top Row: Ecosystem Telemetry (Left) & Climate/Time Controls (Right) -->
+        <div class="flex flex-col lg:flex-row justify-between items-start gap-2.5">
+
+            <!-- Top-Left: Virtual Clock, Season, Live Population & Succession Graph -->
+            <div class="pointer-events-auto hud-panel rounded-2xl p-3.5 w-full lg:w-84 sm:w-80 flex flex-col gap-2.5">
+                <div class="flex items-center justify-between gap-2">
+                    <div class="flex items-center gap-2.5">
+                        <div class="w-9 h-9 rounded-xl bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center text-lg shadow-inner">
+                            🌿
+                        </div>
+                        <div>
+                            <h1 class="text-sm sm:text-base font-extrabold text-white leading-tight tracking-tight">Living World 3D</h1>
+                            <p class="text-[11px] text-emerald-300/90 font-medium">Self-Organizing Forest Ecosystem</p>
+                        </div>
+                    </div>
+                    <div class="text-right">
+                        <div id="hud-year-season" class="font-mono-num text-[11px] font-extrabold px-2 py-0.5 rounded-lg bg-emerald-500/20 border border-emerald-400/35 text-emerald-200">
+                            Y1 · 🌸 Spring
+                        </div>
+                        <div id="hud-climate-live" class="font-mono-num text-[10px] text-slate-300 mt-0.5">
+                            14.0°C · 100% Rain
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Key Ecosystem Metrics -->
+                <div class="grid grid-cols-4 gap-1.5 text-center">
+                    <div class="bg-white/5 rounded-xl p-1.5 border border-white/10">
+                        <div class="text-[8px] uppercase tracking-wider text-emerald-300 font-bold">Alive</div>
+                        <div id="stat-alive" class="font-mono-num text-sm font-extrabold text-white">0</div>
+                    </div>
+                    <div class="bg-white/5 rounded-xl p-1.5 border border-white/10">
+                        <div class="text-[8px] uppercase tracking-wider text-sky-300 font-bold">Soil H₂O</div>
+                        <div id="stat-moisture" class="font-mono-num text-sm font-extrabold text-sky-300">0%</div>
+                    </div>
+                    <div class="bg-white/5 rounded-xl p-1.5 border border-white/10">
+                        <div class="text-[8px] uppercase tracking-wider text-amber-300 font-bold">Seeds</div>
+                        <div id="stat-seeds" class="font-mono-num text-sm font-extrabold text-amber-300">0</div>
+                    </div>
+                    <div class="bg-white/5 rounded-xl p-1.5 border border-white/10">
+                        <div class="text-[8px] uppercase tracking-wider text-rose-300 font-bold">Sick/Dead</div>
+                        <div id="stat-sick" class="font-mono-num text-sm font-extrabold text-rose-300">0</div>
+                    </div>
+                </div>
+
+                <!-- Live Population Succession Chart (2D Canvas) -->
+                <div class="bg-black/45 rounded-xl p-2 border border-white/10">
+                    <div class="flex items-center justify-between text-[9px] font-bold mb-1">
+                        <span class="uppercase tracking-wider text-slate-400">Ecosystem Succession</span>
+                        <div class="flex items-center gap-2">
+                            <span class="text-emerald-400">●Oak</span>
+                            <span class="text-lime-300">●Birch</span>
+                            <span class="text-teal-400">●Pine</span>
+                            <span class="text-amber-300">●Fern</span>
+                        </div>
+                    </div>
+                    <canvas id="eco-chart" width="280" height="58" class="w-full h-[58px] block rounded-lg"></canvas>
+                </div>
+
+                <!-- Selected Plant Biological Inspector (shown when a plant is clicked) -->
+                <div id="plant-inspector" class="hidden bg-emerald-950/55 rounded-xl p-2.5 border border-emerald-400/35 text-[11px] space-y-1.5">
+                    <div class="flex items-center justify-between">
+                        <div class="font-extrabold text-white flex items-center gap-1.5">
+                            <span id="insp-icon">🌳</span>
+                            <span id="insp-name">Oak Tree</span>
+                        </div>
+                        <div class="flex items-center gap-1.5">
+                            <span id="insp-status" class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/25 text-emerald-200">HEALTHY</span>
+                            <button id="btn-close-insp" class="text-slate-400 hover:text-white cursor-pointer px-1">✕</button>
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-3 gap-1 text-[10px] font-mono-num text-slate-300">
+                        <div>Age: <strong id="insp-age" class="text-white">0y</strong></div>
+                        <div>Height: <strong id="insp-height" class="text-white">0m</strong></div>
+                        <div>Roots: <strong id="insp-roots" class="text-sky-300">0m</strong></div>
+                    </div>
+                    <div class="space-y-1 pt-0.5">
+                        <div class="flex items-center gap-2 text-[10px]">
+                            <span class="w-12 text-slate-400">Health</span>
+                            <div class="flex-1 h-1.5 bg-black/50 rounded-full overflow-hidden"><div id="insp-bar-health" class="h-full bg-emerald-400"></div></div>
+                            <span id="insp-val-health" class="w-8 text-right font-mono-num">100%</span>
+                        </div>
+                        <div class="flex items-center gap-2 text-[10px]">
+                            <span class="w-12 text-slate-400">Sunlight</span>
+                            <div class="flex-1 h-1.5 bg-black/50 rounded-full overflow-hidden"><div id="insp-bar-light" class="h-full bg-amber-400"></div></div>
+                            <span id="insp-val-light" class="w-8 text-right font-mono-num">100%</span>
+                        </div>
+                        <div class="flex items-center gap-2 text-[10px]">
+                            <span class="w-12 text-slate-400">Water</span>
+                            <div class="flex-1 h-1.5 bg-black/50 rounded-full overflow-hidden"><div id="insp-bar-water" class="h-full bg-sky-400"></div></div>
+                            <span id="insp-val-water" class="w-8 text-right font-mono-num">100%</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Top-Right: Collapsible Climate Intervention & Visualization Controls -->
+            <div class="pointer-events-auto hud-panel rounded-2xl p-3.5 w-full lg:w-80 flex flex-col max-h-[62vh] lg:max-h-[82vh]">
+                <div class="flex items-center justify-between gap-2">
+                    <span class="text-xs font-extrabold uppercase tracking-wider text-white flex items-center gap-1.5">
+                        <span>🌍</span>
+                        <span>Climate &amp; Time Lab</span>
+                    </span>
+                    <button id="btn-toggle-panel" class="text-[11px] px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-slate-200 transition cursor-pointer">
+                        Hide
+                    </button>
+                </div>
+
+                <div id="controls-body" class="thin-scroll overflow-y-auto mt-2.5 pt-2.5 border-t border-white/10 space-y-3 pr-1 text-xs">
+
+                    <!-- Climate Scenario Presets -->
+                    <div>
+                        <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold mb-1">Climate Scenarios</div>
+                        <div class="grid grid-cols-2 gap-1.5 text-[10px]">
+                            <button data-preset="temperate" class="preset-btn py-1.5 px-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/45 text-emerald-200 font-bold cursor-pointer transition">🌲 Temperate</button>
+                            <button data-preset="heatwave" class="preset-btn py-1.5 px-2 rounded-xl bg-orange-500/20 hover:bg-orange-500/35 border border-orange-400/45 text-orange-200 font-bold cursor-pointer transition">🔥 +10°C Drought</button>
+                            <button data-preset="monsoon" class="preset-btn py-1.5 px-2 rounded-xl bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/45 text-sky-200 font-bold cursor-pointer transition">🌧️ Lush Monsoon</button>
+                            <button data-preset="iceage" class="preset-btn py-1.5 px-2 rounded-xl bg-indigo-500/20 hover:bg-indigo-500/35 border border-indigo-400/45 text-indigo-200 font-bold cursor-pointer transition">❄️ Boreal Chill</button>
+                        </div>
+                    </div>
+
+                    <!-- Climate Intervention Sliders -->
+                    <div class="space-y-2.5 bg-white/5 rounded-xl p-2.5 border border-white/10">
+                        <div>
+                            <div class="flex justify-between text-[11px] mb-1">
+                                <span class="text-slate-200 font-medium">Temperature Shift</span>
+                                <span id="val-temp" class="font-mono-num font-bold text-amber-300">+0.0°C</span>
+                            </div>
+                            <input type="range" id="slider-temp" min="-10" max="15" step="0.5" value="0" class="w-full">
+                        </div>
+                        <div>
+                            <div class="flex justify-between text-[11px] mb-1">
+                                <span class="text-slate-200 font-medium">Rainfall Level</span>
+                                <span id="val-rain" class="font-mono-num font-bold text-sky-300">100%</span>
+                            </div>
+                            <input type="range" id="slider-rain" min="0" max="200" step="5" value="100" class="w-full">
+                        </div>
+                        <div>
+                            <div class="flex justify-between text-[11px] mb-1">
+                                <span class="text-slate-200 font-medium">Wind Speed</span>
+                                <span id="val-wind" class="font-mono-num font-bold text-teal-300">1.0x</span>
+                            </div>
+                            <input type="range" id="slider-wind" min="0.2" max="3.0" step="0.1" value="1.0" class="w-full">
+                        </div>
+                        <div>
+                            <div class="flex justify-between text-[11px] mb-1">
+                                <span class="text-slate-200 font-medium">Time Speed (Years)</span>
+                                <span id="val-speed" class="font-mono-num font-bold text-emerald-300">1.0x</span>
+                            </div>
+                            <input type="range" id="slider-speed" min="0.5" max="10" step="0.5" value="1.0" class="w-full">
+                        </div>
+                    </div>
+
+                    <!-- Subsurface Roots & Visualization Toggles -->
+                    <div class="space-y-1.5">
+                        <label class="flex items-center justify-between px-2.5 py-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/35 cursor-pointer transition">
+                            <div>
+                                <div class="text-[11px] font-bold text-sky-200">🌱 Underground Roots X-Ray</div>
+                                <div class="text-[9px] text-sky-200/70">See root networks &amp; groundwater</div>
+                            </div>
+                            <input type="checkbox" id="toggle-xray" class="accent-sky-400 w-4 h-4 cursor-pointer">
+                        </label>
+
+                        <label class="flex items-center justify-between px-2.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 cursor-pointer transition">
+                            <div>
+                                <div class="text-[11px] font-bold text-white">💧 Soil Moisture Map</div>
+                                <div class="text-[9px] text-slate-400">Tint ground by live hydration</div>
+                            </div>
+                            <input type="checkbox" id="toggle-moisture-map" class="accent-emerald-400 w-4 h-4 cursor-pointer">
+                        </label>
+                    </div>
+
+                    <!-- Playback & World Reset -->
+                    <div class="grid grid-cols-3 gap-1.5 text-[11px]">
+                        <button id="btn-pause" class="py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-semibold border border-white/10 cursor-pointer transition">
+                            <span id="pause-icon">⏸</span> <span id="pause-txt">Pause</span>
+                        </button>
+                        <button id="btn-skip-season" class="py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/35 text-amber-200 font-bold border border-amber-400/35 cursor-pointer transition" title="Advance +1 Season">
+                            ⏩ Season
+                        </button>
+                        <button id="btn-reset" class="py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 font-semibold border border-white/10 cursor-pointer transition">
+                            ↺ Reset
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Bottom Interactive God-Mode Toolbar -->
+        <div class="flex flex-col items-center gap-1.5 mt-auto">
+            <div class="pointer-events-auto hud-panel rounded-2xl p-1.5 sm:p-2 flex flex-wrap items-center justify-center gap-1">
+                <button data-tool="inspect" class="tool-btn px-2.5 py-1.5 rounded-xl text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition bg-emerald-400 text-slate-950 shadow">
+                    <span>🔍</span><span>Inspect</span>
+                </button>
+                <button data-tool="plant_oak" class="tool-btn px-2.5 py-1.5 rounded-xl text-[11px] font-medium flex items-center gap-1 cursor-pointer transition bg-white/5 hover:bg-white/15 text-slate-200">
+                    <span>🌳</span><span>Oak</span>
+                </button>
+                <button data-tool="plant_birch" class="tool-btn px-2.5 py-1.5 rounded-xl text-[11px] font-medium flex items-center gap-1 cursor-pointer transition bg-white/5 hover:bg-white/15 text-slate-200">
+                    <span>🌿</span><span>Birch</span>
+                </button>
+                <button data-tool="plant_pine" class="tool-btn px-2.5 py-1.5 rounded-xl text-[11px] font-medium flex items-center gap-1 cursor-pointer transition bg-white/5 hover:bg-white/15 text-slate-200">
+                    <span>🌲</span><span>Pine</span>
+                </button>
+                <button data-tool="plant_fern" class="tool-btn px-2.5 py-1.5 rounded-xl text-[11px] font-medium flex items-center gap-1 cursor-pointer transition bg-white/5 hover:bg-white/15 text-slate-200">
+                    <span>🪴</span><span>Fern</span>
+                </button>
+                <button data-tool="blight" class="tool-btn px-2.5 py-1.5 rounded-xl text-[11px] font-medium flex items-center gap-1 cursor-pointer transition bg-rose-500/15 hover:bg-rose-500/30 text-rose-200 border border-rose-400/25">
+                    <span>🦠</span><span>Blight</span>
+                </button>
+                <button data-tool="fell" class="tool-btn px-2.5 py-1.5 rounded-xl text-[11px] font-medium flex items-center gap-1 cursor-pointer transition bg-amber-500/15 hover:bg-amber-500/30 text-amber-200 border border-amber-400/25">
+                    <span>🪓</span><span>Fell Tree</span>
+                </button>
+            </div>
+            <div id="tool-hint" class="hud-panel rounded-full px-4 py-1 text-[10px] sm:text-[11px] text-slate-300 text-center">
+                Click any tree to inspect its Sunlight, Water, Roots &amp; Health • Drag to orbit • Scroll to zoom
+            </div>
+        </div>
+    </div>
+
+    <!-- Main 3D Living World Ecosystem Simulation Script -->
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+        /**
+         * ============================================================================
+         * LIVING WORLD – COMPLETE 3D FOREST ECOSYSTEM SIMULATOR
+         * ============================================================================
+         * - Real plant physiology: species-specific growth curves, canopy light
+         *   competition, phototropism, underground hydrotropic root networks,
+         *   4-season phenology, disease spread, treefall, decomposition & seed dispersal.
+         * - GPU-optimized: 60 FPS cap, MAX_DPR 1.5, 1024 PCFShadowMap, shared meshes.
+         */
+        const $ = (id) => document.getElementById(id);
+
+        const TARGET_FPS = 60;
+        const FRAME_INTERVAL = (1000 / TARGET_FPS) - 1.5;
+        const MAX_DPR = 1.5;
+
+        const WORLD_SIZE = 72.0;
+        const HALF_WORLD = WORLD_SIZE * 0.5;
+        const GRID = 40;
+        const CELLS = GRID * GRID;
+        const MAX_PLANTS = 165;
+        const YEAR_SECONDS = 32.0; // 32 real seconds = 1 full virtual year at 1.0x speed
+
+        // 4 Distinct Plant Species with Ecological Niches & Growth Algorithms
+        const SPECIES = {
+            oak: {
+                id: 'oak', name: 'English Oak', icon: '🌳', deciduous: true,
+                maxHeight: 9.8, maxRadius: 3.4, growthRate: 0.42, maxAge: 28,
+                optTemp: 15, tempTol: 13, waterNeed: 0.46, shadeTol: 0.38,
+                seedRate: 0.14, seedRange: 10.5,
+                trunkColor: 0x5c3d28,
+                springCol: 0x65a30d, summerCol: 0x2f7a2c, autumnCol: 0xd97706,
+                chartColor: '#34d399'
+            },
+            birch: {
+                id: 'birch', name: 'Silver Birch', icon: '🌿', deciduous: true,
+                maxHeight: 8.2, maxRadius: 2.3, growthRate: 0.72, maxAge: 16,
+                optTemp: 13, tempTol: 12, waterNeed: 0.42, shadeTol: 0.16, // Pioneer: needs full sun!
+                seedRate: 0.24, seedRange: 16.5,
+                trunkColor: 0xe2e8f0,
+                springCol: 0x84cc16, summerCol: 0x4d9c30, autumnCol: 0xfacc15,
+                chartColor: '#bef264'
+            },
+            pine: {
+                id: 'pine', name: 'Scots Pine', icon: '🌲', deciduous: false,
+                maxHeight: 11.0, maxRadius: 2.2, growthRate: 0.48, maxAge: 34,
+                optTemp: 11, tempTol: 17, waterNeed: 0.24, shadeTol: 0.34, // Drought & cold hardy
+                seedRate: 0.16, seedRange: 13.0,
+                trunkColor: 0x6b3e26,
+                springCol: 0x15803d, summerCol: 0x166534, autumnCol: 0x14532d,
+                chartColor: '#2dd4bf'
+            },
+            fern: {
+                id: 'fern', name: 'Woodland Fern', icon: '🪴', deciduous: true,
+                maxHeight: 1.5, maxRadius: 1.25, growthRate: 1.15, maxAge: 9,
+                optTemp: 14, tempTol: 10, waterNeed: 0.52, shadeTol: 0.85, // Thrives in moist shade!
+                seedRate: 0.22, seedRange: 6.5,
+                trunkColor: 0x365314,
+                springCol: 0x84cc16, summerCol: 0x3f8f29, autumnCol: 0xb45309,
+                chartColor: '#fbbf24'
+            }
+        };
+
+        // Spatial Soil Grids
+        const soilMoisture  = new Float32Array(CELLS); // 0..1
+        const soilFertility = new Float32Array(CELLS); // 0.3..1.4
+        const terrainHeights = new Float32Array(CELLS);
+
+        // Core Three.js Objects
+        let scene, camera, renderer, controls, clock;
+        let hemiLight, sunLight, terrainGeo, terrainMesh, terrainMat, streamMesh, streamMat;
+        let weatherPoints, weatherMat, leafFallPoints;
+        let selectionRing = null;
+
+        // Entities
+        let plants = [];
+        let driftingSeeds = [];
+        let selectedPlant = null;
+        let nextPlantId = 1;
+
+        // Ecological History for Succession Chart
+        const history = [];
+        const MAX_HISTORY = 90;
+
+        // Simulation State
+        const sim = {
+            paused: false,
+            speed: 1.0,
+            tempShift: 0.0,     // -10..+15 °C climate intervention
+            rainfall: 1.0,      // 0..2.0 (100% = 1.0)
+            windSpeed: 1.0,     // 0.2..3.0
+            xrayRoots: false,
+            showMoistureMap: false,
+            activeTool: 'inspect',
+            yearFloat: 0.12,    // Fractional years (0.0-0.25 Spring, 0.25-0.5 Summer, 0.5-0.75 Autumn, 0.75-1.0 Winter)
+            elapsedTime: 0,
+            ecoAccum: 0,
+            uiAccum: 0,
+            chartAccum: 0,
+            currentTempC: 14.0
+        };
+
+        let lastFrameTime = 0;
+        const raycaster = new THREE.Raycaster();
+        const pointer = new THREE.Vector2();
+        let pointerDownPos = { x: 0, y: 0 };
+
+        // Shared Geometries & Reusable Colors (prevents VRAM/GC overhead)
+        const sharedGeo = {
+            trunk: new THREE.CylinderGeometry(0.11, 0.22, 1.0, 7),
+            oakCrown: new THREE.IcosahedronGeometry(1.0, 1),
+            birchCrown: new THREE.DodecahedronGeometry(0.85, 1),
+            pineCone: new THREE.ConeGeometry(0.95, 1.35, 7),
+            fernFrond: new THREE.ConeGeometry(0.32, 1.15, 4),
+            rootSeg: new THREE.CylinderGeometry(0.035, 0.06, 1.0, 5),
+            seed: new THREE.SphereGeometry(0.12, 6, 6)
+        };
+        sharedGeo.trunk.translate(0, 0.5, 0);
+        sharedGeo.rootSeg.rotateX(Math.PI / 2);
+        sharedGeo.rootSeg.translate(0, 0, 0.5);
+
+        const sharedMat = {
+            oakTrunk:   new THREE.MeshLambertMaterial({ color: SPECIES.oak.trunkColor }),
+            birchTrunk: new THREE.MeshLambertMaterial({ color: SPECIES.birch.trunkColor }),
+            pineTrunk:  new THREE.MeshLambertMaterial({ color: SPECIES.pine.trunkColor }),
+            deadTrunk:  new THREE.MeshLambertMaterial({ color: 0x64748b }),
+            rootHealthy: new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.75 }),
+            rootDry:     new THREE.MeshBasicMaterial({ color: 0xd97706, transparent: true, opacity: 0.65 }),
+            seedMat:     new THREE.MeshBasicMaterial({ color: 0xfef08a })
+        };
+
+        const tmpColA = new THREE.Color();
+        const tmpColB = new THREE.Color();
+        const colGrassSummer = new THREE.Color(0x3f6e2a);
+        const colGrassAutumn = new THREE.Color(0x7c5b2b);
+        const colGrassWinter = new THREE.Color(0xcbd5e1);
+        const colDrySand     = new THREE.Color(0xa6895b);
+        const colRiverbed    = new THREE.Color(0x2d4a3e);
+        const colDryMap      = new THREE.Color(0xb45309);
+        const colWetMap      = new THREE.Color(0x0284c7);
+
+        // ============================================================================
+        // TERRAIN & SOIL MOISTURE / GROUNDWATER GRID
+        // ============================================================================
+        function getStreamCenterX(z) {
+            return Math.sin(z * 0.085) * 9.5 + Math.cos(z * 0.04) * 3.5;
+        }
+
+        function getRawTerrainY(x, z) {
+            const sx = getStreamCenterX(z);
+            const distStream = Math.abs(x - sx);
+            // Gentle valley sloping down toward the meandering stream
+            const valley = Math.min(5.2, Math.pow(distStream / 14.0, 1.45) * 3.6);
+            const hills = Math.sin(x * 0.09) * Math.cos(z * 0.08) * 1.15 + Math.sin(x * 0.045 - z * 0.06) * 0.85;
+            const channel = Math.exp(-(distStream * distStream) / 14.0) * -1.45;
+            return valley + hills + channel;
+        }
+
+        function worldToGrid(x, z) {
+            const gx = THREE.MathUtils.clamp(Math.round(((x + HALF_WORLD) / WORLD_SIZE) * (GRID - 1)), 0, GRID - 1);
+            const gz = THREE.MathUtils.clamp(Math.round(((z + HALF_WORLD) / WORLD_SIZE) * (GRID - 1)), 0, GRID - 1);
+            return gz * GRID + gx;
+        }
+
+        function sampleGrid(arr, x, z) {
+            return arr[worldToGrid(x, z)];
+        }
+
+        function getMoistureGradient(x, z) {
+            const step = WORLD_SIZE / (GRID - 1);
+            const mL = sampleGrid(soilMoisture, x - step, z);
+            const mR = sampleGrid(soilMoisture, x + step, z);
+            const mT = sampleGrid(soilMoisture, x, z - step);
+            const mB = sampleGrid(soilMoisture, x, z + step);
+            return { dx: mR - mL, dz: mB - mT };
+        }
+
+        function initSoilGrid() {
+            for (let gz = 0; gz < GRID; gz++) {
+                const wz = -HALF_WORLD + (gz / (GRID - 1)) * WORLD_SIZE;
+                for (let gx = 0; gx < GRID; gx++) {
+                    const wx = -HALF_WORLD + (gx / (GRID - 1)) * WORLD_SIZE;
+                    const idx = gz * GRID + gx;
+                    const y = getRawTerrainY(wx, wz);
+                    terrainHeights[idx] = y;
+                    const distStream = Math.abs(wx - getStreamCenterX(wz));
+                    soilMoisture[idx] = THREE.MathUtils.clamp(0.42 + Math.exp(-distStream * 0.14) * 0.55 - y * 0.04, 0.12, 1.0);
+                    soilFertility[idx] = 0.85 + Math.random() * 0.25;
+                }
+            }
+        }
+
+        function stepSoilAndClimate(ecoDt) {
+            // Compute live temperature from seasonal sine wave + user temperature shift
+            const seasonPhase = (sim.yearFloat % 1) * Math.PI * 2;
+            const seasonalBaseTemp = 12.5 + Math.sin(seasonPhase - 0.65) * 11.5; // ~1°C winter .. ~24°C summer
+            sim.currentTempC = seasonalBaseTemp + sim.tempShift;
+
+            // Evaporation accelerates strongly at high temperatures
+            const evapRate = Math.max(0.012, 0.028 + Math.max(0, sim.currentTempC - 10) * 0.0042) * ecoDt;
+            const rainGain = 0.068 * sim.rainfall * ecoDt;
+
+            for (let gz = 0; gz < GRID; gz++) {
+                const wz = -HALF_WORLD + (gz / (GRID - 1)) * WORLD_SIZE;
+                for (let gx = 0; gx < GRID; gx++) {
+                    const wx = -HALF_WORLD + (gx / (GRID - 1)) * WORLD_SIZE;
+                    const idx = gz * GRID + gx;
+                    const distStream = Math.abs(wx - getStreamCenterX(wz));
+
+                    // Groundwater seepage from stream (dries partially in extreme heat + zero rain)
+                    const streamStrength = THREE.MathUtils.clamp(0.35 + sim.rainfall * 0.55 - Math.max(0, sim.tempShift - 6) * 0.04, 0.06, 1.0);
+                    const seepage = Math.exp(-distStream * 0.20) * 0.14 * streamStrength * ecoDt;
+
+                    soilMoisture[idx] = THREE.MathUtils.clamp(soilMoisture[idx] + rainGain + seepage - evapRate, 0.03, 1.0);
+                    // Gentle natural fertility equilibrium
+                    soilFertility[idx] = THREE.MathUtils.lerp(soilFertility[idx], 0.85, ecoDt * 0.02);
+                }
+            }
+
+            // Stream water level rises/falls visibly with rainfall & heat
+            if (streamMesh) {
+                const streamLevel = THREE.MathUtils.clamp(-0.62 + (sim.rainfall - 1.0) * 0.28 - Math.max(0, sim.tempShift) * 0.022, -1.25, -0.25);
+                streamMesh.position.y = THREE.MathUtils.lerp(streamMesh.position.y, streamLevel, 0.12);
+                streamMat.opacity = THREE.MathUtils.clamp(0.55 + sim.rainfall * 0.22, 0.25, 0.82);
+            }
+        }
+
+        function updateTerrainColors() {
+            if (!terrainGeo) return;
+            const col = terrainGeo.attributes.color.array;
+            const frac = sim.yearFloat % 1;
+            const isWinter = frac >= 0.75 || sim.currentTempC < 1.5;
+            const snowFactor = sim.currentTempC < 2.0 ? THREE.MathUtils.clamp((2.0 - sim.currentTempC) / 5.0, 0, 0.92) : 0;
+            const autumnFactor = (frac >= 0.48 && frac < 0.78) ? Math.sin(((frac - 0.48) / 0.30) * Math.PI) : 0;
+
+            for (let i = 0; i < CELLS; i++) {
+                const m = soilMoisture[i];
+                const h = terrainHeights[i];
+
+                if (sim.showMoistureMap) {
+                    tmpColA.copy(colDryMap).lerp(colWetMap, m);
+                } else {
+                    if (h < -0.55) {
+                        tmpColA.copy(colRiverbed);
+                    } else {
+                        // Dry soil turns parched sandy brown; moist soil is lush green
+                        tmpColA.copy(colDrySand).lerp(colGrassSummer, THREE.MathUtils.clamp((m - 0.15) / 0.45, 0, 1));
+                        if (autumnFactor > 0.01) tmpColA.lerp(colGrassAutumn, autumnFactor * 0.55);
+                        if (snowFactor > 0.01 && isWinter) tmpColA.lerp(colGrassWinter, snowFactor);
+                    }
+                }
+                col[i * 3]     = tmpColA.r;
+                col[i * 3 + 1] = tmpColA.g;
+                col[i * 3 + 2] = tmpColA.b;
+            }
+            terrainGeo.attributes.color.needsUpdate = true;
+        }
+
+        // ============================================================================
+        // PLANT CLASS (Growth Algorithm, Canopy Competition, Roots, Seasons, Disease)
+        // ============================================================================
+        class Plant {
+            constructor(speciesKey, x, z, initialAge = 0.2) {
+                this.id = nextPlantId++;
+                this.spec = SPECIES[speciesKey];
+                this.x = x;
+                this.z = z;
+                this.y = getRawTerrainY(x, z);
+
+                this.age = initialAge;
+                this.size = THREE.MathUtils.clamp(initialAge / (this.spec.maxAge * 0.42), 0.14, 1.0);
+                this.health = 0.85 + Math.random() * 0.15;
+                this.sunlight = 1.0;
+                this.hydration = sampleGrid(soilMoisture, x, z);
+                this.status = 'HEALTHY'; // 'HEALTHY' | 'THIRSTY' | 'SHADED' | 'DISEASED' | 'DEAD' | 'FALLEN'
+                this.diseased = false;
+                this.fallAngle = 0;
+                this.fallDir = Math.random() * Math.PI * 2;
+                this.decomposeTimer = 0;
+                this.seedCooldown = 1.5 + Math.random() * 3.0;
+                this.swayPhase = Math.random() * Math.PI * 2;
+                this.leanX = 0;
+                this.leanZ = 0;
+                this.alive = true;
+
+                // Underground Hydrotropic Root Network (4-6 primary roots growing toward water)
+                this.roots = [];
+                this.rootReach = 0.8 + this.size * 2.2;
+
+                this.group = new THREE.Group();
+                this.group.position.set(this.x, this.y, this.z);
+
+                this.aboveGroup = new THREE.Group(); // Tilts on wind & falls on death
+                this.group.add(this.aboveGroup);
+
+                this.rootsGroup = new THREE.Group(); // Visible in Underground X-Ray mode
+                this.rootsGroup.visible = sim.xrayRoots;
+                this.group.add(this.rootsGroup);
+
+                this.buildGeometry();
+                this.initRoots();
+                this.updateScaleAndFoliage(0);
+
+                scene.add(this.group);
+            }
+
+            buildGeometry() {
+                this.foliageMat = new THREE.MeshLambertMaterial({ color: this.spec.summerCol });
+                this.foliageMeshes = [];
+
+                const trunkMat = this.spec.id === 'birch'
+                    ? sharedMat.birchTrunk
+                    : (this.spec.id === 'pine' ? sharedMat.pineTrunk : sharedMat.oakTrunk);
+
+                if (this.spec.id === 'fern') {
+                    // Cluster of 6 radiating fern fronds
+                    for (let i = 0; i < 6; i++) {
+                        const a = (i / 6) * Math.PI * 2;
+                        const frond = new THREE.Mesh(sharedGeo.fernFrond, this.foliageMat);
+                        frond.position.set(Math.cos(a) * 0.35, 0.35, Math.sin(a) * 0.35);
+                        frond.rotation.z = -Math.cos(a) * 0.85;
+                        frond.rotation.x = Math.sin(a) * 0.85;
+                        frond.userData.plantId = this.id;
+                        this.aboveGroup.add(frond);
+                        this.foliageMeshes.push(frond);
+                    }
+                    this.trunkMesh = null;
+                    this.canopyGroup = this.aboveGroup;
+                    return;
+                }
+
+                // Tree Trunk
+                this.trunkMesh = new THREE.Mesh(sharedGeo.trunk, trunkMat);
+                this.trunkMesh.castShadow = true;
+                this.trunkMesh.receiveShadow = true;
+                this.trunkMesh.userData.plantId = this.id;
+                this.aboveGroup.add(this.trunkMesh);
+
+                this.canopyGroup = new THREE.Group();
+                this.aboveGroup.add(this.canopyGroup);
+
+                if (this.spec.id === 'oak') {
+                    // Broad multi-lobed oak crown
+                    const lobes = [
+                        [0, 0.45, 0, 1.05], [-0.55, 0.25, 0.35, 0.72],
+                        [0.58, 0.3, -0.25, 0.76], [0.1, 0.25, -0.58, 0.68]
+                    ];
+                    lobes.forEach(([ox, oy, oz, sc]) => {
+                        const m = new THREE.Mesh(sharedGeo.oakCrown, this.foliageMat);
+                        m.position.set(ox, oy, oz);
+                        m.scale.set(sc, sc * 0.78, sc);
+                        m.castShadow = true;
+                        m.userData.plantId = this.id;
+                        this.canopyGroup.add(m);
+                        this.foliageMeshes.push(m);
+                    });
+                } else if (this.spec.id === 'birch') {
+                    // Airy slender birch crown
+                    const lobes = [[0, 0.4, 0, 0.85], [-0.3, 0.9, 0.15, 0.68], [0.28, 0.1, -0.2, 0.62]];
+                    lobes.forEach(([ox, oy, oz, sc]) => {
+                        const m = new THREE.Mesh(sharedGeo.birchCrown, this.foliageMat);
+                        m.position.set(ox, oy, oz);
+                        m.scale.set(sc, sc * 1.15, sc);
+                        m.castShadow = true;
+                        m.userData.plantId = this.id;
+                        this.canopyGroup.add(m);
+                        this.foliageMeshes.push(m);
+                    });
+                } else if (this.spec.id === 'pine') {
+                    // 3-tier conifer pine needles
+                    [
+                        { y: 0.0, s: 1.05 },
+                        { y: 0.72, s: 0.82 },
+                        { y: 1.35, s: 0.56 }
+                    ].forEach(tier => {
+                        const cone = new THREE.Mesh(sharedGeo.pineCone, this.foliageMat);
+                        cone.position.y = tier.y;
+                        cone.scale.setScalar(tier.s);
+                        cone.castShadow = true;
+                        cone.userData.plantId = this.id;
+                        this.canopyGroup.add(cone);
+                        this.foliageMeshes.push(cone);
+                    });
+                }
+            }
+
+            initRoots() {
+                const count = this.spec.id === 'fern' ? 3 : 5;
+                const grad = getMoistureGradient(this.x, this.z);
+                const waterDir = Math.atan2(grad.dx, grad.dz);
+
+                for (let i = 0; i < count; i++) {
+                    // Bias half the roots toward the wetter moisture gradient (hydrotropism!)
+                    const baseAngle = (i / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.4;
+                    const angle = i < 2 ? THREE.MathUtils.lerp(baseAngle, waterDir, 0.55) : baseAngle;
+                    const mesh = new THREE.Mesh(sharedGeo.rootSeg, sharedMat.rootHealthy);
+                    mesh.position.set(0, -0.22 - (i % 2) * 0.12, 0);
+                    mesh.rotation.y = angle;
+                    mesh.rotation.x = 0.25 + Math.random() * 0.22; // Angle downward into soil
+                    this.rootsGroup.add(mesh);
+                    this.roots.push({ mesh, angle, length: 0.5 + this.size * 1.8 });
+                }
+            }
+
+            getHeight() {
+                return this.spec.maxHeight * (0.18 + this.size * 0.82);
+            }
+
+            getCanopyRadius() {
+                return this.spec.maxRadius * (0.25 + this.size * 0.75);
+            }
+
+            stepEcology(ecoDt, yearDelta) {
+                if (!this.alive) return;
+
+                // Fallen / Decomposing state
+                if (this.status === 'FALLEN') {
+                    this.decomposeTimer += yearDelta;
+                    const fade = Math.max(0.05, 1.0 - this.decomposeTimer / 1.8);
+                    this.aboveGroup.scale.setScalar(fade);
+                    // Enrich local soil fertility as wood rots
+                    const idx = worldToGrid(this.x, this.z);
+                    soilFertility[idx] = Math.min(1.4, soilFertility[idx] + 0.18 * ecoDt);
+                    if (this.decomposeTimer >= 1.8) {
+                        this.dispose();
+                    }
+                    return;
+                }
+
+                // Standing Dead Tree -> eventually topples in the wind
+                if (this.status === 'DEAD') {
+                    this.decomposeTimer += yearDelta;
+                    const fallChance = (0.25 + sim.windSpeed * 0.35) * yearDelta;
+                    if (this.decomposeTimer > 0.65 || Math.random() < fallChance) {
+                        this.status = 'FALLEN';
+                        this.decomposeTimer = 0;
+                    }
+                    return;
+                }
+
+                this.age += yearDelta;
+
+                // 1. Light Competition & Phototropism (Check taller neighbors)
+                let shade = 0;
+                let pushX = 0, pushZ = 0;
+                const myH = this.getHeight();
+                for (let i = 0; i < plants.length; i++) {
+                    const o = plants[i];
+                    if (o === this || !o.alive || o.status === 'FALLEN' || o.status === 'DEAD') continue;
+                    const oH = o.getHeight();
+                    if (oH <= myH * 1.06) continue;
+                    const dx = this.x - o.x;
+                    const dz = this.z - o.z;
+                    const dist = Math.hypot(dx, dz);
+                    const coverR = o.getCanopyRadius() * 1.35;
+                    if (dist < coverR) {
+                        const factor = (1 - dist / coverR) * Math.min(1, (oH - myH) / 3.5);
+                        shade += factor * 0.78;
+                        if (dist > 0.1) {
+                            pushX += (dx / dist) * factor;
+                            pushZ += (dz / dist) * factor;
+                        }
+                    }
+                }
+                this.sunlight = THREE.MathUtils.clamp(1.0 - shade, 0.08, 1.0);
+                // Lean slightly away from taller shading neighbor toward open sky
+                this.leanX = THREE.MathUtils.lerp(this.leanX, THREE.MathUtils.clamp(pushX * 0.14, -0.22, 0.22), 0.15);
+                this.leanZ = THREE.MathUtils.lerp(this.leanZ, THREE.MathUtils.clamp(pushZ * 0.14, -0.22, 0.22), 0.15);
+
+                // 2. Underground Root Water Uptake (samples moisture across root tips!)
+                let waterSum = sampleGrid(soilMoisture, this.x, this.z);
+                for (let i = 0; i < this.roots.length; i++) {
+                    const rt = this.roots[i];
+                    const rx = this.x + Math.sin(rt.angle) * rt.length;
+                    const rz = this.z + Math.cos(rt.angle) * rt.length;
+                    waterSum += sampleGrid(soilMoisture, rx, rz);
+                }
+                const avgWater = waterSum / (this.roots.length + 1);
+                this.hydration = THREE.MathUtils.lerp(this.hydration, avgWater, 0.35);
+
+                // Consume small amount of local soil moisture
+                const cellIdx = worldToGrid(this.x, this.z);
+                const uptake = this.spec.waterNeed * (0.2 + this.size * 0.8) * 0.014 * ecoDt;
+                soilMoisture[cellIdx] = Math.max(0.03, soilMoisture[cellIdx] - uptake);
+
+                // 3. Grow Underground Roots Toward Moisture Gradient
+                const grad = getMoistureGradient(this.x, this.z);
+                const gradMag = Math.hypot(grad.dx, grad.dz);
+                const bestAngle = Math.atan2(grad.dx, grad.dz);
+                this.rootReach = 0.8 + this.size * (this.spec.id === 'fern' ? 1.2 : 4.2);
+
+                for (let i = 0; i < this.roots.length; i++) {
+                    const rt = this.roots[i];
+                    const targetLen = this.rootReach * (0.75 + (i % 3) * 0.18) * (this.hydration < this.spec.waterNeed ? 1.25 : 1.0);
+                    rt.length = THREE.MathUtils.lerp(rt.length, targetLen, 0.12);
+                    if (gradMag > 0.015 && i < 2) {
+                        let diff = bestAngle - rt.angle;
+                        while (diff > Math.PI) diff -= Math.PI * 2;
+                        while (diff < -Math.PI) diff += Math.PI * 2;
+                        rt.angle += diff * 0.08;
+                    }
+                    rt.mesh.rotation.y = rt.angle;
+                    rt.mesh.scale.set(0.6 + this.size * 1.1, 0.6 + this.size * 1.1, rt.length);
+                    rt.mesh.material = this.hydration < this.spec.waterNeed * 0.75 ? sharedMat.rootDry : sharedMat.rootHealthy;
+                }
+
+                // 4. Growth & Stress Physiology
+                const tempStress = Math.max(0, Math.abs(sim.currentTempC - this.spec.optTemp) - this.spec.tempTol) / 10.0;
+                const waterStress = Math.max(0, this.spec.waterNeed - this.hydration) / this.spec.waterNeed;
+                const lightAdequacy = THREE.MathUtils.clamp((this.sunlight + this.spec.shadeTol * 0.65), 0.1, 1.0);
+                const lightStress = Math.max(0, (1.0 - this.spec.shadeTol) - this.sunlight);
+
+                const seasonFrac = sim.yearFloat % 1;
+                const growingSeason = (seasonFrac < 0.62 && sim.currentTempC > 4.0) ? 1.0 : 0.12;
+                const fertility = soilFertility[cellIdx];
+
+                // Grow size when healthy and in growing season
+                if (!this.diseased && this.size < 1.0 && waterStress < 0.45 && tempStress < 0.5) {
+                    const growth = this.spec.growthRate * growingSeason * lightAdequacy * fertility * (1 - waterStress) * yearDelta * 0.24;
+                    this.size = Math.min(1.0, this.size + growth);
+                }
+
+                // Disease spread to nearby stressed trees
+                if (this.diseased) {
+                    this.health -= (0.28 + waterStress * 0.3) * yearDelta;
+                    if (Math.random() < 0.18 * ecoDt) {
+                        for (let i = 0; i < plants.length; i++) {
+                            const o = plants[i];
+                            if (o === this || !o.alive || o.diseased || o.status === 'DEAD' || o.status === 'FALLEN') continue;
+                            if (Math.hypot(o.x - this.x, o.z - this.z) < 7.5 && o.health < 0.78) {
+                                o.diseased = true;
+                                break;
+                            }
+                        }
+                    }
+                } else {
+                    const totalStress = tempStress * 0.42 + waterStress * 0.58 + lightStress * 0.25;
+                    if (totalStress > 0.22) {
+                        this.health -= (totalStress - 0.18) * 0.42 * yearDelta;
+                        // Spontaneous blight on severely heat/drought stressed trees
+                        if (this.health < 0.42 && Math.random() < 0.04 * yearDelta) {
+                            this.diseased = true;
+                        }
+                    } else {
+                        this.health = Math.min(1.0, this.health + 0.18 * yearDelta);
+                    }
+                }
+
+                // Old age senescence
+                if (this.age > this.spec.maxAge) {
+                    this.health -= 0.25 * yearDelta;
+                }
+
+                // Status Classification
+                if (this.health <= 0) {
+                    this.health = 0;
+                    this.status = 'DEAD';
+                    this.decomposeTimer = 0;
+                    if (this.trunkMesh) this.trunkMesh.material = sharedMat.deadTrunk;
+                    this.foliageMeshes.forEach(m => { m.visible = false; });
+                } else if (this.diseased) {
+                    this.status = 'DISEASED';
+                } else if (waterStress > 0.35 || tempStress > 0.35) {
+                    this.status = 'THIRSTY';
+                } else if (lightStress > 0.25) {
+                    this.status = 'SHADED';
+                } else {
+                    this.status = 'HEALTHY';
+                }
+
+                // 5. Natural Seed Dispersal (Spring / Summer / Early Autumn)
+                if (this.size > 0.55 && this.health > 0.6 && !this.diseased && seasonFrac > 0.15 && seasonFrac < 0.72) {
+                    this.seedCooldown -= yearDelta;
+                    if (this.seedCooldown <= 0 && plants.length < MAX_PLANTS && driftingSeeds.length < 36) {
+                        this.seedCooldown = (1.1 / this.spec.seedRate) * (0.7 + Math.random() * 0.6);
+                        spawnDriftingSeed(this);
+                    }
+                }
+            }
+
+            updateScaleAndFoliage(dt) {
+                if (!this.alive) return;
+
+                const h = this.getHeight();
+                const r = this.getCanopyRadius();
+
+                if (this.spec.id === 'fern') {
+                    const s = 0.25 + this.size * 0.95;
+                    this.aboveGroup.scale.setScalar(this.status === 'FALLEN' ? this.aboveGroup.scale.x : s);
+                } else if (this.trunkMesh) {
+                    const trunkH = h * (this.spec.id === 'pine' ? 0.58 : 0.48);
+                    const trunkR = 0.45 + this.size * 1.45;
+                    this.trunkMesh.scale.set(trunkR, trunkH, trunkR);
+                    this.canopyGroup.position.y = trunkH;
+                    this.canopyGroup.scale.set(r * 0.58, h * 0.34, r * 0.58);
+                }
+
+                // Falling Animation
+                if (this.status === 'FALLEN') {
+                    this.fallAngle = THREE.MathUtils.lerp(this.fallAngle, Math.PI * 0.48, Math.min(1, dt * 3.8));
+                    this.aboveGroup.rotation.set(
+                        Math.cos(this.fallDir) * this.fallAngle,
+                        0,
+                        Math.sin(this.fallDir) * this.fallAngle
+                    );
+                    return;
+                }
+
+                // Live Wind Sway & Phototropism Lean
+                const windAmp = (0.015 + sim.windSpeed * 0.028) * (0.4 + this.size * 0.6);
+                const sway = Math.sin(sim.elapsedTime * (1.8 + sim.windSpeed * 1.2) + this.swayPhase) * windAmp;
+                this.aboveGroup.rotation.z = this.leanX + sway;
+                this.aboveGroup.rotation.x = this.leanZ + sway * 0.6;
+
+                // Seasonal Foliage Phenology & Health Tinting
+                if (this.status === 'DEAD') return;
+
+                const frac = sim.yearFloat % 1;
+                let leafScale = 1.0;
+
+                if (this.spec.deciduous) {
+                    if (frac < 0.22) {
+                        // Spring budding
+                        const t = frac / 0.22;
+                        tmpColA.setHex(this.spec.springCol).lerp(tmpColB.setHex(this.spec.summerCol), t);
+                        leafScale = 0.45 + t * 0.55;
+                    } else if (frac < 0.52) {
+                        // Lush Summer
+                        tmpColA.setHex(this.spec.summerCol);
+                        leafScale = 1.0;
+                    } else if (frac < 0.78) {
+                        // Fiery Autumn -> leaf drop
+                        const t = (frac - 0.52) / 0.26;
+                        tmpColA.setHex(this.spec.summerCol).lerp(tmpColB.setHex(this.spec.autumnCol), Math.min(1, t * 1.5));
+                        leafScale = t > 0.62 ? Math.max(0.01, 1.0 - (t - 0.62) / 0.38) : 1.0;
+                    } else {
+                        // Bare Winter branches
+                        tmpColA.setHex(this.spec.autumnCol);
+                        leafScale = 0.01;
+                    }
+                } else {
+                    // Evergreen Pine (frosty snow tint in winter)
+                    tmpColA.setHex(this.spec.summerCol);
+                    if (frac >= 0.75 || sim.currentTempC < 1.5) {
+                        tmpColA.lerp(colGrassWinter, 0.38);
+                    }
+                    leafScale = 1.0;
+                }
+
+                // Disease or Drought discoloration
+                if (this.diseased) {
+                    tmpColA.lerp(tmpColB.setHex(0x78350f), 0.65);
+                } else if (this.status === 'THIRSTY') {
+                    tmpColA.lerp(tmpColB.setHex(0xb45309), 0.45);
+                }
+
+                this.foliageMat.color.copy(tmpColA);
+                const showLeaves = leafScale > 0.04;
+                for (let i = 0; i < this.foliageMeshes.length; i++) {
+                    this.foliageMeshes[i].visible = showLeaves;
+                }
+                if (this.spec.id !== 'fern' && showLeaves) {
+                    this.canopyGroup.scale.multiplyScalar(leafScale);
+                }
+            }
+
+            dispose() {
+                this.alive = false;
+                if (selectedPlant === this) selectPlant(null);
+                scene.remove(this.group);
+                if (this.foliageMat) this.foliageMat.dispose();
+            }
+        }
+
+        // ============================================================================
+        // DRIFTING SEEDS & NATURAL GERMINATION
+        // ============================================================================
+        function spawnDriftingSeed(parent) {
+            const angle = Math.random() * Math.PI * 2;
+            const range = (2.5 + Math.random() * parent.spec.seedRange) * (0.7 + sim.windSpeed * 0.35);
+            const tx = THREE.MathUtils.clamp(parent.x + Math.cos(angle) * range, -HALF_WORLD + 4, HALF_WORLD - 4);
+            const tz = THREE.MathUtils.clamp(parent.z + Math.sin(angle) * range, -HALF_WORLD + 4, HALF_WORLD - 4);
+            const startY = parent.y + parent.getHeight() * 0.85;
+
+            const mesh = new THREE.Mesh(sharedGeo.seed, sharedMat.seedMat);
+            mesh.position.set(parent.x, startY, parent.z);
+            scene.add(mesh);
+
+            driftingSeeds.push({
+                speciesKey: parent.spec.id,
+                mesh,
+                startX: parent.x, startY, startZ: parent.z,
+                targetX: tx, targetZ: tz,
+                targetY: getRawTerrainY(tx, tz),
+                t: 0,
+                dur: 1.6 + Math.random() * 1.0
+            });
+        }
+
+        function updateDriftingSeeds(dt) {
+            for (let i = driftingSeeds.length - 1; i >= 0; i--) {
+                const s = driftingSeeds[i];
+                s.t += (dt * Math.min(3.5, sim.speed)) / s.dur;
+
+                if (s.t >= 1.0) {
+                    scene.remove(s.mesh);
+                    driftingSeeds.splice(i, 1);
+
+                    // Try germinating if not submerged in river, not overcrowded, and moist enough
+                    const distStream = Math.abs(s.targetX - getStreamCenterX(s.targetZ));
+                    if (distStream < 2.2 || plants.length >= MAX_PLANTS) continue;
+
+                    const m = sampleGrid(soilMoisture, s.targetX, s.targetZ);
+                    const spec = SPECIES[s.speciesKey];
+                    if (m < spec.waterNeed * 0.55) continue;
+
+                    const crowded = plants.some(p => p.alive && Math.hypot(p.x - s.targetX, p.z - s.targetZ) < (spec.id === 'fern' ? 1.2 : 2.2));
+                    if (!crowded) {
+                        plants.push(new Plant(s.speciesKey, s.targetX, s.targetZ, 0.15));
+                    }
+                } else {
+                    const x = THREE.MathUtils.lerp(s.startX, s.targetX, s.t) + Math.sin(s.t * 9) * 0.45;
+                    const z = THREE.MathUtils.lerp(s.startZ, s.targetZ, s.t) + Math.cos(s.t * 8) * 0.45;
+                    const y = THREE.MathUtils.lerp(s.startY, s.targetY, s.t) + Math.sin(s.t * Math.PI) * 1.5;
+                    s.mesh.position.set(x, y, z);
+                }
+            }
+        }
+
+        // ============================================================================
+        // ENVIRONMENT CREATION (Terrain, Stream, Weather Particles, Selection Ring)
+        // ============================================================================
+        function createWorld() {
+            scene.background = new THREE.Color(0x7dd3fc);
+            scene.fog = new THREE.FogExp2(0xbae6fd, 0.008);
+
+            // Clean 2-Light Setup (Zero PointLights, 1024 PCFShadowMap)
+            hemiLight = new THREE.HemisphereLight(0xf0f9ff, 0x3b4d2b, 0.88);
+            scene.add(hemiLight);
+
+            sunLight = new THREE.DirectionalLight(0xfffbeb, 1.4);
+            sunLight.position.set(34, 46, 26);
+            sunLight.castShadow = true;
+            sunLight.shadow.mapSize.width = 1024;
+            sunLight.shadow.mapSize.height = 1024;
+            sunLight.shadow.camera.near = 5;
+            sunLight.shadow.camera.far = 140;
+            const d = 42;
+            sunLight.shadow.camera.left = -d;
+            sunLight.shadow.camera.right = d;
+            sunLight.shadow.camera.top = d;
+            sunLight.shadow.camera.bottom = -d;
+            sunLight.shadow.bias = -0.0007;
+            scene.add(sunLight);
+
+            // 1. Dynamic Vertex-Colored Terrain (40x40 grid)
+            terrainGeo = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, GRID - 1, GRID - 1);
+            terrainGeo.rotateX(-Math.PI / 2);
+            const pos = terrainGeo.attributes.position;
+            for (let i = 0; i < CELLS; i++) {
+                pos.setY(i, terrainHeights[i]);
+            }
+            terrainGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(CELLS * 3), 3));
+            terrainGeo.computeVertexNormals();
+
+            terrainMat = new THREE.MeshLambertMaterial({
+                vertexColors: true,
+                transparent: false,
+                opacity: 1.0,
+                side: THREE.DoubleSide
+            });
+            terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
+            terrainMesh.receiveShadow = true;
+            scene.add(terrainMesh);
+
+            // 2. Groundwater Stream Plane
+            streamMat = new THREE.MeshLambertMaterial({
+                color: 0x0ea5e9,
+                transparent: true,
+                opacity: 0.72
+            });
+            streamMesh = new THREE.Mesh(new THREE.PlaneGeometry(WORLD_SIZE - 0.5, WORLD_SIZE - 0.5), streamMat);
+            streamMesh.rotation.x = -Math.PI / 2;
+            streamMesh.position.y = -0.62;
+            scene.add(streamMesh);
+
+            // 3. Weather Precipitation Particles (Rain / Snow)
+            const wCount = 700;
+            const wGeo = new THREE.BufferGeometry();
+            const wPos = new Float32Array(wCount * 3);
+            for (let i = 0; i < wCount; i++) {
+                wPos[i * 3]     = (Math.random() - 0.5) * WORLD_SIZE;
+                wPos[i * 3 + 1] = Math.random() * 26;
+                wPos[i * 3 + 2] = (Math.random() - 0.5) * WORLD_SIZE;
+            }
+            wGeo.setAttribute('position', new THREE.BufferAttribute(wPos, 3));
+            weatherMat = new THREE.PointsMaterial({ color: 0xbae6fd, size: 0.22, transparent: true, opacity: 0.75 });
+            weatherPoints = new THREE.Points(wGeo, weatherMat);
+            weatherPoints.visible = false;
+            scene.add(weatherPoints);
+
+            // 4. Autumn Falling Leaves Particles
+            const lCount = 180;
+            const lGeo = new THREE.BufferGeometry();
+            const lPos = new Float32Array(lCount * 3);
+            for (let i = 0; i < lCount; i++) {
+                lPos[i * 3]     = (Math.random() - 0.5) * WORLD_SIZE * 0.85;
+                lPos[i * 3 + 1] = Math.random() * 14;
+                lPos[i * 3 + 2] = (Math.random() - 0.5) * WORLD_SIZE * 0.85;
+            }
+            lGeo.setAttribute('position', new THREE.BufferAttribute(lPos, 3));
+            leafFallPoints = new THREE.Points(lGeo, new THREE.PointsMaterial({ color: 0xf59e0b, size: 0.26, transparent: true, opacity: 0.85 }));
+            leafFallPoints.visible = false;
+            scene.add(leafFallPoints);
+
+            // 5. Selection Highlight Ring
+            const sRingGeo = new THREE.RingGeometry(1.1, 1.35, 28);
+            sRingGeo.rotateX(-Math.PI / 2);
+            selectionRing = new THREE.Mesh(sRingGeo, new THREE.MeshBasicMaterial({
+                color: 0x34d399, side: THREE.DoubleSide, transparent: true, opacity: 0.9
+            }));
+            selectionRing.visible = false;
+            scene.add(selectionRing);
+        }
+
+        function seedInitialForest() {
+            plants.forEach(p => p.dispose());
+            plants = [];
+            driftingSeeds.forEach(s => scene.remove(s.mesh));
+            driftingSeeds = [];
+            history.length = 0;
+            sim.yearFloat = 0.12;
+            initSoilGrid();
+
+            const speciesPool = ['oak', 'oak', 'birch', 'birch', 'pine', 'pine', 'fern', 'fern'];
+            let spawned = 0;
+            for (let attempt = 0; attempt < 420 && spawned < 68; attempt++) {
+                const x = (Math.random() - 0.5) * (WORLD_SIZE - 8);
+                const z = (Math.random() - 0.5) * (WORLD_SIZE - 8);
+                if (Math.abs(x - getStreamCenterX(z)) < 2.6) continue;
+                const sp = speciesPool[Math.floor(Math.random() * speciesPool.length)];
+                const minDist = sp === 'fern' ? 1.5 : 3.2;
+                if (plants.some(p => Math.hypot(p.x - x, p.z - z) < minDist)) continue;
+
+                const initAge = 1.5 + Math.random() * (SPECIES[sp].maxAge * 0.45);
+                plants.push(new Plant(sp, x, z, initAge));
+                spawned++;
+            }
+
+            updateTerrainColors();
+            recordHistorySample();
+            updateHUD();
+        }
+
+        // ============================================================================
+        // WEATHER, SKY, SUCCESSION CHART & HUD
+        // ============================================================================
+        function updateAtmosphereAndWeather(dt) {
+            const frac = sim.yearFloat % 1;
+            const isSnow = sim.currentTempC < 1.5;
+            const isRaining = sim.rainfall > 0.75 && (sim.rainfall > 1.35 || Math.sin(sim.elapsedTime * 0.25) > 0.35);
+
+            // Sky color shifts with season & heat
+            if (isSnow && frac >= 0.72) {
+                tmpColA.setHex(0xcbd5e1);
+            } else if (sim.currentTempC > 27) {
+                tmpColA.setHex(0xfed7aa); // Hot hazy amber sky
+            } else if (frac >= 0.5 && frac < 0.75) {
+                tmpColA.setHex(0x93c5fd).lerp(tmpColB.setHex(0xfde68a), 0.35);
+            } else {
+                tmpColA.setHex(0x7dd3fc);
+            }
+            if (isRaining) tmpColA.lerp(tmpColB.setHex(0x475569), 0.45);
+
+            scene.background.lerp(tmpColA, Math.min(1, dt * 2.5));
+            scene.fog.color.copy(scene.background);
+
+            // Rain / Snow particles
+            weatherPoints.visible = isRaining || (isSnow && sim.rainfall > 0.25);
+            if (weatherPoints.visible) {
+                weatherMat.color.setHex(isSnow ? 0xffffff : 0xbae6fd);
+                weatherMat.size = isSnow ? 0.28 : 0.18;
+                const fallSpd = isSnow ? 3.5 : 22.0;
+                const pos = weatherPoints.geometry.attributes.position;
+                for (let i = 0; i < pos.count; i++) {
+                    let x = pos.getX(i) + sim.windSpeed * 2.4 * dt;
+                    let y = pos.getY(i) - fallSpd * dt;
+                    if (y < 0) { y = 26; x = (Math.random() - 0.5) * WORLD_SIZE; }
+                    pos.setXY(i, x, y);
+                }
+                pos.needsUpdate = true;
+            }
+
+            // Drifting Autumn Leaves
+            leafFallPoints.visible = (frac >= 0.55 && frac < 0.79);
+            if (leafFallPoints.visible) {
+                const pos = leafFallPoints.geometry.attributes.position;
+                for (let i = 0; i < pos.count; i++) {
+                    let x = pos.getX(i) + (sim.windSpeed * 1.8 + Math.sin(sim.elapsedTime + i) * 0.8) * dt;
+                    let y = pos.getY(i) - 1.9 * dt;
+                    if (y < 0) { y = 12 + Math.random() * 3; x = (Math.random() - 0.5) * WORLD_SIZE * 0.8; }
+                    pos.setXY(i, x, y);
+                }
+                pos.needsUpdate = true;
+            }
+        }
+
+        function recordHistorySample() {
+            const counts = { oak: 0, birch: 0, pine: 0, fern: 0 };
+            for (let i = 0; i < plants.length; i++) {
+                const p = plants[i];
+                if (p.alive && p.status !== 'DEAD' && p.status !== 'FALLEN') counts[p.spec.id]++;
+            }
+            history.push(counts);
+            if (history.length > MAX_HISTORY) history.shift();
+            drawSuccessionChart();
+        }
+
+        function drawSuccessionChart() {
+            const c = $('eco-chart');
+            if (!c || history.length < 2) return;
+            const ctx = c.getContext('2d');
+            const w = c.width, h = c.height;
+            ctx.clearRect(0, 0, w, h);
+
+            let maxVal = 15;
+            for (let i = 0; i < history.length; i++) {
+                const s = history[i];
+                maxVal = Math.max(maxVal, s.oak, s.birch, s.pine, s.fern);
+            }
+
+            ['oak', 'birch', 'pine', 'fern'].forEach(key => {
+                ctx.beginPath();
+                ctx.strokeStyle = SPECIES[key].chartColor;
+                ctx.lineWidth = 1.8;
+                for (let i = 0; i < history.length; i++) {
+                    const px = (i / (history.length - 1)) * w;
+                    const py = h - 4 - (history[i][key] / maxVal) * (h - 8);
+                    if (i === 0) ctx.moveTo(px, py);
+                    else ctx.lineTo(px, py);
+                }
+                ctx.stroke();
+            });
+        }
+
+        function selectPlant(p) {
+            selectedPlant = (p && p.alive) ? p : null;
+            const panel = $('plant-inspector');
+            if (!selectedPlant) {
+                panel.classList.add('hidden');
+                selectionRing.visible = false;
+                return;
+            }
+            panel.classList.remove('hidden');
+            selectionRing.visible = true;
+            selectionRing.position.set(selectedPlant.x, selectedPlant.y + 0.12, selectedPlant.z);
+            updateInspectorUI();
+        }
+
+        function updateInspectorUI() {
+            if (!selectedPlant || !selectedPlant.alive) {
+                selectPlant(null);
+                return;
+            }
+            const p = selectedPlant;
+            $('insp-icon').textContent = p.spec.icon;
+            $('insp-name').textContent = p.spec.name;
+            $('insp-status').textContent = p.status;
+            const stColors = {
+                HEALTHY: 'bg-emerald-500/25 text-emerald-200',
+                THIRSTY: 'bg-amber-500/25 text-amber-200',
+                SHADED: 'bg-sky-500/25 text-sky-200',
+                DISEASED: 'bg-rose-500/30 text-rose-200',
+                DEAD: 'bg-slate-600/50 text-slate-300',
+                FALLEN: 'bg-amber-900/50 text-amber-300'
+            };
+            $('insp-status').className = `text-[9px] font-bold px-1.5 py-0.5 rounded ${stColors[p.status] || ''}`;
+
+            $('insp-age').textContent = `${p.age.toFixed(1)}y`;
+            $('insp-height').textContent = `${p.getHeight().toFixed(1)}m`;
+            $('insp-roots').textContent = `${p.rootReach.toFixed(1)}m`;
+
+            const setBar = (barId, valId, frac) => {
+                const pct = Math.round(THREE.MathUtils.clamp(frac * 100, 0, 100));
+                $(barId).style.width = `${pct}%`;
+                $(valId).textContent = `${pct}%`;
+            };
+            setBar('insp-bar-health', 'insp-val-health', p.health);
+            setBar('insp-bar-light', 'insp-val-light', p.sunlight);
+            setBar('insp-bar-water', 'insp-val-water', p.hydration);
+        }
+
+        function updateHUD() {
+            const year = Math.floor(sim.yearFloat) + 1;
+            const frac = sim.yearFloat % 1;
+            const seasonLabel = frac < 0.25 ? '🌸 Spring' : (frac < 0.5 ? '☀️ Summer' : (frac < 0.75 ? '🍂 Autumn' : '❄️ Winter'));
+            $('hud-year-season').textContent = `Y${year} · ${seasonLabel}`;
+            $('hud-climate-live').textContent = `${sim.currentTempC.toFixed(1)}°C · ${Math.round(sim.rainfall * 100)}% Rain`;
+
+            let aliveCnt = 0, sickCnt = 0;
+            for (let i = 0; i < plants.length; i++) {
+                const p = plants[i];
+                if (!p.alive) continue;
+                if (p.status === 'DEAD' || p.status === 'FALLEN') sickCnt++;
+                else {
+                    aliveCnt++;
+                    if (p.diseased) sickCnt++;
+                }
+            }
+            let mSum = 0;
+            for (let i = 0; i < CELLS; i++) mSum += soilMoisture[i];
+
+            $('stat-alive').textContent = aliveCnt;
+            $('stat-moisture').textContent = `${Math.round((mSum / CELLS) * 100)}%`;
+            $('stat-seeds').textContent = driftingSeeds.length;
+            $('stat-sick').textContent = sickCnt;
+
+            if (selectedPlant) updateInspectorUI();
+        }
+
+        let toastT = null;
+        function showToast(msg) {
+            const el = $('toast');
+            el.textContent = msg;
+            el.classList.remove('hidden');
+            clearTimeout(toastT);
+            toastT = setTimeout(() => el.classList.add('hidden'), 1900);
+        }
+
+        // ============================================================================
+        // UI, PRESETS & 3D INTERACTION BINDINGS
+        // ============================================================================
+        function applyClimatePreset(key) {
+            const presets = {
+                temperate: { temp: 0.0,  rain: 100, wind: 1.0, label: '🌲 Temperate Forest baseline' },
+                heatwave:  { temp: 10.0, rain: 20,  wind: 1.4, label: '🔥 +10°C Heatwave & Drought applied!' },
+                monsoon:   { temp: 4.0,  rain: 185, wind: 1.6, label: '🌧️ Lush Monsoon climate applied!' },
+                iceage:    { temp: -8.0, rain: 95,  wind: 1.8, label: '❄️ Boreal Ice Chill applied!' }
+            };
+            const p = presets[key];
+            if (!p) return;
+            sim.tempShift = p.temp;
+            sim.rainfall = p.rain / 100;
+            sim.windSpeed = p.wind;
+
+            $('slider-temp').value = p.temp;
+            $('val-temp').textContent = `${p.temp >= 0 ? '+' : ''}${p.temp.toFixed(1)}°C`;
+            $('slider-rain').value = p.rain;
+            $('val-rain').textContent = `${p.rain}%`;
+            $('slider-wind').value = p.wind;
+            $('val-wind').textContent = `${p.wind.toFixed(1)}x`;
+            showToast(p.label);
+        }
+
+        const TOOL_HINTS = {
+            inspect:     'Click any tree to inspect its Sunlight, Water, Roots & Health • Drag to orbit',
+            plant_oak:   'Click dry terrain to plant an English Oak sapling 🌳',
+            plant_birch: 'Click open sunlit terrain to plant a Silver Birch sapling 🌿',
+            plant_pine:  'Click terrain to plant a drought-hardy Scots Pine sapling 🌲',
+            plant_fern:  'Click shaded moist ground to plant a Woodland Fern 🪴',
+            blight:      'Click any healthy tree to introduce fungal blight and watch it spread 🦠',
+            fell:        'Click a tree to fell it, opening a sunlit canopy gap & enriching soil 🪓'
+        };
+
+        function setupUI() {
+            const btnToggle = $('btn-toggle-panel');
+            const body = $('controls-body');
+            let open = window.innerWidth >= 1024;
+            const syncPanel = () => {
+                body.classList.toggle('hidden', !open);
+                btnToggle.textContent = open ? 'Hide' : 'Show';
+            };
+            syncPanel();
+            btnToggle.addEventListener('click', () => { open = !open; syncPanel(); });
+
+            $('btn-close-insp').addEventListener('click', () => selectPlant(null));
+
+            document.querySelectorAll('.preset-btn').forEach(btn => {
+                btn.addEventListener('click', () => applyClimatePreset(btn.dataset.preset));
+            });
+
+            $('slider-temp').addEventListener('input', (e) => {
+                sim.tempShift = parseFloat(e.target.value);
+                $('val-temp').textContent = `${sim.tempShift >= 0 ? '+' : ''}${sim.tempShift.toFixed(1)}°C`;
+            });
+            $('slider-rain').addEventListener('input', (e) => {
+                const v = parseInt(e.target.value, 10);
+                sim.rainfall = v / 100;
+                $('val-rain').textContent = `${v}%`;
+            });
+            $('slider-wind').addEventListener('input', (e) => {
+                sim.windSpeed = parseFloat(e.target.value);
+                $('val-wind').textContent = `${sim.windSpeed.toFixed(1)}x`;
+            });
+            $('slider-speed').addEventListener('input', (e) => {
+                sim.speed = parseFloat(e.target.value);
+                $('val-speed').textContent = `${sim.speed.toFixed(1)}x`;
+            });
+
+            $('toggle-xray').addEventListener('change', (e) => {
+                sim.xrayRoots = e.target.checked;
+                terrainMat.transparent = sim.xrayRoots;
+                terrainMat.opacity = sim.xrayRoots ? 0.34 : 1.0;
+                terrainMat.needsUpdate = true;
+                plants.forEach(p => { if (p.alive) p.rootsGroup.visible = sim.xrayRoots; });
+                if (sim.xrayRoots) showToast('Underground Root X-Ray enabled 🌱');
+            });
+
+            $('toggle-moisture-map').addEventListener('change', (e) => {
+                sim.showMoistureMap = e.target.checked;
+                updateTerrainColors();
+            });
+
+            $('btn-pause').addEventListener('click', () => {
+                sim.paused = !sim.paused;
+                $('pause-icon').textContent = sim.paused ? '▶' : '⏸';
+                $('pause-txt').textContent = sim.paused ? 'Play' : 'Pause';
+            });
+
+            $('btn-skip-season').addEventListener('click', () => {
+                sim.yearFloat += 0.25;
+                updateTerrainColors();
+                updateHUD();
+            });
+
+            $('btn-reset').addEventListener('click', () => {
+                applyClimatePreset('temperate');
+                seedInitialForest();
+                showToast('Ecosystem reset to Year 1');
+            });
+
+            document.querySelectorAll('.tool-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    sim.activeTool = btn.dataset.tool;
+                    $('tool-hint').textContent = TOOL_HINTS[sim.activeTool] || '';
+                    document.querySelectorAll('.tool-btn').forEach(b => {
+                        const active = b.dataset.tool === sim.activeTool;
+                        b.className = active
+                            ? 'tool-btn px-2.5 py-1.5 rounded-xl text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition bg-emerald-400 text-slate-950 shadow'
+                            : 'tool-btn px-2.5 py-1.5 rounded-xl text-[11px] font-medium flex items-center gap-1 cursor-pointer transition bg-white/5 hover:bg-white/15 text-slate-200';
+                    });
+                });
+            });
+
+            // 3D Raycasting Click Actions (Inspect, Plant, Blight, Fell)
+            const dom = renderer.domElement;
+            dom.addEventListener('pointerdown', (e) => {
+                pointerDownPos.x = e.clientX;
+                pointerDownPos.y = e.clientY;
+            });
+
+            dom.addEventListener('pointerup', (e) => {
+                if (e.button !== 0) return;
+                if (Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y) > 6) return;
+
+                pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
+                pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
+                raycaster.setFromCamera(pointer, camera);
+
+                if (sim.activeTool.startsWith('plant_')) {
+                    const hits = raycaster.intersectObject(terrainMesh, false);
+                    if (hits.length > 0) {
+                        const pt = hits[0].point;
+                        if (Math.abs(pt.x - getStreamCenterX(pt.z)) < 2.2) {
+                            showToast('Too wet in the stream! Plant on the bank.');
+                            return;
+                        }
+                        if (plants.length >= MAX_PLANTS) {
+                            showToast('Ecosystem at maximum plant density');
+                            return;
+                        }
+                        const spKey = sim.activeTool.replace('plant_', '');
+                        const np = new Plant(spKey, pt.x, pt.z, 0.35);
+                        plants.push(np);
+                        selectPlant(np);
+                    }
+                    return;
+                }
+
+                // Intersect existing plants
+                const plantMeshes = [];
+                plants.forEach(p => {
+                    if (!p.alive) return;
+                    if (p.trunkMesh) plantMeshes.push(p.trunkMesh);
+                    p.foliageMeshes.forEach(m => { if (m.visible) plantMeshes.push(m); });
+                });
+                const hits = raycaster.intersectObjects(plantMeshes, false);
+                if (hits.length > 0) {
+                    const pid = hits[0].object.userData.plantId;
+                    const found = plants.find(p => p.id === pid);
+                    if (!found) return;
+
+                    if (sim.activeTool === 'inspect') {
+                        selectPlant(found);
+                    } else if (sim.activeTool === 'blight') {
+                        found.diseased = true;
+                        found.status = 'DISEASED';
+                        selectPlant(found);
+                        showToast(`🦠 Blight introduced to ${found.spec.name}`);
+                    } else if (sim.activeTool === 'fell') {
+                        found.health = 0;
+                        found.status = 'FALLEN';
+                        found.decomposeTimer = 0;
+                        if (found.trunkMesh) found.trunkMesh.material = sharedMat.deadTrunk;
+                        found.foliageMeshes.forEach(m => { m.visible = false; });
+                        selectPlant(found);
+                        showToast(`🪓 Felled ${found.spec.name} — canopy gap opened!`);
+                    }
+                } else if (sim.activeTool === 'inspect') {
+                    selectPlant(null);
+                }
+            });
+        }
+
+        // ============================================================================
+        // INITIALIZATION & GPU-THROTTLED 60 FPS LOOP
+        // ============================================================================
+        function init() {
+            try {
+                const container = $('canvas-container');
+                scene = new THREE.Scene();
+
+                camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.2, 260);
+                camera.position.set(34, 24, 38);
+
+                renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'default' });
+                renderer.setSize(window.innerWidth, window.innerHeight);
+                renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, MAX_DPR));
+                renderer.shadowMap.enabled = true;
+                renderer.shadowMap.type = THREE.PCFShadowMap;
+                container.appendChild(renderer.domElement);
+
+                controls = new OrbitControls(camera, renderer.domElement);
+                controls.enableDamping = true;
+                controls.dampingFactor = 0.06;
+                controls.maxPolarAngle = Math.PI * 0.49;
+                controls.minDistance = 8;
+                controls.maxDistance = 90;
+                controls.target.set(0, 2.0, 0);
+
+                clock = new THREE.Clock();
+
+                initSoilGrid();
+                createWorld();
+                setupUI();
+                seedInitialForest();
+
+                window.addEventListener('resize', () => {
+                    camera.aspect = window.innerWidth / window.innerHeight;
+                    camera.updateProjectionMatrix();
+                    renderer.setSize(window.innerWidth, window.innerHeight);
+                    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, MAX_DPR));
+                });
+
+                requestAnimationFrame(animate);
+            } catch (err) {
+                $('error-message').textContent = err && err.message ? err.message : String(err);
+                $('error-banner').classList.remove('hidden');
+                console.error(err);
+            }
+        }
+
+        function animate(now = 0) {
+            requestAnimationFrame(animate);
+            if (document.hidden) return;
+            if (now - lastFrameTime < FRAME_INTERVAL) return;
+            lastFrameTime = now;
+
+            const rawDt = Math.min(clock.getDelta(), 0.05);
+            const dt = sim.paused ? 0 : rawDt;
+
+            if (!sim.paused) {
+                sim.elapsedTime += dt;
+                const yearDelta = (dt * sim.speed) / YEAR_SECONDS;
+                sim.yearFloat += yearDelta;
+
+                // Ecology solver runs smoothly at ~6 Hz (independent of 60 FPS visuals)
+                sim.ecoAccum += dt;
+                if (sim.ecoAccum >= 0.16) {
+                    const ecoDt = sim.ecoAccum * sim.speed;
+                    const ecoYearDt = ecoDt / YEAR_SECONDS;
+                    sim.ecoAccum = 0;
+
+                    stepSoilAndClimate(ecoDt);
+                    for (let i = plants.length - 1; i >= 0; i--) {
+                        plants[i].stepEcology(ecoDt, ecoYearDt);
+                        if (!plants[i].alive) plants.splice(i, 1);
+                    }
+                    updateTerrainColors();
+                }
+
+                // 60 FPS smooth wind sway, falling trees, drifting seeds & weather
+                for (let i = 0; i < plants.length; i++) {
+                    plants[i].updateScaleAndFoliage(dt);
+                }
+                updateDriftingSeeds(dt);
+                updateAtmosphereAndWeather(dt);
+
+                sim.chartAccum += dt * sim.speed;
+                if (sim.chartAccum >= 2.2) {
+                    sim.chartAccum = 0;
+                    recordHistorySample();
+                }
+
+                sim.uiAccum += rawDt;
+                if (sim.uiAccum >= 0.2) {
+                    sim.uiAccum = 0;
+                    updateHUD();
+                }
+            }
+
+            controls.update();
+            renderer.render(scene, camera);
+        }
+
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', init);
+        } else {
+            init();
+        }
+    </script>
+</body>
+</html>
