@@ -4,12 +4,12 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>3D Ant Colony Foraging Simulation</title>
-    <!-- Tailwind CSS for responsive glassmorphism UI -->
+    <!-- Tailwind CSS for responsive dark glassmorphism UI -->
     <script src="https://cdn.tailwindcss.com"></script>
     <!-- Google Fonts: Inter -->
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 
-    <!-- Three.js ES Modules via CDN Importmap -->
+    <!-- Three.js v0.160.0 ES Modules via CDN Importmap -->
     <script type="importmap">
         {
             "imports": {
@@ -25,7 +25,7 @@
             padding: 0;
             overflow: hidden;
             font-family: 'Inter', sans-serif;
-            background-color: #1c241b;
+            background-color: #141c15;
             user-select: none;
             -webkit-user-select: none;
         }
@@ -38,20 +38,20 @@
             z-index: 1;
         }
 
-        /* Sleek dark glassmorphism panel */
+        /* Dark glassmorphism panels */
         .glass-panel {
-            background: rgba(18, 24, 20, 0.72);
+            background: rgba(16, 22, 18, 0.78);
             backdrop-filter: blur(14px);
             -webkit-backdrop-filter: blur(14px);
             border: 1px solid rgba(255, 255, 255, 0.14);
-            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.35);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.42);
         }
 
         /* Floating 3D HTML Labels */
         .world-label {
             position: absolute;
             transform: translate(-50%, -100%);
-            background: rgba(18, 24, 20, 0.84);
+            background: rgba(16, 22, 18, 0.88);
             color: #fef3c7;
             border: 1px solid rgba(251, 191, 36, 0.45);
             padding: 3px 9px;
@@ -64,11 +64,6 @@
             display: flex;
             align-items: center;
             gap: 5px;
-        }
-
-        .world-label.cyan {
-            color: #cffafe;
-            border-color: rgba(34, 211, 238, 0.45);
         }
 
         .world-label.emerald {
@@ -84,21 +79,21 @@
             box-shadow: 0 0 6px currentColor;
         }
 
-        /* Floating "+1" delivery popups */
+        /* Floating "+1" / "+2" delivery popups */
         .floating-plus {
             position: absolute;
             transform: translate(-50%, -50%);
             color: #fde047;
             font-weight: 800;
             font-size: 14px;
-            text-shadow: 0 2px 8px rgba(0, 0, 0, 0.75);
+            text-shadow: 0 2px 8px rgba(0, 0, 0, 0.85);
             pointer-events: none;
             animation: floatUpFade 1.1s ease-out forwards;
         }
 
         @keyframes floatUpFade {
             0% { opacity: 1; transform: translate(-50%, -50%) scale(0.9); }
-            100% { opacity: 0; transform: translate(-50%, -170%) scale(1.15); }
+            100% { opacity: 0; transform: translate(-50%, -175%) scale(1.2); }
         }
 
         /* Custom range slider */
@@ -119,13 +114,24 @@
             border-radius: 50%;
             background: #f59e0b;
             cursor: pointer;
-            border: 2px solid #121814;
+            border: 2px solid #101612;
             box-shadow: 0 0 8px rgba(245, 158, 11, 0.6);
             transition: transform 0.15s ease;
         }
 
         input[type="range"]::-webkit-slider-thumb:hover {
             transform: scale(1.15);
+        }
+
+        .custom-scroll::-webkit-scrollbar {
+            width: 5px;
+        }
+        .custom-scroll::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        .custom-scroll::-webkit-scrollbar-thumb {
+            background: rgba(255, 255, 255, 0.18);
+            border-radius: 9999px;
         }
     </style>
 </head>
@@ -134,61 +140,79 @@
     <!-- 3D WebGL Canvas Container -->
     <div id="canvas-container"></div>
 
-    <!-- Floating 3D Labels & "+1" Feedback Layer -->
+    <!-- Error Banner (shown ONLY if WebGL/init throws an exception) -->
+    <div id="error-banner" class="hidden fixed inset-x-4 top-4 z-50 max-w-xl mx-auto bg-rose-950/95 border border-rose-500/60 text-rose-100 rounded-2xl p-4 shadow-2xl">
+        <div class="font-bold text-sm mb-1">WebGL Initialization Error</div>
+        <div id="error-message" class="text-xs text-rose-200 font-mono break-words"></div>
+    </div>
+
+    <!-- Floating 3D Labels & Delivery Popups Layer -->
     <div id="labels-layer" class="fixed inset-0 pointer-events-none z-10 overflow-hidden"></div>
     <div id="popups-layer" class="fixed inset-0 pointer-events-none z-10 overflow-hidden"></div>
 
-    <!-- English Glassmorphism HUD -->
-    <div class="fixed inset-0 pointer-events-none z-20 p-3 sm:p-4 flex flex-col md:flex-row justify-between items-start gap-3">
+    <!-- Top Glassmorphism HUD -->
+    <div class="fixed inset-x-0 top-0 pointer-events-none z-20 p-3 sm:p-4 flex flex-col md:flex-row justify-between items-start gap-3">
         
         <!-- Top-Left: Header & Live Stats -->
         <div class="pointer-events-auto glass-panel rounded-2xl p-3.5 sm:p-4 w-full md:w-80">
-            <div class="flex items-center gap-2.5 mb-3">
-                <div class="w-9 h-9 rounded-xl bg-amber-500/20 border border-amber-400/35 flex items-center justify-center text-lg shadow-inner">
-                    🐜
+            <div class="flex items-center justify-between gap-2 mb-3">
+                <div class="flex items-center gap-2.5">
+                    <div class="w-9 h-9 rounded-xl bg-amber-500/20 border border-amber-400/35 flex items-center justify-center text-lg shadow-inner shrink-0">
+                        🐜
+                    </div>
+                    <div>
+                        <h1 class="text-sm sm:text-base font-bold text-white leading-tight tracking-tight">3D Ant Colony Foraging Simulation</h1>
+                        <p class="text-[11px] text-amber-300/90 font-medium">Emergent ACO trails &amp; sandbox editor</p>
+                    </div>
                 </div>
-                <div>
-                    <h1 class="text-sm sm:text-base font-bold text-white leading-tight tracking-tight">3D Ant Colony Foraging Simulation</h1>
-                    <p class="text-[11px] text-amber-300/90 font-medium">Emergent pheromone trails &amp; food gathering</p>
+                <div id="clock-badge" class="text-[11px] font-bold px-2 py-1 rounded-lg bg-white/10 text-amber-200 border border-white/10 shrink-0">
+                    ☀️ 11:30
                 </div>
             </div>
 
             <!-- Live Counters Grid -->
             <div class="grid grid-cols-2 gap-2">
-                <div class="bg-white/5 rounded-xl p-2.5 border border-white/10">
+                <div class="bg-white/5 rounded-xl p-2 border border-white/10" title="Workers · Scouts · Carriers">
                     <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Ants</div>
-                    <div id="stat-ants" class="text-lg font-extrabold text-white mt-0.5">45</div>
+                    <div class="flex items-baseline gap-1.5 mt-0.5">
+                        <span id="stat-ants" class="text-lg font-extrabold text-white">90</span>
+                        <span id="stat-castes" class="text-[10px] text-slate-400">63W · 18S · 9C</span>
+                    </div>
                 </div>
-                <div class="bg-white/5 rounded-xl p-2.5 border border-white/10">
+                <div class="bg-white/5 rounded-xl p-2 border border-white/10">
                     <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Food Collected</div>
                     <div id="stat-collected" class="text-lg font-extrabold text-amber-400 mt-0.5">0</div>
                 </div>
-                <div class="bg-white/5 rounded-xl p-2.5 border border-white/10">
+                <div class="bg-white/5 rounded-xl p-2 border border-white/10">
                     <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Carrying Food</div>
                     <div id="stat-carrying" class="text-lg font-extrabold text-emerald-400 mt-0.5">0</div>
                 </div>
-                <div class="bg-white/5 rounded-xl p-2.5 border border-white/10">
+                <div class="bg-white/5 rounded-xl p-2 border border-white/10">
                     <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Food Sources</div>
-                    <div id="stat-sources" class="text-lg font-extrabold text-sky-300 mt-0.5">4</div>
+                    <div id="stat-sources" class="text-lg font-extrabold text-sky-300 mt-0.5">0</div>
                 </div>
             </div>
 
             <!-- Pheromone Legend -->
-            <div class="mt-2.5 pt-2.5 border-t border-white/10 flex items-center justify-between text-[11px] text-slate-300">
+            <div class="mt-2.5 pt-2 border-t border-white/10 flex flex-wrap items-center justify-between gap-1.5 text-[10px] sm:text-[11px] text-slate-300">
                 <div class="flex items-center gap-1.5">
                     <span class="w-2.5 h-2.5 rounded-full bg-amber-400 shadow-[0_0_6px_#fbbf24]"></span>
-                    <span>To-Food Trail</span>
+                    <span>To-Food</span>
                 </div>
                 <div class="flex items-center gap-1.5">
                     <span class="w-2.5 h-2.5 rounded-full bg-cyan-400 shadow-[0_0_6px_#22d3ee]"></span>
-                    <span>Search Trail</span>
+                    <span>Search</span>
+                </div>
+                <div class="flex items-center gap-1.5">
+                    <span class="w-2.5 h-2.5 rounded-full bg-rose-500 shadow-[0_0_6px_#f43f5e]"></span>
+                    <span>Repellent</span>
                 </div>
             </div>
         </div>
 
         <!-- Top-Right: Collapsible Control Panel -->
-        <div class="pointer-events-auto glass-panel rounded-2xl p-3.5 w-full md:w-80">
-            <div class="flex items-center justify-between gap-2">
+        <div class="pointer-events-auto glass-panel rounded-2xl p-3.5 w-full md:w-80 max-h-[68vh] flex flex-col">
+            <div class="flex items-center justify-between gap-2 shrink-0">
                 <span class="text-xs font-bold uppercase tracking-wider text-slate-200">Simulation Controls</span>
                 <button id="btn-toggle-panel" class="text-xs px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-slate-200 transition flex items-center gap-1 cursor-pointer">
                     <span id="panel-toggle-text">Hide</span>
@@ -198,69 +222,138 @@
                 </button>
             </div>
 
-            <div id="control-panel-body" class="mt-3 pt-3 border-t border-white/15 space-y-3.5 text-xs">
+            <div id="control-panel-body" class="mt-3 pt-3 border-t border-white/15 space-y-3 text-xs overflow-y-auto custom-scroll pr-1">
                 
+                <!-- Map Preset Selector -->
+                <div>
+                    <label for="select-preset" class="block text-[11px] text-slate-300 font-medium mb-1">Map Preset</label>
+                    <select id="select-preset" class="w-full bg-slate-900/90 border border-white/15 rounded-xl px-2.5 py-2 text-xs text-white font-medium outline-none focus:border-amber-400 cursor-pointer">
+                        <option value="forest">Forest Clearing</option>
+                        <option value="bridges">Two Bridges</option>
+                        <option value="canyon">Rocky Canyon</option>
+                        <option value="sandbox">Open Sandbox</option>
+                    </select>
+                </div>
+
                 <!-- Camera Mode Buttons -->
                 <div>
-                    <div class="text-[11px] text-slate-300 font-medium mb-1.5">Camera Mode</div>
-                    <div class="grid grid-cols-3 gap-1 bg-black/30 p-1 rounded-xl border border-white/10">
-                        <button data-cam="free" class="cam-btn py-1.5 px-1.5 rounded-lg font-semibold transition cursor-pointer bg-amber-500 text-slate-950 shadow">Free Orbit</button>
-                        <button data-cam="follow" class="cam-btn py-1.5 px-1.5 rounded-lg font-medium transition cursor-pointer text-slate-200 hover:bg-white/10">Follow Ant</button>
-                        <button data-cam="top" class="cam-btn py-1.5 px-1.5 rounded-lg font-medium transition cursor-pointer text-slate-200 hover:bg-white/10">Top-Down</button>
+                    <div class="text-[11px] text-slate-300 font-medium mb-1">Camera Mode</div>
+                    <div class="grid grid-cols-3 gap-1 bg-black/35 p-1 rounded-xl border border-white/10">
+                        <button data-cam="free" class="cam-btn py-1.5 px-1 rounded-lg font-semibold transition cursor-pointer bg-amber-500 text-slate-950 shadow">Free Orbit</button>
+                        <button data-cam="follow" class="cam-btn py-1.5 px-1 rounded-lg font-medium transition cursor-pointer text-slate-200 hover:bg-white/10">Follow Ant</button>
+                        <button data-cam="top" class="cam-btn py-1.5 px-1 rounded-lg font-medium transition cursor-pointer text-slate-200 hover:bg-white/10">Top-Down</button>
                     </div>
                 </div>
 
-                <!-- Sliders: Speed & Ant Count -->
+                <!-- Sliders -->
                 <div class="space-y-2.5">
                     <div>
                         <div class="flex justify-between text-[11px] mb-1">
                             <span class="text-slate-300">Simulation Speed</span>
                             <span id="val-speed" class="font-bold text-amber-300">1.00x</span>
                         </div>
-                        <input type="range" id="slider-speed" min="0.25" max="3" step="0.25" value="1" class="w-full">
+                        <input type="range" id="slider-speed" min="0.25" max="4" step="0.25" value="1" class="w-full">
                     </div>
                     <div>
                         <div class="flex justify-between text-[11px] mb-1">
                             <span class="text-slate-300">Ant Count</span>
-                            <span id="val-ants" class="font-bold text-amber-300">45</span>
+                            <span id="val-ants" class="font-bold text-amber-300">90</span>
                         </div>
-                        <input type="range" id="slider-ants" min="15" max="100" step="5" value="45" class="w-full">
+                        <input type="range" id="slider-ants" min="20" max="180" step="5" value="90" class="w-full">
+                    </div>
+                    <div>
+                        <div class="flex justify-between text-[11px] mb-1">
+                            <span class="text-slate-300">Evaporation Rate</span>
+                            <span id="val-evap" class="font-bold text-amber-300">1.00x</span>
+                        </div>
+                        <input type="range" id="slider-evap" min="0.25" max="2.5" step="0.25" value="1" class="w-full">
                     </div>
                 </div>
 
                 <!-- Visual Toggles -->
-                <div class="grid grid-cols-2 gap-2">
-                    <label class="flex items-center gap-2 px-2.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 cursor-pointer transition">
-                        <input type="checkbox" id="toggle-pheromones" class="accent-amber-500 w-3.5 h-3.5 cursor-pointer" checked>
-                        <span class="text-[11px] font-medium">Pheromone Trails</span>
-                    </label>
-                    <label class="flex items-center gap-2 px-2.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 cursor-pointer transition">
-                        <input type="checkbox" id="toggle-labels" class="accent-amber-500 w-3.5 h-3.5 cursor-pointer" checked>
-                        <span class="text-[11px] font-medium">3D Labels</span>
+                <div class="space-y-1.5">
+                    <div class="grid grid-cols-2 gap-1.5">
+                        <label class="flex items-center gap-2 px-2.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 cursor-pointer transition">
+                            <input type="checkbox" id="toggle-pheromones" class="accent-amber-500 w-3.5 h-3.5 cursor-pointer" checked>
+                            <span class="text-[11px] font-medium">Pheromone Trails</span>
+                        </label>
+                        <label class="flex items-center gap-2 px-2.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 cursor-pointer transition">
+                            <input type="checkbox" id="toggle-labels" class="accent-amber-500 w-3.5 h-3.5 cursor-pointer" checked>
+                            <span class="text-[11px] font-medium">3D Labels</span>
+                        </label>
+                    </div>
+                    <label class="flex items-center justify-between px-2.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 cursor-pointer transition">
+                        <div class="flex items-center gap-2">
+                            <input type="checkbox" id="toggle-daynight" class="accent-amber-500 w-3.5 h-3.5 cursor-pointer">
+                            <span class="text-[11px] font-medium">Day / Night</span>
+                        </div>
+                        <span class="text-[10px] text-amber-300/80">Glowing trails</span>
                     </label>
                 </div>
 
                 <!-- Pause & Reset -->
                 <div class="grid grid-cols-2 gap-2">
-                    <button id="btn-pause" class="py-2 px-3 rounded-xl bg-white/15 hover:bg-white/25 text-white font-semibold transition border border-white/15 flex items-center justify-center gap-1.5 cursor-pointer">
+                    <button id="btn-pause" class="py-2 px-2.5 rounded-xl bg-white/15 hover:bg-white/25 text-white font-semibold transition border border-white/15 flex items-center justify-center gap-1.5 cursor-pointer">
                         <span id="pause-icon">⏸</span>
                         <span id="pause-text">Pause</span>
                     </button>
-                    <button id="btn-reset" class="py-2 px-3 rounded-xl bg-white/15 hover:bg-white/25 text-white font-semibold transition border border-white/15 flex items-center justify-center gap-1.5 cursor-pointer">
+                    <button id="btn-reset" class="py-2 px-2.5 rounded-xl bg-white/15 hover:bg-white/25 text-white font-semibold transition border border-white/15 flex items-center justify-center gap-1.5 cursor-pointer">
                         <span>↺</span>
                         <span>Reset</span>
                     </button>
                 </div>
 
                 <!-- Drop Food Action -->
-                <div>
-                    <button id="btn-drop-food" class="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-amber-500 to-yellow-400 hover:from-amber-400 hover:to-yellow-300 text-slate-950 font-bold transition shadow-lg flex items-center justify-center gap-2 cursor-pointer">
-                        <span>🍓</span>
-                        <span>Drop Food</span>
-                    </button>
-                    <div class="text-[10px] text-slate-300/80 text-center mt-1.5">
-                        or <kbd class="px-1 py-0.5 rounded bg-white/15 text-white font-mono">Shift + Click</kbd> anywhere on ground
-                    </div>
+                <button id="btn-drop-food" class="w-full py-2 px-3 rounded-xl bg-gradient-to-r from-amber-500 to-yellow-400 hover:from-amber-400 hover:to-yellow-300 text-slate-950 font-bold transition shadow-lg flex items-center justify-center gap-1.5 cursor-pointer">
+                    <span>🍓</span>
+                    <span>Drop Food</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Bottom Floating Environment Editor Toolbar -->
+    <div class="fixed bottom-3 sm:bottom-4 inset-x-0 z-20 pointer-events-none flex justify-center px-2">
+        <div class="pointer-events-auto glass-panel rounded-2xl p-2 sm:p-2.5 flex flex-col items-center gap-2 max-w-full">
+            <div class="flex flex-wrap items-center justify-center gap-1 sm:gap-1.5" id="editor-tools">
+                <button data-tool="orbit" title="Orbit camera (Shift + Click ground to drop food)" class="tool-btn px-2.5 py-1.5 rounded-xl text-[11px] font-semibold flex items-center gap-1.5 transition cursor-pointer bg-amber-500 text-slate-950 shadow">
+                    <span>🎥</span><span class="hidden sm:inline">Orbit</span>
+                </button>
+                <button data-tool="food" title="Click on ground to place a food source" class="tool-btn px-2.5 py-1.5 rounded-xl text-[11px] font-medium flex items-center gap-1.5 transition cursor-pointer bg-white/5 hover:bg-white/15 text-slate-200">
+                    <span>🍓</span><span class="hidden sm:inline">Food</span>
+                </button>
+                <button data-tool="rock" title="Click & drag to place rock obstacles" class="tool-btn px-2.5 py-1.5 rounded-xl text-[11px] font-medium flex items-center gap-1.5 transition cursor-pointer bg-white/5 hover:bg-white/15 text-slate-200">
+                    <span>🪨</span><span class="hidden sm:inline">Rock</span>
+                </button>
+                <button data-tool="water" title="Click & drag to dig rivers or ponds" class="tool-btn px-2.5 py-1.5 rounded-xl text-[11px] font-medium flex items-center gap-1.5 transition cursor-pointer bg-white/5 hover:bg-white/15 text-slate-200">
+                    <span>💧</span><span class="hidden sm:inline">Water</span>
+                </button>
+                <button data-tool="bridge" title="Click & drag to build wooden bridges over water" class="tool-btn px-2.5 py-1.5 rounded-xl text-[11px] font-medium flex items-center gap-1.5 transition cursor-pointer bg-white/5 hover:bg-white/15 text-slate-200">
+                    <span>🪵</span><span class="hidden sm:inline">Bridge</span>
+                </button>
+                <button data-tool="raise" title="Raise terrain elevation" class="tool-btn px-2.5 py-1.5 rounded-xl text-[11px] font-medium flex items-center gap-1.5 transition cursor-pointer bg-white/5 hover:bg-white/15 text-slate-200">
+                    <span>⛰️</span><span class="hidden sm:inline">Raise</span>
+                </button>
+                <button data-tool="lower" title="Lower terrain elevation" class="tool-btn px-2.5 py-1.5 rounded-xl text-[11px] font-medium flex items-center gap-1.5 transition cursor-pointer bg-white/5 hover:bg-white/15 text-slate-200">
+                    <span>🕳️</span><span class="hidden sm:inline">Lower</span>
+                </button>
+                <button data-tool="repellent" title="Spray red repellent pheromone" class="tool-btn px-2.5 py-1.5 rounded-xl text-[11px] font-medium flex items-center gap-1.5 transition cursor-pointer bg-white/5 hover:bg-white/15 text-slate-200">
+                    <span>🚫</span><span class="hidden sm:inline">Repellent</span>
+                </button>
+                <button data-tool="erase" title="Erase rocks, water, bridges, or repellent" class="tool-btn px-2.5 py-1.5 rounded-xl text-[11px] font-medium flex items-center gap-1.5 transition cursor-pointer bg-white/5 hover:bg-white/15 text-slate-200">
+                    <span>🧹</span><span class="hidden sm:inline">Erase</span>
+                </button>
+            </div>
+
+            <!-- Brush size & contextual hint -->
+            <div class="flex items-center justify-between gap-4 w-full px-1.5 text-[10px] sm:text-[11px] text-slate-300">
+                <div class="flex items-center gap-2">
+                    <span class="text-slate-400">Brush:</span>
+                    <input type="range" id="slider-brush" min="1.5" max="6" step="0.5" value="3" class="w-20 sm:w-28">
+                    <span id="val-brush" class="font-bold text-amber-300 w-6">3.0</span>
+                </div>
+                <div id="editor-hint" class="text-slate-400 truncate">
+                    Left-drag to orbit • Shift + Click ground to drop food
                 </div>
             </div>
         </div>
@@ -273,60 +366,83 @@
 
         /**
          * ============================================================================
-         * 3D ANT COLONY FORAGING SIMULATION
+         * 3D ANT COLONY FORAGING SIMULATION (100x100 Sandbox & ACO)
          * ============================================================================
-         * Features:
-         * - Sunlit forest floor with vertex-colored dirt/moss, central anthill,
-         *   instanced swaying grass, rocks, mossy logs, and mushrooms.
-         * - 2D spatial pheromone grid (To-Food amber & Search cyan) with evaporation
-         *   and custom soft-glow ShaderMaterial rendering hugging the terrain.
-         * - Detailed procedural 3D ants with articulated 6-leg tripod walking gait,
-         *   animated antennae, and visible carried food crumbs.
-         * - Emergent foraging AI, interactive food dropping, and 3 camera modes.
          */
+        const WORLD_SPAN = 100.0;
+        const WORLD_HALF = WORLD_SPAN * 0.5;
+        const WORLD_BOUND = 46.0;
+        const NEST_RADIUS = 3.0;
+        const TERRAIN_SEGMENTS = 100;
+        const VERT_SIDE = TERRAIN_SEGMENTS + 1;
+        const GRID_SIZE = 100;
+        const CELL_COUNT = GRID_SIZE * GRID_SIZE;
+        const WATER_LEVEL = -0.35;
+        const BRIDGE_DECK_Y = WATER_LEVEL + 0.32;
 
-        const WORLD_BOUND = 25.0;
-        const NEST_RADIUS = 2.6;
-        const PHEROMONE_GRID_SIZE = 72;
-        const PHEROMONE_WORLD_SPAN = 52.0;
+        // Safe DOM helper
+        const $ = (id) => document.getElementById(id);
 
-        // Core Three.js variables
+        // Core Three.js objects
         let scene, camera, renderer, controls, clock;
-        let terrainMesh;
-        let grassUniforms = { uTime: { value: 0 } };
+        let terrainMesh, terrainGeo, waterMesh, skyMat, sunLight, hemiLight;
+        let anthillDecorGroup = null;
+        let grassMesh = null;
+        let brushRing = null;
 
-        // Simulation entities
+        // Nest Position (varies by preset)
+        const nestPos = new THREE.Vector3(0, 0, 0);
+
+        // Dynamic terrain height offset grid (101 x 101)
+        const heightOffsetGrid = new Float32Array(VERT_SIDE * VERT_SIDE);
+
+        // Spatial 2D grids (100 x 100)
+        const foodPheromone = new Float32Array(CELL_COUNT);
+        const homePheromone = new Float32Array(CELL_COUNT);
+        const repellentGrid = new Float32Array(CELL_COUNT);
+        const tempDiffusion = new Float32Array(CELL_COUNT);
+        const bridgeGrid = new Uint8Array(CELL_COUNT); // 1 = walkable bridge deck
+
+        // Pheromone rendering
+        let pheromonePoints = null;
+        let pheromonePosAttr = null;
+        let pheromoneColorsAttr = null;
+        let pheromoneSizesAttr = null;
+
+        // World Entities
         let ants = [];
         let foodSources = [];
-        let obstacles = []; // { x, z, radius } for rocks & logs
+        let obstacles = []; // { x, z, radius, mesh }
+        let bridgeVisuals = []; // { x, z, radius, mesh, cells }
         let particles = [];
-        let pheromonePoints = null;
+        let mushroomsGroup = null;
 
-        // Pheromone 2D spatial grids
-        const cellCount = PHEROMONE_GRID_SIZE * PHEROMONE_GRID_SIZE;
-        const foodPheromone = new Float32Array(cellCount);
-        const homePheromone = new Float32Array(cellCount);
-        let pheromoneColorsAttr, pheromoneSizesAttr;
-        let strongestTrailPos = new THREE.Vector3(6, 0.5, 0);
-
-        // Raycaster for Shift + Click food dropping
+        // Raycasting & Editor State
         const raycaster = new THREE.Raycaster();
         const pointer = new THREE.Vector2();
+        let isPointerDown = false;
+        let lastPaintPos = new THREE.Vector3(999, 0, 999);
 
         // Simulation State
         const simState = {
             isPaused: false,
             speed: 1.0,
-            antCount: 45,
+            antCount: 90,
+            evaporationRate: 1.0,
             cameraMode: 'free', // 'free' | 'follow' | 'top'
             showPheromones: true,
             showLabels: true,
+            dayNightEnabled: false,
+            timeOfDay: 0.48, // 0..1 (0.5 = noon)
             foodCollected: 0,
             elapsedTime: 0,
-            followedAnt: null
+            followedAnt: null,
+            currentPreset: 'forest',
+            activeTool: 'orbit',
+            brushRadius: 3.0
         };
 
-        // Food presets for visual variety
+        // Food presets
         const FOOD_TYPES = [
             { name: 'Sweet Berries', color: 0xe11d48, emissive: 0x881337, shape: 'sphere' },
             { name: 'Sugar Cubes',   color: 0xf8fafc, emissive: 0x64748b, shape: 'box' },
@@ -334,90 +450,189 @@
             { name: 'Forest Fruit',  color: 0xa855f7, emissive: 0x581c87, shape: 'sphere' }
         ];
 
-        // Shared geometries & materials for 60 FPS performance
-        const sharedAntMat = {
-            body: new THREE.MeshStandardMaterial({ color: 0x29150b, roughness: 0.35, metalness: 0.15 }),
-            dark: new THREE.MeshStandardMaterial({ color: 0x170b05, roughness: 0.45, metalness: 0.1 })
+        // 3 Ant Castes
+        const CASTES = {
+            worker:  { name: 'Worker',  scale: 0.85, speed: 3.2, capacity: 1, wander: 1.7, color: 0x2b170b, dark: 0x160b05 },
+            scout:   { name: 'Scout',   scale: 0.78, speed: 4.1, capacity: 1, wander: 2.5, color: 0x6b2814, dark: 0x3b1307 },
+            carrier: { name: 'Carrier', scale: 1.12, speed: 2.6, capacity: 2, wander: 1.3, color: 0x1e110a, dark: 0x0f0703 }
         };
 
-        const sharedParticleGeo = new THREE.SphereGeometry(0.055, 6, 6);
+        // Shared Materials & Geometries
+        const sharedRockMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.88, flatShading: true });
+        const sharedBarkMat = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.92 });
+        const sharedWoodMat = new THREE.MeshStandardMaterial({ color: 0x9a6434, roughness: 0.84 });
+        const sharedMossMat = new THREE.MeshStandardMaterial({ color: 0x4d7c0f, roughness: 0.86 });
+        const sharedParticleGeo = new THREE.SphereGeometry(0.06, 6, 6);
+
+        const casteMaterials = {};
+        for (const [key, cfg] of Object.entries(CASTES)) {
+            casteMaterials[key] = {
+                body: new THREE.MeshStandardMaterial({ color: cfg.color, roughness: 0.38, metalness: 0.12 }),
+                dark: new THREE.MeshStandardMaterial({ color: cfg.dark, roughness: 0.48, metalness: 0.08 })
+            };
+        }
 
         // ============================================================================
-        // TERRAIN HEIGHT FUNCTION (Includes Central Anthill Mound)
+        // TERRAIN, WATER & BRIDGE HEIGHT / WALKABILITY FUNCTIONS
         // ============================================================================
+        function worldToGridIdx(x, z) {
+            if (!Number.isFinite(x) || !Number.isFinite(z)) return -1;
+            const gx = Math.floor(((x + WORLD_HALF) / WORLD_SPAN) * GRID_SIZE);
+            const gz = Math.floor(((z + WORLD_HALF) / WORLD_SPAN) * GRID_SIZE);
+            if (gx < 0 || gx >= GRID_SIZE || gz < 0 || gz >= GRID_SIZE) return -1;
+            return gz * GRID_SIZE + gx;
+        }
+
         function getBaseTerrainHeight(x, z) {
+            if (simState.currentPreset === 'sandbox') {
+                return Math.sin(x * 0.05) * Math.cos(z * 0.05) * 0.18 + 0.35;
+            }
             return (
-                Math.sin(x * 0.13) * Math.cos(z * 0.13) * 0.55 +
-                Math.sin(x * 0.06 + z * 0.08) * 0.35 +
-                Math.cos(x * 0.22 - z * 0.18) * 0.14
+                Math.sin(x * 0.075) * Math.cos(z * 0.075) * 0.65 +
+                Math.sin(x * 0.04 + z * 0.05) * 0.4 +
+                Math.cos(x * 0.15 - z * 0.12) * 0.15 +
+                0.35
             );
         }
 
-        function getTerrainHeight(x, z) {
-            const base = getBaseTerrainHeight(x, z);
-            const dist = Math.hypot(x, z);
-            // Smooth central anthill mound with crater dip at the very top
-            if (dist < 4.5) {
-                const mound = Math.exp(-(dist * dist) / 5.2) * 1.95;
-                const crater = Math.exp(-(dist * dist) / 0.38) * 0.55;
-                return base + mound - crater;
+        function sampleHeightOffset(x, z) {
+            const u = THREE.MathUtils.clamp(((x + WORLD_HALF) / WORLD_SPAN) * TERRAIN_SEGMENTS, 0, TERRAIN_SEGMENTS);
+            const v = THREE.MathUtils.clamp(((z + WORLD_HALF) / WORLD_SPAN) * TERRAIN_SEGMENTS, 0, TERRAIN_SEGMENTS);
+            const ix = Math.min(TERRAIN_SEGMENTS - 1, Math.floor(u));
+            const iz = Math.min(TERRAIN_SEGMENTS - 1, Math.floor(v));
+            const fx = u - ix;
+            const fz = v - iz;
+
+            const h00 = heightOffsetGrid[iz * VERT_SIDE + ix];
+            const h10 = heightOffsetGrid[iz * VERT_SIDE + (ix + 1)];
+            const h01 = heightOffsetGrid[(iz + 1) * VERT_SIDE + ix];
+            const h11 = heightOffsetGrid[(iz + 1) * VERT_SIDE + (ix + 1)];
+
+            const h0 = h00 + (h10 - h00) * fx;
+            const h1 = h01 + (h11 - h01) * fx;
+            return h0 + (h1 - h0) * fz;
+        }
+
+        function getRawTerrainHeight(x, z) {
+            if (!Number.isFinite(x) || !Number.isFinite(z)) return 0.35;
+            const base = getBaseTerrainHeight(x, z) + sampleHeightOffset(x, z);
+            const dist = Math.hypot(x - nestPos.x, z - nestPos.z);
+            if (dist < 5.5) {
+                const mound = Math.exp(-(dist * dist) / 7.5) * 2.15;
+                const crater = Math.exp(-(dist * dist) / 0.52) * 0.6;
+                return Math.max(0.25, base + mound - crater);
             }
             return base;
         }
 
-        // ============================================================================
-        // PHEROMONE GRID SYSTEM (Spatial 2D Grid + Soft Glowing Shader Points)
-        // ============================================================================
-        function worldToGrid(x, z) {
-            const half = PHEROMONE_WORLD_SPAN * 0.5;
-            const gx = Math.floor(((x + half) / PHEROMONE_WORLD_SPAN) * PHEROMONE_GRID_SIZE);
-            const gz = Math.floor(((z + half) / PHEROMONE_WORLD_SPAN) * PHEROMONE_GRID_SIZE);
-            if (gx < 0 || gx >= PHEROMONE_GRID_SIZE || gz < 0 || gz >= PHEROMONE_GRID_SIZE) return -1;
-            return gz * PHEROMONE_GRID_SIZE + gx;
+        function isOnBridge(x, z) {
+            const idx = worldToGridIdx(x, z);
+            return idx !== -1 && bridgeGrid[idx] === 1;
         }
 
+        function isWaterAt(x, z) {
+            if (isOnBridge(x, z)) return false;
+            return getRawTerrainHeight(x, z) < WATER_LEVEL + 0.04;
+        }
+
+        function getWalkableHeight(x, z) {
+            const raw = getRawTerrainHeight(x, z);
+            if (isOnBridge(x, z)) {
+                return Math.max(raw, BRIDGE_DECK_Y);
+            }
+            return raw;
+        }
+
+        function rebuildTerrainMesh() {
+            if (!terrainGeo) return;
+            const pos = terrainGeo.attributes.position;
+            const colAttr = terrainGeo.attributes.color;
+            const colors = colAttr.array;
+
+            const dirtColor = new THREE.Color(0x6b4c35);
+            const moundColor = new THREE.Color(0x825738);
+            const mossColor = new THREE.Color(0x4d7c0f);
+            const sandColor = new THREE.Color(0x9a8458);
+            const riverbedColor = new THREE.Color(0x363d32);
+            const darkCrater = new THREE.Color(0x1a110b);
+            const tmp = new THREE.Color();
+
+            for (let i = 0; i < pos.count; i++) {
+                const x = pos.getX(i);
+                const z = pos.getZ(i);
+                const y = getRawTerrainHeight(x, z);
+                pos.setY(i, y);
+
+                const dist = Math.hypot(x - nestPos.x, z - nestPos.z);
+                const mossNoise = Math.sin(x * 0.16) * Math.cos(z * 0.16) + Math.sin(x * 0.35 - z * 0.28) * 0.4;
+
+                if (dist < 0.9) {
+                    tmp.copy(darkCrater);
+                } else if (dist < 4.8) {
+                    const t = THREE.MathUtils.smoothstep(dist, 0.9, 4.8);
+                    tmp.copy(moundColor).lerp(dirtColor, t);
+                } else if (y < WATER_LEVEL - 0.15) {
+                    tmp.copy(riverbedColor);
+                } else if (y < WATER_LEVEL + 0.28) {
+                    tmp.copy(sandColor);
+                } else {
+                    const mossFactor = THREE.MathUtils.clamp((mossNoise + 0.35) * 0.62, 0, 1);
+                    tmp.copy(dirtColor).lerp(mossColor, mossFactor);
+                }
+
+                colors[i * 3] = tmp.r;
+                colors[i * 3 + 1] = tmp.g;
+                colors[i * 3 + 2] = tmp.b;
+            }
+
+            pos.needsUpdate = true;
+            colAttr.needsUpdate = true;
+            terrainGeo.computeVertexNormals();
+            syncPheromoneHeights();
+        }
+
+        // ============================================================================
+        // PHEROMONE GRID SYSTEM (ACO Diffusion + Evaporation + Soft Glow Shader)
+        // ============================================================================
         function addPheromone(grid, x, z, amount) {
-            const idx = worldToGrid(x, z);
+            const idx = worldToGridIdx(x, z);
             if (idx !== -1) {
                 grid[idx] = Math.min(1.0, grid[idx] + amount);
             }
         }
 
         function samplePheromone(grid, x, z) {
-            const idx = worldToGrid(x, z);
+            const idx = worldToGridIdx(x, z);
             return idx !== -1 ? grid[idx] : 0;
         }
 
         function initPheromoneVisuals() {
             const geo = new THREE.BufferGeometry();
-            const positions = new Float32Array(cellCount * 3);
-            const colors = new Float32Array(cellCount * 3);
-            const sizes = new Float32Array(cellCount);
+            const positions = new Float32Array(CELL_COUNT * 3);
+            const colors = new Float32Array(CELL_COUNT * 3);
+            const sizes = new Float32Array(CELL_COUNT);
 
-            const half = PHEROMONE_WORLD_SPAN * 0.5;
-            const step = PHEROMONE_WORLD_SPAN / PHEROMONE_GRID_SIZE;
-
-            for (let gz = 0; gz < PHEROMONE_GRID_SIZE; gz++) {
-                for (let gx = 0; gx < PHEROMONE_GRID_SIZE; gx++) {
-                    const idx = gz * PHEROMONE_GRID_SIZE + gx;
-                    const wx = -half + (gx + 0.5) * step;
-                    const wz = -half + (gz + 0.5) * step;
-                    const wy = getTerrainHeight(wx, wz) + 0.08;
-
+            const step = WORLD_SPAN / GRID_SIZE;
+            for (let gz = 0; gz < GRID_SIZE; gz++) {
+                for (let gx = 0; gx < GRID_SIZE; gx++) {
+                    const idx = gz * GRID_SIZE + gx;
+                    const wx = -WORLD_HALF + (gx + 0.5) * step;
+                    const wz = -WORLD_HALF + (gz + 0.5) * step;
                     positions[idx * 3] = wx;
-                    positions[idx * 3 + 1] = wy;
+                    positions[idx * 3 + 1] = getWalkableHeight(wx, wz) + 0.14;
                     positions[idx * 3 + 2] = wz;
                     sizes[idx] = 0.0;
                 }
             }
 
-            geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+            pheromonePosAttr = new THREE.BufferAttribute(positions, 3);
             pheromoneColorsAttr = new THREE.BufferAttribute(colors, 3);
             pheromoneSizesAttr = new THREE.BufferAttribute(sizes, 1);
+
+            geo.setAttribute('position', pheromonePosAttr);
             geo.setAttribute('color', pheromoneColorsAttr);
             geo.setAttribute('aSize', pheromoneSizesAttr);
 
-            // Soft radial glow shader (100% procedural, no external textures)
             const mat = new THREE.ShaderMaterial({
                 transparent: true,
                 depthWrite: false,
@@ -429,9 +644,9 @@
                     varying float vAlpha;
                     void main() {
                         vColor = color;
-                        vAlpha = clamp(aSize / 18.0, 0.0, 1.0);
+                        vAlpha = clamp(aSize / 16.0, 0.0, 1.0);
                         vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
-                        gl_PointSize = aSize * (280.0 / -mvPosition.z);
+                        gl_PointSize = aSize * (310.0 / max(1.0, -mvPosition.z));
                         gl_Position = projectionMatrix * mvPosition;
                     }
                 `,
@@ -442,7 +657,7 @@
                         float d = length(gl_PointCoord - vec2(0.5));
                         if (d > 0.5) discard;
                         float glow = smoothstep(0.5, 0.05, d);
-                        gl_FragColor = vec4(vColor, glow * vAlpha * 0.78);
+                        gl_FragColor = vec4(vColor, glow * vAlpha * 0.82);
                     }
                 `
             });
@@ -452,48 +667,81 @@
             scene.add(pheromonePoints);
         }
 
+        function syncPheromoneHeights() {
+            if (!pheromonePosAttr) return;
+            const pos = pheromonePosAttr.array;
+            for (let i = 0; i < CELL_COUNT; i++) {
+                const wx = pos[i * 3];
+                const wz = pos[i * 3 + 2];
+                pos[i * 3 + 1] = getWalkableHeight(wx, wz) + 0.14;
+            }
+            pheromonePosAttr.needsUpdate = true;
+        }
+
+        function diffuseGrid(grid, rate) {
+            for (let gz = 1; gz < GRID_SIZE - 1; gz++) {
+                const row = gz * GRID_SIZE;
+                for (let gx = 1; gx < GRID_SIZE - 1; gx++) {
+                    const idx = row + gx;
+                    const avg = (grid[idx - 1] + grid[idx + 1] + grid[idx - GRID_SIZE] + grid[idx + GRID_SIZE]) * 0.25;
+                    tempDiffusion[idx] = grid[idx] + (avg - grid[idx]) * rate;
+                }
+            }
+            for (let gz = 1; gz < GRID_SIZE - 1; gz++) {
+                const row = gz * GRID_SIZE;
+                for (let gx = 1; gx < GRID_SIZE - 1; gx++) {
+                    const idx = row + gx;
+                    grid[idx] = tempDiffusion[idx];
+                }
+            }
+        }
+
+        let diffusionAccum = 0;
         function updatePheromones(dt) {
-            const foodDecay = Math.exp(-0.085 * dt);
-            const homeDecay = Math.exp(-0.14 * dt);
+            const evap = simState.evaporationRate;
+            const foodDecay = Math.exp(-0.048 * evap * dt);
+            const homeDecay = Math.exp(-0.085 * evap * dt);
+            const repDecay = Math.exp(-0.02 * evap * dt);
+
+            diffusionAccum += dt;
+            if (diffusionAccum > 0.18) {
+                diffuseGrid(foodPheromone, 0.12);
+                diffuseGrid(homePheromone, 0.08);
+                diffusionAccum = 0;
+            }
 
             const colors = pheromoneColorsAttr.array;
             const sizes = pheromoneSizesAttr.array;
 
-            let maxFoodVal = 0.08;
-            let maxIdx = -1;
+            // Boost glow slightly at night
+            const nightBoost = simState.dayNightEnabled
+                ? 1.0 + Math.max(0, -Math.sin((simState.timeOfDay - 0.25) * Math.PI * 2)) * 0.45
+                : 1.0;
 
-            for (let i = 0; i < cellCount; i++) {
+            for (let i = 0; i < CELL_COUNT; i++) {
                 foodPheromone[i] *= foodDecay;
                 homePheromone[i] *= homeDecay;
+                repellentGrid[i] *= repDecay;
 
                 if (foodPheromone[i] < 0.004) foodPheromone[i] = 0;
                 if (homePheromone[i] < 0.004) homePheromone[i] = 0;
+                if (repellentGrid[i] < 0.004) repellentGrid[i] = 0;
 
                 const f = foodPheromone[i];
                 const h = homePheromone[i];
+                const rep = repellentGrid[i];
 
-                if (f > maxFoodVal) {
-                    maxFoodVal = f;
-                    maxIdx = i;
-                }
-
-                if (f > 0.01 || h > 0.01) {
-                    // Blend warm amber/gold for food trail + subtle cyan for search trail
-                    const r = Math.min(1.0, f * 1.15 + h * 0.12);
-                    const g = Math.min(1.0, f * 0.72 + h * 0.75);
-                    const b = Math.min(1.0, f * 0.12 + h * 0.95);
+                if (f > 0.01 || h > 0.01 || rep > 0.01) {
+                    const r = Math.min(1.0, (f * 1.15 + h * 0.1 + rep * 1.35) * nightBoost);
+                    const g = Math.min(1.0, (f * 0.72 + h * 0.78 + rep * 0.12) * nightBoost);
+                    const b = Math.min(1.0, (f * 0.12 + h * 0.95 + rep * 0.22) * nightBoost);
                     colors[i * 3] = r;
                     colors[i * 3 + 1] = g;
                     colors[i * 3 + 2] = b;
-                    sizes[i] = Math.min(20.0, (f * 18.0) + (h * 9.5));
+                    sizes[i] = Math.min(22.0, (f * 18.0 + h * 9.0 + rep * 17.0) * nightBoost);
                 } else {
                     sizes[i] = 0.0;
                 }
-            }
-
-            if (maxIdx !== -1) {
-                const posArr = pheromonePoints.geometry.attributes.position.array;
-                strongestTrailPos.set(posArr[maxIdx * 3], posArr[maxIdx * 3 + 1] + 0.4, posArr[maxIdx * 3 + 2]);
             }
 
             pheromonePoints.visible = simState.showPheromones;
@@ -511,9 +759,9 @@
                 this.type = FOOD_TYPES[typeIndex !== null ? typeIndex % FOOD_TYPES.length : Math.floor(Math.random() * FOOD_TYPES.length)];
                 this.x = x;
                 this.z = z;
-                this.y = getTerrainHeight(x, z);
+                this.y = getWalkableHeight(x, z);
                 this.position = new THREE.Vector3(x, this.y, z);
-                this.maxAmount = 42;
+                this.maxAmount = 60;
                 this.amount = this.maxAmount;
                 this.depleted = false;
 
@@ -529,23 +777,21 @@
                 const mat = new THREE.MeshStandardMaterial({
                     color: this.type.color,
                     emissive: this.type.emissive,
-                    emissiveIntensity: 0.22,
+                    emissiveIntensity: 0.24,
                     roughness: 0.35
                 });
                 const geo = this.type.shape === 'box'
-                    ? new THREE.BoxGeometry(0.28, 0.28, 0.28)
-                    : new THREE.SphereGeometry(0.19, 10, 8);
+                    ? new THREE.BoxGeometry(0.32, 0.32, 0.32)
+                    : new THREE.SphereGeometry(0.22, 10, 8);
 
-                // Pile of 16 visible crumbs that shrink and vanish as food is harvested
-                const crumbCount = 16;
+                const crumbCount = 18;
                 for (let i = 0; i < crumbCount; i++) {
                     const mesh = new THREE.Mesh(geo, mat);
-                    const ring = i < 10 ? 0.55 : (i < 14 ? 0.28 : 0.08);
-                    const angle = (i * 2.39996); // Golden angle distribution
-                    const r = Math.sqrt((i + 1) / crumbCount) * 0.72;
+                    const angle = i * 2.39996;
+                    const r = Math.sqrt((i + 1) / crumbCount) * 0.85;
                     mesh.position.set(
                         Math.cos(angle) * r,
-                        0.15 + (i >= 10 ? 0.22 : 0) + (i >= 14 ? 0.18 : 0),
+                        0.16 + (i >= 11 ? 0.24 : 0) + (i >= 15 ? 0.2 : 0),
                         Math.sin(angle) * r
                     );
                     mesh.rotation.set(Math.random() * 2, Math.random() * 2, Math.random() * 2);
@@ -556,24 +802,23 @@
                 }
             }
 
-            harvest() {
-                if (this.amount <= 0) return false;
-                this.amount--;
+            harvest(units = 1) {
+                if (this.amount <= 0) return 0;
+                const taken = Math.min(this.amount, units);
+                this.amount -= taken;
 
-                // Visibly remove/shrink crumbs proportionally
                 const ratio = this.amount / this.maxAmount;
                 const visibleCount = Math.ceil(ratio * this.crumbs.length);
                 for (let i = 0; i < this.crumbs.length; i++) {
                     this.crumbs[i].visible = i < visibleCount;
                 }
-                const scale = 0.55 + ratio * 0.45;
-                this.group.scale.setScalar(scale);
+                this.group.scale.setScalar(0.55 + ratio * 0.45);
 
                 if (this.amount <= 0) {
                     this.depleted = true;
                     scene.remove(this.group);
                 }
-                return true;
+                return taken;
             }
 
             dispose() {
@@ -582,29 +827,27 @@
         }
 
         function spawnFoodAt(x, z, typeIndex = null) {
-            // Keep away from anthill center
-            const distFromNest = Math.hypot(x, z);
-            if (distFromNest < NEST_RADIUS + 2.2) {
-                const angle = Math.atan2(z, x);
-                x = Math.cos(angle) * (NEST_RADIUS + 2.8);
-                z = Math.sin(angle) * (NEST_RADIUS + 2.8);
+            if (isWaterAt(x, z)) return null;
+            const distFromNest = Math.hypot(x - nestPos.x, z - nestPos.z);
+            if (distFromNest < NEST_RADIUS + 2.5) {
+                const angle = Math.atan2(z - nestPos.z, x - nestPos.x);
+                x = nestPos.x + Math.cos(angle) * (NEST_RADIUS + 3.5);
+                z = nestPos.z + Math.sin(angle) * (NEST_RADIUS + 3.5);
             }
             const food = new FoodSource(x, z, typeIndex);
             foodSources.push(food);
-            spawnBurst(food.position.clone().add(new THREE.Vector3(0, 0.4, 0)), 14, food.type.color);
+            spawnBurst(food.position.clone().add(new THREE.Vector3(0, 0.5, 0)), 12, food.type.color);
             updateStatsUI();
             return food;
         }
 
         function dropRandomFood() {
-            for (let attempt = 0; attempt < 25; attempt++) {
-                const angle = Math.random() * Math.PI * 2;
-                const radius = 8.5 + Math.random() * 11.5;
-                const x = Math.cos(angle) * radius;
-                const z = Math.sin(angle) * radius;
-
-                // Ensure not inside a rock/log obstacle
-                const blocked = obstacles.some(o => Math.hypot(x - o.x, z - o.z) < o.radius + 1.4);
+            for (let attempt = 0; attempt < 35; attempt++) {
+                const x = (Math.random() - 0.5) * (WORLD_SPAN - 16);
+                const z = (Math.random() - 0.5) * (WORLD_SPAN - 16);
+                if (Math.hypot(x - nestPos.x, z - nestPos.z) < 12) continue;
+                if (isWaterAt(x, z)) continue;
+                const blocked = obstacles.some(o => Math.hypot(x - o.x, z - o.z) < o.radius + 1.8);
                 if (!blocked) {
                     spawnFoodAt(x, z);
                     return;
@@ -613,28 +856,32 @@
         }
 
         // ============================================================================
-        // DETAILED 3D ANT CLASS (Articulated Legs, Antennae, Emergent Pheromone AI)
+        // DETAILED 3D ANT CLASS (3 Castes, Tripod Gait, 3-Sensor ACO Steering)
         // ============================================================================
         class Ant {
-            constructor(id) {
+            constructor(id, casteKey) {
                 this.id = id;
+                this.casteKey = casteKey;
+                this.caste = CASTES[casteKey];
                 this.group = new THREE.Group();
 
-                // Position & heading
                 const angle = Math.random() * Math.PI * 2;
-                const startR = 1.2 + Math.random() * 2.2;
-                this.position = new THREE.Vector3(Math.cos(angle) * startR, 0, Math.sin(angle) * startR);
-                this.position.y = getTerrainHeight(this.position.x, this.position.z);
+                const startR = 1.5 + Math.random() * 2.6;
+                this.position = new THREE.Vector3(
+                    nestPos.x + Math.cos(angle) * startR,
+                    0,
+                    nestPos.z + Math.sin(angle) * startR
+                );
+                this.position.y = getWalkableHeight(this.position.x, this.position.z);
                 this.heading = angle;
-                this.speed = 2.65 + Math.random() * 0.55;
+                this.baseSpeed = this.caste.speed * (0.92 + Math.random() * 0.16);
 
-                // Foraging state: 'SEARCHING' | 'RETURNING'
-                this.state = 'SEARCHING';
-                this.carriedFoodColor = 0xf59e0b;
-                this.pheromoneTimer = Math.random() * 0.2;
+                this.state = 'SEARCHING'; // 'SEARCHING' | 'RETURNING'
+                this.carriedAmount = 0;
+                this.pheromoneTimer = Math.random() * 0.18;
                 this.wanderAngle = 0;
                 this.gaitPhase = Math.random() * Math.PI * 2;
-                this.timeSinceNest = 0;
+                this.distanceTraveled = 0;
 
                 this.legs = [];
                 this.buildGeometry();
@@ -644,14 +891,15 @@
             }
 
             buildGeometry() {
+                const mats = casteMaterials[this.casteKey];
                 const body = new THREE.Group();
-                body.scale.setScalar(0.85);
+                body.scale.setScalar(this.caste.scale);
                 this.group.add(body);
 
-                // Abdomen (Gaster)
+                // Gaster (Abdomen)
                 const gasterGeo = new THREE.SphereGeometry(0.16, 10, 8);
                 gasterGeo.scale(0.88, 0.85, 1.35);
-                const gaster = new THREE.Mesh(gasterGeo, sharedAntMat.body);
+                const gaster = new THREE.Mesh(gasterGeo, mats.body);
                 gaster.position.set(0, 0.16, -0.24);
                 gaster.castShadow = true;
                 body.add(gaster);
@@ -659,7 +907,7 @@
                 // Thorax
                 const thoraxGeo = new THREE.SphereGeometry(0.105, 8, 8);
                 thoraxGeo.scale(0.82, 0.82, 1.35);
-                const thorax = new THREE.Mesh(thoraxGeo, sharedAntMat.dark);
+                const thorax = new THREE.Mesh(thoraxGeo, mats.dark);
                 thorax.position.set(0, 0.14, 0.02);
                 thorax.castShadow = true;
                 body.add(thorax);
@@ -667,7 +915,7 @@
                 // Head
                 const headGeo = new THREE.SphereGeometry(0.105, 8, 8);
                 headGeo.scale(0.95, 0.88, 1.05);
-                const head = new THREE.Mesh(headGeo, sharedAntMat.body);
+                const head = new THREE.Mesh(headGeo, mats.body);
                 head.position.set(0, 0.16, 0.21);
                 head.castShadow = true;
                 body.add(head);
@@ -675,12 +923,12 @@
                 // Animated Antennae
                 const antGeo = new THREE.CylinderGeometry(0.008, 0.01, 0.18, 4);
                 antGeo.translate(0, 0.09, 0);
-                this.leftAntenna = new THREE.Mesh(antGeo, sharedAntMat.dark);
+                this.leftAntenna = new THREE.Mesh(antGeo, mats.dark);
                 this.leftAntenna.position.set(-0.04, 0.21, 0.27);
                 this.leftAntenna.rotation.set(0.95, 0, 0.35);
                 body.add(this.leftAntenna);
 
-                this.rightAntenna = new THREE.Mesh(antGeo, sharedAntMat.dark);
+                this.rightAntenna = new THREE.Mesh(antGeo, mats.dark);
                 this.rightAntenna.position.set(0.04, 0.21, 0.27);
                 this.rightAntenna.rotation.set(0.95, 0, -0.35);
                 body.add(this.rightAntenna);
@@ -688,205 +936,236 @@
                 // Mandibles
                 const mandGeo = new THREE.ConeGeometry(0.018, 0.08, 4);
                 [-1, 1].forEach(side => {
-                    const m = new THREE.Mesh(mandGeo, sharedAntMat.dark);
+                    const m = new THREE.Mesh(mandGeo, mats.dark);
                     m.position.set(side * 0.045, 0.13, 0.31);
                     m.rotation.x = Math.PI / 2;
                     m.rotation.z = side * 0.25;
                     body.add(m);
                 });
 
-                // Carried Food Crumb (hidden when searching)
-                this.crumbMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0x92400e, emissiveIntensity: 0.3, roughness: 0.35 });
-                this.crumbMesh = new THREE.Mesh(new THREE.SphereGeometry(0.085, 8, 6), this.crumbMat);
-                this.crumbMesh.position.set(0, 0.16, 0.36);
+                // Carried Food Crumb
+                this.crumbMat = new THREE.MeshStandardMaterial({
+                    color: 0xf59e0b,
+                    emissive: 0x92400e,
+                    emissiveIntensity: 0.3,
+                    roughness: 0.35
+                });
+                const crumbRadius = this.caste.capacity > 1 ? 0.115 : 0.085;
+                this.crumbMesh = new THREE.Mesh(new THREE.SphereGeometry(crumbRadius, 8, 6), this.crumbMat);
+                this.crumbMesh.position.set(0, 0.16, 0.37);
                 this.crumbMesh.visible = false;
                 body.add(this.crumbMesh);
 
-                // 6 Articulated Legs (3 per side, alternating tripod gait)
+                // 6 Articulated Legs (Alternating Tripod Gait)
                 const legGeo = new THREE.CylinderGeometry(0.012, 0.01, 0.26, 4);
                 legGeo.translate(0, -0.13, 0);
                 const zOffsets = [0.09, 0.01, -0.08];
 
-                for (let side of [-1, 1]) {
+                for (const side of [-1, 1]) {
                     for (let i = 0; i < 3; i++) {
                         const pivot = new THREE.Group();
                         pivot.position.set(side * 0.08, 0.13, zOffsets[i]);
 
-                        const leg = new THREE.Mesh(legGeo, sharedAntMat.dark);
+                        const leg = new THREE.Mesh(legGeo, mats.dark);
                         leg.rotation.z = side * 0.95;
                         pivot.add(leg);
                         body.add(pivot);
 
-                        // Tripod group: (Left 0, Right 1, Left 2) vs (Right 0, Left 1, Right 2)
                         const tripodOffset = ((side === -1 ? i : i + 1) % 2) * Math.PI;
-                        this.legs.push({ pivot, tripodOffset, baseZ: zOffsets[i] });
+                        this.legs.push({ pivot, tripodOffset });
                     }
                 }
             }
 
             sensePheromone(grid) {
-                const sensorDist = 1.65;
+                const sensorDist = 2.0;
                 const sensorAngle = 0.55;
 
-                const leftX = this.position.x + Math.sin(this.heading + sensorAngle) * sensorDist;
-                const leftZ = this.position.z + Math.cos(this.heading + sensorAngle) * sensorDist;
+                const left = samplePheromone(
+                    grid,
+                    this.position.x + Math.sin(this.heading + sensorAngle) * sensorDist,
+                    this.position.z + Math.cos(this.heading + sensorAngle) * sensorDist
+                );
+                const fwd = samplePheromone(
+                    grid,
+                    this.position.x + Math.sin(this.heading) * sensorDist,
+                    this.position.z + Math.cos(this.heading) * sensorDist
+                );
+                const right = samplePheromone(
+                    grid,
+                    this.position.x + Math.sin(this.heading - sensorAngle) * sensorDist,
+                    this.position.z + Math.cos(this.heading - sensorAngle) * sensorDist
+                );
 
-                const fwdX = this.position.x + Math.sin(this.heading) * sensorDist;
-                const fwdZ = this.position.z + Math.cos(this.heading) * sensorDist;
-
-                const rightX = this.position.x + Math.sin(this.heading - sensorAngle) * sensorDist;
-                const rightZ = this.position.z + Math.cos(this.heading - sensorAngle) * sensorDist;
-
-                const left = samplePheromone(grid, leftX, leftZ);
-                const fwd = samplePheromone(grid, fwdX, fwdZ);
-                const right = samplePheromone(grid, rightX, rightZ);
-
-                if (fwd >= left && fwd >= right && fwd > 0.02) return 0;
-                if (left > right && left > 0.02) return 1;
-                if (right > left && right > 0.02) return -1;
+                if (fwd >= left && fwd >= right && fwd > 0.018) return 0;
+                if (left > right && left > 0.018) return 1;
+                if (right > left && right > 0.018) return -1;
                 return null;
             }
 
-            update(dt) {
-                this.timeSinceNest += dt;
+            isHazardAt(x, z) {
+                if (Math.abs(x) > WORLD_BOUND || Math.abs(z) > WORLD_BOUND) return true;
+                if (isWaterAt(x, z)) return true;
+                if (samplePheromone(repellentGrid, x, z) > 0.08) return true;
+                for (let i = 0; i < obstacles.length; i++) {
+                    const o = obstacles[i];
+                    const dx = x - o.x;
+                    const dz = z - o.z;
+                    if (dx * dx + dz * dz < (o.radius + 0.55) * (o.radius + 0.55)) return true;
+                }
+                return false;
+            }
 
-                // 1. Steering logic
+            update(dt) {
                 let turn = 0;
 
-                if (this.state === 'SEARCHING') {
-                    // Check if close to any food source
-                    let nearestFood = null;
-                    let nearestDist = 4.0;
-                    for (const f of foodSources) {
-                        if (f.depleted) continue;
-                        const d = Math.hypot(f.x - this.position.x, f.z - this.position.z);
-                        if (d < nearestDist) {
-                            nearestDist = d;
-                            nearestFood = f;
-                        }
+                // 1. 3-Sensor Hazard Avoidance (Water, Rocks, Repellent, Bounds)
+                const probeDist = 1.85;
+                const probeAngle = 0.62;
+                const fwdHazard = this.isHazardAt(
+                    this.position.x + Math.sin(this.heading) * probeDist,
+                    this.position.z + Math.cos(this.heading) * probeDist
+                );
+                const leftHazard = this.isHazardAt(
+                    this.position.x + Math.sin(this.heading + probeAngle) * probeDist,
+                    this.position.z + Math.cos(this.heading + probeAngle) * probeDist
+                );
+                const rightHazard = this.isHazardAt(
+                    this.position.x + Math.sin(this.heading - probeAngle) * probeDist,
+                    this.position.z + Math.cos(this.heading - probeAngle) * probeDist
+                );
+
+                if (fwdHazard || leftHazard || rightHazard) {
+                    if (leftHazard && !rightHazard) {
+                        turn = -5.5;
+                    } else if (rightHazard && !leftHazard) {
+                        turn = 5.5;
+                    } else if (fwdHazard) {
+                        turn = (this.id % 2 === 0 ? 1 : -1) * 6.2;
                     }
-
-                    if (nearestFood) {
-                        const desired = Math.atan2(nearestFood.x - this.position.x, nearestFood.z - this.position.z);
-                        let diff = desired - this.heading;
-                        while (diff > Math.PI) diff -= Math.PI * 2;
-                        while (diff < -Math.PI) diff += Math.PI * 2;
-                        turn = THREE.MathUtils.clamp(diff * 4.5, -4.5, 4.5);
-
-                        // Harvest food upon reaching pile
-                        if (nearestDist < 0.95 && nearestFood.harvest()) {
-                            this.state = 'RETURNING';
-                            this.carriedFoodColor = nearestFood.type.color;
-                            this.crumbMat.color.setHex(this.carriedFoodColor);
-                            this.crumbMesh.visible = true;
-                            this.heading += Math.PI; // Turn around toward nest
-                            this.timeSinceNest = 0;
-                            updateStatsUI();
+                } else {
+                    // 2. Normal Foraging / Returning AI
+                    if (this.state === 'SEARCHING') {
+                        let nearestFood = null;
+                        let nearestDist = 5.0;
+                        for (let i = 0; i < foodSources.length; i++) {
+                            const f = foodSources[i];
+                            if (f.depleted) continue;
+                            const d = Math.hypot(f.x - this.position.x, f.z - this.position.z);
+                            if (d < nearestDist) {
+                                nearestDist = d;
+                                nearestFood = f;
+                            }
                         }
-                    } else {
-                        // Follow To-Food pheromone if detected
-                        const sensed = this.sensePheromone(foodPheromone);
-                        if (sensed !== null) {
-                            turn = sensed * 3.4 + (Math.random() - 0.5) * 0.6;
+
+                        if (nearestFood) {
+                            const desired = Math.atan2(nearestFood.x - this.position.x, nearestFood.z - this.position.z);
+                            let diff = desired - this.heading;
+                            while (diff > Math.PI) diff -= Math.PI * 2;
+                            while (diff < -Math.PI) diff += Math.PI * 2;
+                            turn = THREE.MathUtils.clamp(diff * 4.5, -4.5, 4.5);
+
+                            if (nearestDist < 1.15) {
+                                const taken = nearestFood.harvest(this.caste.capacity);
+                                if (taken > 0) {
+                                    this.state = 'RETURNING';
+                                    this.carriedAmount = taken;
+                                    this.crumbMat.color.setHex(nearestFood.type.color);
+                                    this.crumbMesh.visible = true;
+                                    this.heading += Math.PI;
+                                    this.distanceTraveled = 0;
+                                    updateStatsUI();
+                                }
+                            }
                         } else {
-                            // Smooth organic wandering
-                            this.wanderAngle += (Math.random() - 0.5) * 5.5 * dt;
-                            this.wanderAngle = THREE.MathUtils.clamp(this.wanderAngle, -1.8, 1.8);
-                            turn = this.wanderAngle;
+                            const sensed = this.sensePheromone(foodPheromone);
+                            if (sensed !== null) {
+                                turn = sensed * 3.5 + (Math.random() - 0.5) * 0.5;
+                            } else {
+                                this.wanderAngle += (Math.random() - 0.5) * 5.2 * dt;
+                                this.wanderAngle = THREE.MathUtils.clamp(this.wanderAngle, -this.caste.wander, this.caste.wander);
+                                turn = this.wanderAngle;
+                            }
                         }
-                    }
-                } else if (this.state === 'RETURNING') {
-                    // Head back to central anthill (blend nest vector + home pheromone)
-                    const distToNest = Math.hypot(this.position.x, this.position.z);
-                    const angleToNest = Math.atan2(-this.position.x, -this.position.z);
-                    let diff = angleToNest - this.heading;
-                    while (diff > Math.PI) diff -= Math.PI * 2;
-                    while (diff < -Math.PI) diff += Math.PI * 2;
-
-                    const sensedHome = this.sensePheromone(homePheromone);
-                    turn = THREE.MathUtils.clamp(diff * 3.8, -4.2, 4.2);
-                    if (sensedHome !== null && distToNest > 4.5) {
-                        turn += sensedHome * 1.1;
-                    }
-
-                    // Deliver food at anthill entrance
-                    if (distToNest < 1.35) {
-                        this.state = 'SEARCHING';
-                        this.crumbMesh.visible = false;
-                        this.heading += Math.PI + (Math.random() - 0.5) * 0.9;
-                        this.timeSinceNest = 0;
-
-                        simState.foodCollected++;
-                        updateStatsUI();
-
-                        const burstPos = new THREE.Vector3(0, getTerrainHeight(0, 0) + 0.35, 0);
-                        spawnBurst(burstPos, 10, 0xfde047);
-                        spawnFloatingPlusOne(burstPos);
-                    }
-                }
-
-                // 2. Obstacle & World Boundary Avoidance
-                const rFromCenter = Math.hypot(this.position.x, this.position.z);
-                if (rFromCenter > WORLD_BOUND - 2.5) {
-                    const toCenter = Math.atan2(-this.position.x, -this.position.z);
-                    let diff = toCenter - this.heading;
-                    while (diff > Math.PI) diff -= Math.PI * 2;
-                    while (diff < -Math.PI) diff += Math.PI * 2;
-                    turn += diff * 4.0;
-                }
-
-                for (const obs of obstacles) {
-                    const dx = this.position.x - obs.x;
-                    const dz = this.position.z - obs.z;
-                    const dist = Math.hypot(dx, dz);
-                    if (dist < obs.radius + 1.0) {
-                        const away = Math.atan2(dx, dz);
-                        let diff = away - this.heading;
+                    } else if (this.state === 'RETURNING') {
+                        const distToNest = Math.hypot(this.position.x - nestPos.x, this.position.z - nestPos.z);
+                        const angleToNest = Math.atan2(nestPos.x - this.position.x, nestPos.z - this.position.z);
+                        let diff = angleToNest - this.heading;
                         while (diff > Math.PI) diff -= Math.PI * 2;
                         while (diff < -Math.PI) diff += Math.PI * 2;
-                        turn += diff * 5.5;
+
+                        const sensedHome = this.sensePheromone(homePheromone);
+                        turn = THREE.MathUtils.clamp(diff * 3.4, -4.2, 4.2);
+                        if (sensedHome !== null && distToNest > 5.0) {
+                            turn += sensedHome * 1.4;
+                        }
+
+                        if (distToNest < 1.9) {
+                            const delivered = this.carriedAmount || 1;
+                            this.state = 'SEARCHING';
+                            this.carriedAmount = 0;
+                            this.crumbMesh.visible = false;
+                            this.heading += Math.PI + (Math.random() - 0.5) * 0.85;
+                            this.distanceTraveled = 0;
+
+                            simState.foodCollected += delivered;
+                            updateStatsUI();
+
+                            const burstPos = new THREE.Vector3(nestPos.x, getWalkableHeight(nestPos.x, nestPos.z) + 0.45, nestPos.z);
+                            spawnBurst(burstPos, 10, 0xfde047);
+                            spawnFloatingPlus(burstPos, delivered);
+                        }
                     }
                 }
 
-                // 3. Apply movement & terrain alignment
+                // 3. Apply movement with uphill speed penalty
                 this.heading += turn * dt;
-                const moveSpeed = this.state === 'RETURNING' ? this.speed * 0.92 : this.speed;
-                this.position.x += Math.sin(this.heading) * moveSpeed * dt;
-                this.position.z += Math.cos(this.heading) * moveSpeed * dt;
+                if (!Number.isFinite(this.heading)) this.heading = 0;
 
-                // Clamp within world bounds
-                const r = Math.hypot(this.position.x, this.position.z);
-                if (r > WORLD_BOUND) {
-                    this.position.x *= WORLD_BOUND / r;
-                    this.position.z *= WORLD_BOUND / r;
+                const curY = getWalkableHeight(this.position.x, this.position.z);
+                const aheadY = getWalkableHeight(
+                    this.position.x + Math.sin(this.heading) * 0.45,
+                    this.position.z + Math.cos(this.heading) * 0.45
+                );
+                const slope = aheadY - curY;
+                const slopeFactor = THREE.MathUtils.clamp(1.0 - slope * 0.45, 0.55, 1.15);
+                const carryFactor = this.state === 'RETURNING' ? 0.9 : 1.0;
+                const moveSpeed = this.baseSpeed * slopeFactor * carryFactor;
+
+                const nextX = this.position.x + Math.sin(this.heading) * moveSpeed * dt;
+                const nextZ = this.position.z + Math.cos(this.heading) * moveSpeed * dt;
+
+                // Prevent stepping into water
+                if (!isWaterAt(nextX, nextZ)) {
+                    this.position.x = THREE.MathUtils.clamp(nextX, -WORLD_BOUND, WORLD_BOUND);
+                    this.position.z = THREE.MathUtils.clamp(nextZ, -WORLD_BOUND, WORLD_BOUND);
+                    this.distanceTraveled += moveSpeed * dt;
+                } else {
+                    this.heading += Math.PI * 0.65;
                 }
 
-                this.position.y = getTerrainHeight(this.position.x, this.position.z);
+                this.position.y = getWalkableHeight(this.position.x, this.position.z);
                 this.group.position.copy(this.position);
 
-                // Pitch ant smoothly along terrain slope
-                const aheadY = getTerrainHeight(
-                    this.position.x + Math.sin(this.heading) * 0.35,
-                    this.position.z + Math.cos(this.heading) * 0.35
-                );
-                const pitch = Math.atan2(this.position.y - aheadY, 0.35);
-                this.group.rotation.set(pitch, this.heading, 0, 'YXZ');
+                const pitch = Math.atan2(this.position.y - aheadY, 0.45);
+                this.group.rotation.set(Number.isFinite(pitch) ? pitch : 0, this.heading, 0, 'YXZ');
 
-                // 4. Deposit Pheromones
+                // 4. Deposit ACO Pheromones (strength decays with distance traveled)
                 this.pheromoneTimer -= dt;
                 if (this.pheromoneTimer <= 0) {
+                    const distDecay = Math.exp(-this.distanceTraveled * 0.018);
                     if (this.state === 'RETURNING') {
-                        addPheromone(foodPheromone, this.position.x, this.position.z, 0.42);
+                        addPheromone(foodPheromone, this.position.x, this.position.z, Math.max(0.08, 0.48 * distDecay));
                     } else {
-                        const strength = Math.max(0.05, 0.22 * Math.exp(-this.timeSinceNest * 0.06));
-                        addPheromone(homePheromone, this.position.x, this.position.z, strength);
+                        addPheromone(homePheromone, this.position.x, this.position.z, Math.max(0.04, 0.24 * distDecay));
                     }
                     this.pheromoneTimer = 0.14;
                 }
 
                 // 5. Animate 6-leg alternating tripod gait & antennae
-                this.gaitPhase += dt * moveSpeed * 11.5;
-                for (const leg of this.legs) {
+                this.gaitPhase += dt * moveSpeed * 10.5;
+                for (let i = 0; i < this.legs.length; i++) {
+                    const leg = this.legs[i];
                     leg.pivot.rotation.y = Math.sin(this.gaitPhase + leg.tripodOffset) * 0.38;
                     leg.pivot.rotation.x = Math.cos(this.gaitPhase + leg.tripodOffset) * 0.18;
                 }
@@ -900,7 +1179,7 @@
         }
 
         // ============================================================================
-        // PARTICLES & FLOATING "+1" FEEDBACK
+        // PARTICLES & FLOATING "+1" / "+2" POPUPS
         // ============================================================================
         function spawnBurst(origin, count, colorHex) {
             const mat = new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.95 });
@@ -913,7 +1192,7 @@
                 const spd = 0.8 + Math.random() * 1.8;
                 particles.push({
                     mesh,
-                    velocity: new THREE.Vector3(Math.cos(angle) * spd, 1.4 + Math.random() * 2.0, Math.sin(angle) * spd),
+                    velocity: new THREE.Vector3(Math.cos(angle) * spd, 1.5 + Math.random() * 2.0, Math.sin(angle) * spd),
                     life: 0.65 + Math.random() * 0.35,
                     maxLife: 1.0
                 });
@@ -937,7 +1216,9 @@
         }
 
         const tempProj = new THREE.Vector3();
-        function spawnFloatingPlusOne(worldPos) {
+        function spawnFloatingPlus(worldPos, amount = 1) {
+            const layer = $('popups-layer');
+            if (!layer) return;
             tempProj.copy(worldPos).project(camera);
             if (tempProj.z > 1) return;
             const x = (tempProj.x * 0.5 + 0.5) * window.innerWidth;
@@ -945,25 +1226,25 @@
 
             const el = document.createElement('div');
             el.className = 'floating-plus';
-            el.textContent = '+1';
+            el.textContent = `+${amount}`;
             el.style.left = `${x + (Math.random() - 0.5) * 18}px`;
             el.style.top = `${y}px`;
-            document.getElementById('popups-layer').appendChild(el);
+            layer.appendChild(el);
             setTimeout(() => el.remove(), 1100);
         }
 
         // ============================================================================
-        // SUNLIT FOREST FLOOR ENVIRONMENT
+        // ENVIRONMENT, SKY, WATER, ANTHILL, GRASS & MUSHROOMS
         // ============================================================================
         function createEnvironment() {
-            // 1. Warm Sky Gradient Dome
-            const skyGeo = new THREE.SphereGeometry(110, 32, 24);
-            const skyMat = new THREE.ShaderMaterial({
+            // 1. Sky Gradient Dome
+            const skyGeo = new THREE.SphereGeometry(180, 32, 24);
+            skyMat = new THREE.ShaderMaterial({
                 side: THREE.BackSide,
                 uniforms: {
                     topColor: { value: new THREE.Color(0x38bdf8) },
                     horizonColor: { value: new THREE.Color(0xfef3c7) },
-                    bottomColor: { value: new THREE.Color(0x3f6212) }
+                    bottomColor: { value: new THREE.Color(0x365314) }
                 },
                 vertexShader: `
                     varying vec3 vWorldPos;
@@ -987,64 +1268,32 @@
                 `
             });
             scene.add(new THREE.Mesh(skyGeo, skyMat));
-            scene.fog = new THREE.FogExp2(0xecfccb, 0.012);
+            scene.fog = new THREE.FogExp2(0xd9f99d, 0.0065);
 
-            // 2. Warm Sunlit Lighting
-            const hemi = new THREE.HemisphereLight(0xfef9c3, 0x365314, 0.72);
-            scene.add(hemi);
+            // 2. Lighting
+            hemiLight = new THREE.HemisphereLight(0xfef9c3, 0x365314, 0.78);
+            scene.add(hemiLight);
 
-            const sun = new THREE.DirectionalLight(0xfff7ed, 1.35);
-            sun.position.set(18, 28, 16);
-            sun.castShadow = true;
-            sun.shadow.mapSize.width = 2048;
-            sun.shadow.mapSize.height = 2048;
-            sun.shadow.camera.near = 2;
-            sun.shadow.camera.far = 75;
-            const d = 26;
-            sun.shadow.camera.left = -d;
-            sun.shadow.camera.right = d;
-            sun.shadow.camera.top = d;
-            sun.shadow.camera.bottom = -d;
-            sun.shadow.bias = -0.0005;
-            scene.add(sun);
+            sunLight = new THREE.DirectionalLight(0xfff7ed, 1.35);
+            sunLight.position.set(28, 42, 24);
+            sunLight.castShadow = true;
+            sunLight.shadow.mapSize.width = 2048;
+            sunLight.shadow.mapSize.height = 2048;
+            sunLight.shadow.camera.near = 2;
+            sunLight.shadow.camera.far = 140;
+            const d = 54;
+            sunLight.shadow.camera.left = -d;
+            sunLight.shadow.camera.right = d;
+            sunLight.shadow.camera.top = d;
+            sunLight.shadow.camera.bottom = -d;
+            sunLight.shadow.bias = -0.0005;
+            scene.add(sunLight);
 
-            // 3. Vertex-Colored Forest Floor Terrain (Dirt, Moss Patches & Anthill)
-            const terrainGeo = new THREE.PlaneGeometry(76, 76, 84, 84);
+            // 3. Dynamic Vertex-Colored Forest Terrain (100x100)
+            terrainGeo = new THREE.PlaneGeometry(WORLD_SPAN, WORLD_SPAN, TERRAIN_SEGMENTS, TERRAIN_SEGMENTS);
             terrainGeo.rotateX(-Math.PI / 2);
-            const pos = terrainGeo.attributes.position;
-            const colors = new Float32Array(pos.count * 3);
-
-            const dirtColor = new THREE.Color(0x6b4c35);
-            const moundColor = new THREE.Color(0x7c5436);
-            const mossColor = new THREE.Color(0x4d7c0f);
-            const darkCrater = new THREE.Color(0x1c120c);
-            const tmpColor = new THREE.Color();
-
-            for (let i = 0; i < pos.count; i++) {
-                const x = pos.getX(i);
-                const z = pos.getZ(i);
-                const y = getTerrainHeight(x, z);
-                pos.setY(i, y);
-
-                const dist = Math.hypot(x, z);
-                const mossNoise = Math.sin(x * 0.25) * Math.cos(z * 0.25) + Math.sin(x * 0.55 - z * 0.4) * 0.4;
-
-                if (dist < 0.85) {
-                    tmpColor.copy(darkCrater);
-                } else if (dist < 4.4) {
-                    const t = THREE.MathUtils.smoothstep(dist, 0.85, 4.4);
-                    tmpColor.copy(moundColor).lerp(dirtColor, t);
-                } else {
-                    const mossFactor = THREE.MathUtils.clamp((mossNoise + 0.35) * 0.65, 0, 1);
-                    tmpColor.copy(dirtColor).lerp(mossColor, mossFactor);
-                }
-
-                colors[i * 3] = tmpColor.r;
-                colors[i * 3 + 1] = tmpColor.g;
-                colors[i * 3 + 2] = tmpColor.b;
-            }
+            const colors = new Float32Array(terrainGeo.attributes.position.count * 3);
             terrainGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-            terrainGeo.computeVertexNormals();
 
             terrainMesh = new THREE.Mesh(terrainGeo, new THREE.MeshStandardMaterial({
                 vertexColors: true,
@@ -1054,183 +1303,595 @@
             terrainMesh.receiveShadow = true;
             scene.add(terrainMesh);
 
-            // 4. Anthill Entrance Crater Detail, Twigs & Pebbles
+            // 4. Translucent Water Plane
+            const waterGeo = new THREE.PlaneGeometry(WORLD_SPAN, WORLD_SPAN);
+            waterGeo.rotateX(-Math.PI / 2);
+            const waterMat = new THREE.MeshStandardMaterial({
+                color: 0x0ea5e9,
+                roughness: 0.18,
+                metalness: 0.25,
+                transparent: true,
+                opacity: 0.76
+            });
+            waterMesh = new THREE.Mesh(waterGeo, waterMat);
+            waterMesh.position.y = WATER_LEVEL;
+            waterMesh.receiveShadow = true;
+            scene.add(waterMesh);
+
+            // 5. Brush Cursor Ring
+            const ringGeo = new THREE.RingGeometry(0.88, 1.0, 32);
+            ringGeo.rotateX(-Math.PI / 2);
+            brushRing = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({
+                color: 0xfbbf24,
+                side: THREE.DoubleSide,
+                transparent: true,
+                opacity: 0.85,
+                depthTest: false
+            }));
+            brushRing.visible = false;
+            scene.add(brushRing);
+        }
+
+        function rebuildAnthillDecor() {
+            if (anthillDecorGroup) {
+                scene.remove(anthillDecorGroup);
+            }
+            anthillDecorGroup = new THREE.Group();
+
+            // Dark entrance crater
             const entrance = new THREE.Mesh(
-                new THREE.CircleGeometry(0.62, 16),
+                new THREE.CircleGeometry(0.72, 16),
                 new THREE.MeshBasicMaterial({ color: 0x0a0604 })
             );
             entrance.rotation.x = -Math.PI / 2;
-            entrance.position.set(0, getTerrainHeight(0, 0) + 0.04, 0);
-            scene.add(entrance);
+            entrance.position.set(nestPos.x, getRawTerrainHeight(nestPos.x, nestPos.z) + 0.05, nestPos.z);
+            anthillDecorGroup.add(entrance);
 
-            const twigMat = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.9 });
+            // Twigs & pebbles around anthill
             const pebbleMat = new THREE.MeshStandardMaterial({ color: 0x78716c, roughness: 0.85 });
-            for (let i = 0; i < 28; i++) {
-                const a = Math.random() * Math.PI * 2;
-                const r = 1.8 + Math.random() * 2.4;
-                const px = Math.cos(a) * r;
-                const pz = Math.sin(a) * r;
-                const py = getTerrainHeight(px, pz);
+            for (let i = 0; i < 24; i++) {
+                const a = (i / 24) * Math.PI * 2 + Math.random() * 0.2;
+                const r = 2.0 + Math.random() * 2.4;
+                const px = nestPos.x + Math.cos(a) * r;
+                const pz = nestPos.z + Math.sin(a) * r;
+                const py = getRawTerrainHeight(px, pz);
 
                 if (i % 2 === 0) {
-                    const twig = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.035, 0.55 + Math.random() * 0.4, 5), twigMat);
+                    const twig = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.035, 0.6, 5), sharedBarkMat);
                     twig.position.set(px, py + 0.04, pz);
-                    twig.rotation.set(Math.PI / 2 + (Math.random() - 0.5) * 0.3, Math.random() * Math.PI, Math.random() * 0.4);
+                    twig.rotation.set(Math.PI / 2, Math.random() * Math.PI, 0);
                     twig.castShadow = true;
-                    scene.add(twig);
+                    anthillDecorGroup.add(twig);
                 } else {
-                    const pebble = new THREE.Mesh(new THREE.DodecahedronGeometry(0.11 + Math.random() * 0.08, 0), pebbleMat);
+                    const pebble = new THREE.Mesh(new THREE.DodecahedronGeometry(0.13, 0), pebbleMat);
                     pebble.position.set(px, py + 0.05, pz);
                     pebble.scale.set(1.2, 0.65, 1.0);
                     pebble.castShadow = true;
-                    scene.add(pebble);
+                    anthillDecorGroup.add(pebble);
                 }
             }
+            scene.add(anthillDecorGroup);
+        }
 
-            // 5. Instanced Grass Blades Gently Swaying in the Breeze
-            const grassCount = 1400;
-            const bladeGeo = new THREE.ConeGeometry(0.04, 0.65, 3);
-            bladeGeo.translate(0, 0.325, 0);
-            const bladeMat = new THREE.MeshStandardMaterial({ color: 0x65a30d, roughness: 0.8 });
+        function rebuildGrassAndMushrooms() {
+            if (grassMesh) {
+                scene.remove(grassMesh);
+                grassMesh.geometry.dispose();
+                grassMesh.material.dispose();
+            }
+            if (mushroomsGroup) {
+                scene.remove(mushroomsGroup);
+            }
 
-            bladeMat.onBeforeCompile = (shader) => {
-                shader.uniforms.uTime = grassUniforms.uTime;
-                shader.vertexShader = `uniform float uTime;\n` + shader.vertexShader;
-                shader.vertexShader = shader.vertexShader.replace(
-                    '#include <begin_vertex>',
-                    `
-                    #include <begin_vertex>
-                    float sway = sin(uTime * 2.0 + instanceMatrix[3][0] * 0.6 + instanceMatrix[3][2] * 0.6) * 0.14;
-                    transformed.x += sway * position.y;
-                    `
-                );
-            };
+            // Clean instanced grass (no fragile shader hacks)
+            const grassCount = 1600;
+            const bladeGeo = new THREE.ConeGeometry(0.05, 0.72, 3);
+            bladeGeo.translate(0, 0.36, 0);
+            const bladeMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 });
 
-            const grassMesh = new THREE.InstancedMesh(bladeGeo, bladeMat, grassCount);
+            grassMesh = new THREE.InstancedMesh(bladeGeo, bladeMat, grassCount);
             const dummy = new THREE.Object3D();
             const gColor = new THREE.Color();
             const grassShades = [0x4d7c0f, 0x65a30d, 0x84cc16, 0x3f6212];
 
-            for (let i = 0; i < grassCount; i++) {
-                const a = Math.random() * Math.PI * 2;
-                const r = 4.6 + Math.sqrt(Math.random()) * 23.0;
-                const gx = Math.cos(a) * r;
-                const gz = Math.sin(a) * r;
-                const gy = getTerrainHeight(gx, gz);
+            let placed = 0;
+            for (let i = 0; i < grassCount * 2 && placed < grassCount; i++) {
+                const gx = (Math.random() - 0.5) * (WORLD_SPAN - 4);
+                const gz = (Math.random() - 0.5) * (WORLD_SPAN - 4);
+                if (Math.hypot(gx - nestPos.x, gz - nestPos.z) < 5.2) continue;
+                if (isWaterAt(gx, gz) || isOnBridge(gx, gz)) continue;
+                const gy = getRawTerrainHeight(gx, gz);
+                if (gy < WATER_LEVEL + 0.28) continue;
 
                 dummy.position.set(gx, gy - 0.03, gz);
                 dummy.rotation.set((Math.random() - 0.5) * 0.25, Math.random() * Math.PI * 2, (Math.random() - 0.5) * 0.25);
                 dummy.scale.set(0.8 + Math.random() * 0.6, 0.7 + Math.random() * 1.1, 0.8 + Math.random() * 0.6);
                 dummy.updateMatrix();
-                grassMesh.setMatrixAt(i, dummy.matrix);
+                grassMesh.setMatrixAt(placed, dummy.matrix);
 
                 gColor.setHex(grassShades[Math.floor(Math.random() * grassShades.length)]);
-                grassMesh.setColorAt(i, gColor);
+                grassMesh.setColorAt(placed, gColor);
+                placed++;
             }
+            grassMesh.count = placed;
             grassMesh.instanceMatrix.needsUpdate = true;
             if (grassMesh.instanceColor) grassMesh.instanceColor.needsUpdate = true;
             scene.add(grassMesh);
 
-            // 6. Smooth Rocks (Tracked as Obstacles for Ants)
-            const rockMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.85 });
-            const rockPositions = [
-                { x: -7.5, z: -5.5, r: 1.35 },
-                { x: 8.5,  z: -6.2, r: 1.55 },
-                { x: -9.2, z: 6.8,  r: 1.45 },
-                { x: 6.8,  z: 8.5,  r: 1.25 },
-                { x: 0.5,  z: -11.5, r: 1.6 }
-            ];
-            rockPositions.forEach(rp => {
-                const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(rp.r, 1), rockMat);
-                rock.position.set(rp.x, getTerrainHeight(rp.x, rp.z) + rp.r * 0.45, rp.z);
-                rock.scale.set(1.15, 0.7, 1.0);
-                rock.rotation.set(Math.random(), Math.random(), Math.random());
-                rock.castShadow = true;
-                rock.receiveShadow = true;
-                scene.add(rock);
-                obstacles.push({ x: rp.x, z: rp.z, radius: rp.r * 1.1 });
-            });
-
-            // 7. Fallen Mossy Logs around the edges
-            const barkMat = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.92 });
-            const logMossMat = new THREE.MeshStandardMaterial({ color: 0x4d7c0f, roughness: 0.85 });
-            [
-                { x: -16.5, z: -2.0, rotY: 0.4 },
-                { x: 15.5,  z: 4.5,  rotY: -0.6 }
-            ].forEach(cfg => {
-                const logGroup = new THREE.Group();
-                logGroup.position.set(cfg.x, getTerrainHeight(cfg.x, cfg.z) + 0.55, cfg.z);
-                logGroup.rotation.y = cfg.rotY;
-
-                const log = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.72, 5.2, 10), barkMat);
-                log.rotation.z = Math.PI / 2;
-                log.castShadow = true;
-                log.receiveShadow = true;
-                logGroup.add(log);
-
-                const mossPatch = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.25, 0.85), logMossMat);
-                mossPatch.position.set(0.3, 0.6, 0);
-                logGroup.add(mossPatch);
-
-                scene.add(logGroup);
-                obstacles.push({ x: cfg.x, z: cfg.z, radius: 2.2 });
-            });
-
-            // 8. Stylized Forest Mushrooms around the perimeter
+            // Perimeter forest mushrooms
+            mushroomsGroup = new THREE.Group();
             const stemMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.7 });
             const capMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.45 });
-            const spotMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6 });
-
-            for (let i = 0; i < 14; i++) {
-                const a = (i / 14) * Math.PI * 2 + 0.2;
-                const r = 18.5 + Math.random() * 5.5;
+            for (let i = 0; i < 16; i++) {
+                const a = (i / 16) * Math.PI * 2 + 0.15;
+                const r = 38 + Math.random() * 7;
                 const mx = Math.cos(a) * r;
                 const mz = Math.sin(a) * r;
-                const my = getTerrainHeight(mx, mz);
+                if (isWaterAt(mx, mz)) continue;
+                const my = getRawTerrainHeight(mx, mz);
 
                 const mush = new THREE.Group();
                 mush.position.set(mx, my, mz);
-                const s = 0.7 + Math.random() * 0.75;
-                mush.scale.setScalar(s);
+                mush.scale.setScalar(0.8 + Math.random() * 0.7);
 
                 const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.2, 0.65, 8), stemMat);
                 stem.position.y = 0.32;
                 stem.castShadow = true;
                 mush.add(stem);
 
-                const cap = new THREE.Mesh(new THREE.SphereGeometry(0.45, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), capMat);
+                const cap = new THREE.Mesh(new THREE.SphereGeometry(0.45, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), capMat);
                 cap.position.y = 0.58;
                 cap.castShadow = true;
                 mush.add(cap);
 
-                for (let j = 0; j < 4; j++) {
-                    const sa = (j / 4) * Math.PI * 2;
-                    const spot = new THREE.Mesh(new THREE.SphereGeometry(0.07, 6, 6), spotMat);
-                    spot.position.set(Math.cos(sa) * 0.28, 0.82, Math.sin(sa) * 0.28);
-                    mush.add(spot);
+                mushroomsGroup.add(mush);
+            }
+            scene.add(mushroomsGroup);
+        }
+
+        // ============================================================================
+        // OBSTACLES, BRIDGES & TERRAIN EDITING TOOLS
+        // ============================================================================
+        function addRock(x, z, radius = 1.6) {
+            if (Math.hypot(x - nestPos.x, z - nestPos.z) < NEST_RADIUS + radius + 1.2) return;
+            const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(radius, 1), sharedRockMat);
+            rock.position.set(x, getRawTerrainHeight(x, z) + radius * 0.4, z);
+            rock.scale.set(1.15, 0.72, 1.0);
+            rock.rotation.set(Math.random(), Math.random(), Math.random());
+            rock.castShadow = true;
+            rock.receiveShadow = true;
+            scene.add(rock);
+            obstacles.push({ x, z, radius: radius * 1.1, mesh: rock });
+        }
+
+        function addLog(x, z, rotY = 0) {
+            const logGroup = new THREE.Group();
+            logGroup.position.set(x, getRawTerrainHeight(x, z) + 0.55, z);
+            logGroup.rotation.y = rotY;
+
+            const log = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.72, 5.4, 10), sharedBarkMat);
+            log.rotation.z = Math.PI / 2;
+            log.castShadow = true;
+            log.receiveShadow = true;
+            logGroup.add(log);
+
+            const mossPatch = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.24, 0.85), sharedMossMat);
+            mossPatch.position.set(0.2, 0.6, 0);
+            logGroup.add(mossPatch);
+
+            scene.add(logGroup);
+            obstacles.push({ x, z, radius: 2.3, mesh: logGroup });
+        }
+
+        function markBridgeDisk(cx, cz, radius) {
+            const cells = [];
+            const rSq = radius * radius;
+            const minGx = Math.max(0, Math.floor(((cx - radius + WORLD_HALF) / WORLD_SPAN) * GRID_SIZE));
+            const maxGx = Math.min(GRID_SIZE - 1, Math.ceil(((cx + radius + WORLD_HALF) / WORLD_SPAN) * GRID_SIZE));
+            const minGz = Math.max(0, Math.floor(((cz - radius + WORLD_HALF) / WORLD_SPAN) * GRID_SIZE));
+            const maxGz = Math.min(GRID_SIZE - 1, Math.ceil(((cz + radius + WORLD_HALF) / WORLD_SPAN) * GRID_SIZE));
+            const step = WORLD_SPAN / GRID_SIZE;
+
+            for (let gz = minGz; gz <= maxGz; gz++) {
+                const wz = -WORLD_HALF + (gz + 0.5) * step;
+                for (let gx = minGx; gx <= maxGx; gx++) {
+                    const wx = -WORLD_HALF + (gx + 0.5) * step;
+                    const dx = wx - cx;
+                    const dz = wz - cz;
+                    if (dx * dx + dz * dz <= rSq) {
+                        const idx = gz * GRID_SIZE + gx;
+                        bridgeGrid[idx] = 1;
+                        cells.push(idx);
+                    }
                 }
-                scene.add(mush);
+            }
+            return cells;
+        }
+
+        function addBridgeSegment(x, z, radius = 2.0) {
+            const plank = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius * 1.04, 0.22, 8), sharedWoodMat);
+            plank.position.set(x, BRIDGE_DECK_Y - 0.1, z);
+            plank.castShadow = true;
+            plank.receiveShadow = true;
+            scene.add(plank);
+
+            const cells = markBridgeDisk(x, z, radius + 0.35);
+            bridgeVisuals.push({ x, z, radius, mesh: plank, cells });
+            syncPheromoneHeights();
+        }
+
+        // Builds a continuous wooden bridge from (x1, z1) to (x2, z2) with synchronized 3D planks + bridgeGrid walkability
+        function addWoodenBridge(x1, z1, x2, z2, width = 4.0) {
+            const dx = x2 - x1;
+            const dz = z2 - z1;
+            const length = Math.hypot(dx, dz);
+            const angle = Math.atan2(dx, dz);
+
+            const group = new THREE.Group();
+            group.position.set((x1 + x2) * 0.5, BRIDGE_DECK_Y, (z1 + z2) * 0.5);
+            group.rotation.y = angle;
+
+            // Side stringer beams
+            const beamGeo = new THREE.BoxGeometry(0.26, 0.28, length + 0.4);
+            [-width * 0.45, width * 0.45].forEach(offsetX => {
+                const beam = new THREE.Mesh(beamGeo, sharedBarkMat);
+                beam.position.set(offsetX, -0.08, 0);
+                beam.castShadow = true;
+                beam.receiveShadow = true;
+                group.add(beam);
+            });
+
+            // Deck planks
+            const plankCount = Math.max(6, Math.floor(length / 0.65));
+            const plankGeo = new THREE.BoxGeometry(width, 0.14, 0.52);
+            for (let i = 0; i <= plankCount; i++) {
+                const t = i / plankCount - 0.5;
+                const plank = new THREE.Mesh(plankGeo, sharedWoodMat);
+                plank.position.set(0, -0.02, t * length);
+                plank.castShadow = true;
+                plank.receiveShadow = true;
+                group.add(plank);
+            }
+            scene.add(group);
+
+            // Populate bridgeGrid along the entire span with generous margin so ants never hit water
+            const allCells = [];
+            const steps = Math.ceil(length / 0.65);
+            const segRadius = width * 0.58;
+            for (let i = 0; i <= steps; i++) {
+                const t = i / steps;
+                const bx = x1 + dx * t;
+                const bz = z1 + dz * t;
+                const c = markBridgeDisk(bx, bz, segRadius);
+                for (let j = 0; j < c.length; j++) allCells.push(c[j]);
+            }
+
+            bridgeVisuals.push({
+                x: (x1 + x2) * 0.5,
+                z: (z1 + z2) * 0.5,
+                radius: length * 0.5,
+                mesh: group,
+                cells: allCells
+            });
+            syncPheromoneHeights();
+        }
+
+        function carveTerrain(x, z, radius, deltaY) {
+            for (let iz = 0; iz < VERT_SIDE; iz++) {
+                const wz = -WORLD_HALF + (iz / TERRAIN_SEGMENTS) * WORLD_SPAN;
+                if (Math.abs(wz - z) > radius) continue;
+                for (let ix = 0; ix < VERT_SIDE; ix++) {
+                    const wx = -WORLD_HALF + (ix / TERRAIN_SEGMENTS) * WORLD_SPAN;
+                    const dist = Math.hypot(wx - x, wz - z);
+                    if (dist < radius && Math.hypot(wx - nestPos.x, wz - nestPos.z) > NEST_RADIUS + 1.8) {
+                        const falloff = Math.cos((dist / radius) * Math.PI * 0.5);
+                        const idx = iz * VERT_SIDE + ix;
+                        heightOffsetGrid[idx] = THREE.MathUtils.clamp(heightOffsetGrid[idx] + deltaY * falloff, -3.2, 4.5);
+                    }
+                }
+            }
+            rebuildTerrainMesh();
+        }
+
+        function eraseAt(x, z, radius) {
+            // Remove rocks
+            for (let i = obstacles.length - 1; i >= 0; i--) {
+                if (Math.hypot(obstacles[i].x - x, obstacles[i].z - z) < radius + obstacles[i].radius * 0.6) {
+                    scene.remove(obstacles[i].mesh);
+                    obstacles.splice(i, 1);
+                }
+            }
+            // Remove bridges
+            for (let i = bridgeVisuals.length - 1; i >= 0; i--) {
+                if (Math.hypot(bridgeVisuals[i].x - x, bridgeVisuals[i].z - z) < radius + 1.5) {
+                    scene.remove(bridgeVisuals[i].mesh);
+                    for (const idx of bridgeVisuals[i].cells) bridgeGrid[idx] = 0;
+                    bridgeVisuals.splice(i, 1);
+                }
+            }
+            // Clear repellent & flatten water depressions
+            const rSq = radius * radius;
+            const step = WORLD_SPAN / GRID_SIZE;
+            for (let gz = 0; gz < GRID_SIZE; gz++) {
+                const wz = -WORLD_HALF + (gz + 0.5) * step;
+                if (Math.abs(wz - z) > radius) continue;
+                for (let gx = 0; gx < GRID_SIZE; gx++) {
+                    const wx = -WORLD_HALF + (gx + 0.5) * step;
+                    if ((wx - x) * (wx - x) + (wz - z) * (wz - z) <= rSq) {
+                        repellentGrid[gz * GRID_SIZE + gx] = 0;
+                    }
+                }
+            }
+            // Gently restore carved terrain back toward 0
+            for (let iz = 0; iz < VERT_SIDE; iz++) {
+                const wz = -WORLD_HALF + (iz / TERRAIN_SEGMENTS) * WORLD_SPAN;
+                if (Math.abs(wz - z) > radius) continue;
+                for (let ix = 0; ix < VERT_SIDE; ix++) {
+                    const wx = -WORLD_HALF + (ix / TERRAIN_SEGMENTS) * WORLD_SPAN;
+                    if (Math.hypot(wx - x, wz - z) < radius) {
+                        heightOffsetGrid[iz * VERT_SIDE + ix] *= 0.45;
+                    }
+                }
+            }
+            rebuildTerrainMesh();
+        }
+
+        function applyEditorTool(point, isClick) {
+            const tool = simState.activeTool;
+            const r = simState.brushRadius;
+            if (tool === 'orbit') return;
+
+            if (tool === 'food') {
+                if (isClick) spawnFoodAt(point.x, point.z);
+            } else if (tool === 'rock') {
+                if (isClick || point.distanceTo(lastPaintPos) > r * 0.65) {
+                    addRock(point.x, point.z, r * 0.52);
+                    lastPaintPos.copy(point);
+                }
+            } else if (tool === 'water') {
+                carveTerrain(point.x, point.z, r * 1.15, -0.55);
+            } else if (tool === 'bridge') {
+                if (isClick || point.distanceTo(lastPaintPos) > r * 0.48) {
+                    addBridgeSegment(point.x, point.z, Math.max(1.5, r * 0.65));
+                    lastPaintPos.copy(point);
+                }
+            } else if (tool === 'raise') {
+                carveTerrain(point.x, point.z, r * 1.25, 0.35);
+            } else if (tool === 'lower') {
+                carveTerrain(point.x, point.z, r * 1.25, -0.35);
+            } else if (tool === 'repellent') {
+                const step = WORLD_SPAN / GRID_SIZE;
+                for (let gz = 0; gz < GRID_SIZE; gz++) {
+                    const wz = -WORLD_HALF + (gz + 0.5) * step;
+                    if (Math.abs(wz - point.z) > r) continue;
+                    for (let gx = 0; gx < GRID_SIZE; gx++) {
+                        const wx = -WORLD_HALF + (gx + 0.5) * step;
+                        if (Math.hypot(wx - point.x, wz - point.z) < r) {
+                            repellentGrid[gz * GRID_SIZE + gx] = 1.0;
+                        }
+                    }
+                }
+            } else if (tool === 'erase') {
+                eraseAt(point.x, point.z, r * 1.1);
             }
         }
 
         // ============================================================================
-        // 3D FLOATING HTML LABELS
+        // MAP PRESETS
         // ============================================================================
+        function clearWorldEntities() {
+            foodPheromone.fill(0);
+            homePheromone.fill(0);
+            repellentGrid.fill(0);
+            bridgeGrid.fill(0);
+            heightOffsetGrid.fill(0);
+
+            foodSources.forEach(f => f.dispose());
+            foodSources = [];
+
+            obstacles.forEach(o => scene.remove(o.mesh));
+            obstacles = [];
+
+            bridgeVisuals.forEach(b => scene.remove(b.mesh));
+            bridgeVisuals = [];
+
+            ants.forEach(a => a.dispose());
+            ants = [];
+
+            simState.foodCollected = 0;
+            simState.followedAnt = null;
+        }
+
+        function loadPreset(presetName) {
+            simState.currentPreset = presetName;
+            clearWorldEntities();
+
+            if (presetName === 'bridges') {
+                nestPos.set(-22, 0, 0);
+            } else if (presetName === 'canyon') {
+                nestPos.set(-24, 0, 0);
+            } else {
+                nestPos.set(0, 0, 0);
+            }
+
+            rebuildTerrainMesh();
+
+            if (presetName === 'forest') {
+                addRock(-14, -12, 2.1);
+                addRock(16, -10, 2.4);
+                addRock(-16, 15, 2.2);
+                addRock(14, 18, 2.0);
+                addRock(0, -22, 2.5);
+                addLog(-26, -4, 0.4);
+                addLog(24, 8, -0.5);
+
+                spawnFoodAt(-30, -24, 0);
+                spawnFoodAt(32, -20, 1);
+                spawnFoodAt(-26, 28, 2);
+                spawnFoodAt(28, 26, 3);
+            } else if (presetName === 'bridges') {
+                // Winding north-south river using exact riverX(z) function
+                const riverX = (z) => Math.sin(z * 0.06) * 4.0;
+                const riverHalfWidth = 3.8;
+
+                for (let iz = 0; iz < VERT_SIDE; iz++) {
+                    const wz = -WORLD_HALF + (iz / TERRAIN_SEGMENTS) * WORLD_SPAN;
+                    const cx = riverX(wz);
+                    for (let ix = 0; ix < VERT_SIDE; ix++) {
+                        const wx = -WORLD_HALF + (ix / TERRAIN_SEGMENTS) * WORLD_SPAN;
+                        const distToCenter = Math.abs(wx - cx);
+                        const idx = iz * VERT_SIDE + ix;
+                        if (distToCenter < riverHalfWidth) {
+                            const t = Math.cos((distToCenter / riverHalfWidth) * Math.PI * 0.5);
+                            heightOffsetGrid[idx] = -2.3 * t - 0.85;
+                        } else {
+                            // Guarantee elevated dry land on both banks
+                            const base = getBaseTerrainHeight(wx, wz);
+                            if (base < WATER_LEVEL + 0.65) {
+                                heightOffsetGrid[idx] = (WATER_LEVEL + 0.65) - base;
+                            }
+                        }
+                    }
+                }
+                rebuildTerrainMesh();
+
+                // Bridge 1: Direct short bridge at z = 0, anchored 5.5 units onto dry land on both banks
+                const z1 = 0;
+                const rx1 = riverX(z1);
+                addWoodenBridge(rx1 - riverHalfWidth - 5.5, z1, rx1 + riverHalfWidth + 5.5, z1, 4.0);
+
+                // Bridge 2: Longer detour bridge at z = 20, anchored 5.5 units onto dry land on both banks
+                const z2 = 20;
+                const rx2 = riverX(z2);
+                addWoodenBridge(rx2 - riverHalfWidth - 5.5, z2, rx2 + riverHalfWidth + 5.5, z2, 4.0);
+
+                // Rich food sources on the right bank
+                spawnFoodAt(22, 0, 0);
+                spawnFoodAt(24, -4, 2);
+            } else if (presetName === 'canyon') {
+                // Winding rocky canyon with narrow bottlenecks
+                for (let z = -34; z <= 34; z += 3.8) {
+                    if (Math.abs(z - 10) > 4.8 && Math.abs(z + 18) > 4.8) {
+                        addRock(-8, z, 2.2);
+                    }
+                    if (Math.abs(z + 8) > 4.8 && Math.abs(z - 22) > 4.8) {
+                        addRock(8, z, 2.2);
+                    }
+                }
+                spawnFoodAt(24, 0, 0);
+                spawnFoodAt(28, -16, 1);
+                spawnFoodAt(26, 18, 3);
+            } else if (presetName === 'sandbox') {
+                spawnFoodAt(22, -16, 0);
+                spawnFoodAt(-20, 20, 2);
+            }
+
+            rebuildAnthillDecor();
+            rebuildGrassAndMushrooms();
+            syncAntCount(simState.antCount);
+            updateStatsUI();
+        }
+
+        // ============================================================================
+        // DAY / NIGHT CYCLE
+        // ============================================================================
+        const dayTop = new THREE.Color(0x38bdf8);
+        const nightTop = new THREE.Color(0x020617);
+        const dayHoriz = new THREE.Color(0xfef3c7);
+        const duskHoriz = new THREE.Color(0xf97316);
+        const nightHoriz = new THREE.Color(0x0f172a);
+        const dayFog = new THREE.Color(0xd9f99d);
+        const nightFog = new THREE.Color(0x090d16);
+
+        function updateDayNight(dt) {
+            if (simState.dayNightEnabled) {
+                simState.timeOfDay = (simState.timeOfDay + dt * 0.015) % 1.0;
+            } else {
+                simState.timeOfDay = 0.48;
+            }
+
+            const sunAngle = (simState.timeOfDay - 0.25) * Math.PI * 2;
+            const sunHeight = Math.sin(sunAngle); // -1..+1
+            const dayFactor = THREE.MathUtils.clamp((sunHeight + 0.15) / 0.55, 0, 1);
+            const duskFactor = Math.exp(-Math.pow((sunHeight + 0.02) / 0.18, 2));
+
+            sunLight.position.set(Math.cos(sunAngle) * 48, Math.max(8, Math.abs(sunHeight) * 52), 24);
+            sunLight.intensity = THREE.MathUtils.lerp(0.28, 1.38, dayFactor);
+            sunLight.color.setHex(dayFactor > 0.2 ? 0xfff7ed : 0x93c5fd);
+            hemiLight.intensity = THREE.MathUtils.lerp(0.24, 0.78, dayFactor);
+
+            skyMat.uniforms.topColor.value.copy(nightTop).lerp(dayTop, dayFactor);
+            skyMat.uniforms.horizonColor.value.copy(nightHoriz).lerp(dayHoriz, dayFactor).lerp(duskHoriz, duskFactor * 0.65);
+            scene.fog.color.copy(nightFog).lerp(dayFog, dayFactor);
+
+            const badge = $('clock-badge');
+            if (badge) {
+                const totalMins = Math.floor(simState.timeOfDay * 24 * 60);
+                const hh = String(Math.floor(totalMins / 60)).padStart(2, '0');
+                const mm = String(totalMins % 60).padStart(2, '0');
+                badge.textContent = `${dayFactor > 0.25 ? '☀️' : '🌙'} ${hh}:${mm}`;
+            }
+        }
+
+        // ============================================================================
+        // ANT COLONY MANAGEMENT, CAMERA & 3D LABELS
+        // ============================================================================
+        function pickCasteForIndex(idx) {
+            const mod = idx % 10;
+            if (mod === 0) return 'carrier'; // 10%
+            if (mod === 1 || mod === 2) return 'scout'; // 20%
+            return 'worker'; // 70%
+        }
+
+        function syncAntCount(target) {
+            while (ants.length < target) {
+                ants.push(new Ant(ants.length, pickCasteForIndex(ants.length)));
+            }
+            while (ants.length > target) {
+                const removed = ants.pop();
+                if (simState.followedAnt === removed) simState.followedAnt = null;
+                removed.dispose();
+            }
+            updateStatsUI();
+        }
+
+        function updateStatsUI() {
+            let workers = 0, scouts = 0, carriers = 0, carrying = 0;
+            for (let i = 0; i < ants.length; i++) {
+                const a = ants[i];
+                if (a.casteKey === 'worker') workers++;
+                else if (a.casteKey === 'scout') scouts++;
+                else carriers++;
+                if (a.state === 'RETURNING') carrying++;
+            }
+            const activeSources = foodSources.filter(f => !f.depleted).length;
+
+            if ($('stat-ants')) $('stat-ants').textContent = ants.length;
+            if ($('stat-castes')) $('stat-castes').textContent = `${workers}W · ${scouts}S · ${carriers}C`;
+            if ($('stat-collected')) $('stat-collected').textContent = simState.foodCollected;
+            if ($('stat-carrying')) $('stat-carrying').textContent = carrying;
+            if ($('stat-sources')) $('stat-sources').textContent = activeSources;
+        }
+
         const labelElements = {};
         function getOrCreateLabel(id, text, styleClass = '') {
+            const layer = $('labels-layer');
+            if (!layer) return null;
             if (!labelElements[id]) {
                 const el = document.createElement('div');
                 el.className = `world-label ${styleClass}`;
                 el.innerHTML = `<span class="label-dot"></span><span class="lbl-text">${text}</span>`;
-                document.getElementById('labels-layer').appendChild(el);
+                layer.appendChild(el);
                 labelElements[id] = el;
             } else {
-                labelElements[id].querySelector('.lbl-text').textContent = text;
+                const txt = labelElements[id].querySelector('.lbl-text');
+                if (txt) txt.textContent = text;
             }
             return labelElements[id];
         }
 
         function projectLabel(el, worldPos) {
+            if (!el) return;
             if (!simState.showLabels || !worldPos) {
                 el.style.display = 'none';
                 return;
@@ -1252,29 +1913,18 @@
         }
 
         function updateLabels() {
-            // Anthill label
             const anthillEl = getOrCreateLabel('anthill', 'Anthill');
-            projectLabel(anthillEl, new THREE.Vector3(0, getTerrainHeight(0, 0) + 1.15, 0));
+            projectLabel(anthillEl, new THREE.Vector3(nestPos.x, getRawTerrainHeight(nestPos.x, nestPos.z) + 1.4, nestPos.z));
 
-            // Pheromone trail label (only if pheromones are visible and active)
-            const trailEl = getOrCreateLabel('trail', 'Pheromone Trail', 'cyan');
-            if (simState.showPheromones && simState.foodCollected > 0) {
-                projectLabel(trailEl, strongestTrailPos);
-            } else {
-                trailEl.style.display = 'none';
-            }
-
-            // Food source labels
             const activeIds = new Set();
             foodSources.forEach((f, idx) => {
                 if (f.depleted) return;
                 const id = `food-${idx}`;
                 activeIds.add(id);
                 const el = getOrCreateLabel(id, `${f.type.name} (${f.amount})`, 'emerald');
-                projectLabel(el, new THREE.Vector3(f.x, f.y + 1.05, f.z));
+                projectLabel(el, new THREE.Vector3(f.x, f.y + 1.15, f.z));
             });
 
-            // Hide depleted food labels
             Object.keys(labelElements).forEach(key => {
                 if (key.startsWith('food-') && !activeIds.has(key)) {
                     labelElements[key].style.display = 'none';
@@ -1282,63 +1932,13 @@
             });
         }
 
-        // ============================================================================
-        // SIMULATION MANAGEMENT, CAMERA & UI
-        // ============================================================================
-        function syncAntCount(target) {
-            while (ants.length < target) {
-                ants.push(new Ant(ants.length));
-            }
-            while (ants.length > target) {
-                const removed = ants.pop();
-                if (simState.followedAnt === removed) simState.followedAnt = null;
-                removed.dispose();
-            }
-            updateStatsUI();
-        }
-
-        function resetSimulation() {
-            foodPheromone.fill(0);
-            homePheromone.fill(0);
-
-            foodSources.forEach(f => f.dispose());
-            foodSources = [];
-
-            ants.forEach(a => a.dispose());
-            ants = [];
-
-            simState.foodCollected = 0;
-            simState.followedAnt = null;
-
-            // Spawn 4 initial food sources around the terrain
-            const initialFoods = [
-                { x: 11.5, z: 3.5 },
-                { x: -11.0, z: -4.0 },
-                { x: 3.0, z: -12.5 },
-                { x: -4.5, z: 12.0 }
-            ];
-            initialFoods.forEach((pos, idx) => spawnFoodAt(pos.x, pos.z, idx));
-
-            syncAntCount(simState.antCount);
-            updateStatsUI();
-        }
-
-        function updateStatsUI() {
-            const carrying = ants.filter(a => a.state === 'RETURNING').length;
-            const activeSources = foodSources.filter(f => !f.depleted).length;
-
-            document.getElementById('stat-ants').textContent = ants.length;
-            document.getElementById('stat-collected').textContent = simState.foodCollected;
-            document.getElementById('stat-carrying').textContent = carrying;
-            document.getElementById('stat-sources').textContent = activeSources;
-        }
-
         const camLerpPos = new THREE.Vector3();
         const camLerpTarget = new THREE.Vector3();
 
         function updateCamera(dt) {
+            const safeDt = Math.min(dt, 0.05);
             if (simState.cameraMode === 'free') {
-                controls.enabled = true;
+                controls.enabled = (simState.activeTool === 'orbit');
                 controls.update();
             } else if (simState.cameraMode === 'follow') {
                 controls.enabled = false;
@@ -1349,40 +1949,61 @@
                     const a = simState.followedAnt;
                     const backAngle = a.heading + Math.PI;
                     camLerpPos.set(
-                        a.position.x + Math.sin(backAngle) * 2.8,
-                        a.position.y + 1.85,
-                        a.position.z + Math.cos(backAngle) * 2.8
+                        a.position.x + Math.sin(backAngle) * 3.4,
+                        a.position.y + 2.2,
+                        a.position.z + Math.cos(backAngle) * 3.4
                     );
-                    camLerpTarget.set(a.position.x, a.position.y + 0.25, a.position.z);
-                    camera.position.lerp(camLerpPos, Math.min(1, dt * 4.5));
-                    controls.target.lerp(camLerpTarget, Math.min(1, dt * 6.5));
+                    camLerpTarget.set(a.position.x, a.position.y + 0.3, a.position.z);
+                    camera.position.lerp(camLerpPos, Math.min(1, safeDt * 4.5));
+                    controls.target.lerp(camLerpTarget, Math.min(1, safeDt * 6.5));
                     camera.lookAt(controls.target);
                 }
             } else if (simState.cameraMode === 'top') {
                 controls.enabled = false;
-                camLerpPos.set(0, 34, 4.5);
+                camLerpPos.set(0, 68, 8);
                 camLerpTarget.set(0, 0, 0);
-                camera.position.lerp(camLerpPos, Math.min(1, dt * 3.5));
-                controls.target.lerp(camLerpTarget, Math.min(1, dt * 4.5));
+                camera.position.lerp(camLerpPos, Math.min(1, safeDt * 3.5));
+                controls.target.lerp(camLerpTarget, Math.min(1, safeDt * 4.5));
                 camera.lookAt(controls.target);
             }
         }
 
+        // ============================================================================
+        // UI & POINTER EVENT BINDINGS
+        // ============================================================================
+        const TOOL_HINTS = {
+            orbit: 'Left-drag to orbit • Shift + Click ground to drop food',
+            food: 'Click on dry ground to drop a food source',
+            rock: 'Click & drag to place rock obstacles',
+            water: 'Click & drag to carve rivers or ponds',
+            bridge: 'Click & drag to build wooden bridges over water',
+            raise: 'Click & drag to raise terrain hills',
+            lower: 'Click & drag to lower terrain',
+            repellent: 'Click & drag to spray red repellent pheromone',
+            erase: 'Click & drag to erase rocks, bridges, water, or repellent'
+        };
+
         function setupUI() {
-            // Collapsible panel toggle
-            const toggleBtn = document.getElementById('btn-toggle-panel');
-            const panelBody = document.getElementById('control-panel-body');
-            const toggleText = document.getElementById('panel-toggle-text');
-            const chevron = document.getElementById('panel-chevron');
+            // Collapsible panel
+            const toggleBtn = $('btn-toggle-panel');
+            const panelBody = $('control-panel-body');
+            const toggleText = $('panel-toggle-text');
+            const chevron = $('panel-chevron');
             let isOpen = window.innerWidth >= 768;
 
             const syncPanel = () => {
-                panelBody.classList.toggle('hidden', !isOpen);
-                toggleText.textContent = isOpen ? 'Hide' : 'Show';
-                chevron.style.transform = isOpen ? 'rotate(0deg)' : 'rotate(180deg)';
+                if (panelBody) panelBody.classList.toggle('hidden', !isOpen);
+                if (toggleText) toggleText.textContent = isOpen ? 'Hide' : 'Show';
+                if (chevron) chevron.style.transform = isOpen ? 'rotate(0deg)' : 'rotate(180deg)';
             };
             syncPanel();
-            toggleBtn.addEventListener('click', () => { isOpen = !isOpen; syncPanel(); });
+            if (toggleBtn) toggleBtn.addEventListener('click', () => { isOpen = !isOpen; syncPanel(); });
+
+            // Map Preset dropdown
+            const presetSelect = $('select-preset');
+            if (presetSelect) {
+                presetSelect.addEventListener('change', (e) => loadPreset(e.target.value));
+            }
 
             // Camera Mode buttons
             const camBtns = document.querySelectorAll('.cam-btn');
@@ -1395,68 +2016,146 @@
                     camBtns.forEach(b => {
                         const active = b.dataset.cam === simState.cameraMode;
                         b.className = active
-                            ? 'cam-btn py-1.5 px-1.5 rounded-lg font-semibold transition cursor-pointer bg-amber-500 text-slate-950 shadow'
-                            : 'cam-btn py-1.5 px-1.5 rounded-lg font-medium transition cursor-pointer text-slate-200 hover:bg-white/10';
+                            ? 'cam-btn py-1.5 px-1 rounded-lg font-semibold transition cursor-pointer bg-amber-500 text-slate-950 shadow'
+                            : 'cam-btn py-1.5 px-1 rounded-lg font-medium transition cursor-pointer text-slate-200 hover:bg-white/10';
                     });
                 });
             });
 
-            // Speed slider
-            document.getElementById('slider-speed').addEventListener('input', (e) => {
-                simState.speed = parseFloat(e.target.value);
-                document.getElementById('val-speed').textContent = `${simState.speed.toFixed(2)}x`;
+            // Sliders
+            if ($('slider-speed')) {
+                $('slider-speed').addEventListener('input', (e) => {
+                    simState.speed = parseFloat(e.target.value);
+                    if ($('val-speed')) $('val-speed').textContent = `${simState.speed.toFixed(2)}x`;
+                });
+            }
+            if ($('slider-ants')) {
+                $('slider-ants').addEventListener('input', (e) => {
+                    simState.antCount = parseInt(e.target.value, 10);
+                    if ($('val-ants')) $('val-ants').textContent = simState.antCount;
+                    syncAntCount(simState.antCount);
+                });
+            }
+            if ($('slider-evap')) {
+                $('slider-evap').addEventListener('input', (e) => {
+                    simState.evaporationRate = parseFloat(e.target.value);
+                    if ($('val-evap')) $('val-evap').textContent = `${simState.evaporationRate.toFixed(2)}x`;
+                });
+            }
+            if ($('slider-brush')) {
+                $('slider-brush').addEventListener('input', (e) => {
+                    simState.brushRadius = parseFloat(e.target.value);
+                    if ($('val-brush')) $('val-brush').textContent = simState.brushRadius.toFixed(1);
+                });
+            }
+
+            // Toggles
+            if ($('toggle-pheromones')) {
+                $('toggle-pheromones').addEventListener('change', (e) => { simState.showPheromones = e.target.checked; });
+            }
+            if ($('toggle-labels')) {
+                $('toggle-labels').addEventListener('change', (e) => { simState.showLabels = e.target.checked; });
+            }
+            if ($('toggle-daynight')) {
+                $('toggle-daynight').addEventListener('change', (e) => { simState.dayNightEnabled = e.target.checked; });
+            }
+
+            // Action Buttons
+            if ($('btn-pause')) {
+                $('btn-pause').addEventListener('click', () => {
+                    simState.isPaused = !simState.isPaused;
+                    if ($('pause-icon')) $('pause-icon').textContent = simState.isPaused ? '▶' : '⏸';
+                    if ($('pause-text')) $('pause-text').textContent = simState.isPaused ? 'Resume' : 'Pause';
+                });
+            }
+            if ($('btn-reset')) {
+                $('btn-reset').addEventListener('click', () => loadPreset(simState.currentPreset));
+            }
+            if ($('btn-drop-food')) {
+                $('btn-drop-food').addEventListener('click', dropRandomFood);
+            }
+
+            // Bottom Editor Toolbar
+            const toolBtns = document.querySelectorAll('.tool-btn');
+            toolBtns.forEach(btn => {
+                btn.addEventListener('click', () => {
+                    simState.activeTool = btn.dataset.tool;
+                    if ($('editor-hint')) $('editor-hint').textContent = TOOL_HINTS[simState.activeTool] || '';
+                    if (brushRing) brushRing.visible = (simState.activeTool !== 'orbit');
+
+                    toolBtns.forEach(b => {
+                        const active = b.dataset.tool === simState.activeTool;
+                        b.className = active
+                            ? 'tool-btn px-2.5 py-1.5 rounded-xl text-[11px] font-semibold flex items-center gap-1.5 transition cursor-pointer bg-amber-500 text-slate-950 shadow'
+                            : 'tool-btn px-2.5 py-1.5 rounded-xl text-[11px] font-medium flex items-center gap-1.5 transition cursor-pointer bg-white/5 hover:bg-white/15 text-slate-200';
+                    });
+                });
             });
 
-            // Ant Count slider
-            document.getElementById('slider-ants').addEventListener('input', (e) => {
-                simState.antCount = parseInt(e.target.value, 10);
-                document.getElementById('val-ants').textContent = simState.antCount;
-                syncAntCount(simState.antCount);
-            });
-
-            // Visual toggles
-            document.getElementById('toggle-pheromones').addEventListener('change', (e) => {
-                simState.showPheromones = e.target.checked;
-            });
-            document.getElementById('toggle-labels').addEventListener('change', (e) => {
-                simState.showLabels = e.target.checked;
-            });
-
-            // Pause / Resume
-            document.getElementById('btn-pause').addEventListener('click', () => {
-                simState.isPaused = !simState.isPaused;
-                document.getElementById('pause-icon').textContent = simState.isPaused ? '▶' : '⏸';
-                document.getElementById('pause-text').textContent = simState.isPaused ? 'Resume' : 'Pause';
-            });
-
-            // Reset & Drop Food
-            document.getElementById('btn-reset').addEventListener('click', resetSimulation);
-            document.getElementById('btn-drop-food').addEventListener('click', dropRandomFood);
-
-            // Shift + Click on terrain to drop food
-            renderer.domElement.addEventListener('pointerdown', (e) => {
-                if (!e.shiftKey) return;
-                pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
-                pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
+            // Canvas Pointer Interactions
+            const dom = renderer.domElement;
+            const hitTerrain = (clientX, clientY) => {
+                pointer.x = (clientX / window.innerWidth) * 2 - 1;
+                pointer.y = -(clientY / window.innerHeight) * 2 + 1;
                 raycaster.setFromCamera(pointer, camera);
                 const hits = raycaster.intersectObject(terrainMesh);
-                if (hits.length > 0) {
-                    const pt = hits[0].point;
-                    spawnFoodAt(pt.x, pt.z);
+                return hits.length > 0 ? hits[0].point : null;
+            };
+
+            dom.addEventListener('pointerdown', (e) => {
+                if (e.button !== 0) return;
+                const pt = hitTerrain(e.clientX, e.clientY);
+                if (!pt) return;
+
+                if (simState.activeTool === 'orbit') {
+                    if (e.shiftKey) spawnFoodAt(pt.x, pt.z);
+                    return;
+                }
+                isPointerDown = true;
+                lastPaintPos.set(999, 0, 999);
+                applyEditorTool(pt, true);
+            });
+
+            dom.addEventListener('pointermove', (e) => {
+                const pt = hitTerrain(e.clientX, e.clientY);
+                if (pt && brushRing && simState.activeTool !== 'orbit') {
+                    brushRing.visible = true;
+                    brushRing.position.set(pt.x, Math.max(pt.y, WATER_LEVEL) + 0.18, pt.z);
+                    brushRing.scale.setScalar(simState.brushRadius);
+                } else if (brushRing && simState.activeTool === 'orbit') {
+                    brushRing.visible = false;
+                }
+
+                if (isPointerDown && pt && simState.activeTool !== 'orbit') {
+                    applyEditorTool(pt, false);
                 }
             });
+
+            window.addEventListener('pointerup', () => { isPointerDown = false; });
         }
 
         // ============================================================================
         // INITIALIZATION & ANIMATION LOOP
         // ============================================================================
+        function showErrorBanner(err) {
+            const banner = $('error-banner');
+            const msg = $('error-message');
+            if (banner && msg) {
+                msg.textContent = err && err.message ? err.message : String(err);
+                banner.classList.remove('hidden');
+            }
+            console.error('3D Ant Colony Simulation Error:', err);
+        }
+
         function init() {
             try {
-                const container = document.getElementById('canvas-container');
+                const container = $('canvas-container');
+                if (!container) throw new Error('Missing #canvas-container element.');
+
                 scene = new THREE.Scene();
 
-                camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.1, 220);
-                camera.position.set(16, 13.5, 19);
+                camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.1, 320);
+                camera.position.set(28, 26, 34);
 
                 renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
                 renderer.setSize(window.innerWidth, window.innerHeight);
@@ -1468,17 +2167,17 @@
                 controls = new OrbitControls(camera, renderer.domElement);
                 controls.enableDamping = true;
                 controls.dampingFactor = 0.06;
-                controls.maxPolarAngle = Math.PI * 0.46;
-                controls.minDistance = 2.5;
-                controls.maxDistance = 48;
-                controls.target.set(0, 0.8, 0);
+                controls.maxPolarAngle = Math.PI * 0.47;
+                controls.minDistance = 3.0;
+                controls.maxDistance = 95.0;
+                controls.target.set(0, 0.5, 0);
 
                 clock = new THREE.Clock();
 
                 createEnvironment();
                 initPheromoneVisuals();
                 setupUI();
-                resetSimulation();
+                loadPreset('forest');
 
                 window.addEventListener('resize', () => {
                     camera.aspect = window.innerWidth / window.innerHeight;
@@ -1488,7 +2187,7 @@
 
                 animate();
             } catch (err) {
-                console.error('Error initializing 3D Ant Colony Simulation:', err);
+                showErrorBanner(err);
             }
         }
 
@@ -1500,11 +2199,15 @@
 
             if (!simState.isPaused) {
                 simState.elapsedTime += dt;
-                grassUniforms.uTime.value = simState.elapsedTime;
-
-                for (const ant of ants) ant.update(dt);
+                if (waterMesh) {
+                    waterMesh.position.y = WATER_LEVEL + Math.sin(simState.elapsedTime * 1.6) * 0.025;
+                }
+                for (let i = 0; i < ants.length; i++) {
+                    ants[i].update(dt);
+                }
                 updatePheromones(dt);
                 updateParticles(dt);
+                updateDayNight(dt);
             }
 
             updateCamera(rawDt);
@@ -1512,7 +2215,12 @@
             renderer.render(scene, camera);
         }
 
-        window.addEventListener('load', init);
+        // Reliable ES Module initialization
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', init);
+        } else {
+            init();
+        }
     </script>
 </body>
 </html>
