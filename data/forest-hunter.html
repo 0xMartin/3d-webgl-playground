@@ -822,77 +822,94 @@
             camera.add(rifleRig);
 
             riflePivot = new THREE.Group();
-            riflePivot.position.set(0.46, -0.42, -1.05);
+            riflePivot.position.set(0.42, -0.40, -1.02);
             rifleRig.add(riflePivot);
 
             const woodMat  = new THREE.MeshStandardMaterial({ color: 0x6b3a1d, roughness: 0.62 });
+            const barrelMat = new THREE.MeshStandardMaterial({ color: 0x11161d, roughness: 0.42, metalness: 0.72 });
             const steelMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.35, metalness: 0.78 });
             const lensMat  = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.1, metalness: 0.8 });
             const gloveMat = new THREE.MeshStandardMaterial({ color: 0x2d241e, roughness: 0.8 });
 
-            // Wooden Stock & Forend
-            const stock = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.16, 0.95), woodMat);
-            stock.position.set(0, -0.04, 0.15);
+            // Note: riflePivot.lookAt() points +Z forward toward aimWorldPoint
+            // Wooden Stock & Fore-end (extends from z = -0.40 to z = +0.64)
+            const stock = new THREE.Mesh(new THREE.BoxGeometry(0.105, 0.145, 1.04), woodMat);
+            stock.position.set(0, -0.045, 0.12);
             riflePivot.add(stock);
 
-            // Long Steel Barrel
-            const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.034, 1.35, 12), steelMat);
+            // Receiver housing along top of stock
+            const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.085, 0.36), barrelMat);
+            receiver.position.set(0, 0.045, 0.08);
+            riflePivot.add(receiver);
+
+            // Long Matte-Black Barrel running along top of stock and extending clearly past fore-end (to z = +1.36)
+            const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.032, 1.32, 14), barrelMat);
             barrel.rotation.x = Math.PI / 2;
-            barrel.position.set(0, 0.05, -0.62);
+            barrel.position.set(0, 0.052, 0.70);
             riflePivot.add(barrel);
 
+            // Sleek Dark Metal Muzzle Ring / Crown at extended barrel tip
+            const muzzleCrown = new THREE.Mesh(new THREE.CylinderGeometry(0.031, 0.029, 0.06, 14), steelMat);
+            muzzleCrown.rotation.x = Math.PI / 2;
+            muzzleCrown.position.set(0, 0.052, 1.35);
+            riflePivot.add(muzzleCrown);
+
+            // Front Iron Sight Blade near barrel tip
+            const frontSight = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.045, 0.045), barrelMat);
+            frontSight.position.set(0, 0.092, 1.29);
+            riflePivot.add(frontSight);
+
             // Mounted Optical Scope
-            const scopeTube = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.48, 12), steelMat);
+            const scopeTube = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.034, 0.48, 12), barrelMat);
             scopeTube.rotation.x = Math.PI / 2;
-            scopeTube.position.set(0, 0.145, -0.15);
+            scopeTube.position.set(0, 0.145, 0.16);
             riflePivot.add(scopeTube);
 
-            const scopeFront = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.038, 0.12, 12), steelMat);
+            const scopeFront = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.036, 0.12, 12), barrelMat);
             scopeFront.rotation.x = Math.PI / 2;
-            scopeFront.position.set(0, 0.145, -0.42);
+            scopeFront.position.set(0, 0.145, 0.43);
             riflePivot.add(scopeFront);
 
-            const lens = new THREE.Mesh(new THREE.CircleGeometry(0.04, 12), lensMat);
-            lens.position.set(0, 0.145, -0.482);
-            lens.rotation.y = Math.PI;
+            const lens = new THREE.Mesh(new THREE.CircleGeometry(0.038, 12), lensMat);
+            lens.position.set(0, 0.145, 0.492);
             riflePivot.add(lens);
 
             // Bolt-Action Handle (animates during reload)
             boltHandle = new THREE.Group();
-            boltHandle.position.set(0.06, 0.05, 0.02);
+            boltHandle.position.set(-0.055, 0.05, 0.02);
             const boltRod = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.11, 8), steelMat);
             boltRod.rotation.z = Math.PI / 2;
-            boltRod.position.x = 0.05;
+            boltRod.position.x = -0.05;
             const boltKnob = new THREE.Mesh(new THREE.SphereGeometry(0.024, 8, 8), steelMat);
-            boltKnob.position.x = 0.11;
+            boltKnob.position.x = -0.11;
             boltHandle.add(boltRod, boltKnob);
             riflePivot.add(boltHandle);
 
-            // Gloved Hands (Trigger hand + Forend hand)
-            const rHand = new THREE.Mesh(new THREE.SphereGeometry(0.095, 10, 8), gloveMat);
-            rHand.position.set(0.02, -0.14, 0.25);
+            // Gloved Hands (Trigger hand + Fore-end hand)
+            const rHand = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 8), gloveMat);
+            rHand.position.set(-0.02, -0.13, -0.16);
             riflePivot.add(rHand);
 
-            const lHand = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 8), gloveMat);
-            lHand.position.set(-0.04, -0.07, -0.28);
+            const lHand = new THREE.Mesh(new THREE.SphereGeometry(0.088, 10, 8), gloveMat);
+            lHand.position.set(0.03, -0.07, 0.44);
             riflePivot.add(lHand);
 
-            // Muzzle Tip & Flash Light
+            // Muzzle Tip & Flash Light aligned with extended barrel tip
             muzzleNode = new THREE.Object3D();
-            muzzleNode.position.set(0, 0.05, -1.32);
+            muzzleNode.position.set(0, 0.052, 1.39);
             riflePivot.add(muzzleNode);
 
             muzzleLight = new THREE.PointLight(0xfde047, 0, 10);
-            muzzleLight.position.set(0, 0.08, -1.4);
+            muzzleLight.position.set(0, 0.08, 1.46);
             riflePivot.add(muzzleLight);
 
-            // Rifle-Mounted Night Hunt Flashlight (SpotLight)
+            // Rifle-Mounted Night Hunt Flashlight (under the barrel/fore-end)
             flashlightTarget = new THREE.Object3D();
             flashlightTarget.position.set(0, 2, -16);
             scene.add(flashlightTarget);
 
             flashlight = new THREE.SpotLight(0xfef9c3, 0, 56, Math.PI * 0.16, 0.45, 1.0);
-            flashlight.position.set(0, 0.05, -1.2);
+            flashlight.position.set(0, -0.02, 0.72);
             flashlight.target = flashlightTarget;
             riflePivot.add(flashlight);
         }
@@ -1643,14 +1660,14 @@
                 muzzleLight.intensity = 0;
             }
 
-            riflePivot.position.z = -1.05 + game.recoil * 0.18;
+            riflePivot.position.z = -1.02 + game.recoil * 0.18;
             riflePivot.lookAt(aimWorldPoint);
-            riflePivot.rotateX(game.recoil * 0.22);
+            riflePivot.rotateX(-game.recoil * 0.22);
 
             if (game.reloading) {
                 const p = 1 - (game.reloadTimer / RELOAD_TIME);
-                boltHandle.rotation.z = Math.sin(p * Math.PI) * 0.9;
-                boltHandle.position.z = 0.02 + Math.sin(p * Math.PI) * 0.14;
+                boltHandle.rotation.z = -Math.sin(p * Math.PI) * 0.9;
+                boltHandle.position.z = 0.02 - Math.sin(p * Math.PI) * 0.14;
             } else {
                 boltHandle.rotation.z = 0;
                 boltHandle.position.z = 0.02;
