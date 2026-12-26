@@ -45,16 +45,13 @@
             font-variant-numeric: tabular-nums;
         }
 
-        /* Dark urban glassmorphism HUD */
-        .glass-panel {
-            background: rgba(11, 18, 32, 0.80);
-            backdrop-filter: blur(14px);
-            -webkit-backdrop-filter: blur(14px);
+        /* Sleek dark urban HUD panels WITHOUT expensive backdrop-filter blur readbacks */
+        .hud-panel {
+            background: rgba(11, 18, 32, 0.90);
             border: 1px solid rgba(255, 255, 255, 0.14);
-            box-shadow: 0 12px 34px rgba(0, 0, 0, 0.48);
+            box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
         }
 
-        /* Custom sleek range sliders */
         input[type="range"] {
             -webkit-appearance: none;
             appearance: none;
@@ -81,32 +78,32 @@
             transform: scale(1.16);
         }
 
-        .thin-scroll::-webkit-scrollbar {
-            width: 4px;
-        }
+        .thin-scroll::-webkit-scrollbar { width: 4px; }
         .thin-scroll::-webkit-scrollbar-thumb {
             background: rgba(148, 163, 184, 0.35);
             border-radius: 9999px;
         }
 
-        /* Floating 3D-projected emergency & feedback badges */
+        /* GPU-composited floating emergency tag */
         .emergency-tag {
             position: fixed;
-            transform: translate(-50%, -100%);
+            left: 0;
+            top: 0;
             padding: 3px 9px;
             border-radius: 9999px;
             font-size: 10px;
             font-weight: 800;
             white-space: nowrap;
             pointer-events: none;
-            background: rgba(185, 28, 28, 0.92);
+            background: rgba(185, 28, 28, 0.94);
             color: #ffffff;
             border: 1px solid rgba(252, 165, 165, 0.8);
-            box-shadow: 0 0 16px rgba(239, 68, 68, 0.75);
+            box-shadow: 0 0 12px rgba(239, 68, 68, 0.75);
             z-index: 15;
             display: flex;
             align-items: center;
             gap: 5px;
+            will-change: transform;
         }
 
         .float-msg {
@@ -129,18 +126,14 @@
 
         @keyframes urgentPulse {
             0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.55); }
-            50% { box-shadow: 0 0 18px 3px rgba(239, 68, 68, 0.85); }
+            50% { box-shadow: 0 0 16px 3px rgba(239, 68, 68, 0.85); }
         }
-        .urgent-banner {
-            animation: urgentPulse 0.85s infinite;
-        }
+        .urgent-banner { animation: urgentPulse 0.85s infinite; }
 
         .phase-btn {
             transition: transform 0.08s ease, box-shadow 0.15s ease, background 0.15s ease;
         }
-        .phase-btn:active {
-            transform: scale(0.97);
-        }
+        .phase-btn:active { transform: scale(0.97); }
     </style>
 </head>
 <body class="text-slate-100">
@@ -155,11 +148,11 @@
     <!-- Main HUD Overlay -->
     <div class="fixed inset-0 pointer-events-none z-20 p-3 sm:p-4 flex flex-col justify-between gap-2.5">
 
-        <!-- Top Row: Live Traffic Telemetry (Left) & Signal Controller (Right) -->
+        <!-- Top Row -->
         <div class="flex flex-col lg:flex-row justify-between items-start gap-2.5">
 
-            <!-- Top-Left: Intersection Telemetry, Rush Hour & Queue Length -->
-            <div class="pointer-events-auto glass-panel rounded-2xl p-3.5 w-full lg:w-84 sm:w-80 flex flex-col gap-2.5">
+            <!-- Top-Left: Telemetry -->
+            <div class="pointer-events-auto hud-panel rounded-2xl p-3.5 w-full lg:w-84 sm:w-80 flex flex-col gap-2.5">
                 <div class="flex items-center justify-between gap-2">
                     <div class="flex items-center gap-2.5">
                         <div class="w-9 h-9 rounded-xl bg-amber-500/20 border border-amber-400/40 flex items-center justify-center text-lg shadow-inner">
@@ -180,7 +173,6 @@
                     </div>
                 </div>
 
-                <!-- Key Metrics: Avg Wait, Max Queue, Emergencies Cleared -->
                 <div class="grid grid-cols-3 gap-1.5 text-center">
                     <div class="bg-white/5 rounded-xl p-2 border border-white/10">
                         <div class="text-[9px] uppercase tracking-wider text-amber-300 font-bold">Avg Wait</div>
@@ -196,7 +188,6 @@
                     </div>
                 </div>
 
-                <!-- Live Per-Approach Queue Bars (N / S / E / W) -->
                 <div class="bg-black/40 rounded-xl p-2.5 border border-white/10 space-y-1.5">
                     <div class="flex justify-between items-center text-[9px] uppercase tracking-wider text-slate-400 font-bold">
                         <span>Live Queue Length</span>
@@ -222,7 +213,6 @@
                     </div>
                 </div>
 
-                <!-- Active Emergency Vehicle Alert Banner -->
                 <div id="emergency-banner" class="hidden urgent-banner rounded-xl px-3 py-2 bg-rose-600/30 border border-rose-400/70 text-xs flex items-center justify-between gap-2">
                     <div class="flex items-center gap-2">
                         <span id="em-icon" class="text-base">🚑</span>
@@ -235,8 +225,8 @@
                 </div>
             </div>
 
-            <!-- Top-Right: Collapsible Traffic Control & Auto-Timer Panel -->
-            <div class="pointer-events-auto glass-panel rounded-2xl p-3.5 w-full lg:w-80 flex flex-col max-h-[58vh] lg:max-h-[82vh]">
+            <!-- Top-Right: Signal Controller -->
+            <div class="pointer-events-auto hud-panel rounded-2xl p-3.5 w-full lg:w-80 flex flex-col max-h-[58vh] lg:max-h-[82vh]">
                 <div class="flex items-center justify-between gap-2">
                     <span class="text-xs font-extrabold uppercase tracking-wider text-white flex items-center gap-1.5">
                         <span>🎛️</span>
@@ -248,8 +238,6 @@
                 </div>
 
                 <div id="controls-body" class="thin-scroll overflow-y-auto mt-2.5 pt-2.5 border-t border-white/10 space-y-3 pr-1 text-xs">
-
-                    <!-- Control Mode: Manual vs Auto-Timer -->
                     <div>
                         <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold mb-1">Control Mode</div>
                         <div class="grid grid-cols-2 gap-1 bg-black/35 p-1 rounded-xl border border-white/10 text-[11px]">
@@ -258,7 +246,6 @@
                         </div>
                     </div>
 
-                    <!-- Auto-Timer Tuning Sliders -->
                     <div id="auto-settings" class="space-y-2 bg-white/5 rounded-xl p-2.5 border border-white/10 opacity-50 transition">
                         <div class="flex justify-between items-center text-[10px] uppercase tracking-wider text-sky-300 font-bold">
                             <span>Auto Cycle Timings</span>
@@ -280,7 +267,6 @@
                         </div>
                     </div>
 
-                    <!-- Rush Hour & Speed Controls -->
                     <div class="space-y-2 bg-white/5 rounded-xl p-2.5 border border-white/10">
                         <label class="flex items-center justify-between cursor-pointer">
                             <div>
@@ -298,7 +284,6 @@
                         </div>
                     </div>
 
-                    <!-- Quick Dispatch Triggers -->
                     <div>
                         <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold mb-1">Dispatch Events</div>
                         <div class="grid grid-cols-2 gap-1.5 text-[11px]">
@@ -311,7 +296,6 @@
                         </div>
                     </div>
 
-                    <!-- Utility Row: Day/Night, Audio, Pause, Reset -->
                     <div class="grid grid-cols-4 gap-1.5 text-[11px]">
                         <button id="btn-daynight" class="py-1.5 px-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-amber-200 font-semibold transition border border-white/10 flex items-center justify-center cursor-pointer" title="Toggle Day / Dusk">
                             <span id="dn-icon">🌆</span>
@@ -330,9 +314,9 @@
             </div>
         </div>
 
-        <!-- Bottom Control Deck: 3 Instant Signal Phase Buttons -->
+        <!-- Bottom Phase Buttons -->
         <div class="flex flex-col items-center gap-2 mt-auto">
-            <div class="pointer-events-auto glass-panel rounded-2xl p-2 sm:p-2.5 w-full max-w-2xl grid grid-cols-3 gap-2">
+            <div class="pointer-events-auto hud-panel rounded-2xl p-2 sm:p-2.5 w-full max-w-2xl grid grid-cols-3 gap-2">
                 <button id="btn-phase-NS" class="phase-btn rounded-xl py-2.5 px-3 border text-left cursor-pointer flex items-center justify-between gap-2 bg-emerald-500/25 border-emerald-400/70 text-white shadow">
                     <div>
                         <div class="text-[9px] font-mono-num text-emerald-300 font-bold">KEY 1</div>
@@ -361,64 +345,50 @@
                 </button>
             </div>
 
-            <div class="glass-panel rounded-full px-4 py-1 text-[11px] text-slate-300 flex flex-wrap items-center justify-center gap-x-3">
+            <div class="hud-panel rounded-full px-4 py-1 text-[11px] text-slate-300 flex flex-wrap items-center justify-center gap-x-3">
                 <span>⌨️ Press <strong class="text-amber-300">1 / 2 / 3</strong> or <strong class="text-amber-300">Space</strong> to switch signals • Click 3D traffic lights directly</span>
             </div>
         </div>
     </div>
 
-    <!-- Main 3D City Intersection Script -->
+    <!-- Main 3D City Intersection Script (GPU-Optimized) -->
     <script type="module">
         import * as THREE from 'three';
         import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
-        /**
-         * ============================================================================
-         * 3D CITY INTERSECTION & TRAFFIC LIGHTS SIMULATION (Three.js)
-         * ============================================================================
-         * - Bustling 4-way urban intersection with dedicated center E-W Tramway,
-         *   4 zebra crosswalks, animated pedestrians, regular traffic, articulated
-         *   city trams, and urgent flashing Ambulances & Fire Trucks.
-         * - 3 Traffic Light Phases (NS Green, EW+Tram Green, All-Pedestrian Walk)
-         *   with realistic yellow transition intervals.
-         * - Manual switching OR Auto-Timer with live Green duration sliders.
-         * - Escalating Rush Hour traffic, live Avg Wait Time & Queue Length counters.
-         */
+        const TARGET_FPS = 60;
+        const FRAME_INTERVAL = (1000 / TARGET_FPS) - 1.5;
+        const MAX_DPR = 1.5;
 
-        // Intersection Geometry Constants
-        const ROAD_HALF_W = 5.4;      // Total road width = 10.8m (accommodates tramway + lanes)
-        const STOP_LINE = 7.4;        // Distance from center where cars & trams stop on red
-        const CROSSWALK_DIST = 6.2;   // Zebra crosswalk center offset from intersection center
-        const LANE_OFFSET = 3.25;     // Right-hand driving lane center offset
-        const SPAWN_DIST = 44.0;      // Spawn & despawn distance from center
+        const ROAD_HALF_W = 5.4;
+        const STOP_LINE = 7.4;
+        const CROSSWALK_DIST = 6.2;
+        const LANE_OFFSET = 3.25;
+        const SPAWN_DIST = 44.0;
 
-        // Core Three.js Variables
         let scene, camera, renderer, controls, clock;
         let hemiLight, sunLight;
-        let streetLampLights = [];
-        let windowMats = [];
+        let lampGlowMeshes = [];
         let trafficLightPoles = [];
         let clickMeshes = [];
 
-        // Dynamic Entities
-        let vehicles = [];     // Regular cars + emergency vehicles (ambulance / firetruck)
-        let trams = [];        // 2-car articulated city trams on E-W center rails
-        let pedestrians = [];  // Crossing & waiting pedestrians
+        let vehicles = [];
+        let trams = [];
+        let pedestrians = [];
         let emergencyTagEl = null;
 
-        // Raycaster for clicking 3D traffic lights
+        let lastFrameTime = 0;
+
         const raycaster = new THREE.Raycaster();
         const pointer = new THREE.Vector2();
         const tmpProj = new THREE.Vector3();
 
-        // Traffic Signal & Simulation State
-        // Phases: 'NS' (North-South Green), 'EW' (East-West + Tram Green), 'PED' (All Pedestrian Walk)
         const simState = {
             isPaused: false,
             isDusk: true,
             speed: 1.0,
             audioEnabled: true,
-            controlMode: 'manual',  // 'manual' | 'auto'
+            controlMode: 'manual',
             activePhase: 'NS',
             targetPhase: 'NS',
             inYellow: false,
@@ -439,28 +409,37 @@
             uiTimer: 0
         };
 
-        // Shared Materials & Geometries
+        // Shared Materials & Geometries (ZERO per-car allocation leaks!)
         const CAR_COLORS = [0x38bdf8, 0xf59e0b, 0x10b981, 0xa855f7, 0xf8fafc, 0x94a3b8, 0xec4899, 0x3b82f6];
         const sharedGeo = {
             wheel: new THREE.CylinderGeometry(0.32, 0.32, 0.24, 10),
             pedBody: new THREE.CapsuleGeometry(0.18, 0.42, 4, 6),
-            pedHead: new THREE.SphereGeometry(0.16, 8, 8)
+            pedHead: new THREE.SphereGeometry(0.16, 8, 8),
+            headlight: new THREE.BoxGeometry(0.24, 0.14, 0.06),
+            taillight: new THREE.BoxGeometry(0.26, 0.14, 0.06),
+            lightbar: new THREE.BoxGeometry(0.45, 0.18, 0.28)
         };
         sharedGeo.wheel.rotateZ(Math.PI / 2);
 
         const sharedMat = {
-            tire: new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.85 }),
-            glass: new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.15, metalness: 0.7 }),
+            tire: new THREE.MeshLambertMaterial({ color: 0x111827 }),
+            glass: new THREE.MeshLambertMaterial({ color: 0x0f172a }),
             headlight: new THREE.MeshBasicMaterial({ color: 0xfef08a }),
             brakeOff: new THREE.MeshBasicMaterial({ color: 0x7f1d1d }),
             brakeOn: new THREE.MeshBasicMaterial({ color: 0xff2222 }),
-            tramRed: new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.38, metalness: 0.15 }),
-            tramCream: new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.45 }),
-            darkMetal: new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5, metalness: 0.45 })
+            tramRed: new THREE.MeshLambertMaterial({ color: 0xdc2626 }),
+            tramCream: new THREE.MeshLambertMaterial({ color: 0xfef3c7 }),
+            darkMetal: new THREE.MeshLambertMaterial({ color: 0x1e293b }),
+            whiteStripe: new THREE.MeshBasicMaterial({ color: 0xe2e8f0 }),
+            ambBody: new THREE.MeshLambertMaterial({ color: 0xf8fafc }),
+            fireBody: new THREE.MeshLambertMaterial({ color: 0xdc2626 }),
+            ambStripe: new THREE.MeshBasicMaterial({ color: 0xef4444 }),
+            fireStripe: new THREE.MeshBasicMaterial({ color: 0xfacc15 }),
+            carBodies: CAR_COLORS.map(c => new THREE.MeshLambertMaterial({ color: c }))
         };
 
         // ============================================================================
-        // WEB AUDIO API: SIGNAL RELAY, TRAM BELL, SIREN CHIRP & RESCUE CHIME
+        // WEB AUDIO API
         // ============================================================================
         let audioCtx = null;
         let sirenCooldown = 0;
@@ -499,32 +478,12 @@
             } catch (_) {}
         }
 
-        function playSignalSwitchSound() {
-            playTone(540, 420, 0.06, 'triangle', 0.06);
-        }
+        const playSignalSwitchSound = () => playTone(540, 420, 0.06, 'triangle', 0.06);
+        const playTramBell = () => { playTone(1180, 1140, 0.18, 'sine', 0.055, 0); playTone(1180, 1140, 0.22, 'sine', 0.05, 0.16); };
+        const playRescueClearedSound = () => { playTone(523.25, 659.25, 0.14, 'triangle', 0.08, 0); playTone(659.25, 1046.5, 0.22, 'triangle', 0.08, 0.09); };
+        const playSirenPulse = () => { playTone(640, 880, 0.26, 'sine', 0.038, 0); playTone(880, 620, 0.26, 'sine', 0.038, 0.26); };
+        const playCarHorn = () => playTone(390, 385, 0.16, 'sawtooth', 0.032, 0);
 
-        function playTramBell() {
-            playTone(1180, 1140, 0.18, 'sine', 0.055, 0);
-            playTone(1180, 1140, 0.22, 'sine', 0.05, 0.16);
-        }
-
-        function playRescueClearedSound() {
-            playTone(523.25, 659.25, 0.14, 'triangle', 0.08, 0);
-            playTone(659.25, 1046.5, 0.22, 'triangle', 0.08, 0.09);
-        }
-
-        function playSirenPulse() {
-            playTone(640, 880, 0.26, 'sine', 0.038, 0);
-            playTone(880, 620, 0.26, 'sine', 0.038, 0.26);
-        }
-
-        function playCarHorn() {
-            playTone(390, 385, 0.16, 'sawtooth', 0.032, 0);
-        }
-
-        // ============================================================================
-        // FLOATING MESSAGES & PROCEDURAL FACADES
-        // ============================================================================
         function spawnFloatMsg(worldPos, text, colorHex = '#4ade80') {
             tmpProj.copy(worldPos).project(camera);
             if (tmpProj.z > 1) return;
@@ -542,14 +501,11 @@
 
         function createBuildingTexture(wallHex, litHex, rows = 7, cols = 4) {
             const c = document.createElement('canvas');
-            c.width = 128;
-            c.height = 256;
+            c.width = 128; c.height = 256;
             const ctx = c.getContext('2d');
             ctx.fillStyle = wallHex;
             ctx.fillRect(0, 0, 128, 256);
-
-            const cw = 108 / cols;
-            const ch = 228 / rows;
+            const cw = 108 / cols, ch = 228 / rows;
             for (let r = 0; r < rows; r++) {
                 for (let cl = 0; cl < cols; cl++) {
                     const rnd = Math.random();
@@ -563,17 +519,17 @@
         }
 
         // ============================================================================
-        // 3D URBAN INTERSECTION ENVIRONMENT
+        // 3D URBAN INTERSECTION ENVIRONMENT (Zero PointLights, 1024 Shadows, Lambert)
         // ============================================================================
         function createEnvironment() {
-            hemiLight = new THREE.HemisphereLight(0x93c5fd, 0x1e293b, 0.75);
+            hemiLight = new THREE.HemisphereLight(0x93c5fd, 0x1e293b, 0.85);
             scene.add(hemiLight);
 
-            sunLight = new THREE.DirectionalLight(0xffedd5, 1.15);
+            sunLight = new THREE.DirectionalLight(0xffedd5, 1.25);
             sunLight.position.set(24, 38, 22);
             sunLight.castShadow = true;
-            sunLight.shadow.mapSize.width = 2048;
-            sunLight.shadow.mapSize.height = 2048;
+            sunLight.shadow.mapSize.width = 1024;
+            sunLight.shadow.mapSize.height = 1024;
             sunLight.shadow.camera.near = 2;
             sunLight.shadow.camera.far = 110;
             const d = 34;
@@ -581,20 +537,18 @@
             sunLight.shadow.camera.right = d;
             sunLight.shadow.camera.top = d;
             sunLight.shadow.camera.bottom = -d;
-            sunLight.shadow.bias = -0.0005;
+            sunLight.shadow.bias = -0.0007;
             scene.add(sunLight);
 
-            // Base Asphalt Ground
             const asphalt = new THREE.Mesh(
                 new THREE.PlaneGeometry(110, 110),
-                new THREE.MeshStandardMaterial({ color: 0x1b2029, roughness: 0.9 })
+                new THREE.MeshLambertMaterial({ color: 0x1b2029 })
             );
             asphalt.rotation.x = -Math.PI / 2;
             asphalt.receiveShadow = true;
             scene.add(asphalt);
 
-            // 4 Raised Concrete Sidewalk Quadrants
-            const sidewalkMat = new THREE.MeshStandardMaterial({ color: 0x3b4454, roughness: 0.85 });
+            const sidewalkMat = new THREE.MeshLambertMaterial({ color: 0x3b4454 });
             const quadSize = 46;
             const quadOffset = ROAD_HALF_W + quadSize * 0.5;
             [
@@ -607,38 +561,31 @@
                 scene.add(slab);
             });
 
-            // Road Markings: Center Lines, Stop Lines & 4 Zebra Crosswalks
-            const whiteMat = new THREE.MeshBasicMaterial({ color: 0xe2e8f0 });
+            const whiteMat = sharedMat.whiteStripe;
             const yellowMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
 
-            // Dashed road lane dividers outside intersection
             for (let s = 9.0; s < 46; s += 3.4) {
                 const dN = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 1.5), yellowMat);
                 dN.rotation.x = -Math.PI / 2; dN.position.set(0, 0.015, -s); scene.add(dN);
                 const dS = dN.clone(); dS.position.z = s; scene.add(dS);
             }
 
-            // 4 Crisp White Stop Lines
             const stopGeoH = new THREE.PlaneGeometry(4.2, 0.34);
             const stopN = new THREE.Mesh(stopGeoH, whiteMat); stopN.rotation.x = -Math.PI / 2; stopN.position.set(-LANE_OFFSET, 0.018, -STOP_LINE); scene.add(stopN);
             const stopS = new THREE.Mesh(stopGeoH, whiteMat); stopS.rotation.x = -Math.PI / 2; stopS.position.set( LANE_OFFSET, 0.018,  STOP_LINE); scene.add(stopS);
             const stopE = new THREE.Mesh(stopGeoH, whiteMat); stopE.rotation.x = -Math.PI / 2; stopE.rotation.z = Math.PI / 2; stopE.position.set( STOP_LINE, 0.018, -LANE_OFFSET); scene.add(stopE);
             const stopW = new THREE.Mesh(stopGeoH, whiteMat); stopW.rotation.x = -Math.PI / 2; stopW.rotation.z = Math.PI / 2; stopW.position.set(-STOP_LINE, 0.018,  LANE_OFFSET); scene.add(stopW);
 
-            // 4 Zebra Crosswalks
             for (let k = -4.2; k <= 4.2; k += 1.05) {
-                // North & South crosswalks
                 const zN = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 1.7), whiteMat);
                 zN.rotation.x = -Math.PI / 2; zN.position.set(k, 0.02, -CROSSWALK_DIST); scene.add(zN);
                 const zS = zN.clone(); zS.position.z = CROSSWALK_DIST; scene.add(zS);
 
-                // East & West crosswalks
                 const zE = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 0.5), whiteMat);
                 zE.rotation.x = -Math.PI / 2; zE.position.set(CROSSWALK_DIST, 0.02, k); scene.add(zE);
                 const zW = zE.clone(); zW.position.x = -CROSSWALK_DIST; scene.add(zW);
             }
 
-            // Dedicated Center East-West Tramway Steel Rails & Overhead Catenary Wire
             const railMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.85, roughness: 0.25 });
             [-0.78, 0.78].forEach(rz => {
                 const rail = new THREE.Mesh(new THREE.BoxGeometry(105, 0.04, 0.09), railMat);
@@ -650,14 +597,15 @@
             wire.position.set(0, 4.95, 0);
             scene.add(wire);
 
-            // Corner Buildings (4 Vibrant City Blocks framing the intersection)
             const facadeSpecs = [
                 { wall: '#283548', lit: '#fde68a' },
                 { wall: '#3b2e3c', lit: '#fed7aa' },
                 { wall: '#1f3340', lit: '#bae6fd' },
                 { wall: '#2f3a36', lit: '#fef08a' }
             ];
-            const roofMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85 });
+            const roofMat = new THREE.MeshLambertMaterial({ color: 0x1e293b });
+            const lampPoolGeo = new THREE.CircleGeometry(3.8, 20);
+            lampPoolGeo.rotateX(-Math.PI / 2);
 
             const corners = [
                 { sx: -1, sz: -1 }, { sx: 1, sz: -1 },
@@ -665,11 +613,9 @@
             ];
 
             corners.forEach((c, idx) => {
-                const bMat = new THREE.MeshStandardMaterial({
-                    map: createBuildingTexture(facadeSpecs[idx].wall, facadeSpecs[idx].lit, 7 + (idx % 2), 4),
-                    roughness: 0.7
+                const bMat = new THREE.MeshLambertMaterial({
+                    map: createBuildingTexture(facadeSpecs[idx].wall, facadeSpecs[idx].lit, 7 + (idx % 2), 4)
                 });
-                windowMats.push(bMat);
 
                 const mainH = 10 + (idx % 3) * 3.5;
                 const bldg = new THREE.Mesh(
@@ -681,7 +627,6 @@
                 bldg.receiveShadow = true;
                 scene.add(bldg);
 
-                // Secondary adjacent building down the block
                 const secH = 7.5 + ((idx + 1) % 3) * 2.8;
                 const b2 = new THREE.Mesh(
                     new THREE.BoxGeometry(10.0, secH, 9.5),
@@ -692,11 +637,9 @@
                 b2.receiveShadow = true;
                 scene.add(b2);
 
-                // Corner street trees
-                const trunkMat = new THREE.MeshStandardMaterial({ color: 0x452b18, roughness: 0.9 });
-                const leafMat = new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.8 });
-                const tx = c.sx * 8.2;
-                const tz = c.sz * 12.2;
+                const trunkMat = new THREE.MeshLambertMaterial({ color: 0x452b18 });
+                const leafMat = new THREE.MeshLambertMaterial({ color: 0x16a34a });
+                const tx = c.sx * 8.2, tz = c.sz * 12.2;
                 const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 1.4, 6), trunkMat);
                 trunk.position.set(tx, 0.94, tz);
                 scene.add(trunk);
@@ -705,25 +648,31 @@
                 foliage.castShadow = true;
                 scene.add(foliage);
 
-                // Streetlamp at each corner
+                // Streetlamp pole + bulb + cheap additive ground light pool (replaces PointLight!)
                 const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 5.2, 6), sharedMat.darkMetal);
                 pole.position.set(c.sx * 7.8, 2.84, c.sz * 7.8);
                 scene.add(pole);
                 const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 8), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
                 bulb.position.set(c.sx * 7.3, 5.35, c.sz * 7.3);
                 scene.add(bulb);
-                const sl = new THREE.PointLight(0xfde68a, 2.2, 16);
-                sl.position.set(c.sx * 7.2, 5.1, c.sz * 7.2);
-                scene.add(sl);
-                streetLampLights.push(sl);
+
+                const pool = new THREE.Mesh(lampPoolGeo, new THREE.MeshBasicMaterial({
+                    color: 0xfde68a,
+                    transparent: true,
+                    opacity: 0.18,
+                    blending: THREE.AdditiveBlending,
+                    depthWrite: false
+                }));
+                pool.position.set(c.sx * 7.2, 0.26, c.sz * 7.2);
+                scene.add(pool);
+                lampGlowMeshes.push(pool);
             });
 
-            // 4 Interactive 3D Traffic Light Poles (one for each approach)
             const poleSpecs = [
-                { axis: 'NS', x: -6.3, z: -6.8, rotY: Math.PI },       // Faces N->S traffic
-                { axis: 'NS', x:  6.3, z:  6.8, rotY: 0 },             // Faces S->N traffic
-                { axis: 'EW', x:  6.8, z: -6.3, rotY: Math.PI / 2 },   // Faces E->W traffic
-                { axis: 'EW', x: -6.8, z:  6.3, rotY: -Math.PI / 2 }   // Faces W->E traffic
+                { axis: 'NS', x: -6.3, z: -6.8, rotY: Math.PI },
+                { axis: 'NS', x:  6.3, z:  6.8, rotY: 0 },
+                { axis: 'EW', x:  6.8, z: -6.3, rotY: Math.PI / 2 },
+                { axis: 'EW', x: -6.8, z:  6.3, rotY: -Math.PI / 2 }
             ];
 
             poleSpecs.forEach(ps => {
@@ -732,14 +681,10 @@
                 grp.rotation.y = ps.rotY;
 
                 const post = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 4.4, 8), sharedMat.darkMetal);
-                post.position.y = 2.2;
-                post.castShadow = true;
-                grp.add(post);
+                post.position.y = 2.2; post.castShadow = true; grp.add(post);
 
                 const head = new THREE.Mesh(new THREE.BoxGeometry(0.56, 1.48, 0.42), sharedMat.darkMetal);
-                head.position.set(0, 3.9, 0.12);
-                head.castShadow = true;
-                grp.add(head);
+                head.position.set(0, 3.9, 0.12); head.castShadow = true; grp.add(head);
 
                 const redMat = new THREE.MeshBasicMaterial({ color: 0x3b0d0d });
                 const yelMat = new THREE.MeshBasicMaterial({ color: 0x422006 });
@@ -749,16 +694,12 @@
                 const yLens = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 10), yelMat); yLens.position.set(0, 3.90, 0.34); grp.add(yLens);
                 const gLens = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 10), grnMat); gLens.position.set(0, 3.45, 0.34); grp.add(gLens);
 
-                // Pedestrian signal box lower on the same pole
                 const pedMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
                 const pedBox = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.38, 0.26), sharedMat.darkMetal);
-                pedBox.position.set(0.28, 2.35, 0);
-                grp.add(pedBox);
+                pedBox.position.set(0.28, 2.35, 0); grp.add(pedBox);
                 const pedLens = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), pedMat);
-                pedLens.position.set(0.42, 2.35, 0);
-                grp.add(pedLens);
+                pedLens.position.set(0.42, 2.35, 0); grp.add(pedLens);
 
-                // Click hitbox to switch this axis directly in 3D!
                 const hitbox = new THREE.Mesh(
                     new THREE.CylinderGeometry(0.85, 0.85, 5.0, 8),
                     new THREE.MeshBasicMaterial({ visible: false })
@@ -772,7 +713,6 @@
                 trafficLightPoles.push({ axis: ps.axis, redMat, yelMat, grnMat, pedMat });
             });
 
-            // Floating Emergency Tag DOM element
             emergencyTagEl = document.createElement('div');
             emergencyTagEl.className = 'emergency-tag';
             emergencyTagEl.style.display = 'none';
@@ -785,29 +725,27 @@
             if (simState.isDusk) {
                 scene.background = new THREE.Color(0x0f172a);
                 scene.fog = new THREE.FogExp2(0x0f172a, 0.0085);
-                hemiLight.intensity = 0.62;
-                sunLight.intensity = 0.85;
+                hemiLight.intensity = 0.72;
+                sunLight.intensity = 0.95;
                 sunLight.color.setHex(0xfdba74);
-                streetLampLights.forEach(l => { l.intensity = 2.6; });
+                lampGlowMeshes.forEach(m => { m.visible = true; });
                 document.getElementById('dn-icon').textContent = '🌆';
             } else {
                 scene.background = new THREE.Color(0x7dd3fc);
                 scene.fog = new THREE.FogExp2(0xbae6fd, 0.007);
-                hemiLight.intensity = 0.95;
-                sunLight.intensity = 1.4;
+                hemiLight.intensity = 0.98;
+                sunLight.intensity = 1.45;
                 sunLight.color.setHex(0xfffbeb);
-                streetLampLights.forEach(l => { l.intensity = 0.0; });
+                lampGlowMeshes.forEach(m => { m.visible = false; });
                 document.getElementById('dn-icon').textContent = '☀️';
             }
         }
 
         // ============================================================================
-        // SIGNAL PHASE MANAGEMENT (NS / EW / PED + Realistic Yellow Transition)
+        // SIGNAL PHASES
         // ============================================================================
         function requestPhase(nextPhase, fromUser = false) {
-            if (fromUser && simState.controlMode === 'auto') {
-                setControlMode('manual');
-            }
+            if (fromUser && simState.controlMode === 'auto') setControlMode('manual');
             if (simState.activePhase === nextPhase && !simState.inYellow) return;
             if (simState.inYellow && simState.targetPhase === nextPhase) return;
 
@@ -819,15 +757,11 @@
         }
 
         function getAxisLightState(axis) {
-            if (simState.inYellow) {
-                return simState.activePhase === axis ? 'YELLOW' : 'RED';
-            }
+            if (simState.inYellow) return simState.activePhase === axis ? 'YELLOW' : 'RED';
             return simState.activePhase === axis ? 'GREEN' : 'RED';
         }
 
-        function isPedestrianWalk() {
-            return !simState.inYellow && simState.activePhase === 'PED';
-        }
+        const isPedestrianWalk = () => !simState.inYellow && simState.activePhase === 'PED';
 
         function updateTrafficLightVisuals() {
             const pedWalk = isPedestrianWalk();
@@ -839,9 +773,7 @@
                 p.pedMat.color.setHex(pedWalk ? 0x4ade80 : 0xef4444);
             });
 
-            // Sync Bottom Phase Buttons
-            const phases = ['NS', 'EW', 'PED'];
-            phases.forEach(ph => {
+            ['NS', 'EW', 'PED'].forEach(ph => {
                 const btn = document.getElementById(`btn-phase-${ph}`);
                 const dot = document.getElementById(`dot-${ph}`);
                 const isActive = !simState.inYellow && simState.activePhase === ph;
@@ -861,7 +793,7 @@
         }
 
         // ============================================================================
-        // VEHICLES (Cars, Ambulances, Fire Trucks)
+        // VEHICLES (Shared Materials & Clean Disposal)
         // ============================================================================
         const DIR_CONFIGS = {
             N: { axis: 'NS', dx:  0, dz:  1, laneX: -LANE_OFFSET, laneZ: -SPAWN_DIST, rotY: 0,           label: 'North–South' },
@@ -880,8 +812,9 @@
             const w = isEmergency ? 1.65 : 1.48;
             const h = isFire ? 1.55 : (isAmb ? 1.38 : 0.92);
 
-            const bodyColor = isFire ? 0xdc2626 : (isAmb ? 0xf8fafc : CAR_COLORS[Math.floor(Math.random() * CAR_COLORS.length)]);
-            const bodyMat = new THREE.MeshStandardMaterial({ color: bodyColor, roughness: 0.35, metalness: 0.25 });
+            const bodyMat = isFire
+                ? sharedMat.fireBody
+                : (isAmb ? sharedMat.ambBody : sharedMat.carBodies[Math.floor(Math.random() * sharedMat.carBodies.length)]);
 
             const chassis = new THREE.Mesh(new THREE.BoxGeometry(w, h * 0.55, len), bodyMat);
             chassis.position.y = 0.35 + h * 0.27;
@@ -889,7 +822,6 @@
             group.add(chassis);
 
             if (isEmergency) {
-                // Boxy rescue body + flashing lightbar
                 const box = new THREE.Mesh(new THREE.BoxGeometry(w * 0.96, h * 0.55, len * 0.72), bodyMat);
                 box.position.set(0, 0.35 + h * 0.72, -len * 0.12);
                 box.castShadow = true;
@@ -897,44 +829,44 @@
 
                 const stripe = new THREE.Mesh(
                     new THREE.BoxGeometry(w + 0.04, 0.22, len * 0.9),
-                    new THREE.MeshBasicMaterial({ color: isFire ? 0xfacc15 : 0xef4444 })
+                    isFire ? sharedMat.fireStripe : sharedMat.ambStripe
                 );
                 stripe.position.set(0, 0.35 + h * 0.45, 0);
                 group.add(stripe);
 
-                const redBar = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.18, 0.28), new THREE.MeshBasicMaterial({ color: 0xff1e1e }));
+                const redBar = new THREE.Mesh(sharedGeo.lightbar, new THREE.MeshBasicMaterial({ color: 0xff1e1e }));
                 redBar.position.set(-0.35, 0.35 + h + 0.12, len * 0.22);
                 group.add(redBar);
 
-                const blueBar = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.18, 0.28), new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
+                const blueBar = new THREE.Mesh(sharedGeo.lightbar, new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
                 blueBar.position.set(0.35, 0.35 + h + 0.12, len * 0.22);
                 group.add(blueBar);
 
                 group.userData.redBarMat = redBar.material;
                 group.userData.blueBarMat = blueBar.material;
             } else {
-                // Sleek car cabin
                 const cabin = new THREE.Mesh(new THREE.BoxGeometry(w * 0.86, h * 0.52, len * 0.52), sharedMat.glass);
                 cabin.position.set(0, 0.35 + h * 0.74, -len * 0.05);
                 cabin.castShadow = true;
                 group.add(cabin);
             }
 
-            // Headlights & Taillights
             [-w * 0.34, w * 0.34].forEach(x => {
-                const hl = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.14, 0.06), sharedMat.headlight);
+                const hl = new THREE.Mesh(sharedGeo.headlight, sharedMat.headlight);
                 hl.position.set(x, 0.52, len * 0.5 + 0.02);
                 group.add(hl);
             });
-            const tailMat = sharedMat.brakeOff.clone();
+
+            // Taillight meshes swap between shared brakeOff / brakeOn materials (zero clones!)
+            const tailMeshes = [];
             [-w * 0.34, w * 0.34].forEach(x => {
-                const tl = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.14, 0.06), tailMat);
+                const tl = new THREE.Mesh(sharedGeo.taillight, sharedMat.brakeOff);
                 tl.position.set(x, 0.52, -len * 0.5 - 0.02);
                 group.add(tl);
+                tailMeshes.push(tl);
             });
-            group.userData.tailMat = tailMat;
+            group.userData.tailMeshes = tailMeshes;
 
-            // 4 Wheels
             [-len * 0.32, len * 0.32].forEach(wz => {
                 [-w * 0.48, w * 0.48].forEach(wx => {
                     const wh = new THREE.Mesh(sharedGeo.wheel, sharedMat.tire);
@@ -946,12 +878,22 @@
             return { group, len };
         }
 
+        function disposeVehicle(v) {
+            scene.remove(v.group);
+            v.group.traverse(o => {
+                if (o.isMesh && o.geometry && o.geometry !== sharedGeo.wheel && o.geometry !== sharedGeo.headlight && o.geometry !== sharedGeo.taillight && o.geometry !== sharedGeo.lightbar) {
+                    o.geometry.dispose();
+                }
+            });
+            if (v.group.userData.redBarMat) v.group.userData.redBarMat.dispose();
+            if (v.group.userData.blueBarMat) v.group.userData.blueBarMat.dispose();
+        }
+
         function spawnVehicle(forcedKind = null) {
             const dirs = ['N', 'S', 'E', 'W'];
             const dir = dirs[Math.floor(Math.random() * dirs.length)];
             const cfg = DIR_CONFIGS[dir];
 
-            // Check spawn clearance so cars never overlap at the edge
             const blocked = vehicles.some(v => v.dir === dir && v.progress < 7.2);
             if (blocked) return false;
 
@@ -964,19 +906,13 @@
             scene.add(group);
 
             vehicles.push({
-                dir,
-                axis: cfg.axis,
-                kind,
-                isEmergency,
-                group,
-                len,
-                progress: 0, // Distance traveled from spawn edge (stop line is at SPAWN_DIST - STOP_LINE)
+                dir, axis: cfg.axis, kind, isEmergency, group, len,
+                progress: 0,
                 speed: isEmergency ? 10.5 : (7.8 + Math.random() * 1.6),
                 maxSpeed: isEmergency ? 11.8 : (8.4 + Math.random() * 1.8),
-                waitTime: 0,
-                honked: false,
-                cleared: false,
+                waitTime: 0, honked: false, cleared: false,
                 emergencyDeadline: isEmergency ? 18.0 : 0,
+                braking: false,
                 alive: true
             });
 
@@ -991,19 +927,13 @@
             return true;
         }
 
-        // ============================================================================
-        // ARTICULATED 2-CAR CITY TRAM (Center East-West Rails)
-        // ============================================================================
         function spawnTram() {
-            const goingEast = Math.random() < 0.5;
-            // Prevent spawning on top of another tram
             if (trams.length >= 2) return false;
+            const goingEast = Math.random() < 0.5;
             const startX = goingEast ? -SPAWN_DIST - 4 : SPAWN_DIST + 4;
             const dx = goingEast ? 1 : -1;
 
             const group = new THREE.Group();
-
-            // Build 2 coupled tram cars
             [-3.3, 3.3].forEach((oz, idx) => {
                 const car = new THREE.Group();
                 car.position.z = oz;
@@ -1016,7 +946,6 @@
                 const roof = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.18, 5.8), sharedMat.darkMetal);
                 roof.position.y = 2.28; car.add(roof);
 
-                // Pantograph reaching overhead wire on lead car
                 if (idx === 1) {
                     const panto = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 2.5, 5), sharedMat.darkMetal);
                     panto.position.y = 3.6;
@@ -1025,7 +954,6 @@
                 group.add(car);
             });
 
-            // Articulated accordion joint
             const joint = new THREE.Mesh(new THREE.BoxGeometry(1.45, 1.9, 0.75), sharedMat.darkMetal);
             joint.position.y = 1.25;
             group.add(joint);
@@ -1034,47 +962,36 @@
             group.rotation.y = goingEast ? Math.PI / 2 : -Math.PI / 2;
             scene.add(group);
 
-            trams.push({
-                group,
-                dx,
-                x: startX,
-                speed: 8.2,
-                maxSpeed: 8.6,
-                waitTime: 0,
-                belled: false,
-                alive: true
-            });
+            trams.push({ group, dx, x: startX, speed: 8.2, maxSpeed: 8.6, waitTime: 0, belled: false, alive: true });
             playTramBell();
             return true;
         }
 
-        // ============================================================================
-        // PEDESTRIANS (Sidewalk & 4 Zebra Crosswalks)
-        // ============================================================================
+        function disposeTram(tr) {
+            scene.remove(tr.group);
+            tr.group.traverse(o => { if (o.isMesh && o.geometry) o.geometry.dispose(); });
+        }
+
         function initPedestrians() {
             pedestrians.forEach(p => scene.remove(p.group));
             pedestrians = [];
 
             const shirtColors = [0x38bdf8, 0xfbbf24, 0xf43f5e, 0xa78bfa, 0x34d399, 0xfb923c];
-            // 16 pedestrians stationed around the 4 crosswalks
+            const headMat = new THREE.MeshLambertMaterial({ color: 0xfdba74 });
+            const shirtMats = shirtColors.map(c => new THREE.MeshLambertMaterial({ color: c }));
+
             for (let i = 0; i < 16; i++) {
-                const cw = i % 4; // 0: North, 1: South, 2: East, 3: West
+                const cw = i % 4;
                 const dirSign = (i % 8 < 4) ? 1 : -1;
                 const grp = new THREE.Group();
-                const mat = new THREE.MeshStandardMaterial({ color: shirtColors[i % shirtColors.length], roughness: 0.7 });
 
-                const body = new THREE.Mesh(sharedGeo.pedBody, mat);
-                body.position.y = 0.55;
-                body.castShadow = true;
-                grp.add(body);
-                const head = new THREE.Mesh(sharedGeo.pedHead, new THREE.MeshStandardMaterial({ color: 0xfdba74, roughness: 0.6 }));
-                head.position.y = 1.05;
-                grp.add(head);
+                const body = new THREE.Mesh(sharedGeo.pedBody, shirtMats[i % shirtMats.length]);
+                body.position.y = 0.55; body.castShadow = true; grp.add(body);
+                const head = new THREE.Mesh(sharedGeo.pedHead, headMat);
+                head.position.y = 1.05; grp.add(head);
 
                 const p = {
-                    group: grp,
-                    cw,
-                    dirSign,
+                    group: grp, cw, dirSign,
                     posAlong: -dirSign * (ROAD_HALF_W + 1.0 + (i % 3) * 0.45),
                     offsetCross: (Math.random() - 0.5) * 0.9,
                     speed: 2.2 + Math.random() * 0.7,
@@ -1097,19 +1014,12 @@
         }
 
         // ============================================================================
-        // SIMULATION STEP: TRAFFIC, TRAMS, PEDESTRIANS & AUTO-TIMER
+        // SIMULATION STEP
         // ============================================================================
         function stepSimulation(dt) {
             simState.elapsedTime += dt;
+            simState.rushMult = simState.rushHourEnabled ? Math.min(2.8, 1.0 + simState.elapsedTime * 0.012) : 1.0;
 
-            // Escalating Rush Hour intensity over time (1.0x -> 2.8x)
-            if (simState.rushHourEnabled) {
-                simState.rushMult = Math.min(2.8, 1.0 + simState.elapsedTime * 0.012);
-            } else {
-                simState.rushMult = 1.0;
-            }
-
-            // 1. Signal Yellow Transition & Auto-Timer Cycling
             if (simState.inYellow) {
                 simState.yellowTimer -= dt;
                 if (simState.yellowTimer <= 0) {
@@ -1130,7 +1040,6 @@
                 }
             }
 
-            // 2. Spawners (Cars scale with Rush Hour, Trams & Emergency Vehicles periodically)
             simState.spawnCarTimer -= dt;
             if (simState.spawnCarTimer <= 0) {
                 spawnVehicle('car');
@@ -1145,14 +1054,12 @@
 
             simState.spawnEmergencyTimer -= dt;
             if (simState.spawnEmergencyTimer <= 0) {
-                const hasEmergency = vehicles.some(v => v.isEmergency && v.alive);
-                if (!hasEmergency) {
+                if (!vehicles.some(v => v.isEmergency && v.alive)) {
                     spawnVehicle(Math.random() < 0.55 ? 'ambulance' : 'firetruck');
                 }
                 simState.spawnEmergencyTimer = 20.0 + Math.random() * 9.0;
             }
 
-            // 3. Update Vehicles (Car-following, Stop-line obedience, Emergency Siren)
             const stopProgress = SPAWN_DIST - STOP_LINE;
             let activeEmergency = null;
 
@@ -1164,29 +1071,22 @@
                 let desiredSpeed = v.maxSpeed;
                 const distToStop = stopProgress - (v.progress + v.len * 0.5);
 
-                // Stop at red or yellow if we haven't already entered the intersection
                 if ((lightState === 'RED' || lightState === 'YELLOW') && distToStop > -0.3 && distToStop < 9.5) {
-                    if (distToStop <= 0.45) desiredSpeed = 0;
-                    else desiredSpeed = Math.min(desiredSpeed, distToStop * 1.45);
+                    desiredSpeed = distToStop <= 0.45 ? 0 : Math.min(desiredSpeed, distToStop * 1.45);
                 }
 
-                // Car-following distance check against the vehicle directly ahead in the same lane
                 let minGap = 999;
                 for (let j = 0; j < vehicles.length; j++) {
                     if (i === j) continue;
                     const o = vehicles[j];
                     if (o.dir !== v.dir) continue;
                     const gap = (o.progress - o.len * 0.5) - (v.progress + v.len * 0.5);
-                    if (gap > -1.0 && gap < minGap) {
-                        minGap = gap;
-                    }
+                    if (gap > -1.0 && gap < minGap) minGap = gap;
                 }
                 if (minGap < 6.0) {
-                    if (minGap <= 1.35) desiredSpeed = 0;
-                    else desiredSpeed = Math.min(desiredSpeed, (minGap - 1.2) * 2.1);
+                    desiredSpeed = minGap <= 1.35 ? 0 : Math.min(desiredSpeed, (minGap - 1.2) * 2.1);
                 }
 
-                // Smooth acceleration / braking
                 if (v.speed < desiredSpeed) v.speed = Math.min(desiredSpeed, v.speed + 8.5 * dt);
                 else v.speed = Math.max(desiredSpeed, v.speed - 16.0 * dt);
 
@@ -1195,9 +1095,12 @@
                 const wz = cfg.laneZ + cfg.dz * v.progress;
                 v.group.position.set(wx, 0, wz);
 
-                // Illuminate brake lights when slowing/stopped
                 const isStopped = v.speed < 0.6;
-                v.group.userData.tailMat.color.setHex(isStopped ? 0xff2222 : 0x7f1d1d);
+                if (isStopped !== v.braking) {
+                    v.braking = isStopped;
+                    const mat = isStopped ? sharedMat.brakeOn : sharedMat.brakeOff;
+                    v.group.userData.tailMeshes.forEach(tl => { tl.material = mat; });
+                }
 
                 if (isStopped && v.progress < stopProgress + 1.0) {
                     v.waitTime += dt;
@@ -1207,7 +1110,6 @@
                     }
                 }
 
-                // Emergency lightbar flashing & deadline tracking
                 if (v.isEmergency) {
                     const flash = Math.floor(simState.elapsedTime * 11) % 2 === 0;
                     v.group.userData.redBarMat.color.setHex(flash ? 0xff1e1e : 0x450a0a);
@@ -1230,16 +1132,14 @@
                     }
                 }
 
-                // Despawn once far past intersection
                 if (v.progress > SPAWN_DIST * 2 + 4) {
                     simState.passedCount++;
                     simState.totalWaitCompleted += v.waitTime;
-                    scene.remove(v.group);
+                    disposeVehicle(v);
                     vehicles.splice(i, 1);
                 }
             }
 
-            // Periodic siren pulse while an emergency vehicle is approaching
             if (activeEmergency) {
                 sirenCooldown -= dt;
                 if (sirenCooldown <= 0) {
@@ -1248,7 +1148,6 @@
                 }
             }
 
-            // 4. Update Trams (obey EW traffic light)
             const ewState = getAxisLightState('EW');
             for (let i = trams.length - 1; i >= 0; i--) {
                 const tr = trams[i];
@@ -1257,12 +1156,8 @@
 
                 let desired = tr.maxSpeed;
                 if ((ewState === 'RED' || ewState === 'YELLOW') && distToStop > -0.4 && distToStop < 11.0) {
-                    if (distToStop <= 0.6) desired = 0;
-                    else desired = Math.min(desired, distToStop * 1.2);
-                    if (!tr.belled && distToStop < 4.0) {
-                        tr.belled = true;
-                        playTramBell();
-                    }
+                    desired = distToStop <= 0.6 ? 0 : Math.min(desired, distToStop * 1.2);
+                    if (!tr.belled && distToStop < 4.0) { tr.belled = true; playTramBell(); }
                 }
 
                 if (tr.speed < desired) tr.speed = Math.min(desired, tr.speed + 5.2 * dt);
@@ -1272,43 +1167,31 @@
                 tr.group.position.x = tr.x;
 
                 if (Math.abs(tr.x) > SPAWN_DIST + 10) {
-                    simState.passedCount += 3; // Tram carries lots of commuters!
-                    scene.remove(tr.group);
+                    simState.passedCount += 3;
+                    disposeTram(tr);
                     trams.splice(i, 1);
                 }
             }
 
-            // 5. Update Pedestrians (Cross when Walk signal is green, finish crossing safely if already on road)
             const walkOn = isPedestrianWalk();
             for (let i = 0; i < pedestrians.length; i++) {
                 const p = pedestrians[i];
                 const onRoad = Math.abs(p.posAlong) < ROAD_HALF_W + 0.2;
-
                 if (walkOn || onRoad) {
                     p.crossing = true;
                     p.posAlong += p.dirSign * p.speed * dt;
                     p.phase += dt * 11.0;
-
-                    if (p.dirSign > 0 && p.posAlong > ROAD_HALF_W + 1.2) {
-                        p.dirSign = -1;
-                        p.crossing = false;
-                    } else if (p.dirSign < 0 && p.posAlong < -(ROAD_HALF_W + 1.2)) {
-                        p.dirSign = 1;
-                        p.crossing = false;
-                    }
+                    if (p.dirSign > 0 && p.posAlong > ROAD_HALF_W + 1.2) { p.dirSign = -1; p.crossing = false; }
+                    else if (p.dirSign < 0 && p.posAlong < -(ROAD_HALF_W + 1.2)) { p.dirSign = 1; p.crossing = false; }
                 } else {
                     p.crossing = false;
                 }
                 placePedestrian(p);
             }
 
-            // Update floating 3D Emergency Tag
             updateEmergencyBannerAndTag(activeEmergency);
         }
 
-        // ============================================================================
-        // HUD TELEMETRY & EMERGENCY ALERT UPDATES
-        // ============================================================================
         function updateEmergencyBannerAndTag(em) {
             const banner = document.getElementById('emergency-banner');
             if (!em) {
@@ -1316,7 +1199,6 @@
                 emergencyTagEl.style.display = 'none';
                 return;
             }
-
             banner.classList.remove('hidden');
             const isAmb = em.kind === 'ambulance';
             document.getElementById('em-icon').textContent = isAmb ? '🚑' : '🚒';
@@ -1324,16 +1206,14 @@
             document.getElementById('em-dir').textContent = `Give ${DIR_CONFIGS[em.dir].label} GREEN!`;
             document.getElementById('em-timer').textContent = `${Math.ceil(em.emergencyDeadline)}s`;
 
-            // Project 3D floating tag above vehicle
-            tmpProj.copy(em.group.position).add(new THREE.Vector3(0, 2.9, 0)).project(camera);
+            tmpProj.copy(em.group.position).setY(2.9).project(camera);
             if (tmpProj.z > 1) {
                 emergencyTagEl.style.display = 'none';
             } else {
                 const sx = (tmpProj.x * 0.5 + 0.5) * window.innerWidth;
                 const sy = (-tmpProj.y * 0.5 + 0.5) * window.innerHeight;
                 emergencyTagEl.style.display = 'flex';
-                emergencyTagEl.style.left = `${sx}px`;
-                emergencyTagEl.style.top = `${sy}px`;
+                emergencyTagEl.style.transform = `translate3d(${sx}px, ${sy}px, 0) translate(-50%, -100%)`;
                 emergencyTagEl.textContent = `${isAmb ? '🚑' : '🚒'} ${Math.ceil(em.emergencyDeadline)}s`;
             }
         }
@@ -1346,9 +1226,7 @@
             for (let i = 0; i < vehicles.length; i++) {
                 const v = vehicles[i];
                 activeWaitSum += v.waitTime;
-                if (v.speed < 1.0 && v.progress < stopProgress + 1.5) {
-                    queues[v.dir]++;
-                }
+                if (v.speed < 1.0 && v.progress < stopProgress + 1.5) queues[v.dir]++;
             }
 
             const maxQ = Math.max(queues.N, queues.S, queues.E, queues.W);
@@ -1370,30 +1248,18 @@
             });
 
             const jamEl = document.getElementById('hud-jam-status');
-            if (maxQ >= 6) {
-                jamEl.textContent = 'HEAVY JAM!';
-                jamEl.className = 'text-rose-400 font-extrabold';
-            } else if (maxQ >= 3) {
-                jamEl.textContent = 'BUSY';
-                jamEl.className = 'text-amber-300 font-bold';
-            } else {
-                jamEl.textContent = 'FLOWING';
-                jamEl.className = 'text-emerald-400 font-bold';
-            }
+            if (maxQ >= 6) { jamEl.textContent = 'HEAVY JAM!'; jamEl.className = 'text-rose-400 font-extrabold'; }
+            else if (maxQ >= 3) { jamEl.textContent = 'BUSY'; jamEl.className = 'text-amber-300 font-bold'; }
+            else { jamEl.textContent = 'FLOWING'; jamEl.className = 'text-emerald-400 font-bold'; }
 
-            const cdEl = document.getElementById('auto-countdown');
-            cdEl.textContent = simState.controlMode === 'auto'
+            document.getElementById('auto-countdown').textContent = simState.controlMode === 'auto'
                 ? `${Math.max(0, Math.ceil(simState.autoTimer))}s`
                 : 'MANUAL';
         }
 
-        // ============================================================================
-        // UI CONTROLS & RESET
-        // ============================================================================
         function setControlMode(mode) {
             simState.controlMode = mode;
-            const autoBox = document.getElementById('auto-settings');
-            autoBox.classList.toggle('opacity-50', mode !== 'auto');
+            document.getElementById('auto-settings').classList.toggle('opacity-50', mode !== 'auto');
             if (mode === 'auto') {
                 simState.autoTimer = simState.activePhase === 'NS' ? simState.nsGreenTime : simState.ewGreenTime;
             }
@@ -1407,8 +1273,8 @@
         }
 
         function resetIntersection() {
-            vehicles.forEach(v => scene.remove(v.group));
-            trams.forEach(t => scene.remove(t.group));
+            vehicles.forEach(disposeVehicle);
+            trams.forEach(disposeTram);
             vehicles = [];
             trams = [];
 
@@ -1441,17 +1307,14 @@
             syncPanel();
             btnToggle.addEventListener('click', () => { open = !open; syncPanel(); });
 
-            // Bottom Phase Buttons
             document.getElementById('btn-phase-NS').addEventListener('click', () => requestPhase('NS', true));
             document.getElementById('btn-phase-EW').addEventListener('click', () => requestPhase('EW', true));
             document.getElementById('btn-phase-PED').addEventListener('click', () => requestPhase('PED', true));
 
-            // Control Mode Buttons
             document.querySelectorAll('.ctrl-btn').forEach(btn => {
                 btn.addEventListener('click', () => setControlMode(btn.dataset.ctrl));
             });
 
-            // Auto-Timer Sliders
             document.getElementById('slider-ns-time').addEventListener('input', (e) => {
                 simState.nsGreenTime = parseInt(e.target.value, 10);
                 document.getElementById('val-ns-time').textContent = `${simState.nsGreenTime}s`;
@@ -1461,26 +1324,18 @@
                 document.getElementById('val-ew-time').textContent = `${simState.ewGreenTime}s`;
             });
 
-            // Rush Hour & Speed
-            document.getElementById('toggle-rush').addEventListener('change', (e) => {
-                simState.rushHourEnabled = e.target.checked;
-            });
+            document.getElementById('toggle-rush').addEventListener('change', (e) => { simState.rushHourEnabled = e.target.checked; });
             document.getElementById('slider-speed').addEventListener('input', (e) => {
                 simState.speed = parseFloat(e.target.value);
                 document.getElementById('val-speed').textContent = `${simState.speed.toFixed(2)}x`;
             });
 
-            // Dispatch Triggers
             document.getElementById('btn-spawn-emergency').addEventListener('click', () => {
                 spawnVehicle(Math.random() < 0.5 ? 'ambulance' : 'firetruck');
             });
             document.getElementById('btn-spawn-tram').addEventListener('click', spawnTram);
 
-            // Utility Buttons
-            document.getElementById('btn-daynight').addEventListener('click', () => {
-                simState.isDusk = !simState.isDusk;
-                applyDayNight();
-            });
+            document.getElementById('btn-daynight').addEventListener('click', () => { simState.isDusk = !simState.isDusk; applyDayNight(); });
             document.getElementById('btn-audio').addEventListener('click', () => {
                 simState.audioEnabled = !simState.audioEnabled;
                 if (simState.audioEnabled) ensureAudio();
@@ -1492,19 +1347,16 @@
             });
             document.getElementById('btn-reset').addEventListener('click', resetIntersection);
 
-            // Keyboard Shortcuts (1 / 2 / 3 / Space)
             window.addEventListener('keydown', (e) => {
                 if (e.code === 'Digit1' || e.code === 'Numpad1') requestPhase('NS', true);
                 else if (e.code === 'Digit2' || e.code === 'Numpad2') requestPhase('EW', true);
                 else if (e.code === 'Digit3' || e.code === 'Numpad3') requestPhase('PED', true);
                 else if (e.code === 'Space') {
                     e.preventDefault();
-                    const next = simState.activePhase === 'NS' ? 'EW' : 'NS';
-                    requestPhase(next, true);
+                    requestPhase(simState.activePhase === 'NS' ? 'EW' : 'NS', true);
                 }
             });
 
-            // Direct 3D Click on Traffic Light Poles
             renderer.domElement.addEventListener('pointerdown', (e) => {
                 if (e.button !== 0) return;
                 pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
@@ -1517,9 +1369,6 @@
             });
         }
 
-        // ============================================================================
-        // INITIALIZATION & MAIN ANIMATION LOOP
-        // ============================================================================
         function init() {
             try {
                 const container = document.getElementById('canvas-container');
@@ -1528,11 +1377,11 @@
                 camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.1, 240);
                 camera.position.set(24, 24, 28);
 
-                renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+                renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'default' });
                 renderer.setSize(window.innerWidth, window.innerHeight);
-                renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+                renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, MAX_DPR));
                 renderer.shadowMap.enabled = true;
-                renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+                renderer.shadowMap.type = THREE.PCFShadowMap;
                 container.appendChild(renderer.domElement);
 
                 controls = new OrbitControls(camera, renderer.domElement);
@@ -1553,23 +1402,28 @@
                     camera.aspect = window.innerWidth / window.innerHeight;
                     camera.updateProjectionMatrix();
                     renderer.setSize(window.innerWidth, window.innerHeight);
+                    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, MAX_DPR));
                 });
 
-                animate();
+                requestAnimationFrame(animate);
             } catch (err) {
                 console.error('Error initializing 3D City Intersection:', err);
             }
         }
 
-        function animate() {
+        function animate(now = 0) {
             requestAnimationFrame(animate);
+            if (document.hidden) return;
+            if (now - lastFrameTime < FRAME_INTERVAL) return;
+            lastFrameTime = now;
+
             const rawDt = Math.min(clock.getDelta(), 0.05);
             const dt = simState.isPaused ? 0 : rawDt * simState.speed;
 
             if (!simState.isPaused) {
                 stepSimulation(dt);
                 simState.uiTimer += rawDt;
-                if (simState.uiTimer >= 0.18) {
+                if (simState.uiTimer >= 0.2) {
                     simState.uiTimer = 0;
                     updateHUD();
                 }
