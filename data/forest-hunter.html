@@ -1,0 +1,1834 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Forest Hunter 3D</title>
+    <!-- Tailwind CSS for dark glassmorphism HUD -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+
+    <!-- Three.js v0.160.0 ES Modules via CDN Importmap -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            font-family: 'Inter', sans-serif;
+            background-color: #0d1610;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+            cursor: none;
+        }
+
+        body.show-cursor #canvas-container {
+            cursor: default;
+        }
+
+        .glass-panel {
+            background: rgba(12, 19, 15, 0.78);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.48);
+        }
+
+        /* Hip-fire Crosshair */
+        #crosshair {
+            position: fixed;
+            width: 38px;
+            height: 38px;
+            transform: translate(-50%, -50%);
+            pointer-events: none;
+            z-index: 25;
+            transition: transform 0.06s ease-out;
+        }
+
+        #crosshair.recoil {
+            transform: translate(-50%, -50%) scale(1.38);
+        }
+
+        /* 2.5x Optical Hunting Scope Overlay */
+        #scope-overlay {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 24;
+            background: radial-gradient(circle at center, transparent 0%, transparent 33%, rgba(5, 8, 6, 0.96) 35%, #030504 100%);
+        }
+
+        /* Hitmarker Flash */
+        #hitmarker {
+            position: fixed;
+            width: 26px;
+            height: 26px;
+            transform: translate(-50%, -50%) rotate(45deg);
+            pointer-events: none;
+            z-index: 26;
+            opacity: 0;
+            transition: opacity 0.12s ease-out;
+        }
+        #hitmarker.active { opacity: 1; }
+
+        /* Floating 3D-projected Score Popups */
+        .score-popup {
+            position: absolute;
+            transform: translate(-50%, -50%);
+            font-weight: 900;
+            pointer-events: none;
+            white-space: nowrap;
+            text-shadow: 0 3px 10px rgba(0, 0, 0, 0.9);
+            animation: floatUp 1.0s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+
+        @keyframes floatUp {
+            0%   { opacity: 1; transform: translate(-50%, -40%) scale(0.8); }
+            20%  { opacity: 1; transform: translate(-50%, -80%) scale(1.15); }
+            100% { opacity: 0; transform: translate(-50%, -190%) scale(0.95); }
+        }
+    </style>
+</head>
+<body class="text-slate-100 show-cursor">
+
+    <!-- 3D WebGL Canvas Container -->
+    <div id="canvas-container"></div>
+
+    <!-- Floating Score Popups Layer -->
+    <div id="popups-layer" class="fixed inset-0 pointer-events-none z-20 overflow-hidden"></div>
+
+    <!-- 2.5x Optical Scope Overlay (Hidden until Right-Click / Shift) -->
+    <div id="scope-overlay" class="hidden flex items-center justify-center">
+        <svg viewBox="0 0 400 400" class="w-[74vmin] h-[74vmin] opacity-90">
+            <!-- Outer ring -->
+            <circle cx="200" cy="200" r="196" fill="none" stroke="rgba(16,24,18,0.9)" stroke-width="6"/>
+            <!-- Fine duplex crosshairs -->
+            <line x1="200" y1="4" x2="200" y2="155" stroke="#090d0a" stroke-width="1.5"/>
+            <line x1="200" y1="245" x2="200" y2="396" stroke="#090d0a" stroke-width="1.5"/>
+            <line x1="4" y1="200" x2="155" y2="200" stroke="#090d0a" stroke-width="1.5"/>
+            <line x1="245" y1="200" x2="396" y2="200" stroke="#090d0a" stroke-width="1.5"/>
+            <!-- Ultra-fine center hairlines -->
+            <line x1="200" y1="155" x2="200" y2="245" stroke="rgba(15,23,18,0.8)" stroke-width="0.9"/>
+            <line x1="155" y1="200" x2="245" y2="200" stroke="rgba(15,23,18,0.8)" stroke-width="0.9"/>
+            <!-- Mil-dot rangefinder ticks -->
+            <line x1="194" y1="220" x2="206" y2="220" stroke="#090d0a" stroke-width="1.2"/>
+            <line x1="192" y1="238" x2="208" y2="238" stroke="#090d0a" stroke-width="1.2"/>
+            <circle cx="200" cy="200" r="2.2" fill="#ef4444"/>
+        </svg>
+    </div>
+
+    <!-- Hip-fire Crosshair -->
+    <div id="crosshair" class="hidden">
+        <svg viewBox="0 0 38 38" class="w-full h-full drop-shadow-[0_0_5px_rgba(0,0,0,0.9)]">
+            <circle cx="19" cy="19" r="12" fill="none" stroke="rgba(255,255,255,0.55)" stroke-width="1.3"/>
+            <line x1="19" y1="2" x2="19" y2="10" stroke="#fde047" stroke-width="2" stroke-linecap="round"/>
+            <line x1="19" y1="28" x2="19" y2="36" stroke="#fde047" stroke-width="2" stroke-linecap="round"/>
+            <line x1="2" y1="19" x2="10" y2="19" stroke="#fde047" stroke-width="2" stroke-linecap="round"/>
+            <line x1="28" y1="19" x2="36" y2="19" stroke="#fde047" stroke-width="2" stroke-linecap="round"/>
+            <circle cx="19" cy="19" r="2" fill="#ef4444"/>
+        </svg>
+    </div>
+
+    <!-- Hitmarker -->
+    <div id="hitmarker">
+        <svg viewBox="0 0 26 26" class="w-full h-full">
+            <line x1="13" y1="2" x2="13" y2="8" stroke="#fde047" stroke-width="2.6" stroke-linecap="round"/>
+            <line x1="13" y1="18" x2="13" y2="24" stroke="#fde047" stroke-width="2.6" stroke-linecap="round"/>
+            <line x1="2" y1="13" x2="8" y2="13" stroke="#fde047" stroke-width="2.6" stroke-linecap="round"/>
+            <line x1="18" y1="13" x2="24" y2="13" stroke="#fde047" stroke-width="2.6" stroke-linecap="round"/>
+        </svg>
+    </div>
+
+    <!-- Near-Miss Civilian Warning Banner -->
+    <div id="warning-banner" class="hidden fixed top-20 left-1/2 -translate-x-1/2 z-30 pointer-events-none">
+        <div class="px-5 py-2 rounded-full bg-rose-600/90 border-2 border-rose-300 text-white font-black text-xs sm:text-sm tracking-widest uppercase shadow-[0_0_24px_rgba(225,29,72,0.8)] animate-pulse">
+            ⚠️ WATCH YOUR FIRE! CIVILIAN NEARBY!
+        </div>
+    </div>
+
+    <!-- Error Banner -->
+    <div id="error-banner" class="hidden fixed inset-x-4 top-4 z-50 max-w-xl mx-auto bg-rose-950/95 border border-rose-500/60 text-rose-100 rounded-2xl p-4 shadow-2xl">
+        <div class="font-bold text-sm mb-1">WebGL Initialization Error</div>
+        <div id="error-message" class="text-xs text-rose-200 font-mono break-words"></div>
+    </div>
+
+    <!-- Top Glassmorphism HUD -->
+    <div class="fixed inset-x-0 top-0 pointer-events-none z-30 p-3 sm:p-4 flex flex-col lg:flex-row justify-between items-start gap-2.5">
+        
+        <!-- Top-Left: Score, Timer, Combo, Accuracy, Best -->
+        <div class="pointer-events-auto glass-panel rounded-2xl px-4 py-2.5 flex flex-wrap items-center gap-3 sm:gap-5">
+            <div class="flex items-center gap-2.5 pr-2 border-r border-white/15">
+                <div class="w-9 h-9 rounded-xl bg-emerald-500/20 border border-emerald-400/35 flex items-center justify-center text-lg shadow-inner">
+                    🦌
+                </div>
+                <div>
+                    <div class="text-[10px] uppercase tracking-wider text-emerald-300/80 font-bold">Score</div>
+                    <div id="hud-score" class="text-xl sm:text-2xl font-black text-white leading-none font-mono">0</div>
+                </div>
+            </div>
+
+            <div>
+                <div class="text-[10px] uppercase tracking-wider text-slate-400 font-bold">Time</div>
+                <div id="hud-time" class="text-lg sm:text-xl font-extrabold text-amber-300 leading-none font-mono">60.0s</div>
+            </div>
+
+            <div>
+                <div class="text-[10px] uppercase tracking-wider text-slate-400 font-bold">Combo</div>
+                <div id="hud-combo" class="text-lg sm:text-xl font-extrabold text-cyan-300 leading-none font-mono">x1</div>
+            </div>
+
+            <div>
+                <div class="text-[10px] uppercase tracking-wider text-slate-400 font-bold">Accuracy</div>
+                <div id="hud-acc" class="text-lg sm:text-xl font-extrabold text-emerald-300 leading-none font-mono">100%</div>
+            </div>
+
+            <div class="pl-2 border-l border-white/15">
+                <div class="text-[10px] uppercase tracking-wider text-slate-400 font-bold">Best</div>
+                <div id="hud-best" class="text-lg sm:text-xl font-extrabold text-yellow-300 leading-none font-mono">0</div>
+            </div>
+        </div>
+
+        <!-- Top-Right: Weather Mode Pills & Utility Controls -->
+        <div class="pointer-events-auto glass-panel rounded-2xl p-2 flex flex-wrap items-center gap-1.5 text-xs">
+            <div class="flex bg-black/35 p-0.5 rounded-xl border border-white/10">
+                <button data-weather="sunny" class="weather-btn px-2.5 py-1.5 rounded-lg font-bold transition cursor-pointer bg-amber-400 text-slate-950 shadow">☀️ Sunny</button>
+                <button data-weather="rain" class="weather-btn px-2.5 py-1.5 rounded-lg font-medium transition cursor-pointer text-slate-200 hover:bg-white/10">🌧️ Rain</button>
+                <button data-weather="snow" class="weather-btn px-2.5 py-1.5 rounded-lg font-medium transition cursor-pointer text-slate-200 hover:bg-white/10">❄️ Snow</button>
+                <button data-weather="night" class="weather-btn px-2.5 py-1.5 rounded-lg font-medium transition cursor-pointer text-slate-200 hover:bg-white/10">🌙 Night</button>
+            </div>
+            <button id="btn-audio" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-slate-100 font-semibold border border-white/15 transition cursor-pointer" title="Toggle Audio">
+                🔊
+            </button>
+            <button id="btn-restart" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-slate-100 font-semibold border border-white/15 transition cursor-pointer">
+                ↺ Restart
+            </button>
+        </div>
+    </div>
+
+    <!-- Bottom HUD: Target Legend (Left) & Ammo / Controls (Right) -->
+    <div class="fixed bottom-3 inset-x-3 z-30 pointer-events-none flex justify-between items-end gap-3">
+        <!-- Target Legend -->
+        <div class="glass-panel rounded-2xl px-3.5 py-2 hidden sm:flex items-center gap-3.5 text-[11px]">
+            <span class="font-semibold text-amber-200">🦌 Deer <span class="text-white font-mono">150</span></span>
+            <span class="font-semibold text-orange-300">🐗 Boar <span class="text-white font-mono">120</span></span>
+            <span class="font-semibold text-amber-400">🦊 Fox <span class="text-white font-mono">200</span></span>
+            <span class="font-semibold text-slate-200">🐇 Hare <span class="text-white font-mono">250</span></span>
+            <span class="pl-2.5 border-l border-white/15 font-extrabold text-rose-400">🚶 Hiker = GAME OVER</span>
+        </div>
+
+        <!-- Ammo & Controls -->
+        <div class="glass-panel rounded-2xl px-4 py-2.5 ml-auto flex items-center gap-4">
+            <div class="hidden md:block text-[10px] text-slate-300 leading-tight border-r border-white/15 pr-3">
+                <div><kbd class="px-1 rounded bg-white/15 text-white font-mono">Left-Click</kbd> Fire</div>
+                <div class="mt-0.5"><kbd class="px-1 rounded bg-white/15 text-white font-mono">Right-Click / Shift</kbd> 2.5x Scope</div>
+            </div>
+            <div>
+                <div class="flex items-center justify-between gap-3 mb-1">
+                    <span class="text-[10px] uppercase tracking-wider text-amber-300 font-bold">Bolt-Action .308</span>
+                    <span id="ammo-status" class="text-[10px] font-bold text-emerald-300">READY (R)</span>
+                </div>
+                <div id="ammo-dots" class="flex items-center gap-1.5"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Start Overlay -->
+    <div id="start-overlay" class="fixed inset-0 z-40 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="glass-panel rounded-3xl p-6 sm:p-8 max-w-md w-full text-center border-2 border-emerald-400/35">
+            <div class="text-5xl mb-2">🌲🦌🎯</div>
+            <h1 class="text-2xl sm:text-3xl font-black text-white tracking-tight mb-2">Forest Hunter 3D</h1>
+            <p class="text-xs sm:text-sm text-slate-200 mb-4 leading-relaxed">
+                Take aim from your wooden forest blind! Hunt wildlife across the clearing with real bullet ballistics—but watch out for wandering hikers and mushroom pickers.
+            </p>
+
+            <!-- Red Safety Warning -->
+            <div class="bg-rose-950/70 border border-rose-500/50 rounded-xl p-2.5 mb-4 text-xs text-rose-200 font-semibold">
+                ⚠️ Shooting a civilian hiker immediately ends the hunt! Use <span class="text-white font-bold">Right-Click / Shift</span> for 2.5x Scope.
+            </div>
+
+            <!-- Duration & Weather Selectors -->
+            <div class="grid grid-cols-2 gap-2 mb-5 text-xs">
+                <div class="bg-white/5 rounded-xl p-2 border border-white/10">
+                    <div class="text-[10px] uppercase tracking-wider text-slate-400 font-bold mb-1.5">Hunt Duration</div>
+                    <div class="grid grid-cols-2 gap-1">
+                        <button data-dur="60" class="dur-btn py-1 rounded-lg font-bold bg-emerald-400 text-slate-950 cursor-pointer">60s</button>
+                        <button data-dur="90" class="dur-btn py-1 rounded-lg font-medium bg-white/10 text-slate-200 hover:bg-white/20 cursor-pointer">90s</button>
+                    </div>
+                </div>
+                <div class="bg-white/5 rounded-xl p-2 border border-white/10">
+                    <div class="text-[10px] uppercase tracking-wider text-slate-400 font-bold mb-1.5">Weather Mode</div>
+                    <select id="start-weather-select" class="w-full bg-slate-900 border border-white/15 rounded-lg px-2 py-1 text-xs text-white font-semibold outline-none cursor-pointer">
+                        <option value="sunny">☀️ Sunny Day</option>
+                        <option value="rain">🌧️ Rainstorm</option>
+                        <option value="snow">❄️ Snowy Winter</option>
+                        <option value="night">🌙 Night Hunt</option>
+                    </select>
+                </div>
+            </div>
+
+            <button id="btn-start-hunt" class="w-full py-3.5 px-6 rounded-2xl bg-gradient-to-r from-emerald-400 to-teal-300 hover:from-emerald-300 hover:to-teal-200 text-slate-950 font-black text-base transition shadow-xl cursor-pointer">
+                Start Hunt
+            </button>
+        </div>
+    </div>
+
+    <!-- End-of-Round / Game Over Summary Modal -->
+    <div id="summary-overlay" class="hidden fixed inset-0 z-40 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+        <div id="summary-card" class="glass-panel rounded-3xl p-6 sm:p-8 max-w-md w-full text-center border-2 border-emerald-400/40">
+            <div id="sum-icon" class="text-5xl mb-2">🏆</div>
+            <h2 id="sum-title" class="text-2xl sm:text-3xl font-black text-white tracking-tight mb-1">Hunt Complete!</h2>
+            <p id="sum-subtitle" class="text-xs sm:text-sm text-slate-300 mb-3">Great shooting from the forest blind.</p>
+            <p id="sum-new-best" class="hidden text-xs font-bold uppercase tracking-widest text-yellow-300 mb-2">★ New High Score! ★</p>
+
+            <div class="text-4xl font-black text-amber-300 font-mono my-3" id="sum-score">0</div>
+
+            <div class="grid grid-cols-2 gap-2 text-xs mb-5">
+                <div class="bg-white/5 rounded-xl p-2.5 border border-white/10 flex justify-between">
+                    <span class="text-emerald-300 font-semibold">Animals Hunted</span>
+                    <span id="sum-hunted" class="font-bold text-white font-mono">0</span>
+                </div>
+                <div class="bg-white/5 rounded-xl p-2.5 border border-white/10 flex justify-between">
+                    <span class="text-amber-300 font-semibold">Vital Shots</span>
+                    <span id="sum-vitals" class="font-bold text-white font-mono">0</span>
+                </div>
+                <div class="col-span-2 bg-white/5 rounded-xl p-2.5 border border-white/10 flex justify-between">
+                    <span class="text-sky-300 font-semibold">Shot Accuracy</span>
+                    <span id="sum-acc" class="font-bold text-white font-mono">0%</span>
+                </div>
+            </div>
+
+            <button id="btn-play-again" class="w-full py-3.5 px-6 rounded-2xl bg-gradient-to-r from-emerald-400 to-teal-300 hover:from-emerald-300 hover:to-teal-200 text-slate-950 font-black text-base transition shadow-xl cursor-pointer">
+                Play Again
+            </button>
+        </div>
+    </div>
+
+    <!-- Main 3D Forest Hunter Script -->
+    <script type="module">
+        import * as THREE from 'three';
+
+        /**
+         * ============================================================================
+         * FOREST HUNTER 3D (Three.js v0.160.0 + Procedural Web Audio)
+         * ============================================================================
+         */
+        const $ = (id) => document.getElementById(id);
+
+        const BULLET_SPEED = 86.0;
+        const BULLET_GRAVITY = 5.5;
+        const MAX_AMMO = 5;
+        const RELOAD_TIME = 1.15;
+        const FIRE_COOLDOWN = 0.48;
+        const BEST_SCORE_KEY = 'forest_hunter_3d_best_v1';
+
+        // Core Three.js objects
+        let scene, camera, renderer, clock;
+        let skyMat, sunLight, hemiLight, moonMesh, starsPoints;
+        let terrainMesh, terrainMat, pineFoliageMat;
+        let rainSystem, snowSystem;
+        let rifleRig, riflePivot, boltHandle, muzzleNode, muzzleLight, flashlight, flashlightTarget;
+
+        // Active Entities
+        let actors = [];      // Wildlife & Civilians
+        let bullets = [];     // Flying ballistic bullets
+        let particles = [];   // Impact puffs & dust
+        let eyeMaterials = []; // Glow softly on animals in Night mode
+
+        // Aiming & Camera
+        const mouseNDC = new THREE.Vector2(0, 0);
+        const raycaster = new THREE.Raycaster();
+        const aimWorldPoint = new THREE.Vector3(0, 2.0, -18);
+        const baseCamPos = new THREE.Vector3(0, 4.4, 13.5);
+        const baseCamLook = new THREE.Vector3(0, 2.1, -12.0);
+
+        // Game State
+        const game = {
+            phase: 'start',     // 'start' | 'playing' | 'gameover' | 'summary'
+            weather: 'sunny',   // 'sunny' | 'rain' | 'snow' | 'night'
+            duration: 60,
+            timeLeft: 60.0,
+            score: 0,
+            bestScore: parseInt(localStorage.getItem(BEST_SCORE_KEY) || '0', 10) || 0,
+            combo: 0,
+            shotsFired: 0,
+            shotsHit: 0,
+            animalsHunted: 0,
+            vitalShots: 0,
+            ammo: MAX_AMMO,
+            reloading: false,
+            reloadTimer: 0,
+            fireTimer: 0,
+            recoil: 0,
+            muzzleFlash: 0,
+            scoped: false,
+            spawnTimer: 0.6,
+            lightningTimer: 5.0,
+            lightningFlash: 0,
+            audioEnabled: true,
+            elapsedTime: 0
+        };
+
+        // Wildlife Definitions
+        const WILDLIFE = {
+            deer: { id: 'deer', name: 'Red Deer',    pts: 150, speed: 5.8, bodyR: 0.95, headR: 0.42, color: 0x8b5a2b, weight: 0.32 },
+            boar: { id: 'boar', name: 'Wild Boar',   pts: 120, speed: 6.4, bodyR: 0.78, headR: 0.36, color: 0x453226, weight: 0.28 },
+            fox:  { id: 'fox',  name: 'Red Fox',     pts: 200, speed: 7.6, bodyR: 0.62, headR: 0.30, color: 0xea580c, weight: 0.22 },
+            hare: { id: 'hare', name: 'Forest Hare', pts: 250, speed: 8.6, bodyR: 0.44, headR: 0.24, color: 0x9ca3af, weight: 0.18 }
+        };
+
+        // ============================================================================
+        // SYNTHESIZED WEB AUDIO ENGINE
+        // ============================================================================
+        let audioCtx = null;
+        let ambientGain = null;
+
+        function ensureAudio() {
+            if (!game.audioEnabled) return null;
+            try {
+                if (!audioCtx) {
+                    const AC = window.AudioContext || window.webkitAudioContext;
+                    if (!AC) return null;
+                    audioCtx = new AC();
+
+                    // Subtle continuous wind/rain ambient noise
+                    const len = audioCtx.sampleRate * 2;
+                    const buf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+                    const d = buf.getChannelData(0);
+                    let last = 0;
+                    for (let i = 0; i < len; i++) {
+                        const white = Math.random() * 2 - 1;
+                        d[i] = (last + 0.04 * white) / 1.04;
+                        last = d[i];
+                    }
+                    const src = audioCtx.createBufferSource();
+                    src.buffer = buf;
+                    src.loop = true;
+                    const filter = audioCtx.createBiquadFilter();
+                    filter.type = 'lowpass';
+                    filter.frequency.value = 480;
+                    ambientGain = audioCtx.createGain();
+                    ambientGain.gain.value = 0.03;
+                    src.connect(filter);
+                    filter.connect(ambientGain);
+                    ambientGain.connect(audioCtx.destination);
+                    src.start();
+                }
+                if (audioCtx.state === 'suspended') audioCtx.resume();
+                return audioCtx;
+            } catch (_) {
+                return null;
+            }
+        }
+
+        function updateAmbientAudio() {
+            if (!audioCtx || !ambientGain) return;
+            const target = !game.audioEnabled ? 0 : (game.weather === 'rain' ? 0.08 : (game.weather === 'snow' ? 0.05 : 0.02));
+            ambientGain.gain.setTargetAtTime(target, audioCtx.currentTime, 0.2);
+        }
+
+        function playRifleShot() {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            try {
+                const now = ctx.currentTime;
+                // Punchy low thump
+                const osc = ctx.createOscillator();
+                const g = ctx.createGain();
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(145, now);
+                osc.frequency.exponentialRampToValueAtTime(32, now + 0.14);
+                g.gain.setValueAtTime(0.32, now);
+                g.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+                osc.connect(g);
+                g.connect(ctx.destination);
+                osc.start(now);
+                osc.stop(now + 0.18);
+
+                // Sharp gunshot crack + forest echo tail
+                const len = Math.floor(ctx.sampleRate * 0.55);
+                const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+                const d = buf.getChannelData(0);
+                for (let i = 0; i < len; i++) {
+                    const t = i / ctx.sampleRate;
+                    const env = Math.exp(-t * 14) + 0.25 * Math.exp(-Math.abs(t - 0.18) * 16);
+                    d[i] = (Math.random() * 2 - 1) * env;
+                }
+                const src = ctx.createBufferSource();
+                src.buffer = buf;
+                const filter = ctx.createBiquadFilter();
+                filter.type = 'lowpass';
+                filter.frequency.setValueAtTime(2400, now);
+                filter.frequency.exponentialRampToValueAtTime(380, now + 0.45);
+                const ng = ctx.createGain();
+                ng.gain.setValueAtTime(0.28, now);
+                ng.gain.exponentialRampToValueAtTime(0.001, now + 0.54);
+                src.connect(filter);
+                filter.connect(ng);
+                ng.connect(ctx.destination);
+                src.start(now);
+            } catch (_) {}
+        }
+
+        function playBoltReload() {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            try {
+                const now = ctx.currentTime;
+                [0.05, 0.28, 0.62].forEach((delay, idx) => {
+                    const osc = ctx.createOscillator();
+                    const g = ctx.createGain();
+                    osc.type = 'square';
+                    osc.frequency.setValueAtTime(idx === 1 ? 620 : 420, now + delay);
+                    osc.frequency.exponentialRampToValueAtTime(220, now + delay + 0.045);
+                    g.gain.setValueAtTime(0.07, now + delay);
+                    g.gain.exponentialRampToValueAtTime(0.001, now + delay + 0.05);
+                    osc.connect(g);
+                    g.connect(ctx.destination);
+                    osc.start(now + delay);
+                    osc.stop(now + delay + 0.06);
+                });
+            } catch (_) {}
+        }
+
+        function playHitChime(isVital) {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            try {
+                const now = ctx.currentTime;
+                const notes = isVital ? [783.99, 1046.5, 1318.5] : [659.25, 880.0];
+                notes.forEach((f, i) => {
+                    const osc = ctx.createOscillator();
+                    const g = ctx.createGain();
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(f, now + i * 0.045);
+                    g.gain.setValueAtTime(0.12, now + i * 0.045);
+                    g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.045 + 0.28);
+                    osc.connect(g);
+                    g.connect(ctx.destination);
+                    osc.start(now + i * 0.045);
+                    osc.stop(now + i * 0.045 + 0.3);
+                });
+            } catch (_) {}
+        }
+
+        function playCivilianAlarm() {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            try {
+                const now = ctx.currentTime;
+                [0, 0.22, 0.44].forEach(d => {
+                    const osc = ctx.createOscillator();
+                    const g = ctx.createGain();
+                    osc.type = 'sawtooth';
+                    osc.frequency.setValueAtTime(220, now + d);
+                    osc.frequency.linearRampToValueAtTime(165, now + d + 0.18);
+                    g.gain.setValueAtTime(0.22, now + d);
+                    g.gain.exponentialRampToValueAtTime(0.001, now + d + 0.2);
+                    osc.connect(g);
+                    g.connect(ctx.destination);
+                    osc.start(now + d);
+                    osc.stop(now + d + 0.21);
+                });
+            } catch (_) {}
+        }
+
+        // ============================================================================
+        // TERRAIN HEIGHT & FOREST ENVIRONMENT
+        // ============================================================================
+        function getTerrainHeight(x, z) {
+            return Math.sin(x * 0.07) * Math.cos(z * 0.08) * 0.75 + Math.sin(x * 0.03 - z * 0.04) * 0.5;
+        }
+
+        function createEnvironment() {
+            // 1. Dynamic Sky Dome Shader
+            const skyGeo = new THREE.SphereGeometry(140, 32, 24);
+            skyMat = new THREE.ShaderMaterial({
+                side: THREE.BackSide,
+                uniforms: {
+                    topColor:     { value: new THREE.Color(0x38bdf8) },
+                    horizonColor: { value: new THREE.Color(0xfef3c7) },
+                    bottomColor:  { value: new THREE.Color(0x1e3a1e) }
+                },
+                vertexShader: `
+                    varying vec3 vWorldPos;
+                    void main() {
+                        vec4 wp = modelMatrix * vec4(position, 1.0);
+                        vWorldPos = wp.xyz;
+                        gl_Position = projectionMatrix * viewMatrix * wp;
+                    }
+                `,
+                fragmentShader: `
+                    uniform vec3 topColor;
+                    uniform vec3 horizonColor;
+                    uniform vec3 bottomColor;
+                    varying vec3 vWorldPos;
+                    void main() {
+                        float h = normalize(vWorldPos).y;
+                        vec3 col = mix(horizonColor, topColor, pow(max(h, 0.0), 0.6));
+                        col = mix(col, bottomColor, smoothstep(0.0, -0.15, h));
+                        gl_FragColor = vec4(col, 1.0);
+                    }
+                `
+            });
+            scene.add(new THREE.Mesh(skyGeo, skyMat));
+            scene.fog = new THREE.FogExp2(0xdcfce7, 0.014);
+
+            // Moon & Stars (visible in Night mode)
+            moonMesh = new THREE.Mesh(
+                new THREE.SphereGeometry(3.2, 16, 16),
+                new THREE.MeshBasicMaterial({ color: 0xfef9c3 })
+            );
+            moonMesh.position.set(-28, 42, -72);
+            moonMesh.visible = false;
+            scene.add(moonMesh);
+
+            const starGeo = new THREE.BufferGeometry();
+            const starPos = new Float32Array(500 * 3);
+            for (let i = 0; i < 500; i++) {
+                const theta = Math.random() * Math.PI * 2;
+                const phi = Math.random() * Math.PI * 0.45;
+                const r = 115;
+                starPos[i * 3]     = r * Math.sin(phi) * Math.cos(theta);
+                starPos[i * 3 + 1] = r * Math.cos(phi);
+                starPos[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
+            }
+            starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+            starsPoints = new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 0.65 }));
+            starsPoints.visible = false;
+            scene.add(starsPoints);
+
+            // 2. Lighting
+            hemiLight = new THREE.HemisphereLight(0xfef9c3, 0x1e3a1e, 0.8);
+            scene.add(hemiLight);
+
+            sunLight = new THREE.DirectionalLight(0xfffbeb, 1.35);
+            sunLight.position.set(20, 32, 18);
+            sunLight.castShadow = true;
+            sunLight.shadow.mapSize.width = 2048;
+            sunLight.shadow.mapSize.height = 2048;
+            sunLight.shadow.camera.near = 2;
+            sunLight.shadow.camera.far = 90;
+            const d = 34;
+            sunLight.shadow.camera.left = -d;
+            sunLight.shadow.camera.right = d;
+            sunLight.shadow.camera.top = d;
+            sunLight.shadow.camera.bottom = -d;
+            sunLight.shadow.bias = -0.0006;
+            scene.add(sunLight);
+
+            // 3. Undulating Forest Floor
+            const tGeo = new THREE.PlaneGeometry(110, 95, 72, 64);
+            tGeo.rotateX(-Math.PI / 2);
+            const pos = tGeo.attributes.position;
+            for (let i = 0; i < pos.count; i++) {
+                pos.setY(i, getTerrainHeight(pos.getX(i), pos.getZ(i)));
+            }
+            tGeo.computeVertexNormals();
+            terrainMat = new THREE.MeshStandardMaterial({ color: 0x3f6b2c, roughness: 0.92 });
+            terrainMesh = new THREE.Mesh(tGeo, terrainMat);
+            terrainMesh.position.z = -12;
+            terrainMesh.receiveShadow = true;
+            scene.add(terrainMesh);
+
+            // 4. Stylized Pine Forest Framing the Clearing
+            const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4a2c16, roughness: 0.92 });
+            pineFoliageMat = new THREE.MeshStandardMaterial({ color: 0x16532d, roughness: 0.85, flatShading: true });
+
+            const treeCoords = [];
+            // Dense back forest + left/right wings + a few scattered clearing trees
+            for (let i = 0; i < 95; i++) {
+                const tx = (Math.random() - 0.5) * 86;
+                const tz = -42 + Math.random() * 50;
+                // Keep central sightline relatively open so player has clear hunting lanes
+                if (Math.abs(tx) < 14 && tz > -20 && tz < 10 && Math.random() < 0.85) continue;
+                if (tz > 7 && Math.abs(tx) < 10) continue;
+                treeCoords.push({ x: tx, z: tz, s: 0.85 + Math.random() * 0.9 });
+            }
+
+            treeCoords.forEach(tc => {
+                const ty = getTerrainHeight(tc.x, tc.z);
+                const tree = new THREE.Group();
+                tree.position.set(tc.x, ty, tc.z);
+                tree.scale.setScalar(tc.s);
+
+                const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.36, 2.2, 7), trunkMat);
+                trunk.position.y = 1.1;
+                trunk.castShadow = true;
+                tree.add(trunk);
+
+                [
+                    { y: 2.8, r: 1.85, h: 2.8 },
+                    { y: 4.4, r: 1.4,  h: 2.4 },
+                    { y: 5.8, r: 0.9,  h: 1.9 }
+                ].forEach(tier => {
+                    const cone = new THREE.Mesh(new THREE.ConeGeometry(tier.r, tier.h, 8), pineFoliageMat);
+                    cone.position.y = tier.y;
+                    cone.castShadow = true;
+                    cone.receiveShadow = true;
+                    tree.add(cone);
+                });
+                scene.add(tree);
+            });
+
+            // Scattered rocks & tree stumps in clearing
+            const rockMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.88, flatShading: true });
+            for (let i = 0; i < 16; i++) {
+                const rx = (Math.random() - 0.5) * 44;
+                const rz = -22 + Math.random() * 24;
+                const ry = getTerrainHeight(rx, rz);
+                const r = 0.45 + Math.random() * 0.65;
+                const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(r, 0), rockMat);
+                rock.position.set(rx, ry + r * 0.35, rz);
+                rock.scale.set(1.2, 0.65, 1.0);
+                rock.castShadow = true;
+                rock.receiveShadow = true;
+                scene.add(rock);
+            }
+
+            // 5. Elevated Wooden Hunting Blind (Posed) Railing in Foreground
+            const blindMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.85 });
+            const railBeam = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.24, 0.28), blindMat);
+            railBeam.position.set(0, 3.15, 11.4);
+            railBeam.receiveShadow = true;
+            scene.add(railBeam);
+
+            [-2.9, 2.9].forEach(px => {
+                const post = new THREE.Mesh(new THREE.BoxGeometry(0.28, 3.8, 0.28), blindMat);
+                post.position.set(px, 2.0, 11.4);
+                scene.add(post);
+            });
+
+            // 6. Weather Particle Systems (Rain & Snow)
+            const rCount = 1800;
+            const rGeo = new THREE.BufferGeometry();
+            const rPos = new Float32Array(rCount * 3);
+            for (let i = 0; i < rCount; i++) {
+                rPos[i * 3]     = (Math.random() - 0.5) * 55;
+                rPos[i * 3 + 1] = Math.random() * 24;
+                rPos[i * 3 + 2] = -25 + Math.random() * 42;
+            }
+            rGeo.setAttribute('position', new THREE.BufferAttribute(rPos, 3));
+            rainSystem = new THREE.Points(rGeo, new THREE.PointsMaterial({ color: 0xbae6fd, size: 0.16, transparent: true, opacity: 0.72 }));
+            rainSystem.visible = false;
+            scene.add(rainSystem);
+
+            const sCount = 1600;
+            const sGeo = new THREE.BufferGeometry();
+            const sPos = new Float32Array(sCount * 3);
+            for (let i = 0; i < sCount; i++) {
+                sPos[i * 3]     = (Math.random() - 0.5) * 55;
+                sPos[i * 3 + 1] = Math.random() * 24;
+                sPos[i * 3 + 2] = -25 + Math.random() * 42;
+            }
+            sGeo.setAttribute('position', new THREE.BufferAttribute(sPos, 3));
+            snowSystem = new THREE.Points(sGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 0.24, transparent: true, opacity: 0.9 }));
+            snowSystem.visible = false;
+            scene.add(snowSystem);
+        }
+
+        function applyWeatherMode(mode) {
+            game.weather = mode;
+            if ($('start-weather-select')) $('start-weather-select').value = mode;
+
+            document.querySelectorAll('.weather-btn').forEach(b => {
+                const active = b.dataset.weather === mode;
+                b.className = active
+                    ? 'weather-btn px-2.5 py-1.5 rounded-lg font-bold transition cursor-pointer bg-amber-400 text-slate-950 shadow'
+                    : 'weather-btn px-2.5 py-1.5 rounded-lg font-medium transition cursor-pointer text-slate-200 hover:bg-white/10';
+            });
+
+            rainSystem.visible = (mode === 'rain');
+            snowSystem.visible = (mode === 'snow');
+            moonMesh.visible = (mode === 'night');
+            starsPoints.visible = (mode === 'night');
+            flashlight.intensity = (mode === 'night') ? 6.5 : 0.0;
+
+            // Subtle glowing animal eyes in Night mode
+            eyeMaterials.forEach(m => {
+                m.emissiveIntensity = (mode === 'night') ? 1.8 : 0.0;
+            });
+
+            if (mode === 'sunny') {
+                skyMat.uniforms.topColor.value.setHex(0x38bdf8);
+                skyMat.uniforms.horizonColor.value.setHex(0xfef3c7);
+                skyMat.uniforms.bottomColor.value.setHex(0x1e3a1e);
+                scene.fog.color.setHex(0xdcfce7);
+                scene.fog.density = 0.012;
+                sunLight.intensity = 1.35;
+                sunLight.color.setHex(0xfffbeb);
+                hemiLight.intensity = 0.8;
+                terrainMat.color.setHex(0x3f6b2c);
+                pineFoliageMat.color.setHex(0x16532d);
+            } else if (mode === 'rain') {
+                skyMat.uniforms.topColor.value.setHex(0x1e293b);
+                skyMat.uniforms.horizonColor.value.setHex(0x475569);
+                skyMat.uniforms.bottomColor.value.setHex(0x0f172a);
+                scene.fog.color.setHex(0x334155);
+                scene.fog.density = 0.022;
+                sunLight.intensity = 0.55;
+                sunLight.color.setHex(0xcbd5e1);
+                hemiLight.intensity = 0.52;
+                terrainMat.color.setHex(0x28421d);
+                pineFoliageMat.color.setHex(0x0f3b21);
+            } else if (mode === 'snow') {
+                skyMat.uniforms.topColor.value.setHex(0x94a3b8);
+                skyMat.uniforms.horizonColor.value.setHex(0xe2e8f0);
+                skyMat.uniforms.bottomColor.value.setHex(0xcbd5e1);
+                scene.fog.color.setHex(0xdbeafe);
+                scene.fog.density = 0.019;
+                sunLight.intensity = 1.05;
+                sunLight.color.setHex(0xf0f9ff);
+                hemiLight.intensity = 0.9;
+                terrainMat.color.setHex(0xe2e8f0);
+                pineFoliageMat.color.setHex(0x4b6b5c);
+            } else if (mode === 'night') {
+                skyMat.uniforms.topColor.value.setHex(0x020617);
+                skyMat.uniforms.horizonColor.value.setHex(0x0f172a);
+                skyMat.uniforms.bottomColor.value.setHex(0x020617);
+                scene.fog.color.setHex(0x050914);
+                scene.fog.density = 0.024;
+                sunLight.intensity = 0.22;
+                sunLight.color.setHex(0x93c5fd);
+                hemiLight.intensity = 0.2;
+                terrainMat.color.setHex(0x1c2e16);
+                pineFoliageMat.color.setHex(0x0b2615);
+            }
+
+            updateAmbientAudio();
+        }
+
+        // ============================================================================
+        // FIRST-PERSON 3D BOLT-ACTION HUNTING RIFLE & GLOVED HANDS
+        // ============================================================================
+        function createRifleRig() {
+            rifleRig = new THREE.Group();
+            camera.add(rifleRig);
+
+            riflePivot = new THREE.Group();
+            riflePivot.position.set(0.42, -0.40, -1.02);
+            rifleRig.add(riflePivot);
+
+            const woodMat  = new THREE.MeshStandardMaterial({ color: 0x6b3a1d, roughness: 0.62 });
+            const barrelMat = new THREE.MeshStandardMaterial({ color: 0x11161d, roughness: 0.42, metalness: 0.72 });
+            const steelMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.35, metalness: 0.78 });
+            const lensMat  = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.1, metalness: 0.8 });
+            const gloveMat = new THREE.MeshStandardMaterial({ color: 0x2d241e, roughness: 0.8 });
+
+            // Note: riflePivot.lookAt() points +Z forward toward aimWorldPoint
+            // Wooden Stock & Fore-end (extends from z = -0.40 to z = +0.64)
+            const stock = new THREE.Mesh(new THREE.BoxGeometry(0.105, 0.145, 1.04), woodMat);
+            stock.position.set(0, -0.045, 0.12);
+            riflePivot.add(stock);
+
+            // Receiver housing along top of stock
+            const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.085, 0.36), barrelMat);
+            receiver.position.set(0, 0.045, 0.08);
+            riflePivot.add(receiver);
+
+            // Long Matte-Black Barrel running along top of stock and extending clearly past fore-end (to z = +1.36)
+            const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.032, 1.32, 14), barrelMat);
+            barrel.rotation.x = Math.PI / 2;
+            barrel.position.set(0, 0.052, 0.70);
+            riflePivot.add(barrel);
+
+            // Sleek Dark Metal Muzzle Ring / Crown at extended barrel tip
+            const muzzleCrown = new THREE.Mesh(new THREE.CylinderGeometry(0.031, 0.029, 0.06, 14), steelMat);
+            muzzleCrown.rotation.x = Math.PI / 2;
+            muzzleCrown.position.set(0, 0.052, 1.35);
+            riflePivot.add(muzzleCrown);
+
+            // Front Iron Sight Blade near barrel tip
+            const frontSight = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.045, 0.045), barrelMat);
+            frontSight.position.set(0, 0.092, 1.29);
+            riflePivot.add(frontSight);
+
+            // Mounted Optical Scope
+            const scopeTube = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.034, 0.48, 12), barrelMat);
+            scopeTube.rotation.x = Math.PI / 2;
+            scopeTube.position.set(0, 0.145, 0.16);
+            riflePivot.add(scopeTube);
+
+            const scopeFront = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.036, 0.12, 12), barrelMat);
+            scopeFront.rotation.x = Math.PI / 2;
+            scopeFront.position.set(0, 0.145, 0.43);
+            riflePivot.add(scopeFront);
+
+            const lens = new THREE.Mesh(new THREE.CircleGeometry(0.038, 12), lensMat);
+            lens.position.set(0, 0.145, 0.492);
+            riflePivot.add(lens);
+
+            // Bolt-Action Handle (animates during reload)
+            boltHandle = new THREE.Group();
+            boltHandle.position.set(-0.055, 0.05, 0.02);
+            const boltRod = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.11, 8), steelMat);
+            boltRod.rotation.z = Math.PI / 2;
+            boltRod.position.x = -0.05;
+            const boltKnob = new THREE.Mesh(new THREE.SphereGeometry(0.024, 8, 8), steelMat);
+            boltKnob.position.x = -0.11;
+            boltHandle.add(boltRod, boltKnob);
+            riflePivot.add(boltHandle);
+
+            // Gloved Hands (Trigger hand + Fore-end hand)
+            const rHand = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 8), gloveMat);
+            rHand.position.set(-0.02, -0.13, -0.16);
+            riflePivot.add(rHand);
+
+            const lHand = new THREE.Mesh(new THREE.SphereGeometry(0.088, 10, 8), gloveMat);
+            lHand.position.set(0.03, -0.07, 0.44);
+            riflePivot.add(lHand);
+
+            // Muzzle Tip & Flash Light aligned with extended barrel tip
+            muzzleNode = new THREE.Object3D();
+            muzzleNode.position.set(0, 0.052, 1.39);
+            riflePivot.add(muzzleNode);
+
+            muzzleLight = new THREE.PointLight(0xfde047, 0, 10);
+            muzzleLight.position.set(0, 0.08, 1.46);
+            riflePivot.add(muzzleLight);
+
+            // Rifle-Mounted Night Hunt Flashlight (under the barrel/fore-end)
+            flashlightTarget = new THREE.Object3D();
+            flashlightTarget.position.set(0, 2, -16);
+            scene.add(flashlightTarget);
+
+            flashlight = new THREE.SpotLight(0xfef9c3, 0, 56, Math.PI * 0.16, 0.45, 1.0);
+            flashlight.position.set(0, -0.02, 0.72);
+            flashlight.target = flashlightTarget;
+            riflePivot.add(flashlight);
+        }
+
+        // ============================================================================
+        // PROCEDURAL 3D WILDLIFE & CIVILIAN HIKERS
+        // ============================================================================
+        function buildAnimalMesh(spec) {
+            const group = new THREE.Group();
+            const bodyMat = new THREE.MeshStandardMaterial({ color: spec.color, roughness: 0.8 });
+            const darkMat = new THREE.MeshStandardMaterial({ color: 0x1c140e, roughness: 0.85 });
+            const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.75 });
+            const eyeMat = new THREE.MeshStandardMaterial({
+                color: 0x09090b,
+                emissive: 0xfef08a,
+                emissiveIntensity: game.weather === 'night' ? 1.8 : 0.0
+            });
+            eyeMaterials.push(eyeMat);
+
+            const legs = [];
+            let headOffset = new THREE.Vector3(0, 1.2, 0.7);
+            let bodyCenterY = 0.9;
+
+            if (spec.id === 'deer') {
+                bodyCenterY = 1.15;
+                headOffset.set(0, 1.85, 0.82);
+                const torso = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.65, 1.45), bodyMat);
+                torso.position.y = 1.15;
+                torso.castShadow = true;
+                group.add(torso);
+
+                const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.22, 0.75, 8), bodyMat);
+                neck.position.set(0, 1.55, 0.6);
+                neck.rotation.x = 0.42;
+                group.add(neck);
+
+                const head = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.32, 0.52), bodyMat);
+                head.position.copy(headOffset);
+                head.castShadow = true;
+                group.add(head);
+
+                // Branching Antlers
+                const antMat = new THREE.MeshStandardMaterial({ color: 0xd6c7b2, roughness: 0.7 });
+                [-1, 1].forEach(s => {
+                    const main = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, 0.62, 6), antMat);
+                    main.position.set(s * 0.22, 2.22, 0.76);
+                    main.rotation.z = -s * 0.45;
+                    group.add(main);
+                    const tine = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.025, 0.32, 5), antMat);
+                    tine.position.set(s * 0.34, 2.38, 0.84);
+                    tine.rotation.x = 0.5;
+                    group.add(tine);
+
+                    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.045, 6, 6), eyeMat);
+                    eye.position.set(s * 0.16, 1.92, 0.95);
+                    group.add(eye);
+                });
+
+                const tail = new THREE.Mesh(new THREE.SphereGeometry(0.14, 6, 6), whiteMat);
+                tail.position.set(0, 1.25, -0.78);
+                group.add(tail);
+
+                const legGeo = new THREE.CylinderGeometry(0.06, 0.045, 0.92, 6);
+                legGeo.translate(0, -0.46, 0);
+                [[-0.22, 0.9, 0.52], [0.22, 0.9, 0.52], [-0.22, 0.9, -0.52], [0.22, 0.9, -0.52]].forEach(([x, y, z], idx) => {
+                    const l = new THREE.Mesh(legGeo, bodyMat);
+                    l.position.set(x, y, z);
+                    l.castShadow = true;
+                    group.add(l);
+                    legs.push({ mesh: l, phase: idx % 2 === 0 ? 0 : Math.PI });
+                });
+            } else if (spec.id === 'boar') {
+                bodyCenterY = 0.65;
+                headOffset.set(0, 0.72, 0.75);
+                const torso = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.62, 1.15), bodyMat);
+                torso.position.y = 0.65;
+                torso.castShadow = true;
+                group.add(torso);
+
+                const head = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.42, 0.48), bodyMat);
+                head.position.copy(headOffset);
+                head.castShadow = true;
+                group.add(head);
+
+                // Curved White Tusks
+                [-1, 1].forEach(s => {
+                    const tusk = new THREE.Mesh(new THREE.ConeGeometry(0.04, 0.24, 6), whiteMat);
+                    tusk.position.set(s * 0.18, 0.64, 0.98);
+                    tusk.rotation.x = 0.6;
+                    tusk.rotation.z = -s * 0.3;
+                    group.add(tusk);
+
+                    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.04, 6, 6), eyeMat);
+                    eye.position.set(s * 0.2, 0.82, 0.9);
+                    group.add(eye);
+                });
+
+                const legGeo = new THREE.CylinderGeometry(0.065, 0.05, 0.45, 6);
+                legGeo.translate(0, -0.22, 0);
+                [[-0.22, 0.42, 0.38], [0.22, 0.42, 0.38], [-0.22, 0.42, -0.38], [0.22, 0.42, -0.38]].forEach(([x, y, z], idx) => {
+                    const l = new THREE.Mesh(legGeo, darkMat);
+                    l.position.set(x, y, z);
+                    group.add(l);
+                    legs.push({ mesh: l, phase: idx % 2 === 0 ? 0 : Math.PI });
+                });
+            } else if (spec.id === 'fox') {
+                bodyCenterY = 0.55;
+                headOffset.set(0, 0.75, 0.62);
+                const torso = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.36, 0.95), bodyMat);
+                torso.position.y = 0.55;
+                torso.castShadow = true;
+                group.add(torso);
+
+                const head = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.46, 6), bodyMat);
+                head.rotation.x = Math.PI / 2;
+                head.position.copy(headOffset);
+                group.add(head);
+
+                // Bushy White-Tipped Tail
+                const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.14, 0.72, 8), bodyMat);
+                tail.rotation.x = -Math.PI / 2.6;
+                tail.position.set(0, 0.58, -0.75);
+                group.add(tail);
+                const tip = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 6), whiteMat);
+                tip.position.set(0, 0.68, -1.06);
+                group.add(tip);
+
+                [-1, 1].forEach(s => {
+                    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.035, 6, 6), eyeMat);
+                    eye.position.set(s * 0.1, 0.8, 0.72);
+                    group.add(eye);
+                });
+
+                const legGeo = new THREE.CylinderGeometry(0.045, 0.035, 0.42, 6);
+                legGeo.translate(0, -0.21, 0);
+                [[-0.14, 0.4, 0.34], [0.14, 0.4, 0.34], [-0.14, 0.4, -0.34], [0.14, 0.4, -0.34]].forEach(([x, y, z], idx) => {
+                    const l = new THREE.Mesh(legGeo, darkMat);
+                    l.position.set(x, y, z);
+                    group.add(l);
+                    legs.push({ mesh: l, phase: idx % 2 === 0 ? 0 : Math.PI });
+                });
+            } else {
+                // Forest Hare
+                bodyCenterY = 0.32;
+                headOffset.set(0, 0.48, 0.3);
+                const body = new THREE.Mesh(new THREE.SphereGeometry(0.28, 10, 8), bodyMat);
+                body.scale.set(0.85, 0.8, 1.35);
+                body.position.y = 0.3;
+                body.castShadow = true;
+                group.add(body);
+
+                const head = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 8), bodyMat);
+                head.position.copy(headOffset);
+                group.add(head);
+
+                [-1, 1].forEach(s => {
+                    const ear = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, 0.34, 6), bodyMat);
+                    ear.position.set(s * 0.08, 0.72, 0.25);
+                    ear.rotation.z = -s * 0.18;
+                    group.add(ear);
+
+                    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.03, 6, 6), eyeMat);
+                    eye.position.set(s * 0.1, 0.52, 0.42);
+                    group.add(eye);
+                });
+
+                const cTail = new THREE.Mesh(new THREE.SphereGeometry(0.09, 6, 6), whiteMat);
+                cTail.position.set(0, 0.3, -0.38);
+                group.add(cTail);
+            }
+
+            return { group, legs, headOffset, bodyCenterY };
+        }
+
+        function buildCivilianMesh() {
+            const group = new THREE.Group();
+            const jacketColors = [0xe11d48, 0x2563eb, 0xeab308, 0x10b981];
+            const jacketMat = new THREE.MeshStandardMaterial({
+                color: jacketColors[Math.floor(Math.random() * jacketColors.length)],
+                roughness: 0.72
+            });
+            const pantsMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85 });
+            const skinMat  = new THREE.MeshStandardMaterial({ color: 0xf1c27d, roughness: 0.7 });
+            const packMat  = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.8 });
+
+            // Upright Torso
+            const torso = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.78, 0.34), jacketMat);
+            torso.position.y = 1.28;
+            torso.castShadow = true;
+            group.add(torso);
+
+            // Backpack
+            const pack = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.62, 0.26), packMat);
+            pack.position.set(0, 1.32, -0.26);
+            pack.castShadow = true;
+            group.add(pack);
+
+            // Head + Outdoor Hat
+            const head = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 10), skinMat);
+            head.position.y = 1.88;
+            head.castShadow = true;
+            group.add(head);
+
+            const hatBrim = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.04, 12), packMat);
+            hatBrim.position.y = 2.04;
+            const hatTop = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.22, 0.18, 12), packMat);
+            hatTop.position.y = 2.13;
+            group.add(hatBrim, hatTop);
+
+            // Swinging Legs & Arms
+            const legs = [];
+            const legGeo = new THREE.CylinderGeometry(0.09, 0.075, 0.88, 8);
+            legGeo.translate(0, -0.44, 0);
+            [-0.16, 0.16].forEach((x, idx) => {
+                const leg = new THREE.Mesh(legGeo, pantsMat);
+                leg.position.set(x, 0.88, 0);
+                leg.castShadow = true;
+                group.add(leg);
+                legs.push({ mesh: leg, phase: idx === 0 ? 0 : Math.PI });
+            });
+
+            const armGeo = new THREE.CylinderGeometry(0.065, 0.055, 0.68, 8);
+            armGeo.translate(0, -0.34, 0);
+            [-0.36, 0.36].forEach((x, idx) => {
+                const arm = new THREE.Mesh(armGeo, jacketMat);
+                arm.position.set(x, 1.6, 0);
+                group.add(arm);
+                legs.push({ mesh: arm, phase: idx === 0 ? Math.PI : 0 });
+
+                // Optional Wicker Mushroom Basket in Right Hand
+                if (idx === 1 && Math.random() < 0.6) {
+                    const basket = new THREE.Mesh(
+                        new THREE.CylinderGeometry(0.18, 0.14, 0.22, 10),
+                        new THREE.MeshStandardMaterial({ color: 0xb47b44, roughness: 0.9 })
+                    );
+                    basket.position.set(0, -0.72, 0.05);
+                    arm.add(basket);
+                }
+            });
+
+            return {
+                group,
+                legs,
+                headOffset: new THREE.Vector3(0, 1.88, 0),
+                bodyCenterY: 1.2
+            };
+        }
+
+        function spawnActor() {
+            const isCivilian = Math.random() < 0.22; // ~22% chance for a hiker/mushroom picker
+            const dir = Math.random() < 0.5 ? 1 : -1;
+            const startX = -28 * dir;
+            const endX = 28 * dir;
+            const depthZ = -22 + Math.random() * 20; // Across near, mid, far forest lanes
+
+            // Winding path across clearing
+            const pts = [];
+            for (let k = 0; k <= 4; k++) {
+                const t = k / 4;
+                const x = THREE.MathUtils.lerp(startX, endX, t);
+                const z = depthZ + (k === 0 || k === 4 ? 0 : (Math.random() - 0.5) * 4.5);
+                pts.push(new THREE.Vector3(x, getTerrainHeight(x, z), z));
+            }
+            const curve = new THREE.CatmullRomCurve3(pts);
+
+            if (isCivilian) {
+                const built = buildCivilianMesh();
+                scene.add(built.group);
+                actors.push({
+                    isCivilian: true,
+                    spec: { name: 'Hiker', pts: 0, bodyR: 0.72, headR: 0.3 },
+                    curve,
+                    length: curve.getLength(),
+                    t: 0,
+                    speed: 2.8 + Math.random() * 0.9,
+                    group: built.group,
+                    legs: built.legs,
+                    headOffset: built.headOffset,
+                    bodyCenterY: built.bodyCenterY,
+                    hit: false,
+                    warned: false,
+                    gaitPhase: Math.random() * Math.PI * 2
+                });
+            } else {
+                const r = Math.random();
+                let spec = WILDLIFE.deer;
+                if (r < WILDLIFE.hare.weight) spec = WILDLIFE.hare;
+                else if (r < WILDLIFE.hare.weight + WILDLIFE.fox.weight) spec = WILDLIFE.fox;
+                else if (r < WILDLIFE.hare.weight + WILDLIFE.fox.weight + WILDLIFE.boar.weight) spec = WILDLIFE.boar;
+
+                const built = buildAnimalMesh(spec);
+                scene.add(built.group);
+                actors.push({
+                    isCivilian: false,
+                    spec,
+                    curve,
+                    length: curve.getLength(),
+                    t: 0,
+                    speed: spec.speed * (0.9 + Math.random() * 0.2),
+                    group: built.group,
+                    legs: built.legs,
+                    headOffset: built.headOffset,
+                    bodyCenterY: built.bodyCenterY,
+                    hit: false,
+                    fallTimer: 0,
+                    gaitPhase: Math.random() * Math.PI * 2
+                });
+            }
+        }
+
+        // ============================================================================
+        // BALLISTIC BULLETS & CONTINUOUS SWEPT COLLISION
+        // ============================================================================
+        const sharedBulletGeo = new THREE.SphereGeometry(0.065, 8, 6);
+        const sharedBulletMat = new THREE.MeshBasicMaterial({ color: 0xfde047 });
+
+        function fireRifle() {
+            if (game.phase !== 'playing' || game.reloading || game.fireTimer > 0) return;
+            if (game.ammo <= 0) {
+                startReload();
+                return;
+            }
+
+            ensureAudio();
+            playRifleShot();
+
+            game.ammo--;
+            game.shotsFired++;
+            game.fireTimer = FIRE_COOLDOWN;
+            game.recoil = 1.0;
+            game.muzzleFlash = 0.06;
+            updateAmmoUI();
+            updateHUD();
+
+            const ch = $('crosshair');
+            ch.classList.add('recoil');
+            setTimeout(() => ch.classList.remove('recoil'), 90);
+
+            // Bullet originates from 3D muzzle (or camera center when scoped for exact optical alignment)
+            const startPos = new THREE.Vector3();
+            if (game.scoped) {
+                camera.getWorldPosition(startPos);
+                startPos.y -= 0.08;
+            } else {
+                muzzleNode.getWorldPosition(startPos);
+            }
+
+            const dir = aimWorldPoint.clone().sub(startPos).normalize();
+            const vel = dir.multiplyScalar(BULLET_SPEED);
+
+            const mesh = new THREE.Mesh(sharedBulletGeo, sharedBulletMat);
+            mesh.position.copy(startPos);
+            scene.add(mesh);
+
+            const tGeo = new THREE.BufferGeometry().setFromPoints([startPos.clone(), startPos.clone()]);
+            const tracer = new THREE.Line(tGeo, new THREE.LineBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.85 }));
+            scene.add(tracer);
+
+            bullets.push({
+                mesh,
+                tracer,
+                pos: startPos.clone(),
+                prevPos: startPos.clone(),
+                vel,
+                life: 1.8
+            });
+
+            if (game.ammo === 0) startReload();
+        }
+
+        function startReload() {
+            if (game.reloading || game.ammo === MAX_AMMO) return;
+            game.reloading = true;
+            game.reloadTimer = RELOAD_TIME;
+            playBoltReload();
+            updateAmmoUI();
+        }
+
+        // Closest point on segment AB to point P
+        function distPointToSegment(p, a, b) {
+            const ab = b.clone().sub(a);
+            const lenSq = ab.lengthSq();
+            if (lenSq < 1e-8) return p.distanceTo(a);
+            const t = THREE.MathUtils.clamp(p.clone().sub(a).dot(ab) / lenSq, 0, 1);
+            return p.distanceTo(a.clone().addScaledVector(ab, t));
+        }
+
+        function checkBulletCollisions(b) {
+            const p0 = b.prevPos;
+            const p1 = b.pos;
+            const headWorld = new THREE.Vector3();
+            const bodyWorld = new THREE.Vector3();
+
+            for (let i = 0; i < actors.length; i++) {
+                const a = actors[i];
+                if (a.hit) continue;
+
+                // World positions of head (vital) and body center
+                headWorld.copy(a.headOffset).applyMatrix4(a.group.matrixWorld);
+                bodyWorld.copy(a.group.position);
+                bodyWorld.y += a.bodyCenterY;
+
+                const dHead = distPointToSegment(headWorld, p0, p1);
+                const dBody = distPointToSegment(bodyWorld, p0, p1);
+
+                if (dHead <= a.spec.headR + 0.1 || dBody <= a.spec.bodyR + 0.1) {
+                    if (a.isCivilian) {
+                        triggerCivilianGameOver();
+                        return true;
+                    }
+                    const isVital = dHead <= a.spec.headR + 0.14;
+                    onAnimalHit(a, isVital ? headWorld : bodyWorld, isVital);
+                    return true;
+                } else if (a.isCivilian && !a.warned && dBody < 2.2) {
+                    a.warned = true;
+                    showCivilianWarning();
+                }
+            }
+            return false;
+        }
+
+        function onAnimalHit(actor, hitPos, isVital) {
+            actor.hit = true;
+            actor.fallTimer = 0.85;
+
+            game.shotsHit++;
+            game.animalsHunted++;
+            game.combo++;
+            if (isVital) game.vitalShots++;
+
+            const comboMult = Math.min(4, 1 + Math.floor(game.combo / 4));
+            let pts = actor.spec.pts * comboMult;
+            if (isVital) pts = Math.round(pts * 1.5);
+            game.score += pts;
+
+            playHitChime(isVital);
+            flashHitmarker();
+            spawnImpactPuff(hitPos, isVital ? 0xfde047 : 0xe2e8f0, isVital ? 16 : 10);
+            spawnScorePopup(hitPos, pts, actor.spec.name, isVital);
+            updateHUD();
+        }
+
+        let warnTimeout = null;
+        function showCivilianWarning() {
+            const el = $('warning-banner');
+            el.classList.remove('hidden');
+            clearTimeout(warnTimeout);
+            warnTimeout = setTimeout(() => el.classList.add('hidden'), 1500);
+        }
+
+        // ============================================================================
+        // VFX, POPUPS & GAME FLOW
+        // ============================================================================
+        const sharedPuffGeo = new THREE.SphereGeometry(0.11, 6, 6);
+
+        function spawnImpactPuff(origin, colorHex, count = 10) {
+            const mat = new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.9 });
+            for (let i = 0; i < count; i++) {
+                const m = new THREE.Mesh(sharedPuffGeo, mat.clone());
+                m.position.copy(origin);
+                scene.add(m);
+                const a = Math.random() * Math.PI * 2;
+                const spd = 1.2 + Math.random() * 3.0;
+                particles.push({
+                    mesh: m,
+                    vel: new THREE.Vector3(Math.cos(a) * spd, 1.2 + Math.random() * 2.5, Math.sin(a) * spd),
+                    life: 0.55 + Math.random() * 0.3
+                });
+            }
+        }
+
+        function flashHitmarker() {
+            const hm = $('hitmarker');
+            hm.style.left = game.scoped ? '50%' : `${(mouseNDC.x * 0.5 + 0.5) * window.innerWidth}px`;
+            hm.style.top  = game.scoped ? '50%' : `${(-mouseNDC.y * 0.5 + 0.5) * window.innerHeight}px`;
+            hm.classList.add('active');
+            setTimeout(() => hm.classList.remove('active'), 130);
+        }
+
+        const tempProj = new THREE.Vector3();
+        function spawnScorePopup(worldPos, pts, name, isVital) {
+            tempProj.copy(worldPos).project(camera);
+            if (tempProj.z > 1) return;
+            const x = (tempProj.x * 0.5 + 0.5) * window.innerWidth;
+            const y = (-tempProj.y * 0.5 + 0.5) * window.innerHeight;
+
+            const el = document.createElement('div');
+            el.className = `score-popup ${isVital ? 'text-yellow-300 text-xl' : 'text-emerald-300 text-base'}`;
+            el.innerHTML = `+${pts} <span class="text-xs text-white/90">${name}</span>${isVital ? '<div class="text-[11px] text-amber-200 tracking-widest">★ VITAL BONUS!</div>' : ''}`;
+            el.style.left = `${x}px`;
+            el.style.top = `${y}px`;
+            $('popups-layer').appendChild(el);
+            setTimeout(() => el.remove(), 1000);
+        }
+
+        function setScoped(active) {
+            game.scoped = active && game.phase === 'playing';
+            $('scope-overlay').classList.toggle('hidden', !game.scoped);
+            $('crosshair').classList.toggle('hidden', game.scoped || game.phase !== 'playing');
+            rifleRig.visible = !game.scoped;
+        }
+
+        function startHunt() {
+            ensureAudio();
+            game.phase = 'playing';
+            game.timeLeft = game.duration;
+            game.score = 0;
+            game.combo = 0;
+            game.shotsFired = 0;
+            game.shotsHit = 0;
+            game.animalsHunted = 0;
+            game.vitalShots = 0;
+            game.ammo = MAX_AMMO;
+            game.reloading = false;
+            game.fireTimer = 0;
+            game.spawnTimer = 0.4;
+
+            actors.forEach(a => scene.remove(a.group));
+            actors = [];
+            bullets.forEach(b => { scene.remove(b.mesh); scene.remove(b.tracer); });
+            bullets = [];
+
+            $('start-overlay').classList.add('hidden');
+            $('summary-overlay').classList.add('hidden');
+            document.body.classList.remove('show-cursor');
+            setScoped(false);
+            updateAmmoUI();
+            updateHUD();
+        }
+
+        function triggerCivilianGameOver() {
+            game.phase = 'gameover';
+            setScoped(false);
+            playCivilianAlarm();
+            document.body.classList.add('show-cursor');
+            $('crosshair').classList.add('hidden');
+
+            $('summary-card').className = 'glass-panel rounded-3xl p-6 sm:p-8 max-w-md w-full text-center border-2 border-rose-500/70';
+            $('sum-icon').textContent = '🚨';
+            $('sum-title').textContent = 'GAME OVER';
+            $('sum-title').className = 'text-2xl sm:text-3xl font-black text-rose-400 tracking-tight mb-1';
+            $('sum-subtitle').textContent = 'Civilian Hit! Hunting License Revoked!';
+            $('sum-new-best').classList.add('hidden');
+            populateSummaryStats();
+            $('summary-overlay').classList.remove('hidden');
+        }
+
+        function finishHuntNormally() {
+            game.phase = 'summary';
+            setScoped(false);
+            document.body.classList.add('show-cursor');
+            $('crosshair').classList.add('hidden');
+
+            let isNewBest = false;
+            if (game.score > game.bestScore) {
+                game.bestScore = game.score;
+                localStorage.setItem(BEST_SCORE_KEY, String(game.bestScore));
+                isNewBest = true;
+            }
+
+            $('summary-card').className = 'glass-panel rounded-3xl p-6 sm:p-8 max-w-md w-full text-center border-2 border-emerald-400/50';
+            $('sum-icon').textContent = '🏆';
+            $('sum-title').textContent = 'Hunt Complete!';
+            $('sum-title').className = 'text-2xl sm:text-3xl font-black text-white tracking-tight mb-1';
+            $('sum-subtitle').textContent = 'Clean and responsible shooting from the blind.';
+            $('sum-new-best').classList.toggle('hidden', !isNewBest);
+            populateSummaryStats();
+            $('summary-overlay').classList.remove('hidden');
+            updateHUD();
+        }
+
+        function populateSummaryStats() {
+            $('sum-score').textContent = game.score.toLocaleString();
+            $('sum-hunted').textContent = game.animalsHunted;
+            $('sum-vitals').textContent = game.vitalShots;
+            const acc = game.shotsFired > 0 ? Math.round((game.shotsHit / game.shotsFired) * 100) : 0;
+            $('sum-acc').textContent = `${acc}%`;
+        }
+
+        function updateHUD() {
+            $('hud-score').textContent = game.score.toLocaleString();
+            $('hud-time').textContent = `${Math.max(0, game.timeLeft).toFixed(1)}s`;
+            $('hud-time').className = game.timeLeft <= 10
+                ? 'text-lg sm:text-xl font-extrabold text-rose-400 leading-none font-mono'
+                : 'text-lg sm:text-xl font-extrabold text-amber-300 leading-none font-mono';
+            const mult = Math.min(4, 1 + Math.floor(game.combo / 4));
+            $('hud-combo').textContent = game.combo > 1 ? `x${mult} (${game.combo})` : 'x1';
+            const acc = game.shotsFired > 0 ? Math.round((game.shotsHit / game.shotsFired) * 100) : 100;
+            $('hud-acc').textContent = `${acc}%`;
+            $('hud-best').textContent = game.bestScore.toLocaleString();
+        }
+
+        function updateAmmoUI() {
+            const c = $('ammo-dots');
+            c.innerHTML = '';
+            for (let i = 0; i < MAX_AMMO; i++) {
+                const d = document.createElement('div');
+                d.className = i < game.ammo
+                    ? 'w-2 h-5 rounded-t-full bg-amber-400 shadow-[0_0_6px_#fbbf24]'
+                    : 'w-2 h-5 rounded-t-full bg-white/15';
+                c.appendChild(d);
+            }
+            const st = $('ammo-status');
+            if (game.reloading) {
+                st.textContent = 'CYCLING BOLT...';
+                st.className = 'text-[10px] font-bold text-amber-300 animate-pulse';
+            } else {
+                st.textContent = 'READY (R)';
+                st.className = 'text-[10px] font-bold text-emerald-300';
+            }
+        }
+
+        // ============================================================================
+        // UI & INPUT BINDINGS
+        // ============================================================================
+        function setupUI() {
+            $('btn-start-hunt').addEventListener('click', startHunt);
+            $('btn-play-again').addEventListener('click', startHunt);
+            $('btn-restart').addEventListener('click', startHunt);
+
+            $('btn-audio').addEventListener('click', () => {
+                game.audioEnabled = !game.audioEnabled;
+                $('btn-audio').textContent = game.audioEnabled ? '🔊' : '🔇';
+                updateAmbientAudio();
+            });
+
+            document.querySelectorAll('.weather-btn').forEach(btn => {
+                btn.addEventListener('click', () => applyWeatherMode(btn.dataset.weather));
+            });
+
+            $('start-weather-select').addEventListener('change', (e) => applyWeatherMode(e.target.value));
+
+            document.querySelectorAll('.dur-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    game.duration = parseInt(btn.dataset.dur, 10);
+                    game.timeLeft = game.duration;
+                    document.querySelectorAll('.dur-btn').forEach(b => {
+                        const active = parseInt(b.dataset.dur, 10) === game.duration;
+                        b.className = active
+                            ? 'dur-btn py-1 rounded-lg font-bold bg-emerald-400 text-slate-950 cursor-pointer'
+                            : 'dur-btn py-1 rounded-lg font-medium bg-white/10 text-slate-200 hover:bg-white/20 cursor-pointer';
+                    });
+                    updateHUD();
+                });
+            });
+
+            window.addEventListener('pointermove', (e) => {
+                mouseNDC.x = (e.clientX / window.innerWidth) * 2 - 1;
+                mouseNDC.y = -(e.clientY / window.innerHeight) * 2 + 1;
+                $('crosshair').style.left = `${e.clientX}px`;
+                $('crosshair').style.top  = `${e.clientY}px`;
+            });
+
+            const dom = renderer.domElement;
+            dom.addEventListener('contextmenu', (e) => e.preventDefault());
+            dom.addEventListener('pointerdown', (e) => {
+                if (game.phase !== 'playing') return;
+                if (e.button === 0) fireRifle();
+                else if (e.button === 2) setScoped(!game.scoped);
+            });
+
+            window.addEventListener('keydown', (e) => {
+                if (game.phase !== 'playing') return;
+                if (e.key === 'Shift') setScoped(true);
+                else if (e.key.toLowerCase() === 'r') startReload();
+                else if (e.code === 'Space') { e.preventDefault(); fireRifle(); }
+            });
+            window.addEventListener('keyup', (e) => {
+                if (e.key === 'Shift') setScoped(false);
+            });
+        }
+
+        // ============================================================================
+        // INITIALIZATION & ANIMATION LOOP
+        // ============================================================================
+        function init() {
+            try {
+                const container = $('canvas-container');
+                scene = new THREE.Scene();
+
+                camera = new THREE.PerspectiveCamera(52, window.innerWidth / window.innerHeight, 0.1, 180);
+                camera.position.copy(baseCamPos);
+                camera.lookAt(baseCamLook);
+                scene.add(camera);
+
+                renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+                renderer.setSize(window.innerWidth, window.innerHeight);
+                renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+                renderer.shadowMap.enabled = true;
+                renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+                container.appendChild(renderer.domElement);
+
+                createEnvironment();
+                createRifleRig();
+                setupUI();
+                applyWeatherMode('sunny');
+                updateAmmoUI();
+                updateHUD();
+
+                clock = new THREE.Clock();
+
+                window.addEventListener('resize', () => {
+                    camera.aspect = window.innerWidth / window.innerHeight;
+                    camera.updateProjectionMatrix();
+                    renderer.setSize(window.innerWidth, window.innerHeight);
+                });
+
+                animate();
+            } catch (err) {
+                $('error-message').textContent = err && err.message ? err.message : String(err);
+                $('error-banner').classList.remove('hidden');
+                console.error(err);
+            }
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const dt = Math.min(clock.getDelta(), 0.05);
+            game.elapsedTime += dt;
+
+            // 1. Smooth Camera Pan/Tilt & 2.5x Scope FOV Zoom
+            const targetFov = game.scoped ? 22 : 52;
+            if (Math.abs(camera.fov - targetFov) > 0.05) {
+                camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, Math.min(1, dt * 12));
+                camera.updateProjectionMatrix();
+            }
+
+            const panScale = game.scoped ? 5.5 : 3.2;
+            const tiltScale = game.scoped ? 2.6 : 1.5;
+            camera.lookAt(
+                baseCamLook.x + mouseNDC.x * panScale,
+                baseCamLook.y + mouseNDC.y * tiltScale,
+                baseCamLook.z
+            );
+
+            // Compute 3D aim point along ray
+            const aimCoords = game.scoped ? new THREE.Vector2(0, 0) : mouseNDC;
+            raycaster.setFromCamera(aimCoords, camera);
+            raycaster.ray.at(28.0, aimWorldPoint);
+            flashlightTarget.position.copy(aimWorldPoint);
+
+            // Rifle recoil, muzzle flash & bolt-cycling reload animation
+            if (game.recoil > 0) game.recoil = Math.max(0, game.recoil - dt * 5.2);
+            if (game.muzzleFlash > 0) {
+                game.muzzleFlash -= dt;
+                muzzleLight.intensity = 5.5;
+            } else {
+                muzzleLight.intensity = 0;
+            }
+
+            riflePivot.position.z = -1.02 + game.recoil * 0.18;
+            riflePivot.lookAt(aimWorldPoint);
+            riflePivot.rotateX(-game.recoil * 0.22);
+
+            if (game.reloading) {
+                const p = 1 - (game.reloadTimer / RELOAD_TIME);
+                boltHandle.rotation.z = -Math.sin(p * Math.PI) * 0.9;
+                boltHandle.position.z = 0.02 - Math.sin(p * Math.PI) * 0.14;
+            } else {
+                boltHandle.rotation.z = 0;
+                boltHandle.position.z = 0.02;
+            }
+
+            // 2. Weather Particles & Occasional Rainstorm Lightning
+            if (game.weather === 'rain') {
+                const pos = rainSystem.geometry.attributes.position;
+                for (let i = 0; i < pos.count; i++) {
+                    let x = pos.getX(i) + 3.2 * dt;
+                    let y = pos.getY(i) - 24.0 * dt;
+                    if (y < 0) { y = 24; x = (Math.random() - 0.5) * 55; }
+                    pos.setXY(i, x, y);
+                }
+                pos.needsUpdate = true;
+
+                game.lightningTimer -= dt;
+                if (game.lightningTimer <= 0) {
+                    game.lightningFlash = 0.18;
+                    game.lightningTimer = 6.0 + Math.random() * 8.0;
+                }
+                if (game.lightningFlash > 0) {
+                    game.lightningFlash -= dt;
+                    sunLight.intensity = 3.2;
+                } else {
+                    sunLight.intensity = 0.55;
+                }
+            } else if (game.weather === 'snow') {
+                const pos = snowSystem.geometry.attributes.position;
+                for (let i = 0; i < pos.count; i++) {
+                    let x = pos.getX(i) + Math.sin(game.elapsedTime + i) * 0.8 * dt;
+                    let y = pos.getY(i) - 3.6 * dt;
+                    if (y < 0) y = 24;
+                    pos.setXY(i, x, y);
+                }
+                pos.needsUpdate = true;
+            }
+
+            // 3. Gameplay Loop
+            if (game.phase === 'playing') {
+                if (game.fireTimer > 0) game.fireTimer -= dt;
+                if (game.reloading) {
+                    game.reloadTimer -= dt;
+                    if (game.reloadTimer <= 0) {
+                        game.reloading = false;
+                        game.ammo = MAX_AMMO;
+                        updateAmmoUI();
+                    }
+                }
+
+                game.timeLeft -= dt;
+                if (game.timeLeft <= 0) {
+                    game.timeLeft = 0;
+                    finishHuntNormally();
+                }
+                updateHUD();
+
+                game.spawnTimer -= dt;
+                if (game.spawnTimer <= 0 && actors.length < 7) {
+                    spawnActor();
+                    game.spawnTimer = 1.4 + Math.random() * 1.4;
+                }
+            }
+
+            // 4. Update Wildlife & Civilians
+            for (let i = actors.length - 1; i >= 0; i--) {
+                const a = actors[i];
+                if (a.hit) {
+                    a.fallTimer -= dt;
+                    a.group.rotation.z = THREE.MathUtils.lerp(a.group.rotation.z, Math.PI * 0.5, dt * 8);
+                    a.group.position.y -= dt * 0.6;
+                    if (a.fallTimer <= 0) {
+                        scene.remove(a.group);
+                        actors.splice(i, 1);
+                    }
+                    continue;
+                }
+
+                a.t += (a.speed * dt) / a.length;
+                if (a.t >= 1.0) {
+                    scene.remove(a.group);
+                    actors.splice(i, 1);
+                    continue;
+                }
+
+                const pos = a.curve.getPointAt(a.t);
+                const ahead = a.curve.getPointAt(Math.min(1, a.t + 0.01));
+                a.group.position.copy(pos);
+
+                // Hopping gait for hare, smooth leg swing for others
+                a.gaitPhase += dt * a.speed * 2.2;
+                if (!a.isCivilian && a.spec.id === 'hare') {
+                    a.group.position.y += Math.abs(Math.sin(a.gaitPhase * 0.9)) * 0.45;
+                } else {
+                    for (let l = 0; l < a.legs.length; l++) {
+                        a.legs[l].mesh.rotation.x = Math.sin(a.gaitPhase + a.legs[l].phase) * 0.55;
+                    }
+                }
+
+                a.group.lookAt(ahead.x, a.group.position.y, ahead.z);
+                a.group.updateMatrixWorld(true);
+            }
+
+            // 5. Update Flying Bullets & Swept Collisions
+            for (let i = bullets.length - 1; i >= 0; i--) {
+                const b = bullets[i];
+                b.life -= dt;
+                b.prevPos.copy(b.pos);
+                b.vel.y -= BULLET_GRAVITY * dt;
+                b.pos.addScaledVector(b.vel, dt);
+                b.mesh.position.copy(b.pos);
+
+                const tail = b.pos.clone().addScaledVector(b.vel, -0.03);
+                const arr = b.tracer.geometry.attributes.position.array;
+                arr[0] = tail.x; arr[1] = tail.y; arr[2] = tail.z;
+                arr[3] = b.pos.x; arr[4] = b.pos.y; arr[5] = b.pos.z;
+                b.tracer.geometry.attributes.position.needsUpdate = true;
+
+                let remove = false;
+                if (checkBulletCollisions(b)) {
+                    remove = true;
+                } else if (b.pos.y <= getTerrainHeight(b.pos.x, b.pos.z) || b.life <= 0) {
+                    if (b.pos.y <= getTerrainHeight(b.pos.x, b.pos.z)) {
+                        spawnImpactPuff(b.pos, 0x94a3b8, 5);
+                        game.combo = 0;
+                        updateHUD();
+                    }
+                    remove = true;
+                }
+
+                if (remove) {
+                    scene.remove(b.mesh);
+                    scene.remove(b.tracer);
+                    b.tracer.geometry.dispose();
+                    b.tracer.material.dispose();
+                    bullets.splice(i, 1);
+                }
+            }
+
+            // 6. Update Particles
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.life -= dt;
+                p.vel.y -= 8.0 * dt;
+                p.mesh.position.addScaledVector(p.vel, dt);
+                p.mesh.material.opacity = Math.max(0, p.life / 0.85);
+                if (p.life <= 0) {
+                    scene.remove(p.mesh);
+                    p.mesh.material.dispose();
+                    particles.splice(i, 1);
+                }
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', init);
+        } else {
+            init();
+        }
+    </script>
+</body>
+</html>

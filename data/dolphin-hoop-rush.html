@@ -1,0 +1,2305 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dolphin Hoop Rush 3D</title>
+    <!-- Tailwind CSS for sleek dark glassmorphism HUD -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+
+    <!-- Three.js v0.160.0 ES Modules via CDN Importmap -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            font-family: 'Inter', sans-serif;
+            background-color: #061826;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+        }
+
+        .glass-panel {
+            background: rgba(7, 20, 34, 0.76);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid rgba(125, 211, 252, 0.22);
+            box-shadow: 0 10px 32px rgba(0, 0, 0, 0.45);
+        }
+
+        /* Center Floating Popups */
+        .center-popup {
+            position: fixed;
+            left: 50%;
+            top: 32%;
+            transform: translate(-50%, -50%);
+            font-weight: 900;
+            pointer-events: none;
+            white-space: nowrap;
+            text-shadow: 0 4px 16px rgba(0, 0, 0, 0.85);
+            animation: popFloat 1.15s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+            z-index: 35;
+        }
+
+        @keyframes popFloat {
+            0%   { opacity: 0; transform: translate(-50%, -25%) scale(0.7); }
+            18%  { opacity: 1; transform: translate(-50%, -55%) scale(1.16); }
+            80%  { opacity: 1; transform: translate(-50%, -88%) scale(1.0); }
+            100% { opacity: 0; transform: translate(-50%, -130%) scale(0.95); }
+        }
+
+        /* Underwater screen vignette */
+        #underwater-tint {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 10;
+            background: radial-gradient(circle at center, rgba(6, 182, 212, 0.08) 0%, rgba(4, 47, 74, 0.56) 100%);
+            opacity: 0;
+            transition: opacity 0.16s ease;
+        }
+        #underwater-tint.active {
+            opacity: 1;
+        }
+    </style>
+</head>
+<body class="text-slate-100">
+
+    <!-- 3D WebGL Canvas Container -->
+    <div id="canvas-container"></div>
+
+    <!-- Underwater Screen Tint -->
+    <div id="underwater-tint"></div>
+
+    <!-- Center Floating Popups Layer -->
+    <div id="popups-layer" class="fixed inset-0 pointer-events-none z-30 overflow-hidden"></div>
+
+    <!-- Countdown Overlay -->
+    <div id="countdown-el" class="hidden fixed inset-0 pointer-events-none z-35 flex items-center justify-center">
+        <div id="countdown-text" class="text-7xl sm:text-8xl font-black text-amber-300 drop-shadow-[0_6px_28px_rgba(0,0,0,0.88)] tracking-tight">3</div>
+    </div>
+
+    <!-- Error Banner -->
+    <div id="error-banner" class="hidden fixed inset-x-4 top-4 z-50 max-w-xl mx-auto bg-rose-950/95 border border-rose-500/60 text-rose-100 rounded-2xl p-4 shadow-2xl">
+        <div class="font-bold text-sm mb-1">WebGL Initialization Error</div>
+        <div id="error-message" class="text-xs text-rose-200 font-mono break-words"></div>
+    </div>
+
+    <!-- Top Glassmorphism HUD -->
+    <div class="fixed inset-x-0 top-0 pointer-events-none z-20 p-3 sm:p-4 flex justify-between items-start gap-3">
+        
+        <!-- Top-Left: Position, Lap, Score, Combo, Difficulty Badge & Boost Bar -->
+        <div class="pointer-events-auto glass-panel rounded-2xl p-3 sm:px-4 sm:py-3 flex flex-col gap-2.5 max-w-md">
+            <div class="flex flex-wrap items-center gap-3 sm:gap-4">
+                <div class="flex items-center gap-2 pr-3 border-r border-sky-200/15">
+                    <div class="w-9 h-9 rounded-xl bg-sky-500/20 border border-sky-400/40 flex items-center justify-center text-lg shadow-inner">
+                        🐬
+                    </div>
+                    <div>
+                        <div class="text-[9px] uppercase tracking-wider text-sky-300 font-bold">Position</div>
+                        <div id="hud-pos" class="text-lg sm:text-xl font-black text-white leading-none font-mono">1st <span class="text-xs text-slate-400 font-semibold">/ 4</span></div>
+                    </div>
+                </div>
+
+                <div>
+                    <div class="text-[9px] uppercase tracking-wider text-slate-400 font-bold">Lap</div>
+                    <div id="hud-lap" class="text-base sm:text-lg font-extrabold text-amber-300 leading-none font-mono">1 / 3</div>
+                </div>
+
+                <div>
+                    <div class="text-[9px] uppercase tracking-wider text-slate-400 font-bold">Score</div>
+                    <div id="hud-score" class="text-base sm:text-lg font-extrabold text-emerald-300 leading-none font-mono">0</div>
+                </div>
+
+                <div>
+                    <div class="text-[9px] uppercase tracking-wider text-slate-400 font-bold">Combo</div>
+                    <div id="hud-combo" class="text-base sm:text-lg font-extrabold text-cyan-300 leading-none font-mono">x1</div>
+                </div>
+
+                <div>
+                    <div class="text-[9px] uppercase tracking-wider text-slate-400 font-bold">Overall</div>
+                    <div id="hud-overall" class="text-base sm:text-lg font-extrabold text-yellow-300 leading-none font-mono">1st</div>
+                </div>
+
+                <div class="pl-2 border-l border-sky-200/15">
+                    <div class="text-[9px] uppercase tracking-wider text-slate-400 font-bold">Difficulty</div>
+                    <div id="hud-diff-badge" class="text-[11px] font-extrabold px-2 py-0.5 rounded-full bg-sky-500/25 text-sky-200 border border-sky-400/40 leading-tight mt-0.5">Normal</div>
+                </div>
+            </div>
+
+            <!-- Speed & Hydro-Boost Bar -->
+            <div class="flex items-center gap-3 pt-1.5 border-t border-white/10">
+                <div class="text-center pr-2.5 border-r border-white/15 shrink-0 w-16">
+                    <div id="hud-speed" class="text-lg font-black text-white font-mono leading-none">0</div>
+                    <div class="text-[8px] uppercase tracking-wider text-sky-300 font-bold">KNOTS</div>
+                </div>
+                <div class="flex-1">
+                    <div class="flex items-center justify-between text-[9px] uppercase tracking-wider font-bold mb-1">
+                        <span class="text-cyan-300">Turbo Boost (Shift)</span>
+                        <span id="hud-boost-pct" class="text-white font-mono">45%</span>
+                    </div>
+                    <div class="w-full h-2.5 bg-black/45 rounded-full overflow-hidden border border-white/15">
+                        <div id="hud-boost-bar" class="h-full bg-gradient-to-r from-cyan-400 via-sky-300 to-amber-300 rounded-full transition-all duration-75 shadow-[0_0_10px_#22d3ee]" style="width: 45%"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Top-Right: Quick Controls (Difficulty, Camera, Audio, Restart) & Live 2D Minimap -->
+        <div class="pointer-events-auto flex flex-col items-end gap-2">
+            <div class="glass-panel rounded-2xl p-1.5 sm:p-2 flex flex-wrap items-center justify-end gap-1.5 text-xs">
+                <select id="hud-diff-select" title="Switch Difficulty (Restarts Race)" class="bg-slate-900/90 border border-sky-400/35 rounded-xl px-2 py-1.5 text-[11px] text-sky-100 font-bold outline-none cursor-pointer">
+                    <option value="easy">Easy (Rookie)</option>
+                    <option value="normal" selected>Normal (Pro)</option>
+                    <option value="hard">Hard (Champion)</option>
+                </select>
+                <button id="btn-chirp" title="Dolphin Whistle (V)" class="px-2.5 py-1.5 rounded-xl bg-sky-500/25 hover:bg-sky-500/40 text-sky-200 border border-sky-400/40 font-bold transition cursor-pointer">
+                    🐬 Chirp
+                </button>
+                <button id="btn-cam" title="Switch Camera (C)" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-slate-100 border border-white/15 font-semibold transition cursor-pointer">
+                    🎥 <span id="cam-label">Chase</span>
+                </button>
+                <button id="btn-audio" title="Toggle Sound" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-slate-100 border border-white/15 font-semibold transition cursor-pointer">
+                    🔊
+                </button>
+                <button id="btn-restart" title="Restart Race (R)" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-slate-100 border border-white/15 font-semibold transition cursor-pointer">
+                    ↺
+                </button>
+            </div>
+
+            <!-- Live 2D Track Minimap -->
+            <div class="glass-panel rounded-2xl p-2 hidden sm:flex flex-col items-center gap-1">
+                <canvas id="minimap" width="172" height="112" class="block rounded-xl bg-slate-950/65"></canvas>
+                <div class="flex items-center justify-between w-full px-1 text-[9px] text-slate-300 font-mono">
+                    <span id="hud-time">00:00.0</span>
+                    <span>Hoops: <strong id="hud-hoops" class="text-cyan-300">0</strong></span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Bottom Controls Hint Bar -->
+    <div class="fixed bottom-3 inset-x-0 z-20 pointer-events-none flex justify-center px-3">
+        <div class="glass-panel rounded-full px-4 py-1.5 text-[10px] sm:text-[11px] text-slate-300 font-medium tracking-wide text-center">
+            <kbd class="px-1 rounded bg-white/15 text-white font-mono">W/A/S/D</kbd> Swim &amp; Dive •
+            <kbd class="px-1 rounded bg-white/15 text-white font-mono">Space</kbd> Breach / 360° Spin •
+            <kbd class="px-1 rounded bg-white/15 text-white font-mono">Shift</kbd> Boost •
+            <kbd class="px-1 rounded bg-white/15 text-white font-mono">V</kbd> Chirp •
+            <kbd class="px-1 rounded bg-white/15 text-white font-mono">C</kbd> Camera •
+            <kbd class="px-1 rounded bg-white/15 text-white font-mono">R</kbd> Restart
+        </div>
+    </div>
+
+    <!-- Start Overlay -->
+    <div id="start-overlay" class="fixed inset-0 z-40 bg-slate-950/65 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="glass-panel rounded-3xl p-6 sm:p-7 max-w-lg w-full text-center border-2 border-sky-400/40">
+            <div class="text-5xl mb-2">🐬🌊🏆</div>
+            <h1 class="text-2xl sm:text-3xl font-black text-white tracking-tight mb-1.5">Dolphin Hoop Rush 3D</h1>
+            <p class="text-xs sm:text-sm text-sky-100/85 mb-5 leading-relaxed">
+                Race 3 rival dolphins around a sunlit tropical aquatic stadium! Chain underwater turbo rings, breach through aerial &amp; golden hoops, and land 360° mid-air spin tricks.
+            </p>
+
+            <!-- 3 Difficulty Preset Cards -->
+            <div class="text-[10px] uppercase tracking-widest text-sky-300 font-bold mb-2">Select Difficulty</div>
+            <div class="grid grid-cols-3 gap-2 mb-5 text-left" id="start-diff-cards">
+                <button data-diff="easy" class="start-diff-card p-2.5 rounded-2xl border transition cursor-pointer bg-white/5 border-white/10 hover:bg-white/10">
+                    <div class="text-xs font-extrabold text-emerald-300">Easy</div>
+                    <div class="text-[10px] text-slate-300 font-semibold mb-1">Rookie</div>
+                    <p class="text-[10px] text-slate-400 leading-snug">Relaxed AI, wider hoops &amp; fast boost regen.</p>
+                </button>
+                <button data-diff="normal" class="start-diff-card p-2.5 rounded-2xl border-2 transition cursor-pointer bg-sky-500/20 border-sky-400 shadow-lg">
+                    <div class="text-xs font-extrabold text-sky-300">Normal</div>
+                    <div class="text-[10px] text-white font-semibold mb-1">Pro</div>
+                    <p class="text-[10px] text-sky-100/80 leading-snug">Balanced rivals &amp; smart hoop racing.</p>
+                </button>
+                <button data-diff="hard" class="start-diff-card p-2.5 rounded-2xl border transition cursor-pointer bg-white/5 border-white/10 hover:bg-white/10">
+                    <div class="text-xs font-extrabold text-rose-400">Hard</div>
+                    <div class="text-[10px] text-slate-300 font-semibold mb-1">Champion</div>
+                    <p class="text-[10px] text-slate-400 leading-snug">Fast aggressive AI &amp; tighter hoops.</p>
+                </button>
+            </div>
+
+            <button id="btn-start-race" class="w-full py-3.5 px-6 rounded-2xl bg-gradient-to-r from-sky-400 via-cyan-300 to-emerald-300 hover:from-sky-300 hover:to-emerald-200 text-slate-950 font-black text-base transition shadow-xl cursor-pointer">
+                Start Race
+            </button>
+        </div>
+    </div>
+
+    <!-- Finish / Podium Overlay -->
+    <div id="finish-overlay" class="hidden fixed inset-0 z-40 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+        <div class="glass-panel rounded-3xl p-4 sm:p-6 max-w-2xl w-full max-h-[92vh] overflow-y-auto text-center border-2 border-amber-400/50">
+            <!-- Header & Overall Summary -->
+            <div class="flex flex-col items-center mb-3">
+                <div class="flex items-center gap-2.5 mb-1">
+                    <span id="fin-medal" class="text-4xl">🥇</span>
+                    <h2 id="fin-title" class="text-2xl sm:text-3xl font-black text-white tracking-tight">1st Place Overall!</h2>
+                </div>
+                <p id="fin-summary-line" class="text-xs sm:text-sm text-sky-100/90 font-medium mb-2">
+                    Finished 1st in Speed (+1500) + 1st in Hoops (+0) = 1,500 Total Pts
+                </p>
+                <div class="flex flex-wrap items-center justify-center gap-2 text-[11px]">
+                    <span class="font-bold px-2.5 py-0.5 rounded-full bg-sky-500/20 text-sky-200 border border-sky-400/40" id="fin-diff-badge">
+                        Difficulty: Normal (Pro)
+                    </span>
+                    <span class="px-2.5 py-0.5 rounded-full bg-white/5 border border-white/10 text-slate-200 font-mono">
+                        ⏱ <strong id="fin-time" class="text-white">00:00.0</strong>
+                    </span>
+                    <span class="px-2.5 py-0.5 rounded-full bg-white/5 border border-white/10 text-amber-200 font-mono">
+                        ⭕ <strong id="fin-hoops" class="text-amber-300">0</strong> <span id="fin-hoops-label">Hoops</span>
+                    </span>
+                    <span class="px-2.5 py-0.5 rounded-full bg-white/5 border border-white/10 text-cyan-200 font-mono">
+                        🌀 <strong id="fin-tricks" class="text-cyan-300">0</strong> <span id="fin-tricks-label">Tricks</span>
+                    </span>
+                </div>
+            </div>
+
+            <!-- Side-by-Side Component Tables: Speed Finish Order & Hoop Score -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mb-3 text-left">
+                <!-- Table A: Finish Order (Speed) -->
+                <div class="bg-slate-950/55 rounded-2xl p-2.5 border border-white/10">
+                    <div class="text-[10px] uppercase tracking-wider text-sky-300 font-extrabold mb-1.5 flex items-center justify-between">
+                        <span>🏁 Finish Order (Speed)</span>
+                        <span class="text-slate-400 font-normal">Speed Pts</span>
+                    </div>
+                    <table class="w-full text-[11px]">
+                        <thead>
+                            <tr class="text-slate-400 border-b border-white/10 text-[10px]">
+                                <th class="py-1 text-left w-7">#</th>
+                                <th class="py-1 text-left">Dolphin</th>
+                                <th class="py-1 text-right">Time</th>
+                                <th class="py-1 text-right">Pts</th>
+                            </tr>
+                        </thead>
+                        <tbody id="table-speed-body" class="divide-y divide-white/5"></tbody>
+                    </table>
+                </div>
+
+                <!-- Table B: Hoop & Trick Score -->
+                <div class="bg-slate-950/55 rounded-2xl p-2.5 border border-white/10">
+                    <div class="text-[10px] uppercase tracking-wider text-amber-300 font-extrabold mb-1.5 flex items-center justify-between">
+                        <span>⭕ Hoop &amp; Trick Score</span>
+                        <span class="text-slate-400 font-normal">Hoop Pts</span>
+                    </div>
+                    <table class="w-full text-[11px]">
+                        <thead>
+                            <tr class="text-slate-400 border-b border-white/10 text-[10px]">
+                                <th class="py-1 text-left w-7">#</th>
+                                <th class="py-1 text-left">Dolphin</th>
+                                <th class="py-1 text-right">H / T</th>
+                                <th class="py-1 text-right">Pts</th>
+                            </tr>
+                        </thead>
+                        <tbody id="table-hoop-body" class="divide-y divide-white/5"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Main Table: Overall Championship Standings -->
+            <div class="bg-slate-950/70 rounded-2xl p-3 border border-amber-400/35 mb-4 text-left">
+                <div class="text-[11px] uppercase tracking-wider text-amber-300 font-black mb-2 flex items-center justify-between">
+                    <span>🏆 Overall Championship Standings</span>
+                    <span class="text-[10px] text-slate-300 font-semibold">Speed Pts + Hoop Pts = Total</span>
+                </div>
+                <table class="w-full text-xs">
+                    <thead>
+                        <tr class="text-slate-400 border-b border-white/15 text-[10px] uppercase">
+                            <th class="py-1.5 text-left w-12">Rank</th>
+                            <th class="py-1.5 text-left">Dolphin</th>
+                            <th class="py-1.5 text-right">Speed Pts</th>
+                            <th class="py-1.5 text-right">+ Hoop Pts</th>
+                            <th class="py-1.5 text-right">= Total</th>
+                        </tr>
+                    </thead>
+                    <tbody id="table-overall-body" class="divide-y divide-white/10"></tbody>
+                </table>
+            </div>
+
+            <!-- Quick Difficulty Switch & Race Again -->
+            <div class="grid grid-cols-3 gap-1.5 mb-3 text-[11px]">
+                <button data-diff="easy" class="fin-diff-btn py-1.5 rounded-xl font-bold bg-white/10 hover:bg-white/20 text-emerald-300 cursor-pointer transition">Easy</button>
+                <button data-diff="normal" class="fin-diff-btn py-1.5 rounded-xl font-bold bg-sky-400 text-slate-950 cursor-pointer transition">Normal</button>
+                <button data-diff="hard" class="fin-diff-btn py-1.5 rounded-xl font-bold bg-white/10 hover:bg-white/20 text-rose-300 cursor-pointer transition">Hard</button>
+            </div>
+
+            <button id="btn-race-again" class="w-full py-3 px-6 rounded-2xl bg-gradient-to-r from-amber-400 to-yellow-300 hover:from-amber-300 hover:to-yellow-200 text-slate-950 font-black text-base transition shadow-xl cursor-pointer">
+                Race Again
+            </button>
+        </div>
+    </div>
+
+    <!-- Main 3D Dolphin Racing Script -->
+    <script type="module">
+        import * as THREE from 'three';
+
+        /**
+         * ============================================================================
+         * DOLPHIN HOOP RUSH 3D (Upgraded Shaders, Stadium & Difficulty Presets)
+         * ============================================================================
+         */
+        const $ = (id) => document.getElementById(id);
+
+        // Stadium Oval Track Geometry Constants
+        const RX = 76.0;
+        const RZ = 46.0;
+        const TRACK_HALF_W = 12.0;
+        const POOL_FLOOR_Y = -9.0;
+        const TOTAL_LAPS = 3;
+        const SPEED_POINTS = [1500, 1000, 600, 300];
+        const TRACK_PERIMETER = Math.PI * (3 * (RX + RZ) - Math.sqrt((3 * RX + RZ) * (RX + 3 * RZ)));
+
+        // 3 Difficulty Presets
+        const DIFFICULTIES = {
+            easy: {
+                key: 'easy',
+                name: 'Easy',
+                subtitle: 'Rookie',
+                aiSpeedMult: 0.84,
+                aiBoostChance: 0.08,
+                hoopRadiusMult: 1.25,
+                boostRegen: 7.5,
+                badgeCls: 'bg-emerald-500/25 text-emerald-200 border-emerald-400/45'
+            },
+            normal: {
+                key: 'normal',
+                name: 'Normal',
+                subtitle: 'Pro',
+                aiSpeedMult: 0.98,
+                aiBoostChance: 0.22,
+                hoopRadiusMult: 1.0,
+                boostRegen: 4.5,
+                badgeCls: 'bg-sky-500/25 text-sky-200 border-sky-400/45'
+            },
+            hard: {
+                key: 'hard',
+                name: 'Hard',
+                subtitle: 'Champion',
+                aiSpeedMult: 1.12,
+                aiBoostChance: 0.45,
+                hoopRadiusMult: 0.9,
+                boostRegen: 3.0,
+                badgeCls: 'bg-rose-500/25 text-rose-200 border-rose-400/45'
+            }
+        };
+
+        // Core Three.js objects
+        let scene, camera, renderer, clock;
+        let waterMat, causticsMat;
+        let sunShaftsGroup, cloudsGroup, palmTrees = [], pennantFlags = [], crowdMesh = null;
+        let minimapCtx = null;
+
+        // Entities
+        let dolphins = [];
+        let playerDolphin = null;
+        let hoops = [];
+        let particles = [];
+        let ripples = [];
+        let sonicRings = [];
+
+        // Input State
+        const keys = { up: false, down: false, left: false, right: false, boost: false };
+
+        // Game State
+        const game = {
+            phase: 'start',       // 'start' | 'countdown' | 'racing' | 'finished'
+            difficulty: 'normal', // 'easy' | 'normal' | 'hard'
+            cameraMode: 0,        // 0: Chase, 1: Close-Up, 2: Overhead
+            audioEnabled: true,
+            countdownTimer: 0,
+            lastCountdownNum: 4,
+            raceTime: 0,
+            score: 0,
+            combo: 0,
+            comboTimer: 0,
+            hoopsCleared: 0,
+            tricksLanded: 0,
+            elapsedTime: 0
+        };
+
+        const CAM_NAMES = ['Chase', 'Close-Up', 'Overhead'];
+
+        // ============================================================================
+        // ELLIPTICAL TRACK MATH HELPERS
+        // ============================================================================
+        function getTrackPoint(theta, laneOffset = 0) {
+            const cos = Math.cos(theta);
+            const sin = Math.sin(theta);
+            const nx = RZ * cos;
+            const nz = RX * sin;
+            const nLen = Math.hypot(nx, nz) || 1;
+            return new THREE.Vector3(RX * cos + (nx / nLen) * laneOffset, 0, RZ * sin + (nz / nLen) * laneOffset);
+        }
+
+        function getTrackTangent(theta) {
+            const tx = -RX * Math.sin(theta);
+            const tz = RZ * Math.cos(theta);
+            const len = Math.hypot(tx, tz) || 1;
+            return new THREE.Vector3(tx / len, 0, tz / len);
+        }
+
+        function worldToTrack(x, z) {
+            const theta = Math.atan2(z / RZ, x / RX);
+            const cx = RX * Math.cos(theta);
+            const cz = RZ * Math.sin(theta);
+            const nx = RZ * Math.cos(theta);
+            const nz = RX * Math.sin(theta);
+            const nLen = Math.hypot(nx, nz) || 1;
+            const offset = ((x - cx) * nx + (z - cz) * nz) / nLen;
+            return { theta, offset, nx: nx / nLen, nz: nz / nLen, cx, cz };
+        }
+
+        function lerpAngle(a, b, t) {
+            let diff = b - a;
+            while (diff > Math.PI) diff -= Math.PI * 2;
+            while (diff < -Math.PI) diff += Math.PI * 2;
+            return a + diff * Math.min(1, t);
+        }
+
+        // ============================================================================
+        // SYNTHESIZED WEB AUDIO ENGINE (100% Procedural)
+        // ============================================================================
+        let audioCtx = null;
+
+        function ensureAudio() {
+            if (!game.audioEnabled) return null;
+            try {
+                if (!audioCtx) {
+                    const AC = window.AudioContext || window.webkitAudioContext;
+                    if (AC) audioCtx = new AC();
+                }
+                if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+                return audioCtx;
+            } catch (_) {
+                return null;
+            }
+        }
+
+        function playDolphinWhistle(volume = 0.16, style = 'happy') {
+            if (!game.audioEnabled || volume < 0.015) return;
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            try {
+                const now = ctx.currentTime;
+                const carrier = ctx.createOscillator();
+                const mod = ctx.createOscillator();
+                const modGain = ctx.createGain();
+                const out = ctx.createGain();
+
+                carrier.type = 'sine';
+                mod.type = 'sine';
+
+                const baseF = 2400 + Math.random() * 1400;
+                const peakF = style === 'happy' ? baseF + 2400 + Math.random() * 1200 : baseF + 1400;
+                const dur = 0.28 + Math.random() * 0.2;
+
+                mod.frequency.setValueAtTime(26 + Math.random() * 16, now);
+                modGain.gain.setValueAtTime(190 + Math.random() * 200, now);
+
+                carrier.frequency.setValueAtTime(baseF, now);
+                carrier.frequency.exponentialRampToValueAtTime(peakF, now + dur * 0.48);
+                carrier.frequency.exponentialRampToValueAtTime(baseF * 0.9, now + dur * 0.78);
+                carrier.frequency.exponentialRampToValueAtTime(peakF * 1.05, now + dur);
+
+                out.gain.setValueAtTime(0.001, now);
+                out.gain.linearRampToValueAtTime(volume, now + 0.02);
+                out.gain.exponentialRampToValueAtTime(0.0008, now + dur + 0.04);
+
+                mod.connect(modGain);
+                modGain.connect(carrier.frequency);
+                carrier.connect(out);
+                out.connect(ctx.destination);
+
+                carrier.start(now); mod.start(now);
+                carrier.stop(now + dur + 0.05); mod.stop(now + dur + 0.05);
+            } catch (_) {}
+        }
+
+        function playEcholocationClicks(volume = 0.09) {
+            if (!game.audioEnabled || volume < 0.015) return;
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            try {
+                const now = ctx.currentTime;
+                const count = 6 + Math.floor(Math.random() * 4);
+                for (let i = 0; i < count; i++) {
+                    const t = now + i * 0.024;
+                    const osc = ctx.createOscillator();
+                    const g = ctx.createGain();
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(2400 + Math.random() * 1500, t);
+                    osc.frequency.exponentialRampToValueAtTime(950, t + 0.012);
+                    g.gain.setValueAtTime(volume, t);
+                    g.gain.exponentialRampToValueAtTime(0.001, t + 0.014);
+                    osc.connect(g); g.connect(ctx.destination);
+                    osc.start(t); osc.stop(t + 0.016);
+                }
+            } catch (_) {}
+        }
+
+        function playWaterSplash(isEntry = true, volume = 0.16) {
+            if (!game.audioEnabled || volume < 0.015) return;
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            try {
+                const now = ctx.currentTime;
+                const dur = isEntry ? 0.3 : 0.2;
+                const len = Math.floor(ctx.sampleRate * dur);
+                const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+                const d = buf.getChannelData(0);
+                for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (len * 0.36));
+                const src = ctx.createBufferSource();
+                src.buffer = buf;
+
+                const filter = ctx.createBiquadFilter();
+                filter.type = 'bandpass';
+                filter.frequency.setValueAtTime(isEntry ? 650 : 1200, now);
+                filter.Q.value = 1.2;
+
+                const g = ctx.createGain();
+                g.gain.setValueAtTime(volume, now);
+                g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+                src.connect(filter); filter.connect(g); g.connect(ctx.destination);
+                src.start(now);
+
+                if (isEntry) {
+                    const osc = ctx.createOscillator();
+                    const og = ctx.createGain();
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(135, now);
+                    osc.frequency.exponentialRampToValueAtTime(40, now + 0.14);
+                    og.gain.setValueAtTime(volume * 0.8, now);
+                    og.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+                    osc.connect(og); og.connect(ctx.destination);
+                    osc.start(now); osc.stop(now + 0.16);
+                }
+            } catch (_) {}
+        }
+
+        function playTurboWhoosh() {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            try {
+                const now = ctx.currentTime;
+                const len = Math.floor(ctx.sampleRate * 0.28);
+                const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+                const d = buf.getChannelData(0);
+                for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.sin((i / len) * Math.PI);
+                const src = ctx.createBufferSource();
+                src.buffer = buf;
+                const filter = ctx.createBiquadFilter();
+                filter.type = 'bandpass';
+                filter.frequency.setValueAtTime(320, now);
+                filter.frequency.exponentialRampToValueAtTime(1100, now + 0.24);
+                const g = ctx.createGain();
+                g.gain.setValueAtTime(0.11, now);
+                g.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+                src.connect(filter); filter.connect(g); g.connect(ctx.destination);
+                src.start(now);
+            } catch (_) {}
+        }
+
+        function playHoopChime(isGold = false, combo = 1) {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            try {
+                const now = ctx.currentTime;
+                const pitchBoost = Math.pow(1.06, Math.min(8, combo - 1));
+                const base = (isGold ? 783.99 : 587.33) * pitchBoost;
+                const notes = isGold ? [base, base * 1.25, base * 1.5, base * 2] : [base, base * 1.5];
+                notes.forEach((f, i) => {
+                    const osc = ctx.createOscillator();
+                    const g = ctx.createGain();
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(f, now + i * 0.045);
+                    g.gain.setValueAtTime(0.12, now + i * 0.045);
+                    g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.045 + 0.34);
+                    osc.connect(g); g.connect(ctx.destination);
+                    osc.start(now + i * 0.045); osc.stop(now + i * 0.045 + 0.36);
+                });
+            } catch (_) {}
+        }
+
+        function playCountdownBeep(isGo = false) {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            try {
+                const now = ctx.currentTime;
+                const osc = ctx.createOscillator();
+                const g = ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(isGo ? 880 : 440, now);
+                g.gain.setValueAtTime(0.15, now);
+                g.gain.exponentialRampToValueAtTime(0.001, now + (isGo ? 0.36 : 0.16));
+                osc.connect(g); g.connect(ctx.destination);
+                osc.start(now); osc.stop(now + (isGo ? 0.38 : 0.18));
+            } catch (_) {}
+        }
+
+        function playFinishFanfare() {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            try {
+                const now = ctx.currentTime;
+                [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) => {
+                    const osc = ctx.createOscillator();
+                    const g = ctx.createGain();
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(f, now + i * 0.09);
+                    g.gain.setValueAtTime(0.14, now + i * 0.09);
+                    g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.09 + 0.48);
+                    osc.connect(g); g.connect(ctx.destination);
+                    osc.start(now + i * 0.09); osc.stop(now + i * 0.09 + 0.5);
+                });
+                // Crowd cheer filtered noise swell
+                const len = Math.floor(ctx.sampleRate * 1.4);
+                const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+                const d = buf.getChannelData(0);
+                for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.sin((i / len) * Math.PI);
+                const src = ctx.createBufferSource();
+                src.buffer = buf;
+                const filter = ctx.createBiquadFilter();
+                filter.type = 'bandpass';
+                filter.frequency.value = 1100;
+                filter.Q.value = 0.8;
+                const g = ctx.createGain();
+                g.gain.setValueAtTime(0.08, now);
+                g.gain.exponentialRampToValueAtTime(0.001, now + 1.38);
+                src.connect(filter); filter.connect(g); g.connect(ctx.destination);
+                src.start(now);
+            } catch (_) {}
+        }
+
+        // ============================================================================
+        // CUSTOM SHADERS: WATER SURFACE (FRESNEL + FOAM) & POOL FLOOR CAUSTICS
+        // ============================================================================
+        function createWaterShaderMaterial() {
+            return new THREE.ShaderMaterial({
+                transparent: true,
+                side: THREE.DoubleSide,
+                depthWrite: false,
+                uniforms: {
+                    uTime: { value: 0 },
+                    uSunDir: { value: new THREE.Vector3(0.55, 0.72, 0.42).normalize() },
+                    uDeepColor: { value: new THREE.Color(0x0369a1) },
+                    uShallowColor: { value: new THREE.Color(0x22d3ee) },
+                    uSkyColor: { value: new THREE.Color(0xe0f2fe) }
+                },
+                vertexShader: `
+                    uniform float uTime;
+                    varying vec3 vWorldPos;
+                    varying vec3 vNormal;
+                    void main() {
+                        vec4 wp = modelMatrix * vec4(position, 1.0);
+                        float w1 = sin(wp.x * 0.14 + uTime * 2.1) * cos(wp.z * 0.13 + uTime * 1.6) * 0.22;
+                        float w2 = sin(wp.x * 0.31 - uTime * 2.7 + wp.z * 0.24) * 0.09;
+                        wp.y += w1 + w2;
+
+                        // Analytical approximate wave normal
+                        float dx = cos(wp.x * 0.14 + uTime * 2.1) * 0.14 * cos(wp.z * 0.13 + uTime * 1.6) * 0.22
+                                 + cos(wp.x * 0.31 - uTime * 2.7 + wp.z * 0.24) * 0.31 * 0.09;
+                        float dz = -sin(wp.x * 0.14 + uTime * 2.1) * sin(wp.z * 0.13 + uTime * 1.6) * 0.13 * 0.22
+                                 + cos(wp.x * 0.31 - uTime * 2.7 + wp.z * 0.24) * 0.24 * 0.09;
+                        vNormal = normalize(vec3(-dx, 1.0, -dz));
+                        vWorldPos = wp.xyz;
+                        gl_Position = projectionMatrix * viewMatrix * wp;
+                    }
+                `,
+                fragmentShader: `
+                    uniform float uTime;
+                    uniform vec3 uSunDir;
+                    uniform vec3 uDeepColor;
+                    uniform vec3 uShallowColor;
+                    uniform vec3 uSkyColor;
+                    varying vec3 vWorldPos;
+                    varying vec3 vNormal;
+                    void main() {
+                        vec3 viewDir = normalize(cameraPosition - vWorldPos);
+                        vec3 N = normalize(vNormal);
+                        if (!gl_FrontFacing) N = -N;
+
+                        float fresnel = pow(1.0 - max(dot(viewDir, N), 0.0), 3.0);
+                        vec3 waterCol = mix(uDeepColor, uShallowColor, 0.45 + 0.3 * sin(vWorldPos.x * 0.08 + uTime));
+                        vec3 col = mix(waterCol, uSkyColor, fresnel * 0.62);
+
+                        // Sparkling sun specular highlight
+                        vec3 halfVec = normalize(uSunDir + viewDir);
+                        float spec = pow(max(dot(N, halfVec), 0.0), 96.0);
+                        col += vec3(1.0, 0.98, 0.9) * spec * 1.4;
+
+                        // Subtle animated foam near inner island and outer stadium rim
+                        float ell = length(vec2(vWorldPos.x / 76.0, vWorldPos.z / 46.0));
+                        float innerEdge = smoothstep(0.84, 0.78, ell);
+                        float outerEdge = smoothstep(1.13, 1.20, ell);
+                        float foamWave = 0.5 + 0.5 * sin(ell * 55.0 - uTime * 3.5 + sin(vWorldPos.x * 0.2));
+                        float foam = clamp((innerEdge + outerEdge) * foamWave * 0.65, 0.0, 0.85);
+                        col = mix(col, vec3(0.95, 0.99, 1.0), foam);
+
+                        float alpha = mix(0.56, 0.84, fresnel) + foam * 0.2;
+                        gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.92));
+                    }
+                `
+            });
+        }
+
+        function createPoolCausticsMaterial() {
+            return new THREE.ShaderMaterial({
+                uniforms: {
+                    uTime: { value: 0 }
+                },
+                vertexShader: `
+                    varying vec3 vWorldPos;
+                    void main() {
+                        vec4 wp = modelMatrix * vec4(position, 1.0);
+                        vWorldPos = wp.xyz;
+                        gl_Position = projectionMatrix * viewMatrix * wp;
+                    }
+                `,
+                fragmentShader: `
+                    uniform float uTime;
+                    varying vec3 vWorldPos;
+                    void main() {
+                        // Procedural mosaic pool tiles
+                        vec2 tileUV = fract(vWorldPos.xz * 0.35);
+                        float grout = step(0.05, tileUV.x) * step(0.05, tileUV.y);
+                        vec3 tileCol = mix(vec3(0.18, 0.58, 0.72), vec3(0.05, 0.48, 0.65), grout);
+
+                        // Animated dancing underwater caustics
+                        vec2 p = vWorldPos.xz * 0.16;
+                        float c1 = sin(p.x * 2.1 + uTime * 1.4) + cos(p.y * 2.3 - uTime * 1.1);
+                        float c2 = sin((p.x + p.y) * 1.8 - uTime * 1.6) + cos((p.x - p.y) * 2.0 + uTime * 1.3);
+                        float caustics = pow(clamp((c1 * c2) * 0.25 + 0.5, 0.0, 1.0), 4.0);
+
+                        vec3 col = tileCol + vec3(0.35, 0.88, 1.0) * caustics * 0.55;
+                        gl_FragColor = vec4(col, 1.0);
+                    }
+                `
+            });
+        }
+
+        function createCheckeredTexture() {
+            const c = document.createElement('canvas');
+            c.width = 256; c.height = 64;
+            const ctx = c.getContext('2d');
+            const sz = 16;
+            for (let y = 0; y < 64; y += sz) {
+                for (let x = 0; x < 256; x += sz) {
+                    ctx.fillStyle = ((x / sz + y / sz) % 2 === 0) ? '#ffffff' : '#0f172a';
+                    ctx.fillRect(x, y, sz, sz);
+                }
+            }
+            const tex = new THREE.CanvasTexture(c);
+            tex.colorSpace = THREE.SRGBColorSpace;
+            return tex;
+        }
+
+        // ============================================================================
+        // LUSH TROPICAL AQUATIC STADIUM ENVIRONMENT
+        // ============================================================================
+        function createStadiumEnvironment() {
+            // 1. Sky Dome with Glowing Sun Disc
+            const skyGeo = new THREE.SphereGeometry(300, 32, 24);
+            const skyMat = new THREE.ShaderMaterial({
+                side: THREE.BackSide,
+                uniforms: {
+                    topColor:     { value: new THREE.Color(0x0284c7) },
+                    horizonColor: { value: new THREE.Color(0xbae6fd) },
+                    bottomColor:  { value: new THREE.Color(0x0c4a6e) },
+                    sunDir:       { value: new THREE.Vector3(0.55, 0.72, 0.42).normalize() }
+                },
+                vertexShader: `
+                    varying vec3 vWorldPos;
+                    void main() {
+                        vec4 wp = modelMatrix * vec4(position, 1.0);
+                        vWorldPos = wp.xyz;
+                        gl_Position = projectionMatrix * viewMatrix * wp;
+                    }
+                `,
+                fragmentShader: `
+                    uniform vec3 topColor;
+                    uniform vec3 horizonColor;
+                    uniform vec3 bottomColor;
+                    uniform vec3 sunDir;
+                    varying vec3 vWorldPos;
+                    void main() {
+                        vec3 dir = normalize(vWorldPos);
+                        vec3 col = mix(horizonColor, topColor, pow(max(dir.y, 0.0), 0.55));
+                        col = mix(col, bottomColor, smoothstep(0.0, -0.15, dir.y));
+                        float sunDot = max(dot(dir, sunDir), 0.0);
+                        col += vec3(1.0, 0.96, 0.82) * pow(sunDot, 160.0) * 1.6;
+                        col += vec3(1.0, 0.9, 0.7) * pow(sunDot, 14.0) * 0.28;
+                        gl_FragColor = vec4(col, 1.0);
+                    }
+                `
+            });
+            scene.add(new THREE.Mesh(skyGeo, skyMat));
+            scene.fog = new THREE.FogExp2(0xbae6fd, 0.0028);
+
+            // 2. Warm Tropical Sunlight & Bounce Light
+            const hemi = new THREE.HemisphereLight(0xf0f9ff, 0x06b6d4, 0.85);
+            scene.add(hemi);
+
+            const sun = new THREE.DirectionalLight(0xfffbeb, 1.5);
+            sun.position.set(66, 88, 50);
+            sun.castShadow = true;
+            sun.shadow.mapSize.width = 2048;
+            sun.shadow.mapSize.height = 2048;
+            sun.shadow.camera.near = 10;
+            sun.shadow.camera.far = 260;
+            const d = 110;
+            sun.shadow.camera.left = -d;
+            sun.shadow.camera.right = d;
+            sun.shadow.camera.top = d;
+            sun.shadow.camera.bottom = -d;
+            sun.shadow.bias = -0.0005;
+            scene.add(sun);
+
+            // 3. Animated Caustics Mosaic Pool Floor
+            causticsMat = createPoolCausticsMaterial();
+            const poolFloor = new THREE.Mesh(new THREE.PlaneGeometry(250, 190), causticsMat);
+            poolFloor.rotation.x = -Math.PI / 2;
+            poolFloor.position.y = POOL_FLOOR_Y;
+            scene.add(poolFloor);
+
+            // 4. Custom Animated Water Surface Shader
+            waterMat = createWaterShaderMaterial();
+            const waterMesh = new THREE.Mesh(new THREE.PlaneGeometry(230, 170, 96, 72), waterMat);
+            waterMesh.rotation.x = -Math.PI / 2;
+            scene.add(waterMesh);
+
+            // 5. Volumetric Underwater Sun Shafts (God Rays)
+            sunShaftsGroup = new THREE.Group();
+            const shaftGeo = new THREE.ConeGeometry(3.2, 13.0, 10, 1, true);
+            const shaftMat = new THREE.MeshBasicMaterial({
+                color: 0x67e8f9,
+                transparent: true,
+                opacity: 0.11,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false,
+                side: THREE.DoubleSide
+            });
+            for (let i = 0; i < 18; i++) {
+                const a = (i / 18) * Math.PI * 2;
+                const pt = getTrackPoint(a, (i % 2 === 0 ? -3 : 3));
+                const beam = new THREE.Mesh(shaftGeo, shaftMat);
+                beam.position.set(pt.x, -4.5, pt.z);
+                beam.rotation.z = -0.28;
+                beam.rotation.x = 0.16;
+                sunShaftsGroup.add(beam);
+            }
+            scene.add(sunShaftsGroup);
+
+            // 6. Central Tropical Island (Sand, Lush Grass, Swaying Palms, Beach Umbrellas & Rocks)
+            const innerRX = RX - TRACK_HALF_W - 1.2;
+            const innerRZ = RZ - TRACK_HALF_W - 1.2;
+            const islandGroup = new THREE.Group();
+
+            const sandBase = new THREE.Mesh(
+                new THREE.CylinderGeometry(1, 1.06, 10.6, 56),
+                new THREE.MeshStandardMaterial({ color: 0xfde68a, roughness: 0.9 })
+            );
+            sandBase.scale.set(innerRX, 1, innerRZ);
+            sandBase.position.y = -3.4;
+            sandBase.receiveShadow = true;
+            islandGroup.add(sandBase);
+
+            const grassTop = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.91, 0.97, 0.9, 56),
+                new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.82 })
+            );
+            grassTop.scale.set(innerRX, 1, innerRZ);
+            grassTop.position.y = 2.0;
+            grassTop.receiveShadow = true;
+            islandGroup.add(grassTop);
+            scene.add(islandGroup);
+
+            // Curved Swaying Palm Trees
+            const trunkMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.9 });
+            const frondMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.72, side: THREE.DoubleSide });
+            for (let i = 0; i < 16; i++) {
+                const a = (i / 16) * Math.PI * 2;
+                const r = 0.34 + (i % 3) * 0.22;
+                const palm = new THREE.Group();
+                palm.position.set(Math.cos(a) * innerRX * r, 2.35, Math.sin(a) * innerRZ * r);
+
+                const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.54, 7.8, 7), trunkMat);
+                trunk.position.y = 3.9;
+                trunk.rotation.z = (i % 2 === 0 ? 1 : -1) * 0.14;
+                trunk.castShadow = true;
+                palm.add(trunk);
+
+                const crown = new THREE.Group();
+                crown.position.set((i % 2 === 0 ? -0.5 : 0.5), 7.6, 0);
+                for (let f = 0; f < 7; f++) {
+                    const frond = new THREE.Mesh(new THREE.ConeGeometry(1.15, 4.6, 4), frondMat);
+                    frond.rotation.y = (f / 7) * Math.PI * 2;
+                    frond.rotation.x = 1.18;
+                    frond.translateY(1.9);
+                    crown.add(frond);
+                }
+                palm.add(crown);
+                scene.add(palm);
+                palmTrees.push({ crown, phase: i * 0.8 });
+            }
+
+            // Colorful Beach Umbrellas & Rocks on Island
+            const umbColors = [0xf43f5e, 0xf59e0b, 0x38bdf8, 0xa855f7];
+            const poleMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.5 });
+            const rockMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.88, flatShading: true });
+            for (let i = 0; i < 8; i++) {
+                const a = (i / 8) * Math.PI * 2 + 0.35;
+                const ux = Math.cos(a) * innerRX * 0.78;
+                const uz = Math.sin(a) * innerRZ * 0.78;
+
+                const umb = new THREE.Group();
+                umb.position.set(ux, 2.3, uz);
+                const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 3.0, 6), poleMat);
+                pole.position.y = 1.5;
+                const cap = new THREE.Mesh(
+                    new THREE.ConeGeometry(2.1, 0.85, 8),
+                    new THREE.MeshStandardMaterial({ color: umbColors[i % umbColors.length], roughness: 0.6 })
+                );
+                cap.position.y = 3.0;
+                cap.castShadow = true;
+                umb.add(pole, cap);
+                scene.add(umb);
+
+                const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(1.3 + (i % 3) * 0.4, 0), rockMat);
+                rock.position.set(Math.cos(a + 0.2) * innerRX * 0.88, 1.8, Math.sin(a + 0.2) * innerRZ * 0.88);
+                rock.scale.set(1.2, 0.65, 1.0);
+                scene.add(rock);
+            }
+
+            // 7. Outer Stadium Wall, Pool Coping, Bleachers, Cheering Crowd & Floodlights
+            const outerRX = RX + TRACK_HALF_W + 1.5;
+            const outerRZ = RZ + TRACK_HALF_W + 1.5;
+            const wallSegs = 64;
+            const copingMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.55 });
+            const seatMat   = new THREE.MeshStandardMaterial({ color: 0x1e3a8a, roughness: 0.78 });
+
+            const crowdGeo = new THREE.SphereGeometry(0.65, 6, 6);
+            const crowdMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.65 });
+            crowdMesh = new THREE.InstancedMesh(crowdGeo, crowdMat, wallSegs * 3);
+            const dummy = new THREE.Object3D();
+            const cCol = new THREE.Color();
+            const palette = [0xf43f5e, 0xf59e0b, 0x38bdf8, 0x10b981, 0xa855f7, 0xfef08a];
+            let crowdIdx = 0;
+
+            for (let i = 0; i < wallSegs; i++) {
+                const a0 = (i / wallSegs) * Math.PI * 2;
+                const a1 = ((i + 1) / wallSegs) * Math.PI * 2;
+                const am = (a0 + a1) * 0.5;
+                const p0 = new THREE.Vector3(Math.cos(a0) * outerRX, 0, Math.sin(a0) * outerRZ);
+                const p1 = new THREE.Vector3(Math.cos(a1) * outerRX, 0, Math.sin(a1) * outerRZ);
+                const segLen = p0.distanceTo(p1) + 0.35;
+                const mid = p0.clone().add(p1).multiplyScalar(0.5);
+                const rotY = Math.atan2(p1.x - p0.x, p1.z - p0.z);
+
+                const wall = new THREE.Mesh(new THREE.BoxGeometry(1.8, 11.8, segLen), copingMat);
+                wall.position.set(mid.x, -3.5, mid.z);
+                wall.rotation.y = rotY;
+                scene.add(wall);
+
+                for (let tier = 0; tier < 3; tier++) {
+                    const sc = 1.045 + tier * 0.055;
+                    const bx = Math.cos(am) * outerRX * sc;
+                    const bz = Math.sin(am) * outerRZ * sc;
+                    const seat = new THREE.Mesh(new THREE.BoxGeometry(2.8, 1.4, segLen * sc), seatMat);
+                    seat.position.set(bx, 2.6 + tier * 1.65, bz);
+                    seat.rotation.y = rotY;
+                    scene.add(seat);
+
+                    if (crowdIdx < wallSegs * 3) {
+                        dummy.position.set(bx, 3.85 + tier * 1.65, bz);
+                        dummy.scale.set(1, 1.35, 1);
+                        dummy.updateMatrix();
+                        crowdMesh.setMatrixAt(crowdIdx, dummy.matrix);
+                        cCol.setHex(palette[Math.floor(Math.random() * palette.length)]);
+                        crowdMesh.setColorAt(crowdIdx, cCol);
+                        crowdIdx++;
+                    }
+                }
+
+                // Stadium Floodlight Poles & Pennant Flags every 8 segments
+                if (i % 8 === 0) {
+                    const fx = Math.cos(am) * outerRX * 1.22;
+                    const fz = Math.sin(am) * outerRZ * 1.22;
+                    const tower = new THREE.Group();
+                    tower.position.set(fx, 6.0, fz);
+                    tower.lookAt(0, 0, 0);
+
+                    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.42, 16, 8), poleMat);
+                    mast.position.y = 8;
+                    const lightBar = new THREE.Mesh(
+                        new THREE.BoxGeometry(4.2, 1.1, 0.5),
+                        new THREE.MeshBasicMaterial({ color: 0xfef9c3 })
+                    );
+                    lightBar.position.set(0, 16, 0.3);
+                    tower.add(mast, lightBar);
+                    scene.add(tower);
+
+                    // Fluttering Pennant Flag
+                    const flag = new THREE.Mesh(
+                        new THREE.ConeGeometry(0.9, 3.2, 3),
+                        new THREE.MeshStandardMaterial({ color: umbColors[(i / 8) % umbColors.length], roughness: 0.6, side: THREE.DoubleSide })
+                    );
+                    flag.rotation.z = -Math.PI / 2;
+                    flag.position.set(fx, 13.5, fz);
+                    scene.add(flag);
+                    pennantFlags.push({ mesh: flag, phase: i });
+                }
+            }
+            crowdMesh.count = crowdIdx;
+            crowdMesh.instanceMatrix.needsUpdate = true;
+            if (crowdMesh.instanceColor) crowdMesh.instanceColor.needsUpdate = true;
+            scene.add(crowdMesh);
+
+            // 8. Diving Platform Tower on the Far Side
+            const divePos = new THREE.Vector3(0, 2.4, -innerRZ * 0.65);
+            const diveTower = new THREE.Group();
+            diveTower.position.copy(divePos);
+            const towerCol = new THREE.Mesh(new THREE.BoxGeometry(1.4, 11.5, 1.4), copingMat);
+            towerCol.position.y = 5.75;
+            diveTower.add(towerCol);
+            [5.0, 8.2, 11.2].forEach(h => {
+                const board = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.25, 4.8), copingMat);
+                board.position.set(0, h, -2.0);
+                diveTower.add(board);
+            });
+            scene.add(diveTower);
+
+            // 9. Floating Lane Buoys
+            const buoyGeo = new THREE.SphereGeometry(0.55, 8, 8);
+            const buoyRed = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.35 });
+            const buoyWht = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.35 });
+            for (let i = 0; i < 52; i++) {
+                const a = (i / 52) * Math.PI * 2;
+                [-TRACK_HALF_W, TRACK_HALF_W].forEach(off => {
+                    const pt = getTrackPoint(a, off);
+                    const b = new THREE.Mesh(buoyGeo, i % 2 === 0 ? buoyRed : buoyWht);
+                    b.position.set(pt.x, 0.12, pt.z);
+                    scene.add(b);
+                });
+            }
+
+            // 10. Grand Start / Finish Arch at theta = 0
+            const archGroup = new THREE.Group();
+            archGroup.position.copy(getTrackPoint(0, 0));
+            [-TRACK_HALF_W - 0.9, TRACK_HALF_W + 0.9].forEach(px => {
+                const p = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.85, 13.0, 12), copingMat);
+                p.position.set(px, 5.8, 0);
+                p.castShadow = true;
+                archGroup.add(p);
+            });
+            const banner = new THREE.Mesh(
+                new THREE.BoxGeometry(TRACK_HALF_W * 2 + 2.6, 2.3, 0.55),
+                new THREE.MeshStandardMaterial({ map: createCheckeredTexture(), roughness: 0.45 })
+            );
+            banner.position.set(0, 11.2, 0);
+            archGroup.add(banner);
+            scene.add(archGroup);
+
+            // 11. Drifting 3D Tropical Clouds
+            cloudsGroup = new THREE.Group();
+            const cloudMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.84 });
+            for (let i = 0; i < 16; i++) {
+                const cg = new THREE.Group();
+                const a = (i / 16) * Math.PI * 2;
+                cg.position.set(Math.cos(a) * 155, 62 + Math.random() * 24, Math.sin(a) * 125);
+                for (let k = 0; k < 3; k++) {
+                    const puff = new THREE.Mesh(new THREE.SphereGeometry(5.8 + Math.random() * 4, 10, 8), cloudMat);
+                    puff.position.set((k - 1) * 5.8, Math.random() * 2, (Math.random() - 0.5) * 3);
+                    puff.scale.set(1.45, 0.62, 1.0);
+                    cg.add(puff);
+                }
+                cloudsGroup.add(cg);
+            }
+            scene.add(cloudsGroup);
+        }
+
+        // ============================================================================
+        // GLOWING HOOPS (Aerial, Golden Bonus & Underwater Turbo Rings)
+        // ============================================================================
+        function createCourseHoops() {
+            hoops = [];
+            const totalHoops = 14;
+            const trimMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.25, metalness: 0.8 });
+
+            for (let i = 1; i <= totalHoops; i++) {
+                const theta = (i / (totalHoops + 1)) * Math.PI * 2;
+                let type = 'aerial';
+                if (i % 3 === 1) type = 'underwater';
+                else if (i === 5 || i === 11) type = 'golden';
+
+                const laneOffset = (i % 2 === 0 ? 1 : -1) * (type === 'golden' ? 0 : 3.4);
+                const center = getTrackPoint(theta, laneOffset);
+                const tangent = getTrackTangent(theta);
+
+                let y = 4.2, radius = 3.1, color = 0xf43f5e, emissive = 0xbe123c;
+                if (type === 'underwater') {
+                    y = -3.4; radius = 3.0; color = 0x22d3ee; emissive = 0x0891b2;
+                } else if (type === 'golden') {
+                    y = 5.5; radius = 2.75; color = 0xfacc15; emissive = 0xd97706;
+                }
+
+                center.y = y;
+                const group = new THREE.Group();
+                group.position.copy(center);
+                group.lookAt(center.clone().add(tangent));
+
+                const ringMat = new THREE.MeshStandardMaterial({
+                    color,
+                    emissive,
+                    emissiveIntensity: type === 'aerial' ? 0.35 : 0.75,
+                    roughness: 0.22,
+                    metalness: 0.45
+                });
+                const torus = new THREE.Mesh(new THREE.TorusGeometry(radius, 0.26, 14, 36), ringMat);
+                torus.castShadow = true;
+                group.add(torus);
+
+                // Inner pulsing energy ring
+                const innerEnergy = new THREE.Mesh(
+                    new THREE.TorusGeometry(radius - 0.32, 0.06, 8, 32),
+                    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.65 })
+                );
+                group.add(innerEnergy);
+
+                // Metallic trim collar beads
+                for (let b = 0; b < 4; b++) {
+                    const ba = (b / 4) * Math.PI * 2;
+                    const bead = new THREE.Mesh(new THREE.SphereGeometry(0.32, 8, 8), trimMat);
+                    bead.position.set(Math.cos(ba) * radius, Math.sin(ba) * radius, 0);
+                    group.add(bead);
+                }
+
+                // Floating struts for aerial & golden hoops
+                if (type !== 'underwater') {
+                    [-radius * 0.72, radius * 0.72].forEach(sx => {
+                        const strutH = y - radius * 0.52;
+                        const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, Math.max(0.5, strutH), 6), trimMat);
+                        strut.position.set(sx, -radius * 0.52 - strutH * 0.5, 0);
+                        group.add(strut);
+                        const flt = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.58, 0.3, 10), ringMat);
+                        flt.position.set(sx, -y + 0.05, 0);
+                        group.add(flt);
+                    });
+                }
+
+                scene.add(group);
+                hoops.push({
+                    id: i,
+                    type,
+                    theta,
+                    laneOffset,
+                    center,
+                    tangent,
+                    radius,
+                    group,
+                    ringMat,
+                    innerEnergy,
+                    baseColor: color,
+                    flashTimer: 0,
+                    fxTimer: Math.random() * 0.3,
+                    cooldowns: new Map()
+                });
+            }
+        }
+
+        // ============================================================================
+        // UPGRADED SLEEK 3D DOLPHIN CLASS (Player & 3 Distinct AI Rivals)
+        // ============================================================================
+        const DOLPHIN_SPECS = [
+            { name: 'Splash', isPlayer: true,  body: 0x0ea5e9, belly: 0xf8fafc, fin: 0x0369a1, dot: '#38bdf8', lane: -4.4, speedMult: 1.00 },
+            { name: 'Coral',  isPlayer: false, body: 0xf472b6, belly: 0xfff7ed, fin: 0xe11d48, dot: '#f472b6', lane: -1.5, speedMult: 0.97 },
+            { name: 'Bolt',   isPlayer: false, body: 0x14b8a6, belly: 0xfef9c3, fin: 0xfacc15, dot: '#facc15', lane:  1.5, speedMult: 1.03 },
+            { name: 'Luna',   isPlayer: false, body: 0x6366f1, belly: 0xe2e8f0, fin: 0x4338ca, dot: '#a855f7', lane:  4.4, speedMult: 1.00 }
+        ];
+
+        class Dolphin {
+            constructor(spec, index) {
+                this.spec = spec;
+                this.index = index;
+                this.isPlayer = spec.isPlayer;
+
+                this.group = new THREE.Group();
+                this.bodyRollGroup = new THREE.Group();
+                this.group.add(this.bodyRollGroup);
+
+                this.buildGeometry();
+                scene.add(this.group);
+                this.reset();
+            }
+
+            buildGeometry() {
+                // Wet glossy dolphin skin shading
+                const bodyMat = new THREE.MeshPhysicalMaterial({
+                    color: this.spec.body,
+                    roughness: 0.16,
+                    metalness: 0.08,
+                    clearcoat: 1.0,
+                    clearcoatRoughness: 0.12
+                });
+                const bellyMat = new THREE.MeshPhysicalMaterial({
+                    color: this.spec.belly,
+                    roughness: 0.22,
+                    clearcoat: 0.85
+                });
+                const finMat = new THREE.MeshPhysicalMaterial({
+                    color: this.spec.fin,
+                    roughness: 0.2,
+                    clearcoat: 0.9
+                });
+                const eyeMat = new THREE.MeshPhysicalMaterial({ color: 0x05070a, roughness: 0.05, clearcoat: 1.0 });
+
+                // Main sculpted organic torso
+                const torsoGeo = new THREE.SphereGeometry(0.76, 20, 14);
+                torsoGeo.scale(0.86, 0.92, 2.35);
+                const torso = new THREE.Mesh(torsoGeo, bodyMat);
+                torso.castShadow = true;
+                this.bodyRollGroup.add(torso);
+
+                // Smooth lighter belly
+                const bellyGeo = new THREE.SphereGeometry(0.68, 16, 12);
+                bellyGeo.scale(0.8, 0.64, 1.98);
+                const belly = new THREE.Mesh(bellyGeo, bellyMat);
+                belly.position.set(0, -0.22, 0.12);
+                this.bodyRollGroup.add(belly);
+
+                // Sculpted Melon Forehead
+                const melon = new THREE.Mesh(new THREE.SphereGeometry(0.46, 14, 12), bodyMat);
+                melon.scale.set(0.88, 0.88, 1.2);
+                melon.position.set(0, 0.12, 1.38);
+                this.bodyRollGroup.add(melon);
+
+                // Tapered Rostrum (Snout/Beak)
+                const beak = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.24, 0.85, 12), bodyMat);
+                beak.rotation.x = Math.PI / 2;
+                beak.position.set(0, -0.06, 2.02);
+                this.bodyRollGroup.add(beak);
+
+                // Glossy Eyes
+                [-0.4, 0.4].forEach(ex => {
+                    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.085, 10, 8), eyeMat);
+                    eye.position.set(ex, 0.14, 1.32);
+                    this.bodyRollGroup.add(eye);
+                });
+
+                // Swept Curved Dorsal Fin
+                const dorsal = new THREE.Mesh(new THREE.ConeGeometry(0.26, 1.02, 8), finMat);
+                dorsal.scale.set(0.32, 1.0, 1.45);
+                dorsal.position.set(0, 0.9, -0.08);
+                dorsal.rotation.x = -0.56;
+                this.bodyRollGroup.add(dorsal);
+
+                // Curved Pectoral Flippers
+                const flipGeo = new THREE.ConeGeometry(0.24, 1.15, 8);
+                flipGeo.scale(0.28, 1.0, 1.25);
+                [-1, 1].forEach(s => {
+                    const fl = new THREE.Mesh(flipGeo, finMat);
+                    fl.position.set(s * 0.7, -0.24, 0.46);
+                    fl.rotation.z = s * 1.18;
+                    fl.rotation.x = -0.36;
+                    this.bodyRollGroup.add(fl);
+                });
+
+                // Articulated Tail Peduncle (Segment 1)
+                this.tailPivot1 = new THREE.Group();
+                this.tailPivot1.position.set(0, 0, -1.4);
+                const rearGeo = new THREE.ConeGeometry(0.56, 1.5, 14);
+                rearGeo.rotateX(-Math.PI / 2);
+                rearGeo.translate(0, 0, -0.75);
+                const rearMesh = new THREE.Mesh(rearGeo, bodyMat);
+                rearMesh.castShadow = true;
+                this.tailPivot1.add(rearMesh);
+                this.bodyRollGroup.add(this.tailPivot1);
+
+                // Crescent Horizontal Tail Flukes (Segment 2)
+                this.tailPivot2 = new THREE.Group();
+                this.tailPivot2.position.set(0, 0, -1.38);
+                [-1, 1].forEach(s => {
+                    const lobe = new THREE.Mesh(new THREE.ConeGeometry(0.36, 1.05, 8), finMat);
+                    lobe.scale.set(0.22, 1.0, 1.2);
+                    lobe.rotation.z = s * 1.42;
+                    lobe.rotation.y = s * 0.22;
+                    lobe.position.set(s * 0.48, 0, -0.15);
+                    this.tailPivot2.add(lobe);
+                });
+                this.tailPivot1.add(this.tailPivot2);
+            }
+
+            reset() {
+                const startTheta = -0.04;
+                const pt = getTrackPoint(startTheta, this.spec.lane);
+                const tan = getTrackTangent(startTheta);
+
+                this.pos = new THREE.Vector3(pt.x, -0.8, pt.z);
+                this.prevPos = this.pos.clone();
+                this.heading = Math.atan2(tan.x, tan.z);
+                this.speed = 0;
+                this.vy = 0;
+                this.pitch = 0;
+                this.bank = 0;
+                this.boost = 45;
+                this.isBoosting = false;
+                this.inWater = true;
+                this.trickSpin = 0;
+                this.isDoingTrick = false;
+                this.tailPhase = Math.random() * Math.PI * 2;
+                this.bubbleTimer = 0;
+                this.chirpTimer = 2.0 + Math.random() * 5.0;
+
+                this.lap = 1;
+                this.lastTheta = startTheta;
+                this.totalAngle = 0;
+                this.finished = false;
+                this.finishTime = 0;
+
+                // Per-dolphin hoop & trick scoring
+                this.hoopScore = 0;
+                this.hoopsCleared = 0;
+                this.tricksLanded = 0;
+                this.combo = 0;
+                this.comboTimer = 0;
+
+                this.syncVisuals(0);
+            }
+
+            emitChirp() {
+                playDolphinWhistle(0.2, 'happy');
+                spawnSonicRing(this.pos.clone().add(new THREE.Vector3(0, 0.3, 0)));
+            }
+
+            triggerBreachJump() {
+                if (this.pos.y <= 0.85) {
+                    this.vy = 16.5 + Math.min(4.0, this.speed * 0.14);
+                    this.speed = Math.max(this.speed, 22.5);
+                    this.inWater = false;
+                    spawnSplash(new THREE.Vector3(this.pos.x, 0.05, this.pos.z), 16, false);
+                    const vol = this.isPlayer ? 0.18 : Math.max(0, 0.12 - this.pos.distanceTo(playerDolphin.pos) * 0.002);
+                    playWaterSplash(false, vol);
+                } else if (this.isPlayer && this.pos.y > 1.25 && !this.isDoingTrick) {
+                    this.isDoingTrick = true;
+                    this.trickSpin = 0;
+                    this.boost = Math.min(100, this.boost + 25);
+                    this.hoopScore += 300;
+                    this.tricksLanded++;
+                    game.score = this.hoopScore;
+                    game.tricksLanded = this.tricksLanded;
+                    playDolphinWhistle(0.2, 'happy');
+                    showCenterPopup('360° SPIN! +300', 'text-cyan-300 text-2xl sm:text-3xl');
+                }
+            }
+
+            update(dt) {
+                this.prevPos.copy(this.pos);
+                const canMove = (game.phase === 'racing' || game.phase === 'finished');
+
+                if (this.comboTimer > 0) {
+                    this.comboTimer -= dt;
+                    if (this.comboTimer <= 0) this.combo = 0;
+                }
+
+                if (canMove) {
+                    if (this.isPlayer && !this.finished) this.updatePlayerControls(dt);
+                    else this.updateAI(dt);
+                } else {
+                    this.speed = 0;
+                    this.pos.y = -0.8 + Math.sin(game.elapsedTime * 3 + this.index) * 0.15;
+                }
+
+                // Vertical physics
+                const wasInWater = this.inWater;
+                if (this.pos.y > 0.05) {
+                    this.inWater = false;
+                    this.vy -= 26.0 * dt;
+                } else {
+                    this.inWater = true;
+                    if (!this.isPlayer || !keys.down) {
+                        this.vy += (-0.75 - this.pos.y) * 4.5 * dt;
+                    }
+                    this.vy *= Math.exp(-3.2 * dt);
+                }
+
+                this.pos.x += Math.sin(this.heading) * this.speed * dt;
+                this.pos.z += Math.cos(this.heading) * this.speed * dt;
+                this.pos.y += this.vy * dt;
+                if (this.pos.y < POOL_FLOOR_Y + 1.2) {
+                    this.pos.y = POOL_FLOOR_Y + 1.2;
+                    this.vy = Math.max(0, this.vy);
+                }
+
+                // Surface crossing splashes
+                if (wasInWater && !this.inWater && this.vy > 4.0) {
+                    spawnSplash(new THREE.Vector3(this.pos.x, 0.05, this.pos.z), 16, false);
+                    const vol = this.isPlayer ? 0.16 : Math.max(0, 0.1 - this.pos.distanceTo(playerDolphin.pos) * 0.0018);
+                    playWaterSplash(false, vol);
+                } else if (!wasInWater && this.inWater && this.vy < -3.5) {
+                    spawnSplash(new THREE.Vector3(this.pos.x, 0.05, this.pos.z), 22, true);
+                    const vol = this.isPlayer ? 0.2 : Math.max(0, 0.12 - this.pos.distanceTo(playerDolphin.pos) * 0.0018);
+                    playWaterSplash(true, vol);
+                    this.isDoingTrick = false;
+                    this.trickSpin = 0;
+                }
+
+                // Keep inside track boundaries
+                const tr = worldToTrack(this.pos.x, this.pos.z);
+                const maxOff = TRACK_HALF_W - 1.1;
+                if (Math.abs(tr.offset) > maxOff) {
+                    const clamped = Math.sign(tr.offset) * maxOff;
+                    this.pos.x = tr.cx + tr.nx * clamped;
+                    this.pos.z = tr.cz + tr.nz * clamped;
+                    const tan = getTrackTangent(tr.theta);
+                    this.heading = lerpAngle(this.heading, Math.atan2(tan.x, tan.z), dt * 6.0);
+                }
+
+                // Lap tracking
+                let dTheta = tr.theta - this.lastTheta;
+                if (dTheta < -Math.PI) dTheta += Math.PI * 2;
+                if (dTheta > Math.PI)  dTheta -= Math.PI * 2;
+                this.totalAngle += dTheta;
+                this.lastTheta = tr.theta;
+
+                const newLap = Math.floor(this.totalAngle / (Math.PI * 2)) + 1;
+                if (newLap > this.lap && !this.finished) {
+                    this.lap = newLap;
+                    if (this.isPlayer) {
+                        if (this.lap > TOTAL_LAPS) {
+                            this.finished = true;
+                            this.finishTime = game.raceTime;
+                            finishRace();
+                        } else {
+                            playDolphinWhistle(0.2, 'happy');
+                            showCenterPopup(`LAP ${this.lap} / ${TOTAL_LAPS}`, 'text-amber-300 text-3xl sm:text-4xl');
+                        }
+                    } else if (this.lap > TOTAL_LAPS) {
+                        this.finished = true;
+                        this.finishTime = game.raceTime;
+                    }
+                }
+
+                this.checkHoopPasses();
+
+                // Underwater bubble & boost trail
+                if (this.inWater && this.speed > 4.0) {
+                    this.bubbleTimer -= dt;
+                    if (this.bubbleTimer <= 0) {
+                        spawnBubble(this.pos.clone(), this.isBoosting ? 0x22d3ee : 0xe0f2fe);
+                        this.bubbleTimer = this.isBoosting ? 0.02 : 0.06;
+                    }
+                }
+
+                this.syncVisuals(dt);
+            }
+
+            updatePlayerControls(dt) {
+                const diffCfg = DIFFICULTIES[game.difficulty];
+                const steerInput = (keys.left ? 1 : 0) - (keys.right ? 1 : 0);
+                this.heading += steerInput * 2.1 * dt;
+                this.bank = THREE.MathUtils.lerp(this.bank, -steerInput * 0.48, Math.min(1, dt * 8));
+
+                const wasBoosting = this.isBoosting;
+                this.isBoosting = keys.boost && this.boost > 1.0;
+                if (this.isBoosting && !wasBoosting) playTurboWhoosh();
+
+                if (this.isBoosting) {
+                    this.boost = Math.max(0, this.boost - 26.0 * dt);
+                } else {
+                    this.boost = Math.min(100, this.boost + diffCfg.boostRegen * dt);
+                }
+
+                const maxSpd = this.isBoosting ? 36.5 : 26.0;
+                if (keys.up || this.isBoosting) {
+                    this.speed = THREE.MathUtils.lerp(this.speed, maxSpd, Math.min(1, dt * 3.6));
+                } else {
+                    this.speed = THREE.MathUtils.lerp(this.speed, 11.5, Math.min(1, dt * 1.4));
+                }
+
+                if (keys.down && this.inWater) {
+                    this.vy -= 18.5 * dt;
+                    if (this.pos.y < -1.5 && Math.random() < dt * 1.2) playEcholocationClicks(0.08);
+                }
+            }
+
+            updateAI(dt) {
+                const diffCfg = DIFFICULTIES[game.difficulty];
+                const tr = worldToTrack(this.pos.x, this.pos.z);
+                const lookAheadTheta = tr.theta + 0.14;
+
+                let targetLane = this.spec.lane;
+                let nextHoop = null;
+                for (let i = 0; i < hoops.length; i++) {
+                    let diff = hoops[i].theta - tr.theta;
+                    if (diff < 0) diff += Math.PI * 2;
+                    if (diff > 0.02 && diff < 0.25) {
+                        nextHoop = hoops[i];
+                        targetLane = nextHoop.laneOffset;
+                        break;
+                    }
+                }
+
+                const targetPt = getTrackPoint(lookAheadTheta, targetLane);
+                const desiredHeading = Math.atan2(targetPt.x - this.pos.x, targetPt.z - this.pos.z);
+                let diff = desiredHeading - this.heading;
+                while (diff > Math.PI) diff -= Math.PI * 2;
+                while (diff < -Math.PI) diff += Math.PI * 2;
+                this.heading += THREE.MathUtils.clamp(diff * 4.2, -2.25, 2.25) * dt;
+                this.bank = THREE.MathUtils.lerp(this.bank, -THREE.MathUtils.clamp(diff, -0.5, 0.5), dt * 6);
+
+                const baseSpd = 25.0 * diffCfg.aiSpeedMult * this.spec.speedMult;
+                const boostBonus = (Math.random() < diffCfg.aiBoostChance * dt) ? 5.0 : 0;
+                const angleGap = playerDolphin ? (playerDolphin.totalAngle - this.totalAngle) : 0;
+                const rubber = THREE.MathUtils.clamp(angleGap * 2.4, -2.0, 2.8);
+                this.speed = THREE.MathUtils.lerp(this.speed, baseSpd + rubber + boostBonus, Math.min(1, dt * 2.6));
+
+                if (nextHoop) {
+                    const distToHoop = Math.hypot(nextHoop.center.x - this.pos.x, nextHoop.center.z - this.pos.z);
+                    if (nextHoop.type === 'underwater' && this.inWater) {
+                        this.vy += (nextHoop.center.y - this.pos.y) * 5.2 * dt;
+                    } else if (nextHoop.type !== 'underwater' && distToHoop < 12.5 && distToHoop > 5.0 && this.inWater) {
+                        this.triggerBreachJump();
+                    }
+                }
+
+                // AI dolphins occasionally perform mid-air 360° spin tricks
+                if (!this.inWater && this.pos.y > 1.8 && !this.isDoingTrick && Math.random() < (0.18 + diffCfg.aiBoostChance * 0.6) * dt) {
+                    this.isDoingTrick = true;
+                    this.trickSpin = 0;
+                    this.boost = Math.min(100, this.boost + 20);
+                    this.hoopScore += 300;
+                    this.tricksLanded++;
+                }
+
+                this.chirpTimer -= dt;
+                if (this.chirpTimer <= 0) {
+                    this.chirpTimer = 4.5 + Math.random() * 6.5;
+                    if (playerDolphin) {
+                        const dist = this.pos.distanceTo(playerDolphin.pos);
+                        if (dist < 44) playDolphinWhistle(Math.max(0.02, (1 - dist / 44) * 0.11), 'playful');
+                    }
+                }
+            }
+
+            checkHoopPasses() {
+                const now = game.elapsedTime;
+                const rMult = this.isPlayer ? DIFFICULTIES[game.difficulty].hoopRadiusMult : 1.0;
+
+                for (let i = 0; i < hoops.length; i++) {
+                    const h = hoops[i];
+                    const lastHit = h.cooldowns.get(this.index) || -10;
+                    if (now - lastHit < 2.5) continue;
+
+                    const vPrev = this.prevPos.clone().sub(h.center);
+                    const vCur  = this.pos.clone().sub(h.center);
+                    const dPrev = vPrev.dot(h.tangent);
+                    const dCur  = vCur.dot(h.tangent);
+
+                    if ((dPrev <= 0 && dCur >= 0) || (dPrev >= 0 && dCur <= 0)) {
+                        const t = Math.abs(dCur - dPrev) > 0.0001 ? Math.abs(dPrev) / Math.abs(dCur - dPrev) : 0.5;
+                        const crossPt = this.prevPos.clone().lerp(this.pos, t);
+                        if (crossPt.distanceTo(h.center) <= (h.radius + 0.6) * rMult) {
+                            h.cooldowns.set(this.index, now);
+                            this.onHoopCleared(h);
+                        }
+                    }
+                }
+            }
+
+            onHoopCleared(h) {
+                h.flashTimer = 0.65;
+                h.ringMat.color.setHex(0x10b981);
+                h.ringMat.emissive.setHex(0x10b981);
+
+                this.combo++;
+                this.comboTimer = 5.5;
+                this.hoopsCleared++;
+                const comboBonus = 50 * Math.min(this.combo - 1, 4);
+
+                if (this.isPlayer) {
+                    game.combo = this.combo;
+                    game.comboTimer = this.comboTimer;
+                    game.hoopsCleared = this.hoopsCleared;
+                }
+
+                if (h.type === 'underwater') {
+                    const pts = 150 + comboBonus;
+                    this.hoopScore += pts;
+                    this.speed = Math.min(40.0, this.speed + 9.5);
+                    this.boost = Math.min(100, this.boost + 25);
+                    if (this.isPlayer) {
+                        game.score = this.hoopScore;
+                        playHoopChime(false, this.combo);
+                        playEcholocationClicks(0.11);
+                        showCenterPopup(`TURBO RING +${pts}!`, 'text-cyan-300 text-2xl sm:text-3xl');
+                    }
+                } else if (h.type === 'golden') {
+                    const pts = 400 + comboBonus;
+                    this.hoopScore += pts;
+                    this.boost = Math.min(100, this.boost + 60);
+                    this.speed = Math.min(40.0, this.speed + 6.0);
+                    if (this.isPlayer) {
+                        game.score = this.hoopScore;
+                        playHoopChime(true, this.combo);
+                        playDolphinWhistle(0.2, 'happy');
+                        showCenterPopup(`GOLDEN HOOP! +${pts}`, 'text-yellow-300 text-3xl sm:text-4xl');
+                    }
+                } else {
+                    const pts = 250 + comboBonus;
+                    this.hoopScore += pts;
+                    this.boost = Math.min(100, this.boost + 35);
+                    if (this.isPlayer) {
+                        game.score = this.hoopScore;
+                        playHoopChime(false, this.combo);
+                        playDolphinWhistle(0.17, 'happy');
+                        showCenterPopup(`+${pts}`, 'text-emerald-300 text-2xl sm:text-3xl');
+                    }
+                }
+
+                spawnSplash(h.center, 18, false, h.type === 'golden' ? 0xfacc15 : (h.type === 'underwater' ? 0x22d3ee : 0x34d399));
+            }
+
+            syncVisuals(dt) {
+                this.group.position.copy(this.pos);
+                const targetPitch = Math.atan2(-this.vy, Math.max(8.0, this.speed));
+                this.pitch = THREE.MathUtils.lerp(this.pitch, THREE.MathUtils.clamp(targetPitch, -0.85, 0.85), Math.min(1, dt * 8));
+                this.group.rotation.set(this.pitch, this.heading, 0, 'YXZ');
+
+                if (this.isDoingTrick) {
+                    this.trickSpin += dt * 11.5;
+                    if (this.trickSpin >= Math.PI * 2) {
+                        this.trickSpin = 0;
+                        this.isDoingTrick = false;
+                    }
+                }
+                this.bodyRollGroup.rotation.z = this.bank + this.trickSpin;
+
+                this.tailPhase += dt * (4.5 + this.speed * 0.42);
+                this.tailPivot1.rotation.x = Math.sin(this.tailPhase) * 0.28;
+                this.tailPivot2.rotation.x = Math.sin(this.tailPhase - 0.85) * 0.44;
+            }
+        }
+
+        // ============================================================================
+        // PARTICLES: SPLASHES, BUBBLES, RIPPLES & SONIC CHIRP RINGS
+        // ============================================================================
+        const sharedDropGeo = new THREE.SphereGeometry(0.17, 6, 6);
+        const sharedRippleGeo = new THREE.RingGeometry(0.6, 0.95, 24);
+        sharedRippleGeo.rotateX(-Math.PI / 2);
+        const sharedSonicGeo = new THREE.TorusGeometry(0.65, 0.06, 8, 24);
+
+        function spawnSplash(origin, count = 14, addRipple = true, colorHex = 0xe0f2fe) {
+            const mat = new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.9 });
+            for (let i = 0; i < count; i++) {
+                const m = new THREE.Mesh(sharedDropGeo, mat.clone());
+                m.position.copy(origin);
+                scene.add(m);
+                const a = Math.random() * Math.PI * 2;
+                const spd = 2.0 + Math.random() * 5.0;
+                particles.push({
+                    mesh: m,
+                    vel: new THREE.Vector3(Math.cos(a) * spd, 4.0 + Math.random() * 6.5, Math.sin(a) * spd),
+                    gravity: 19.0,
+                    life: 0.65 + Math.random() * 0.35,
+                    maxLife: 1.0
+                });
+            }
+            if (addRipple) {
+                const rMat = new THREE.MeshBasicMaterial({ color: 0xe0f2fe, side: THREE.DoubleSide, transparent: true, opacity: 0.82 });
+                const ring = new THREE.Mesh(sharedRippleGeo, rMat);
+                ring.position.set(origin.x, 0.08, origin.z);
+                scene.add(ring);
+                ripples.push({ mesh: ring, age: 0, duration: 0.95 });
+            }
+        }
+
+        function spawnBubble(origin, colorHex = 0xe0f2fe) {
+            const mat = new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.68 });
+            const m = new THREE.Mesh(sharedDropGeo, mat);
+            m.position.copy(origin);
+            m.scale.setScalar(0.55 + Math.random() * 0.5);
+            scene.add(m);
+            particles.push({
+                mesh: m,
+                vel: new THREE.Vector3((Math.random() - 0.5) * 1.0, 2.4 + Math.random() * 1.6, (Math.random() - 0.5) * 1.0),
+                gravity: -1.6,
+                life: 0.65,
+                maxLife: 0.65
+            });
+        }
+
+        function spawnSonicRing(origin) {
+            const mat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.9 });
+            const ring = new THREE.Mesh(sharedSonicGeo, mat);
+            ring.position.copy(origin);
+            ring.lookAt(camera.position);
+            scene.add(ring);
+            sonicRings.push({ mesh: ring, age: 0, duration: 0.65 });
+        }
+
+        function updateVFX(dt) {
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.life -= dt;
+                p.vel.y -= p.gravity * dt;
+                p.mesh.position.addScaledVector(p.vel, dt);
+                p.mesh.material.opacity = Math.max(0, p.life / p.maxLife);
+                if (p.life <= 0) {
+                    scene.remove(p.mesh);
+                    p.mesh.material.dispose();
+                    particles.splice(i, 1);
+                }
+            }
+            for (let i = ripples.length - 1; i >= 0; i--) {
+                const r = ripples[i];
+                r.age += dt;
+                const t = r.age / r.duration;
+                r.mesh.scale.setScalar(1 + t * 5.2);
+                r.mesh.material.opacity = Math.max(0, (1 - t) * 0.82);
+                if (t >= 1) {
+                    scene.remove(r.mesh);
+                    r.mesh.material.dispose();
+                    ripples.splice(i, 1);
+                }
+            }
+            for (let i = sonicRings.length - 1; i >= 0; i--) {
+                const s = sonicRings[i];
+                s.age += dt;
+                const t = s.age / s.duration;
+                s.mesh.scale.setScalar(1 + t * 4.5);
+                s.mesh.lookAt(camera.position);
+                s.mesh.material.opacity = Math.max(0, 1 - t);
+                if (t >= 1) {
+                    scene.remove(s.mesh);
+                    s.mesh.material.dispose();
+                    sonicRings.splice(i, 1);
+                }
+            }
+        }
+
+        // ============================================================================
+        // CAMERA, MINIMAP, DIFFICULTY & RACE FLOW
+        // ============================================================================
+        const camPosLerp = new THREE.Vector3();
+        const camTgtLerp = new THREE.Vector3();
+
+        function updateCamera(dt) {
+            if (!playerDolphin) return;
+            const p = playerDolphin;
+            const backX = -Math.sin(p.heading);
+            const backZ = -Math.cos(p.heading);
+
+            // Dynamic FOV widening on Turbo Boost
+            const targetFov = p.isBoosting ? 66 : 56;
+            if (Math.abs(camera.fov - targetFov) > 0.05) {
+                camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, Math.min(1, dt * 7));
+                camera.updateProjectionMatrix();
+            }
+
+            if (game.cameraMode === 0) {
+                camPosLerp.set(p.pos.x + backX * 11.5, Math.max(-5.8, p.pos.y + 4.4), p.pos.z + backZ * 11.5);
+                camTgtLerp.set(p.pos.x - backX * 6.0, p.pos.y + 0.8, p.pos.z - backZ * 6.0);
+            } else if (game.cameraMode === 1) {
+                camPosLerp.set(p.pos.x + backX * 7.2, Math.max(-5.8, p.pos.y + 2.4), p.pos.z + backZ * 7.2);
+                camTgtLerp.set(p.pos.x - backX * 8.0, p.pos.y + 0.5, p.pos.z - backZ * 8.0);
+            } else {
+                camPosLerp.set(p.pos.x + backX * 20.0, Math.max(7.0, p.pos.y + 14.5), p.pos.z + backZ * 20.0);
+                camTgtLerp.set(p.pos.x, p.pos.y, p.pos.z);
+            }
+
+            camera.position.lerp(camPosLerp, Math.min(1, dt * 6.5));
+            camera.lookAt(camTgtLerp);
+
+            const camUnderwater = camera.position.y < -0.05;
+            $('underwater-tint').classList.toggle('active', camUnderwater);
+            scene.fog.color.setHex(camUnderwater ? 0x0c6b86 : 0xbae6fd);
+            scene.fog.density = camUnderwater ? 0.015 : 0.0028;
+        }
+
+        function drawMinimap() {
+            if (!minimapCtx) return;
+            const ctx = minimapCtx;
+            const w = 172, h = 112;
+            ctx.clearRect(0, 0, w, h);
+
+            const cx = w * 0.5, cy = h * 0.5;
+            const sx = 0.88, sy = 0.88;
+
+            ctx.beginPath();
+            ctx.ellipse(cx, cy, RX * sx, RZ * sy, 0, 0, Math.PI * 2);
+            ctx.strokeStyle = 'rgba(56, 189, 248, 0.36)';
+            ctx.lineWidth = 11;
+            ctx.stroke();
+
+            // Hoops on minimap
+            hoops.forEach(hp => {
+                ctx.beginPath();
+                ctx.arc(cx + hp.center.x * sx, cy + hp.center.z * sy, 2.0, 0, Math.PI * 2);
+                ctx.fillStyle = hp.type === 'golden' ? '#facc15' : (hp.type === 'underwater' ? '#22d3ee' : '#fb7185');
+                ctx.fill();
+            });
+
+            // Start/Finish line
+            ctx.beginPath();
+            ctx.moveTo(cx + (RX - 8) * sx, cy);
+            ctx.lineTo(cx + (RX + 8) * sx, cy);
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 2.5;
+            ctx.stroke();
+
+            // Dolphins
+            dolphins.forEach(d => {
+                ctx.beginPath();
+                ctx.arc(cx + d.pos.x * sx, cy + d.pos.z * sy, d.isPlayer ? 4.8 : 3.4, 0, Math.PI * 2);
+                ctx.fillStyle = d.spec.dot;
+                ctx.fill();
+                if (d.isPlayer) {
+                    ctx.strokeStyle = '#ffffff';
+                    ctx.lineWidth = 1.6;
+                    ctx.stroke();
+                }
+            });
+        }
+
+        function showCenterPopup(text, classes = 'text-amber-300 text-2xl sm:text-3xl') {
+            const el = document.createElement('div');
+            el.className = `center-popup ${classes}`;
+            el.textContent = text;
+            $('popups-layer').appendChild(el);
+            setTimeout(() => el.remove(), 1150);
+        }
+
+        function formatTime(sec) {
+            const m = Math.floor(sec / 60);
+            const s = Math.floor(sec % 60);
+            const tenth = Math.floor((sec % 1) * 10);
+            return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${tenth}`;
+        }
+
+        function getPlayerRank() {
+            const sorted = [...dolphins].sort((a, b) => b.totalAngle - a.totalAngle);
+            return sorted.indexOf(playerDolphin) + 1;
+        }
+
+        function ordinal(n) {
+            return n === 1 ? '1st' : (n === 2 ? '2nd' : (n === 3 ? '3rd' : `${n}th`));
+        }
+
+        function computeStandings(isFinal = false) {
+            const totalRaceAngle = TOTAL_LAPS * Math.PI * 2;
+            const diffCfg = DIFFICULTIES[game.difficulty];
+
+            const entries = dolphins.map(d => {
+                let finalTime = d.finishTime;
+                let finalHoopScore = d.hoopScore;
+                let finalHoops = d.hoopsCleared;
+                let finalTricks = d.tricksLanded;
+
+                if (!d.finished) {
+                    const clampedAngle = Math.max(0.01, d.totalAngle);
+                    const remAngle = Math.max(0, totalRaceAngle - d.totalAngle);
+                    const remDist = (remAngle / (Math.PI * 2)) * TRACK_PERIMETER;
+                    const estSpd = Math.max(16, d.speed, 24.5 * diffCfg.aiSpeedMult * d.spec.speedMult);
+                    finalTime = game.raceTime + remDist / estSpd;
+
+                    if (isFinal && remAngle > 0.05) {
+                        const remFrac = remAngle / totalRaceAngle;
+                        const progressFrac = Math.min(1, clampedAngle / totalRaceAngle);
+                        const rateHoops = progressFrac > 0.15 ? (d.hoopsCleared / progressFrac) : 12;
+                        const estRemHoops = Math.max(0, Math.round(rateHoops * remFrac));
+                        finalHoops = d.hoopsCleared + estRemHoops;
+                        finalHoopScore = d.hoopScore + estRemHoops * 250;
+                    }
+                }
+
+                return {
+                    dolphin: d,
+                    name: d.spec.name,
+                    dot: d.spec.dot,
+                    isPlayer: d.isPlayer,
+                    finalTime,
+                    hoopScore: finalHoopScore,
+                    hoopsCleared: finalHoops,
+                    tricksLanded: finalTricks,
+                    speedRank: 1,
+                    speedPts: 0,
+                    hoopRank: 1,
+                    totalScore: 0,
+                    overallRank: 1
+                };
+            });
+
+            // 1. Speed Finish Order (faster time = higher rank)
+            const bySpeed = [...entries].sort((a, b) => a.finalTime - b.finalTime);
+            bySpeed.forEach((e, idx) => {
+                e.speedRank = idx + 1;
+                e.speedPts = SPEED_POINTS[idx] || 300;
+            });
+
+            // 2. Hoop & Trick Score Order
+            const byHoop = [...entries].sort((a, b) => (b.hoopScore - a.hoopScore) || (a.finalTime - b.finalTime));
+            byHoop.forEach((e, idx) => {
+                e.hoopRank = idx + 1;
+            });
+
+            // 3. Combined Overall Championship Order (Total Score = Speed Pts + Hoop Pts; tie-break: faster finish)
+            entries.forEach(e => { e.totalScore = e.speedPts + e.hoopScore; });
+            const byOverall = [...entries].sort((a, b) => (b.totalScore - a.totalScore) || (a.finalTime - b.finalTime));
+            byOverall.forEach((e, idx) => {
+                e.overallRank = idx + 1;
+            });
+
+            return { bySpeed, byHoop, byOverall };
+        }
+
+        function setDifficulty(diffKey, restartIfActive = false) {
+            if (!DIFFICULTIES[diffKey]) return;
+            game.difficulty = diffKey;
+            const cfg = DIFFICULTIES[diffKey];
+
+            $('hud-diff-select').value = diffKey;
+            const badge = $('hud-diff-badge');
+            badge.textContent = cfg.name;
+            badge.className = `text-[11px] font-extrabold px-2 py-0.5 rounded-full border leading-tight mt-0.5 ${cfg.badgeCls}`;
+
+            // Sync Start Screen cards
+            document.querySelectorAll('.start-diff-card').forEach(btn => {
+                const active = btn.dataset.diff === diffKey;
+                btn.className = active
+                    ? 'start-diff-card p-2.5 rounded-2xl border-2 transition cursor-pointer bg-sky-500/20 border-sky-400 shadow-lg'
+                    : 'start-diff-card p-2.5 rounded-2xl border transition cursor-pointer bg-white/5 border-white/10 hover:bg-white/10';
+            });
+
+            // Sync Podium buttons
+            document.querySelectorAll('.fin-diff-btn').forEach(btn => {
+                const active = btn.dataset.diff === diffKey;
+                btn.className = active
+                    ? 'fin-diff-btn py-1.5 rounded-xl font-bold bg-sky-400 text-slate-950 cursor-pointer transition'
+                    : 'fin-diff-btn py-1.5 rounded-xl font-bold bg-white/10 hover:bg-white/20 text-slate-200 cursor-pointer transition';
+            });
+
+            if (restartIfActive && game.phase !== 'start') {
+                startRace();
+            }
+        }
+
+        function startRace() {
+            ensureAudio();
+            game.raceTime = 0;
+            game.score = 0;
+            game.combo = 0;
+            game.comboTimer = 0;
+            game.hoopsCleared = 0;
+            game.tricksLanded = 0;
+
+            dolphins.forEach(d => d.reset());
+            hoops.forEach(h => h.cooldowns.clear());
+
+            $('start-overlay').classList.add('hidden');
+            $('finish-overlay').classList.add('hidden');
+
+            game.phase = 'countdown';
+            game.countdownTimer = 3.2;
+            game.lastCountdownNum = 4;
+            $('countdown-el').classList.remove('hidden');
+        }
+
+        function finishRace() {
+            game.phase = 'finished';
+            playFinishFanfare();
+            playDolphinWhistle(0.22, 'happy');
+
+            const { bySpeed, byHoop, byOverall } = computeStandings(true);
+            const playerEntry = byOverall.find(e => e.isPlayer);
+            const cfg = DIFFICULTIES[game.difficulty];
+
+            const medals = ['🥇', '🥈', '🥉', '🐬'];
+            $('fin-medal').textContent = medals[playerEntry.overallRank - 1] || '🐬';
+            $('fin-title').textContent = `${ordinal(playerEntry.overallRank)} Place Overall!`;
+            $('fin-summary-line').textContent =
+                `Finished ${ordinal(playerEntry.speedRank)} in Speed (+${playerEntry.speedPts.toLocaleString()}) + ${ordinal(playerEntry.hoopRank)} in Hoops (+${playerEntry.hoopScore.toLocaleString()}) = ${playerEntry.totalScore.toLocaleString()} Total Pts`;
+            $('fin-diff-badge').textContent = `Difficulty: ${cfg.name} (${cfg.subtitle})`;
+            $('fin-time').textContent = formatTime(playerEntry.finalTime);
+            $('fin-hoops').textContent = playerEntry.hoopsCleared;
+            $('fin-hoops-label').textContent = playerEntry.hoopsCleared === 1 ? 'Hoop' : 'Hoops';
+            $('fin-tricks').textContent = playerEntry.tricksLanded;
+            $('fin-tricks-label').textContent = playerEntry.tricksLanded === 1 ? 'Trick' : 'Tricks';
+
+            const nameCell = (e) => `
+                <span class="inline-flex items-center gap-1.5 font-semibold ${e.isPlayer ? 'text-cyan-200 font-bold' : 'text-slate-100'}">
+                    <span class="w-2.5 h-2.5 rounded-full inline-block shrink-0" style="background:${e.dot}"></span>
+                    ${e.name}${e.isPlayer ? ' <span class="text-[9px] px-1 rounded bg-cyan-400/25 text-cyan-200">YOU</span>' : ''}
+                </span>`;
+
+            // Populate Table A: Finish Order (Speed)
+            $('table-speed-body').innerHTML = bySpeed.map(e => `
+                <tr class="${e.isPlayer ? 'bg-cyan-500/15' : ''}">
+                    <td class="py-1 font-mono font-bold text-slate-300">${e.speedRank}</td>
+                    <td class="py-1">${nameCell(e)}</td>
+                    <td class="py-1 text-right font-mono text-slate-300">${formatTime(e.finalTime)}</td>
+                    <td class="py-1 text-right font-mono font-bold text-sky-300">+${e.speedPts}</td>
+                </tr>
+            `).join('');
+
+            // Populate Table B: Hoop & Trick Score
+            $('table-hoop-body').innerHTML = byHoop.map(e => `
+                <tr class="${e.isPlayer ? 'bg-cyan-500/15' : ''}">
+                    <td class="py-1 font-mono font-bold text-slate-300">${e.hoopRank}</td>
+                    <td class="py-1">${nameCell(e)}</td>
+                    <td class="py-1 text-right font-mono text-slate-300">${e.hoopsCleared} / ${e.tricksLanded}</td>
+                    <td class="py-1 text-right font-mono font-bold text-amber-300">+${e.hoopScore.toLocaleString()}</td>
+                </tr>
+            `).join('');
+
+            // Populate Main Table: Overall Championship Standings
+            const rankBadges = ['🥇 1st', '🥈 2nd', '🥉 3rd', '4th'];
+            $('table-overall-body').innerHTML = byOverall.map(e => `
+                <tr class="${e.isPlayer ? 'bg-gradient-to-r from-cyan-500/25 via-sky-500/20 to-amber-500/20 ring-1 ring-inset ring-cyan-400/50' : ''}">
+                    <td class="py-2 pl-1.5 font-extrabold ${e.overallRank === 1 ? 'text-amber-300' : 'text-slate-200'}">${rankBadges[e.overallRank - 1]}</td>
+                    <td class="py-2">${nameCell(e)}</td>
+                    <td class="py-2 text-right font-mono text-sky-200">+${e.speedPts.toLocaleString()} <span class="text-[9px] text-slate-400">(${ordinal(e.speedRank)})</span></td>
+                    <td class="py-2 text-right font-mono text-amber-200">+${e.hoopScore.toLocaleString()}</td>
+                    <td class="py-2 pr-1.5 text-right font-mono font-black text-white">${e.totalScore.toLocaleString()}</td>
+                </tr>
+            `).join('');
+
+            $('finish-overlay').classList.remove('hidden');
+        }
+
+        function updateHUD() {
+            if (!playerDolphin) return;
+            const rank = getPlayerRank();
+            $('hud-pos').innerHTML = `${ordinal(rank)} <span class="text-xs text-slate-400 font-semibold">/ 4</span>`;
+            $('hud-lap').textContent = `${Math.min(TOTAL_LAPS, playerDolphin.lap)} / ${TOTAL_LAPS}`;
+            $('hud-time').textContent = formatTime(game.raceTime);
+            $('hud-score').textContent = game.score.toLocaleString();
+            $('hud-hoops').textContent = game.hoopsCleared;
+
+            const mult = Math.min(4, 1 + Math.floor(Math.max(0, game.combo - 1) / 3));
+            $('hud-combo').textContent = game.combo > 1 ? `x${mult} (${game.combo})` : 'x1';
+
+            const liveOverall = computeStandings(false).byOverall.find(e => e.isPlayer);
+            if (liveOverall) $('hud-overall').textContent = ordinal(liveOverall.overallRank);
+
+            $('hud-speed').textContent = Math.round(playerDolphin.speed * 1.2);
+            const boostPct = Math.round(playerDolphin.boost);
+            $('hud-boost-pct').textContent = `${boostPct}%`;
+            $('hud-boost-bar').style.width = `${boostPct}%`;
+        }
+
+        // ============================================================================
+        // UI & INPUT BINDINGS
+        // ============================================================================
+        function setupUI() {
+            minimapCtx = $('minimap')?.getContext('2d') || null;
+
+            $('btn-start-race').addEventListener('click', startRace);
+            $('btn-race-again').addEventListener('click', startRace);
+            $('btn-restart').addEventListener('click', startRace);
+
+            $('btn-chirp').addEventListener('click', () => {
+                if (playerDolphin) playerDolphin.emitChirp();
+            });
+
+            $('btn-cam').addEventListener('click', () => {
+                game.cameraMode = (game.cameraMode + 1) % CAM_NAMES.length;
+                $('cam-label').textContent = CAM_NAMES[game.cameraMode];
+            });
+
+            $('btn-audio').addEventListener('click', () => {
+                game.audioEnabled = !game.audioEnabled;
+                $('btn-audio').textContent = game.audioEnabled ? '🔊' : '🔇';
+            });
+
+            $('hud-diff-select').addEventListener('change', (e) => setDifficulty(e.target.value, true));
+            document.querySelectorAll('.start-diff-card').forEach(btn => {
+                btn.addEventListener('click', () => setDifficulty(btn.dataset.diff, false));
+            });
+            document.querySelectorAll('.fin-diff-btn').forEach(btn => {
+                btn.addEventListener('click', () => setDifficulty(btn.dataset.diff, false));
+            });
+
+            window.addEventListener('keydown', (e) => {
+                const k = e.key.toLowerCase();
+                if (k === 'w' || e.key === 'ArrowUp') keys.up = true;
+                if (k === 's' || e.key === 'ArrowDown') keys.down = true;
+                if (k === 'a' || e.key === 'ArrowLeft') keys.left = true;
+                if (k === 'd' || e.key === 'ArrowRight') keys.right = true;
+                if (e.key === 'Shift') keys.boost = true;
+
+                if (e.code === 'Space' && !e.repeat && game.phase === 'racing') {
+                    e.preventDefault();
+                    playerDolphin.triggerBreachJump();
+                } else if (k === 'v' && !e.repeat) {
+                    if (playerDolphin) playerDolphin.emitChirp();
+                } else if (k === 'c' && !e.repeat) {
+                    game.cameraMode = (game.cameraMode + 1) % CAM_NAMES.length;
+                    $('cam-label').textContent = CAM_NAMES[game.cameraMode];
+                } else if (k === 'r' && !e.repeat && game.phase !== 'start') {
+                    startRace();
+                }
+            });
+
+            window.addEventListener('keyup', (e) => {
+                const k = e.key.toLowerCase();
+                if (k === 'w' || e.key === 'ArrowUp') keys.up = false;
+                if (k === 's' || e.key === 'ArrowDown') keys.down = false;
+                if (k === 'a' || e.key === 'ArrowLeft') keys.left = false;
+                if (k === 'd' || e.key === 'ArrowRight') keys.right = false;
+                if (e.key === 'Shift') keys.boost = false;
+            });
+        }
+
+        // ============================================================================
+        // INITIALIZATION & MAIN ANIMATION LOOP
+        // ============================================================================
+        function init() {
+            try {
+                const container = $('canvas-container');
+                scene = new THREE.Scene();
+
+                camera = new THREE.PerspectiveCamera(56, window.innerWidth / window.innerHeight, 0.2, 460);
+                camera.position.set(82, 8, -16);
+
+                renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+                renderer.setSize(window.innerWidth, window.innerHeight);
+                renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+                renderer.shadowMap.enabled = true;
+                renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+                renderer.toneMapping = THREE.ACESFilmicToneMapping;
+                renderer.toneMappingExposure = 1.08;
+                container.appendChild(renderer.domElement);
+
+                createStadiumEnvironment();
+                createCourseHoops();
+
+                dolphins = DOLPHIN_SPECS.map((spec, idx) => new Dolphin(spec, idx));
+                playerDolphin = dolphins[0];
+
+                setupUI();
+                setDifficulty('normal', false);
+                clock = new THREE.Clock();
+
+                window.addEventListener('resize', () => {
+                    camera.aspect = window.innerWidth / window.innerHeight;
+                    camera.updateProjectionMatrix();
+                    renderer.setSize(window.innerWidth, window.innerHeight);
+                });
+
+                animate();
+            } catch (err) {
+                $('error-message').textContent = err && err.message ? err.message : String(err);
+                $('error-banner').classList.remove('hidden');
+                console.error(err);
+            }
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const dt = Math.min(clock.getDelta(), 0.05);
+            game.elapsedTime += dt;
+
+            // Update custom water & caustics shaders
+            if (waterMat) waterMat.uniforms.uTime.value = game.elapsedTime;
+            if (causticsMat) causticsMat.uniforms.uTime.value = game.elapsedTime;
+
+            // Ambient tropical environment motion
+            if (cloudsGroup) cloudsGroup.rotation.y += dt * 0.008;
+            for (let i = 0; i < palmTrees.length; i++) {
+                palmTrees[i].crown.rotation.z = Math.sin(game.elapsedTime * 1.6 + palmTrees[i].phase) * 0.08;
+            }
+            for (let i = 0; i < pennantFlags.length; i++) {
+                pennantFlags[i].mesh.rotation.y = Math.sin(game.elapsedTime * 4.5 + pennantFlags[i].phase) * 0.25;
+            }
+
+            // Combo decay timer
+            if (game.comboTimer > 0) {
+                game.comboTimer -= dt;
+                if (game.comboTimer <= 0) game.combo = 0;
+            }
+
+            // Countdown State Machine
+            if (game.phase === 'countdown') {
+                game.countdownTimer -= dt;
+                const num = Math.ceil(game.countdownTimer);
+                if (num !== game.lastCountdownNum && num >= 1 && num <= 3) {
+                    game.lastCountdownNum = num;
+                    $('countdown-text').textContent = String(num);
+                    playCountdownBeep(false);
+                }
+                if (game.countdownTimer <= 0) {
+                    game.phase = 'racing';
+                    $('countdown-el').classList.add('hidden');
+                    playCountdownBeep(true);
+                    playDolphinWhistle(0.2, 'happy');
+                    showCenterPopup('GO!', 'text-emerald-300 text-5xl');
+                }
+            } else if (game.phase === 'racing') {
+                game.raceTime += dt;
+            }
+
+            // Update Dolphins
+            for (let i = 0; i < dolphins.length; i++) {
+                dolphins[i].update(dt);
+            }
+
+            // Animate Hoops (pulsing inner energy, golden sparkles, underwater bubble curtains)
+            for (let i = 0; i < hoops.length; i++) {
+                const h = hoops[i];
+                h.innerEnergy.scale.setScalar(0.95 + Math.sin(game.elapsedTime * 4.5 + h.id) * 0.05);
+
+                h.fxTimer -= dt;
+                if (h.fxTimer <= 0) {
+                    if (h.type === 'underwater') {
+                        const a = Math.random() * Math.PI * 2;
+                        const pt = h.center.clone().add(new THREE.Vector3(Math.cos(a) * h.radius * 0.7, -1.2, Math.sin(a) * h.radius * 0.7));
+                        spawnBubble(pt, 0x67e8f9);
+                        h.fxTimer = 0.22;
+                    } else if (h.type === 'golden') {
+                        const a = game.elapsedTime * 3 + h.id;
+                        const pt = h.center.clone().add(new THREE.Vector3(Math.cos(a) * h.radius, Math.sin(a) * h.radius, 0));
+                        spawnBubble(pt, 0xfde047);
+                        h.fxTimer = 0.18;
+                    }
+                }
+
+                if (h.flashTimer > 0) {
+                    h.flashTimer -= dt;
+                    if (h.flashTimer <= 0) {
+                        h.ringMat.color.setHex(h.baseColor);
+                        h.ringMat.emissive.setHex(h.type === 'underwater' ? 0x0891b2 : (h.type === 'golden' ? 0xd97706 : 0xbe123c));
+                    }
+                }
+            }
+
+            updateVFX(dt);
+            updateCamera(dt);
+            updateHUD();
+            drawMinimap();
+            renderer.render(scene, camera);
+        }
+
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', init);
+        } else {
+            init();
+        }
+    </script>
+</body>
+</html>

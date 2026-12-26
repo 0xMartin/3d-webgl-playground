@@ -302,7 +302,7 @@
                 "Web Audio"
             ],
             "controls": "Tilt maze • Guide marble",
-            "featured": true    
+            "featured": true
         },
         {
             "id": "chess",
@@ -355,7 +355,7 @@
                 "Web Audio"
             ],
             "controls": "Aim • Shoot • Reload",
-            "featured": true    
+            "featured": true
         },
         {
             "id": "pinball",
@@ -543,7 +543,7 @@
         {
             "id": "carnival-rail-shooter",
             "title": "Carnival Rail Shooter",
-            "category": "Game",
+            "category": "Arcade Game",
             "description": "Experience a carnival-themed rail shooter game in a 3D environment.",
             "htmlPath": "data/carnival-rail-shooter.html",
             "imagePath": "image/carnival-rail-shooter.png",
@@ -551,9 +551,59 @@
             "accentColor": "#f43f5e",
             "tags": [
                 "Three.js",
-                "Game"
+                "Arcade Game"
             ],
             "controls": "Aim • Shoot targets",
+            "featured": true
+        },
+        {
+            "id": "forest-hunter",
+            "title": "Forest Hunter",
+            "category": "Arcade Game",
+            "description": "Hunt targets in a forest-themed 3D environment.",
+            "htmlPath": "data/forest-hunter.html",
+            "imagePath": "image/forest-hunter.png",
+            "emoji": "🏹",
+            "accentColor": "#10b981",
+            "tags": [
+                "Three.js",
+                "Arcade Game"
+            ],
+            "controls": "Aim • Shoot targets",
+            "featured": true
+        },
+        {
+            "id": "dolphin-hoop-rush",
+            "title": "Dolphin Hoop Rush 3D",
+            "category": "Arcade Game",
+            "description": "Race three AI rival dolphins around a sunlit tropical aquatic stadium with animated Fresnel water and underwater caustics. Chain underwater turbo rings, breach through aerial and golden hoops, land 360° mid-air spin tricks, and climb combined Speed + Hoop championship standings across three difficulty presets—complete with synthesized Web Audio dolphin whistles.",
+            "htmlPath": "data/dolphin-hoop-rush.html",
+            "imagePath": "image/dolphin-hoop-rush.png",
+            "emoji": "🐬",
+            "accentColor": "#0ea5e9",
+            "tags": [
+                "Three.js",
+                "Racing",
+                "Shaders",
+                "Web Audio"
+            ],
+            "controls": "WASD Swim & Dive • Space Breach/Spin • Shift Boost • V Chirp • C Camera",
+            "featured": true
+        },
+        {
+            "id": "eagle-canyon-rush",
+            "title": "Eagle Canyon Rush",
+            "category": "Arcade Game",
+            "description": "Race through a canyon as an eagle, avoiding obstacles and collecting points in a 3D environment.",
+            "htmlPath": "data/eagle-canyon-rush.html",
+            "imagePath": "image/eagle-canyon-rush.png",
+            "emoji": "🦅",
+            "accentColor": "#f59e0b",
+            "tags": [
+                "Three.js",
+                "Arcade Game"
+            ],
+            "controls": "WASD Fly • Space Dive • Shift Boost",
             "featured": true
         }
     ]
