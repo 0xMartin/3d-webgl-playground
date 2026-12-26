@@ -394,7 +394,7 @@
         {
             "id": "tower-crane-builder",
             "title": "Tower Crane Builder",
-            "category": "Simulation",
+            "category": "Arcade Game",
             "description": "Operate a tower crane to lift and place objects accurately in a 3D construction environment.",
             "htmlPath": "data/tower-crane-builder.html",
             "imagePath": "image/tower-crane-builder.png",
@@ -402,7 +402,7 @@
             "accentColor": "#f97316",
             "tags": [
                 "Three.js",
-                "Simulation",
+                "Arcade Game",
                 "Web Audio"
             ],
             "controls": "Move crane • Lift objects • Place objects",
@@ -522,6 +522,38 @@
                 "Simulation"
             ],
             "controls": "Start reactor • Adjust parameters • Monitor output",
+            "featured": true
+        },
+        {
+            "id": "inverse-kinematics-robotic-arm",
+            "title": "Inverse Kinematics Robotic Arm",
+            "category": "Simulation",
+            "description": "Control a robotic arm using inverse kinematics in a 3D environment.",
+            "htmlPath": "data/inverse-kinematics-robotic-arm.html",
+            "imagePath": "image/inverse-kinematics-robotic-arm.png",
+            "emoji": "🤖",
+            "accentColor": "#f87171",
+            "tags": [
+                "Three.js",
+                "Simulation"
+            ],
+            "controls": "Move arm • Adjust joints",
+            "featured": true
+        },
+        {
+            "id": "carnival-rail-shooter",
+            "title": "Carnival Rail Shooter",
+            "category": "Game",
+            "description": "Experience a carnival-themed rail shooter game in a 3D environment.",
+            "htmlPath": "data/carnival-rail-shooter.html",
+            "imagePath": "image/carnival-rail-shooter.png",
+            "emoji": "🎯",
+            "accentColor": "#f43f5e",
+            "tags": [
+                "Three.js",
+                "Game"
+            ],
+            "controls": "Aim • Shoot targets",
             "featured": true
         }
     ]
