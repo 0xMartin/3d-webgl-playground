@@ -178,12 +178,6 @@
             <button id="btn-submit" class="px-5 sm:px-6 py-3 rounded-2xl font-black text-sm sm:text-base transition shadow-xl cursor-pointer border-2 bg-amber-500/25 hover:bg-amber-500/40 border-amber-400/50 text-amber-100">
                 ✓ Deliver Piece <span class="text-xs font-mono-num opacity-80 ml-1">[Space]</span>
             </button>
-            <button id="btn-undo" title="Undo Last Cut (Z)" class="px-3.5 py-3 rounded-2xl bg-sky-950/85 hover:bg-sky-900/90 border border-sky-400/45 text-sky-200 font-bold text-xs cursor-pointer transition disabled:opacity-40 disabled:cursor-not-allowed">
-                ↶ Undo Cut <span class="font-mono-num opacity-75">[Z]</span>
-            </button>
-            <button id="btn-skip" title="Discard &amp; Load Fresh Slab (X)" class="px-3.5 py-3 rounded-2xl bg-rose-950/85 hover:bg-rose-900/90 border border-rose-500/45 text-rose-200 font-bold text-xs cursor-pointer transition">
-                🪵 New Slab <span class="font-mono-num opacity-75">[X]</span>
-            </button>
         </div>
         <div class="hud-panel rounded-full px-4 py-1 text-[10px] sm:text-[11px] text-emerald-100/85 text-center">
             <strong class="text-orange-300">Drag Left-Click</strong> across slab to saw •
@@ -1388,8 +1382,6 @@
                 if (cutsStr !== hudCache.cuts) { hudCache.cuts = cutsStr; $('hud-cuts').textContent = cutsStr; }
             }
 
-            $('btn-undo').disabled = game.polyHistory.length === 0;
-
             const pct = Math.round(game.currentAcc * 100);
             const accStr = `${pct}%`;
             if (accStr !== hudCache.acc) {
@@ -1440,12 +1432,6 @@
             $('btn-play-again').addEventListener('click', startGame);
             $('btn-restart').addEventListener('click', startGame);
             $('btn-submit').addEventListener('click', submitCurrentPiece);
-            $('btn-undo').addEventListener('click', undoLastCut);
-            $('btn-skip').addEventListener('click', () => {
-                if (game.phase !== 'playing') return;
-                game.combo = 0;
-                spawnNextOrder();
-            });
 
             const openMenu = () => {
                 game.phase = 'start';
