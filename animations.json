@@ -543,7 +543,7 @@
         {
             "id": "carnival-rail-shooter",
             "title": "Carnival Rail Shooter",
-            "category": "Game",
+            "category": "Arcade Game",
             "description": "Experience a carnival-themed rail shooter game in a 3D environment.",
             "htmlPath": "data/carnival-rail-shooter.html",
             "imagePath": "image/carnival-rail-shooter.png",
@@ -551,7 +551,23 @@
             "accentColor": "#f43f5e",
             "tags": [
                 "Three.js",
-                "Game"
+                "Arcade Game"
+            ],
+            "controls": "Aim • Shoot targets",
+            "featured": true
+        },
+        {
+            "id": "forest-hunter",
+            "title": "Forest Hunter",
+            "category": "Arcade Game",
+            "description": "Hunt targets in a forest-themed 3D environment.",
+            "htmlPath": "data/forest-hunter.html",
+            "imagePath": "image/forest-hunter.png",
+            "emoji": "🏹",
+            "accentColor": "#10b981",
+            "tags": [
+                "Three.js",
+                "Arcade Game"
             ],
             "controls": "Aim • Shoot targets",
             "featured": true
