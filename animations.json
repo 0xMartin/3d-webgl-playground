@@ -270,7 +270,7 @@
         },
         {
             "id": "pendulum-clock",
-            "title": "Pendulum Clock 3D",
+            "title": "Pendulum Clock",
             "category": "Simulation",
             "description": "Experience a mechanical pendulum clock in 3D, complete with an hourly strike and real-time display. Observe the intricate movement of gears and the swinging pendulum as it keeps accurate time.",
             "htmlPath": "data/pendulum-clock.html",
@@ -288,7 +288,7 @@
         },
         {
             "id": "marble-maze",
-            "title": "Marble Maze 3D",
+            "title": "Marble Maze",
             "category": "Arcade Game",
             "description": "Navigate a 3D marble through a challenging maze, testing your dexterity and spatial awareness. The maze features realistic ball physics and collision handling.",
             "htmlPath": "data/marble-maze.html",
@@ -306,7 +306,7 @@
         },
         {
             "id": "chess",
-            "title": "3D Chess",
+            "title": "Chess",
             "category": "Arcade Game",
             "description": "Play a 3D chess game against another player, with fully interactive pieces and a dynamic camera view.",
             "htmlPath": "data/chess.html",
@@ -324,7 +324,7 @@
         },
         {
             "id": "logic-gate-sandbox",
-            "title": "Logic Gate Sandbox 3D",
+            "title": "Logic Gate Sandbox",
             "category": "Simulation",
             "description": "Experiment with 3D logic gates and sequential circuits in an interactive sandbox environment. Build and test complex circuits with real-time feedback.",
             "htmlPath": "data/logic-gate-sandbox.html",
@@ -574,7 +574,7 @@
         },
         {
             "id": "dolphin-hoop-rush",
-            "title": "Dolphin Hoop Rush 3D",
+            "title": "Dolphin Hoop Rush",
             "category": "Arcade Game",
             "description": "Race three AI rival dolphins around a sunlit tropical aquatic stadium with animated Fresnel water and underwater caustics. Chain underwater turbo rings, breach through aerial and golden hoops, land 360° mid-air spin tricks, and climb combined Speed + Hoop championship standings across three difficulty presets—complete with synthesized Web Audio dolphin whistles.",
             "htmlPath": "data/dolphin-hoop-rush.html",
