@@ -523,6 +523,22 @@
             ],
             "controls": "Start reactor • Adjust parameters • Monitor output",
             "featured": true
+        },
+        {
+            "id": "inverse-kinematics-robotic-arm",
+            "title": "Inverse Kinematics Robotic Arm",
+            "category": "Simulation",
+            "description": "Control a robotic arm using inverse kinematics in a 3D environment.",
+            "htmlPath": "data/inverse-kinematics-robotic-arm.html",
+            "imagePath": "image/inverse-kinematics-robotic-arm.png",
+            "emoji": "🤖",
+            "accentColor": "#f87171",
+            "tags": [
+                "Three.js",
+                "Simulation"
+            ],
+            "controls": "Move arm • Adjust joints",
+            "featured": true
         }
     ]
 }
