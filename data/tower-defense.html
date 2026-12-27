@@ -3,12 +3,12 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>3D Tower Defense — Citadel Guard</title>
+    <title>3D Tower Defense — Citadel Guard Endless</title>
     <script src="../fps_limiter.js"></script>
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
-    <!-- Google Fonts: Inter -->
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@600;800&display=swap" rel="stylesheet">
     <!-- Three.js r128 & OrbitControls -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
@@ -31,6 +31,11 @@
             touch-action: none;
         }
 
+        .font-mono-num {
+            font-family: 'JetBrains Mono', monospace;
+            font-variant-numeric: tabular-nums;
+        }
+
         #canvas-container {
             position: fixed;
             inset: 0;
@@ -39,12 +44,11 @@
             z-index: 1;
         }
 
+        /* GPU-friendly dark translucent HUD panels (zero backdrop-filter blur) */
         .hud-panel {
-            background: rgba(12, 19, 34, 0.80);
-            backdrop-filter: blur(14px);
-            -webkit-backdrop-filter: blur(14px);
+            background: rgba(11, 18, 32, 0.90);
             border: 1px solid rgba(255, 255, 255, 0.14);
-            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.42);
+            box-shadow: 0 8px 28px rgba(0, 0, 0, 0.48);
         }
 
         .tower-btn-active {
@@ -56,7 +60,7 @@
         .prio-active {
             background: #f59e0b;
             color: #0f172a;
-            font-weight: 700;
+            font-weight: 800;
         }
 
         .modal-fade {
@@ -74,7 +78,23 @@
     <!-- Full-viewport 3D Canvas -->
     <div id="canvas-container"></div>
 
-    <!-- Minimalist Glassmorphism HUD Overlay -->
+    <!-- Top-Center Boss Health Bar (Appears on Boss Waves: 10, 20, 30...) -->
+    <div id="boss-banner" class="hidden fixed top-4 left-1/2 -translate-x-1/2 z-25 pointer-events-none w-[90vw] max-w-md">
+        <div class="hud-panel rounded-2xl px-4 py-2.5 border-2 border-rose-500/75">
+            <div class="flex items-center justify-between text-xs mb-1.5">
+                <span id="boss-name" class="font-black text-rose-300 tracking-wide uppercase">☠️ DREADNOUGHT BOSS</span>
+                <span id="boss-hp-text" class="font-mono-num font-bold text-white">2400 / 2400</span>
+            </div>
+            <div class="w-full h-3 bg-black/60 rounded-full overflow-hidden border border-rose-500/40">
+                <div id="boss-hp-bar" class="h-full bg-gradient-to-r from-rose-600 via-red-500 to-amber-400 transition-all duration-100" style="width: 100%"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Announcement -->
+    <div id="toast" class="hidden fixed top-20 left-1/2 -translate-x-1/2 z-30 hud-panel px-4 py-2 rounded-full text-xs font-extrabold text-amber-300 border border-amber-400/50 pointer-events-none"></div>
+
+    <!-- Main HUD Overlay -->
     <div class="fixed inset-0 pointer-events-none z-20 p-3 sm:p-4 flex flex-col justify-between gap-2">
 
         <!-- TOP ROW: Core Telemetry + Wave Intel (Left) & Actions (Right) -->
@@ -82,35 +102,39 @@
 
             <!-- Left: Citadel Stats & Wave Intelligence -->
             <div class="pointer-events-auto hud-panel rounded-2xl px-4 py-2.5 flex flex-col gap-1.5 max-w-full">
-                <div class="flex items-center gap-3.5">
+                <div class="flex items-center gap-3">
                     <span class="text-2xl" aria-hidden="true">🏰</span>
                     <div>
                         <div class="flex items-center gap-2">
-                            <h1 class="text-sm sm:text-base font-extrabold tracking-tight text-white leading-tight">Citadel Defense 3D</h1>
+                            <h1 class="text-sm sm:text-base font-extrabold tracking-tight text-white leading-tight">Citadel Defense: Endless</h1>
                             <span id="wave-status-pill" class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">Ready</span>
                         </div>
-                        <div class="flex flex-wrap items-center gap-3 mt-0.5 text-xs">
-                            <span class="text-amber-300 font-bold tabular-nums" title="Gold">💰 <span id="stat-gold">180</span></span>
-                            <span class="text-rose-300 font-bold tabular-nums" title="Citadel Lives">❤️ <span id="stat-lives">20</span></span>
-                            <span class="text-sky-300 font-bold tabular-nums" title="Wave">🌊 <span id="stat-wave">0</span>/10</span>
-                            <span class="text-slate-300 font-semibold tabular-nums" title="Enemies Defeated">💀 <span id="stat-kills">0</span></span>
+                        <div class="flex flex-wrap items-center gap-3 mt-0.5 text-xs font-mono-num">
+                            <span class="text-amber-300 font-bold" title="Gold">💰 <span id="stat-gold">165</span></span>
+                            <span class="text-rose-300 font-bold" title="Citadel Lives">❤️ <span id="stat-lives">20</span></span>
+                            <span class="text-sky-300 font-bold" title="Endless Wave">🌊 <span id="stat-wave">0</span> <span class="text-slate-500 font-normal">/ ∞</span></span>
+                            <span class="text-slate-300 font-semibold" title="Enemies Defeated">💀 <span id="stat-kills">0</span></span>
+                            <span class="text-yellow-300/90 font-semibold" title="Best Wave">🏆 <span id="stat-best">0</span></span>
                         </div>
                     </div>
                 </div>
 
-                <!-- Compact Wave Composition & Progress Bar -->
+                <!-- Compact Wave Composition & Enemies Remaining -->
                 <div class="pt-1.5 border-t border-white/10 flex items-center justify-between gap-3 text-[11px]">
-                    <span id="wave-intel-text" class="text-slate-300 truncate">Next Wave 1: <strong class="text-amber-200">8× Scout</strong></span>
-                    <span id="wave-remaining" class="font-mono font-bold text-sky-300 whitespace-nowrap">0 left</span>
+                    <span id="wave-intel-text" class="text-slate-300 truncate max-w-[260px] sm:max-w-sm">Next Wave 1: <strong class="text-amber-200">7× Scout</strong></span>
+                    <span id="wave-remaining" class="font-mono-num font-bold text-sky-300 whitespace-nowrap">0 left</span>
                 </div>
             </div>
 
-            <!-- Right: Wave Launch, Speed, Audio, Reset -->
-            <div class="pointer-events-auto hud-panel rounded-2xl p-2 flex items-center gap-1.5">
-                <button id="btn-next-wave" class="px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-95 text-slate-950 font-bold text-xs transition shadow cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed">
+            <!-- Right: Wave Launch, Auto-Wave, Speed, Audio, Reset -->
+            <div class="pointer-events-auto hud-panel rounded-2xl p-2 flex flex-wrap items-center gap-1.5">
+                <button id="btn-next-wave" class="px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-95 text-slate-950 font-extrabold text-xs transition shadow cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed">
                     ▶ Send Wave
                 </button>
-                <button id="btn-speed" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-amber-300 font-bold text-xs transition cursor-pointer" title="Toggle Simulation Speed (1x / 2x)">
+                <button id="btn-auto-wave" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-slate-300 font-bold text-xs transition cursor-pointer border border-white/10" title="Auto-start next wave">
+                    Auto: OFF
+                </button>
+                <button id="btn-speed" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-amber-300 font-bold text-xs transition cursor-pointer font-mono-num" title="Simulation Speed (1x / 2x / 3x)">
                     1x
                 </button>
                 <button id="btn-sound" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs transition cursor-pointer" title="Toggle Audio">
@@ -122,15 +146,15 @@
             </div>
         </div>
 
-        <!-- MIDDLE-RIGHT: Interactive Tower Inspector (Appears when clicking a placed tower) -->
-        <div id="inspector-panel" class="pointer-events-auto hidden self-end my-auto hud-panel rounded-2xl p-3.5 w-64 sm:w-72 border border-amber-400/35 modal-fade">
+        <!-- MIDDLE-RIGHT: Interactive Tower Inspector -->
+        <div id="inspector-panel" class="pointer-events-auto hidden self-end my-auto hud-panel rounded-2xl p-3.5 w-64 sm:w-72 border border-amber-400/40 modal-fade">
             <div class="flex items-start justify-between gap-2 pb-2.5 border-b border-white/10">
                 <div class="flex items-center gap-2.5">
                     <span id="insp-icon" class="w-8 h-8 rounded-xl bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center text-base">⚡</span>
                     <div>
                         <h2 id="insp-name" class="text-sm font-extrabold text-white leading-tight">Laser Spire</h2>
                         <div class="flex items-center gap-1.5 mt-0.5">
-                            <span id="insp-level" class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-400/30">LVL 1 / 3</span>
+                            <span id="insp-level" class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-400/30">LVL 1 / 5</span>
                             <span id="insp-role" class="text-[10px] text-slate-400">Single Target</span>
                         </div>
                     </div>
@@ -142,15 +166,15 @@
             <div class="grid grid-cols-2 gap-1.5 my-2.5 text-[11px]">
                 <div class="bg-white/5 rounded-xl px-2.5 py-1.5 border border-white/10">
                     <div class="text-[9px] uppercase tracking-wider text-slate-400">Damage</div>
-                    <div id="insp-dmg" class="font-bold text-white tabular-nums">24</div>
+                    <div id="insp-dmg" class="font-bold text-white font-mono-num">22</div>
                 </div>
                 <div class="bg-white/5 rounded-xl px-2.5 py-1.5 border border-white/10">
                     <div class="text-[9px] uppercase tracking-wider text-slate-400">Range</div>
-                    <div id="insp-range" class="font-bold text-sky-300 tabular-nums">5.8m</div>
+                    <div id="insp-range" class="font-bold text-sky-300 font-mono-num">5.6m</div>
                 </div>
                 <div class="bg-white/5 rounded-xl px-2.5 py-1.5 border border-white/10">
                     <div class="text-[9px] uppercase tracking-wider text-slate-400">Fire Rate</div>
-                    <div id="insp-rof" class="font-bold text-emerald-300 tabular-nums">2.4/s</div>
+                    <div id="insp-rof" class="font-bold text-emerald-300 font-mono-num">2.4/s</div>
                 </div>
                 <div class="bg-white/5 rounded-xl px-2.5 py-1.5 border border-white/10">
                     <div class="text-[9px] uppercase tracking-wider text-slate-400">Special</div>
@@ -158,11 +182,11 @@
                 </div>
                 <div class="bg-white/5 rounded-xl px-2.5 py-1.5 border border-white/10">
                     <div class="text-[9px] uppercase tracking-wider text-slate-400">Kills</div>
-                    <div id="insp-kills" class="font-bold text-rose-300 tabular-nums">0</div>
+                    <div id="insp-kills" class="font-bold text-rose-300 font-mono-num">0</div>
                 </div>
                 <div class="bg-white/5 rounded-xl px-2.5 py-1.5 border border-white/10">
                     <div class="text-[9px] uppercase tracking-wider text-slate-400">Total DMG</div>
-                    <div id="insp-total-dmg" class="font-bold text-slate-200 tabular-nums">0</div>
+                    <div id="insp-total-dmg" class="font-bold text-slate-200 font-mono-num">0</div>
                 </div>
             </div>
 
@@ -178,73 +202,84 @@
 
             <!-- Upgrade & Sell Action Buttons -->
             <div class="flex gap-2">
-                <button id="insp-btn-upgrade" class="flex-1 py-2 px-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs transition shadow cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed">
-                    ⬆ Upgrade ($45)
+                <button id="insp-btn-upgrade" class="flex-1 py-2 px-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-xs transition shadow cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed">
+                    ⬆ Upgrade ($80)
                 </button>
-                <button id="insp-btn-sell" class="py-2 px-3 rounded-xl bg-rose-500/20 hover:bg-rose-500/35 text-rose-300 font-bold text-xs transition border border-rose-400/30 cursor-pointer" title="Sell tower for 70% refund">
+                <button id="insp-btn-sell" class="py-2 px-3 rounded-xl bg-rose-500/20 hover:bg-rose-500/35 text-rose-300 font-bold text-xs transition border border-rose-400/30 cursor-pointer" title="Sell tower for 65% refund">
                     💰 +$35
                 </button>
             </div>
         </div>
 
-        <!-- BOTTOM ROW: Tower Build Palette -->
+        <!-- BOTTOM ROW: 5-Tower Build Palette -->
         <div class="flex justify-center w-full mt-auto">
-            <div class="pointer-events-auto hud-panel rounded-2xl p-2 flex flex-wrap items-center justify-center gap-2 max-w-full">
-                <button data-tower="laser" class="tower-btn tower-btn-active px-3 py-2 rounded-xl bg-white/5 border border-white/15 hover:bg-white/10 transition cursor-pointer flex items-center gap-2.5 text-left">
-                    <span class="w-3.5 h-3.5 rounded-full bg-emerald-400 shadow-[0_0_10px_#34d399]"></span>
+            <div class="pointer-events-auto hud-panel rounded-2xl p-2 flex flex-wrap items-center justify-center gap-1.5 max-w-full">
+                <button data-tower="laser" class="tower-btn tower-btn-active px-2.5 py-2 rounded-xl bg-white/5 border border-white/15 hover:bg-white/10 transition cursor-pointer flex items-center gap-2 text-left">
+                    <span class="w-3 h-3 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399] shrink-0"></span>
                     <div>
                         <div class="text-xs font-bold text-white leading-none">Laser Spire</div>
-                        <div class="text-[10px] text-amber-300 mt-0.5">$50 • Fast Beam</div>
+                        <div class="text-[10px] text-amber-300 mt-0.5">$55 · Fast Beam</div>
                     </div>
                 </button>
 
-                <button data-tower="cannon" class="tower-btn px-3 py-2 rounded-xl bg-white/5 border border-white/15 hover:bg-white/10 transition cursor-pointer flex items-center gap-2.5 text-left">
-                    <span class="w-3.5 h-3.5 rounded-full bg-orange-400 shadow-[0_0_10px_#fb923c]"></span>
+                <button data-tower="cannon" class="tower-btn px-2.5 py-2 rounded-xl bg-white/5 border border-white/15 hover:bg-white/10 transition cursor-pointer flex items-center gap-2 text-left">
+                    <span class="w-3 h-3 rounded-full bg-orange-400 shadow-[0_0_8px_#fb923c] shrink-0"></span>
                     <div>
                         <div class="text-xs font-bold text-white leading-none">Heavy Cannon</div>
-                        <div class="text-[10px] text-amber-300 mt-0.5">$80 • AoE Splash</div>
+                        <div class="text-[10px] text-amber-300 mt-0.5">$95 · AoE Splash</div>
                     </div>
                 </button>
 
-                <button data-tower="frost" class="tower-btn px-3 py-2 rounded-xl bg-white/5 border border-white/15 hover:bg-white/10 transition cursor-pointer flex items-center gap-2.5 text-left">
-                    <span class="w-3.5 h-3.5 rounded-full bg-sky-400 shadow-[0_0_10px_#38bdf8]"></span>
+                <button data-tower="frost" class="tower-btn px-2.5 py-2 rounded-xl bg-white/5 border border-white/15 hover:bg-white/10 transition cursor-pointer flex items-center gap-2 text-left">
+                    <span class="w-3 h-3 rounded-full bg-sky-400 shadow-[0_0_8px_#38bdf8] shrink-0"></span>
                     <div>
                         <div class="text-xs font-bold text-white leading-none">Frost Obelisk</div>
-                        <div class="text-[10px] text-amber-300 mt-0.5">$65 • Cryo Slow</div>
+                        <div class="text-[10px] text-amber-300 mt-0.5">$75 · Cryo Slow</div>
                     </div>
                 </button>
 
-                <div class="h-7 w-px bg-white/15 hidden md:block"></div>
+                <button data-tower="tesla" class="tower-btn px-2.5 py-2 rounded-xl bg-white/5 border border-white/15 hover:bg-white/10 transition cursor-pointer flex items-center gap-2 text-left">
+                    <span class="w-3 h-3 rounded-full bg-fuchsia-400 shadow-[0_0_8px_#e879f9] shrink-0"></span>
+                    <div>
+                        <div class="text-xs font-bold text-white leading-none">Tesla Coil</div>
+                        <div class="text-[10px] text-amber-300 mt-0.5">$115 · Chain Arc</div>
+                    </div>
+                </button>
 
-                <div class="text-[11px] text-slate-300 px-2 hidden md:block">
-                    Click <strong class="text-emerald-300">pad</strong> to build • Click <strong class="text-amber-300">tower</strong> to inspect &amp; upgrade
-                </div>
+                <button data-tower="railgun" class="tower-btn px-2.5 py-2 rounded-xl bg-white/5 border border-white/15 hover:bg-white/10 transition cursor-pointer flex items-center gap-2 text-left">
+                    <span class="w-3 h-3 rounded-full bg-rose-400 shadow-[0_0_8px_#fb7185] shrink-0"></span>
+                    <div>
+                        <div class="text-xs font-bold text-white leading-none">Railgun Sniper</div>
+                        <div class="text-[10px] text-amber-300 mt-0.5">$140 · Pierce Boss</div>
+                    </div>
+                </button>
             </div>
         </div>
     </div>
 
-    <!-- Victory / Game Over Modal -->
-    <div id="gameover-modal" class="fixed inset-0 z-30 hidden items-center justify-center bg-black/65 backdrop-blur-sm p-4">
-        <div class="hud-panel modal-fade rounded-3xl p-6 max-w-sm w-full text-center border border-white/20">
-            <div id="go-emoji" class="text-5xl mb-2">🏆</div>
-            <h2 id="go-title" class="text-2xl font-extrabold text-white tracking-tight">Victory!</h2>
-            <p id="go-subtitle" class="text-xs text-slate-300 mt-1 mb-5">You defended the citadel through all 10 waves.</p>
+    <!-- Game Over Summary Modal -->
+    <div id="gameover-modal" class="fixed inset-0 z-40 hidden items-center justify-center bg-black/75 p-4">
+        <div class="hud-panel modal-fade rounded-3xl p-6 max-w-sm w-full text-center border-2 border-rose-500/45">
+            <div class="text-5xl mb-2">💥</div>
+            <h2 class="text-2xl font-black text-white tracking-tight">Citadel Fallen</h2>
+            <p id="go-subtitle" class="text-xs text-slate-300 mt-1 mb-4">Your defenses held strong until Wave 12.</p>
+            <p id="go-new-best" class="hidden text-xs font-bold uppercase tracking-widest text-yellow-300 mb-3">★ New Endless Record! ★</p>
             <div class="grid grid-cols-3 gap-2 mb-5 text-xs">
                 <div class="bg-white/5 rounded-xl p-2.5 border border-white/10">
-                    <div class="text-[10px] text-slate-400">Waves</div>
-                    <div id="go-waves" class="font-bold text-sky-300 mt-0.5">10/10</div>
+                    <div class="text-[10px] text-slate-400">Wave</div>
+                    <div id="go-waves" class="font-bold text-sky-300 font-mono-num mt-0.5">0</div>
                 </div>
                 <div class="bg-white/5 rounded-xl p-2.5 border border-white/10">
                     <div class="text-[10px] text-slate-400">Kills</div>
-                    <div id="go-kills" class="font-bold text-emerald-300 mt-0.5">0</div>
+                    <div id="go-kills" class="font-bold text-emerald-300 font-mono-num mt-0.5">0</div>
                 </div>
                 <div class="bg-white/5 rounded-xl p-2.5 border border-white/10">
-                    <div class="text-[10px] text-slate-400">Lives</div>
-                    <div id="go-lives" class="font-bold text-rose-300 mt-0.5">20</div>
+                    <div class="text-[10px] text-slate-400">Bosses</div>
+                    <div id="go-bosses" class="font-bold text-amber-300 font-mono-num mt-0.5">0</div>
                 </div>
             </div>
-            <button id="go-btn-replay" class="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm transition shadow-lg cursor-pointer">
-                ✦ Play Again
+            <button id="go-btn-replay" class="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-sm transition shadow-lg cursor-pointer">
+                ✦ Defend Again
             </button>
         </div>
     </div>
@@ -252,36 +287,53 @@
     <script>
         /**
          * ============================================================================
-         * 3D TOWER DEFENSE — CITADEL GUARD (Three.js r128)
+         * 3D TOWER DEFENSE — CITADEL GUARD ENDLESS (Three.js r128)
          * ============================================================================
-         * File: data/tower-defense.html
-         * Features:
-         * - Realistic textured terrain island, cobblestone road with curbs, pine trees,
-         *   boulders, glowing spawn rift arch, and a multi-turret Citadel Keep.
-         * - 3 distinct realistic 3D tower types (Laser Spire, Heavy Cannon, Frost Obelisk)
-         *   with visual upgrades at Level 2 & Level 3.
-         * - 3 animated 3D enemy units (Recon Buggy Scout, Tracked Armored Tank, Hover Drone Swarm).
-         * - Full Tower Inspector panel with 3D range indicator, live stats, targeting priority,
-         *   upgrade preview/cost, and 70% sell refund.
-         * - Wave intelligence preview & live enemies remaining tracker.
+         * - True Endless mode with continuous scaling + Boss every 10th wave (10, 20, 30...)
+         * - 5 distinct 3D towers: Laser Spire, Heavy Cannon, Frost Obelisk,
+         *   Tesla Coil (Chain Lightning), Railgun Sniper (Armor Pierce + Boss Killer)
+         * - 5 upgrade levels per tower with steeper strategic economy
+         * - 7 enemy archetypes: Scout, Swarm Drone, Armored Tank, Sprinter,
+         *   Shielded Sentinel, Field Medic (AoE Healer), and Siege Dreadnought Boss
+         * - GPU-optimized: 60 FPS cap, DPR <= 1.5, 1024 PCFShadowMap, zero backdrop-filter.
          */
 
-        const MAX_WAVES = 10;
+        const TARGET_FPS = 60;
+        const FRAME_INTERVAL = (1000 / TARGET_FPS) - 1.2;
+        const MAX_DPR = 1.5;
+        const MAX_TOWER_LEVEL = 5;
+        const BEST_WAVE_KEY = 'citadel_td_endless_best_v1';
+
         const TOWER_TYPES = {
             laser: {
-                name: 'Laser Spire', icon: '⚡', role: 'Single Target',
-                cost: 50, range: 5.8, rate: 0.42, dmg: 24, color: 0x34d399, splash: 0, slow: 0,
+                name: 'Laser Spire', icon: '⚡', role: 'Fast Single-Target',
+                cost: 55, range: 5.6, rate: 0.42, dmg: 20, color: 0x34d399,
+                splash: 0, slow: 0, chain: 0, pierceArmor: false, bossMult: 1.0,
                 specialText: 'Precision'
             },
             cannon: {
                 name: 'Heavy Cannon', icon: '💣', role: 'Artillery AoE',
-                cost: 80, range: 6.5, rate: 1.25, dmg: 54, color: 0xfb923c, splash: 2.5, slow: 0,
-                specialText: '2.5m Splash'
+                cost: 95, range: 6.2, rate: 1.32, dmg: 48, color: 0xfb923c,
+                splash: 2.4, slow: 0, chain: 0, pierceArmor: false, bossMult: 1.0,
+                specialText: '2.4m Splash'
             },
             frost: {
                 name: 'Frost Obelisk', icon: '❄️', role: 'Crowd Control',
-                cost: 65, range: 5.3, rate: 0.85, dmg: 15, color: 0x38bdf8, splash: 1.7, slow: 0.48,
-                specialText: '48% Slow'
+                cost: 75, range: 5.2, rate: 0.92, dmg: 12, color: 0x38bdf8,
+                splash: 1.75, slow: 0.48, chain: 0, pierceArmor: false, bossMult: 1.0,
+                specialText: '48% Cryo Slow'
+            },
+            tesla: {
+                name: 'Tesla Coil', icon: '🌩️', role: 'Chain Lightning',
+                cost: 115, range: 5.4, rate: 0.88, dmg: 26, color: 0xe879f9,
+                splash: 0, slow: 0, chain: 3, pierceArmor: true, bossMult: 1.0,
+                specialText: '3x Chain Arc'
+            },
+            railgun: {
+                name: 'Railgun Sniper', icon: '🎯', role: 'Armor Piercer',
+                cost: 140, range: 11.2, rate: 2.15, dmg: 115, color: 0xfb7185,
+                splash: 0, slow: 0, chain: 0, pierceArmor: true, bossMult: 1.35,
+                specialText: 'Pierce +35% Boss'
             }
         };
 
@@ -306,30 +358,34 @@
 
         // Three.js Globals
         let scene, camera, renderer, controls, clock;
-        let raycaster = new THREE.Raycaster();
-        let pointer = new THREE.Vector2();
-        let pointerDownPos = { x: 0, y: 0 };
+        const raycaster = new THREE.Raycaster();
+        const pointer = new THREE.Vector2();
+        const pointerDownPos = { x: 0, y: 0 };
 
         let padMeshes = [];
         let towersGroup, enemiesGroup, fxGroup;
         let rangeRingMesh, portalRingMesh, citadelCrystal;
 
-        let towers = [];      // Tower objects
-        let enemies = [];     // Enemy objects
-        let projectiles = []; // Active projectiles
-        let fxList = [];      // Explosions, beams, frost rings, debris
+        let towers = [];
+        let enemies = [];
+        let projectiles = [];
+        let fxList = [];
 
-        // Audio
         let soundEnabled = true;
         let audioCtx = null;
+        let lastFrameTime = 0;
 
         // Game State
         const state = {
-            gold: 180,
+            gold: 165,
             lives: 20,
             wave: 0,
+            bestWave: parseInt(localStorage.getItem(BEST_WAVE_KEY) || '0', 10) || 0,
             kills: 0,
+            bossesSlain: 0,
             speedMult: 1,
+            autoWave: false,
+            autoWaveDelay: 0,
             selectedBuildType: 'laser',
             inspectedTower: null,
             waveActive: false,
@@ -358,7 +414,7 @@
                     osc.type = 'sine';
                     osc.frequency.setValueAtTime(980, now);
                     osc.frequency.exponentialRampToValueAtTime(320, now + 0.08);
-                    gain.gain.setValueAtTime(0.05, now);
+                    gain.gain.setValueAtTime(0.045, now);
                     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
                     osc.connect(gain); gain.connect(audioCtx.destination);
                     osc.start(now); osc.stop(now + 0.1);
@@ -366,7 +422,7 @@
                     osc.type = 'triangle';
                     osc.frequency.setValueAtTime(145, now);
                     osc.frequency.exponentialRampToValueAtTime(42, now + 0.22);
-                    gain.gain.setValueAtTime(0.13, now);
+                    gain.gain.setValueAtTime(0.12, now);
                     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
                     osc.connect(gain); gain.connect(audioCtx.destination);
                     osc.start(now); osc.stop(now + 0.25);
@@ -374,15 +430,39 @@
                     osc.type = 'sine';
                     osc.frequency.setValueAtTime(1320, now);
                     osc.frequency.exponentialRampToValueAtTime(760, now + 0.12);
-                    gain.gain.setValueAtTime(0.055, now);
+                    gain.gain.setValueAtTime(0.05, now);
                     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
                     osc.connect(gain); gain.connect(audioCtx.destination);
                     osc.start(now); osc.stop(now + 0.14);
+                } else if (kind === 'tesla') {
+                    osc.type = 'sawtooth';
+                    osc.frequency.setValueAtTime(1650, now);
+                    osc.frequency.exponentialRampToValueAtTime(420, now + 0.11);
+                    gain.gain.setValueAtTime(0.055, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+                    osc.connect(gain); gain.connect(audioCtx.destination);
+                    osc.start(now); osc.stop(now + 0.13);
+                } else if (kind === 'railgun') {
+                    osc.type = 'sawtooth';
+                    osc.frequency.setValueAtTime(620, now);
+                    osc.frequency.exponentialRampToValueAtTime(55, now + 0.24);
+                    gain.gain.setValueAtTime(0.13, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+                    osc.connect(gain); gain.connect(audioCtx.destination);
+                    osc.start(now); osc.stop(now + 0.28);
+                } else if (kind === 'boss') {
+                    osc.type = 'sawtooth';
+                    osc.frequency.setValueAtTime(110, now);
+                    osc.frequency.exponentialRampToValueAtTime(55, now + 0.55);
+                    gain.gain.setValueAtTime(0.16, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.58);
+                    osc.connect(gain); gain.connect(audioCtx.destination);
+                    osc.start(now); osc.stop(now + 0.6);
                 } else if (kind === 'build') {
                     osc.type = 'triangle';
                     osc.frequency.setValueAtTime(420, now);
                     osc.frequency.setValueAtTime(660, now + 0.06);
-                    gain.gain.setValueAtTime(0.09, now);
+                    gain.gain.setValueAtTime(0.08, now);
                     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
                     osc.connect(gain); gain.connect(audioCtx.destination);
                     osc.start(now); osc.stop(now + 0.15);
@@ -403,11 +483,11 @@
                     osc.connect(gain); gain.connect(audioCtx.destination);
                     osc.start(now); osc.stop(now + 0.28);
                 }
-            } catch (e) {}
+            } catch (_) {}
         }
 
         // ============================================================================
-        // PROCEDURAL TEXTURES (Grass Meadow, Cobblestone Road, Castle Stone)
+        // PROCEDURAL TEXTURES
         // ============================================================================
         function createGrassTexture() {
             const c = document.createElement('canvas');
@@ -415,13 +495,10 @@
             const ctx = c.getContext('2d');
             ctx.fillStyle = '#255c2e';
             ctx.fillRect(0, 0, 512, 512);
-
-            for (let i = 0; i < 4200; i++) {
-                const x = Math.random() * 512;
-                const y = Math.random() * 512;
-                const shades = ['#2e6f38', '#1e4d26', '#3a7d44', '#296331'];
+            const shades = ['#2e6f38', '#1e4d26', '#3a7d44', '#296331'];
+            for (let i = 0; i < 4000; i++) {
                 ctx.fillStyle = shades[Math.floor(Math.random() * shades.length)];
-                ctx.fillRect(x, y, 3 + Math.random() * 6, 3 + Math.random() * 6);
+                ctx.fillRect(Math.random() * 512, Math.random() * 512, 3 + Math.random() * 6, 3 + Math.random() * 6);
             }
             const t = new THREE.CanvasTexture(c);
             t.wrapS = THREE.RepeatWrapping;
@@ -436,7 +513,6 @@
             const ctx = c.getContext('2d');
             ctx.fillStyle = '#3f4752';
             ctx.fillRect(0, 0, 256, 256);
-
             const rows = 8, cols = 8;
             const rw = 256 / cols, rh = 256 / rows;
             for (let r = 0; r < rows; r++) {
@@ -475,7 +551,7 @@
         }
 
         // ============================================================================
-        // SCENE & REALISTIC ENVIRONMENT BUILDER
+        // SCENE & ENVIRONMENT BUILDER (GPU-Optimized)
         // ============================================================================
         function initScene() {
             scene = new THREE.Scene();
@@ -485,13 +561,13 @@
             camera = new THREE.PerspectiveCamera(44, window.innerWidth / window.innerHeight, 0.2, 180);
             camera.position.set(0, 22, 23);
 
-            renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+            renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'default' });
             renderer.setSize(window.innerWidth, window.innerHeight);
-            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, MAX_DPR));
             renderer.shadowMap.enabled = true;
-            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            renderer.shadowMap.type = THREE.PCFShadowMap;
             renderer.toneMapping = THREE.ACESFilmicToneMapping;
-            renderer.toneMappingExposure = 1.08;
+            renderer.toneMappingExposure = 1.06;
             document.getElementById('canvas-container').appendChild(renderer.domElement);
 
             controls = new THREE.OrbitControls(camera, renderer.domElement);
@@ -502,31 +578,27 @@
             controls.maxDistance = 42;
             controls.target.set(0, 0, -0.5);
 
-            // Warm Afternoon Daylight + Cool Ambient Sky
-            scene.add(new THREE.HemisphereLight(0xdbeafe, 0x1e3a29, 0.72));
+            // Clean 2-light setup (1024 PCFShadowMap, zero PointLights)
+            scene.add(new THREE.HemisphereLight(0xdbeafe, 0x1e3a29, 0.78));
 
-            const sun = new THREE.DirectionalLight(0xfff4d6, 1.3);
+            const sun = new THREE.DirectionalLight(0xfff4d6, 1.32);
             sun.position.set(18, 30, 16);
             sun.castShadow = true;
-            sun.shadow.mapSize.width = 2048;
-            sun.shadow.mapSize.height = 2048;
-            sun.shadow.bias = -0.0005;
+            sun.shadow.mapSize.width = 1024;
+            sun.shadow.mapSize.height = 1024;
+            sun.shadow.bias = -0.0006;
             const d = 19;
             sun.shadow.camera.left = -d; sun.shadow.camera.right = d;
             sun.shadow.camera.top = d; sun.shadow.camera.bottom = -d;
             scene.add(sun);
-
-            const rim = new THREE.DirectionalLight(0x60a5fa, 0.35);
-            rim.position.set(-16, 12, -14);
-            scene.add(rim);
 
             towersGroup = new THREE.Group();
             enemiesGroup = new THREE.Group();
             fxGroup = new THREE.Group();
             scene.add(towersGroup, enemiesGroup, fxGroup);
 
-            // 3D Range Indicator Ring (visible when inspecting a tower)
-            const ringGeo = new THREE.RingGeometry(0.96, 1.0, 64);
+            // 3D Range Indicator Ring
+            const ringGeo = new THREE.RingGeometry(0.96, 1.0, 48);
             const ringMat = new THREE.MeshBasicMaterial({
                 color: 0x38bdf8,
                 side: THREE.DoubleSide,
@@ -539,8 +611,8 @@
             rangeRingMesh.visible = false;
 
             const fillRing = new THREE.Mesh(
-                new THREE.CircleGeometry(0.96, 64),
-                new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.12, side: THREE.DoubleSide })
+                new THREE.CircleGeometry(0.96, 48),
+                new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.11, side: THREE.DoubleSide })
             );
             rangeRingMesh.add(fillRing);
             scene.add(rangeRingMesh);
@@ -553,32 +625,31 @@
             const cobbleTex = createCobbleTexture();
             const stoneTex = createStoneTexture();
 
-            // Surrounding Lake / Ocean Water Plane
             const water = new THREE.Mesh(
                 new THREE.PlaneGeometry(180, 180),
-                new THREE.MeshStandardMaterial({ color: 0x0c2d48, roughness: 0.18, metalness: 0.65 })
+                new THREE.MeshLambertMaterial({ color: 0x0c2d48 })
             );
             water.rotation.x = -Math.PI / 2;
             water.position.y = -1.65;
             scene.add(water);
 
-            // Layered Rocky Cliff Island Base
-            const cliffMat = new THREE.MeshStandardMaterial({ color: 0x3f3a36, roughness: 0.92 });
-            const cliff = new THREE.Mesh(new THREE.BoxGeometry(30.2, 2.0, 26.2), cliffMat);
+            const cliff = new THREE.Mesh(
+                new THREE.BoxGeometry(30.2, 2.0, 26.2),
+                new THREE.MeshLambertMaterial({ color: 0x3f3a36 })
+            );
             cliff.position.y = -1.3;
             cliff.receiveShadow = true;
             scene.add(cliff);
 
             const turf = new THREE.Mesh(
                 new THREE.BoxGeometry(29.2, 0.5, 25.2),
-                new THREE.MeshStandardMaterial({ map: grassTex, roughness: 0.88 })
+                new THREE.MeshLambertMaterial({ map: grassTex })
             );
             turf.position.y = -0.25;
             turf.receiveShadow = true;
             scene.add(turf);
 
-            // Winding Cobblestone Road with Raised Stone Curbs
-            const curbMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.78 });
+            const curbMat = new THREE.MeshLambertMaterial({ color: 0x94a3b8 });
             for (let i = 0; i < WAYPOINTS.length - 1; i++) {
                 const a = WAYPOINTS[i];
                 const b = WAYPOINTS[i + 1];
@@ -593,14 +664,13 @@
 
                 const seg = new THREE.Mesh(
                     new THREE.BoxGeometry(len + 1.85, 0.14, 1.85),
-                    new THREE.MeshStandardMaterial({ map: roadTex, roughness: 0.82 })
+                    new THREE.MeshLambertMaterial({ map: roadTex })
                 );
                 seg.position.set((a.x + b.x) / 2, 0.05, (a.z + b.z) / 2);
                 seg.rotation.y = angle;
                 seg.receiveShadow = true;
                 scene.add(seg);
 
-                // Side stone curbs
                 [-1.0, 1.0].forEach(side => {
                     const curb = new THREE.Mesh(new THREE.BoxGeometry(len + 1.9, 0.18, 0.16), curbMat);
                     curb.position.set(
@@ -609,16 +679,15 @@
                         (a.z + b.z) / 2 - Math.cos(angle) * side
                     );
                     curb.rotation.y = angle;
-                    curb.castShadow = true;
                     curb.receiveShadow = true;
                     scene.add(curb);
                 });
             }
 
-            // 1. Enemy Spawn Rift Portal (Start)
+            // Enemy Spawn Rift Portal
             const spawnGroup = new THREE.Group();
             spawnGroup.position.set(WAYPOINTS[0].x - 0.6, 0, WAYPOINTS[0].z);
-            const archMat = new THREE.MeshStandardMaterial({ map: stoneTex, color: 0x64748b, roughness: 0.8 });
+            const archMat = new THREE.MeshLambertMaterial({ map: stoneTex, color: 0x64748b });
             [-1.05, 1.05].forEach(zOff => {
                 const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.65, 2.7, 0.65), archMat);
                 pillar.position.set(0, 1.35, zOff);
@@ -631,15 +700,15 @@
             spawnGroup.add(lintel);
 
             portalRingMesh = new THREE.Mesh(
-                new THREE.TorusGeometry(0.82, 0.11, 12, 28),
-                new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xdc2626, emissiveIntensity: 1.4 })
+                new THREE.TorusGeometry(0.82, 0.11, 10, 24),
+                new THREE.MeshBasicMaterial({ color: 0xef4444 })
             );
             portalRingMesh.rotation.y = Math.PI / 2;
             portalRingMesh.position.set(0.1, 1.35, 0);
             spawnGroup.add(portalRingMesh);
 
             const portalCore = new THREE.Mesh(
-                new THREE.CircleGeometry(0.75, 24),
+                new THREE.CircleGeometry(0.75, 20),
                 new THREE.MeshBasicMaterial({ color: 0x7f1d1d, transparent: true, opacity: 0.78, side: THREE.DoubleSide })
             );
             portalCore.rotation.y = Math.PI / 2;
@@ -647,13 +716,13 @@
             spawnGroup.add(portalCore);
             scene.add(spawnGroup);
 
-            // 2. Citadel Keep (Goal)
+            // Citadel Keep
             const citadel = new THREE.Group();
             const endPt = WAYPOINTS[WAYPOINTS.length - 1];
             citadel.position.set(endPt.x + 0.5, 0, endPt.z);
 
-            const keepMat = new THREE.MeshStandardMaterial({ map: stoneTex, color: 0x94a3b8, roughness: 0.72 });
-            const roofMat = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.45, metalness: 0.25 });
+            const keepMat = new THREE.MeshLambertMaterial({ map: stoneTex, color: 0x94a3b8 });
+            const roofMat = new THREE.MeshLambertMaterial({ color: 0x1d4ed8 });
 
             const mainKeep = new THREE.Mesh(new THREE.BoxGeometry(2.8, 2.3, 2.8), keepMat);
             mainKeep.position.y = 1.15;
@@ -661,58 +730,54 @@
             mainKeep.receiveShadow = true;
             citadel.add(mainKeep);
 
-            // 4 Corner Turrets with Blue Spires
             [[-1.3, -1.3], [1.3, -1.3], [-1.3, 1.3], [1.3, 1.3]].forEach(([tx, tz]) => {
-                const tower = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.52, 3.0, 12), keepMat);
+                const tower = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.52, 3.0, 10), keepMat);
                 tower.position.set(tx, 1.5, tz);
                 tower.castShadow = true;
                 citadel.add(tower);
 
-                const spire = new THREE.Mesh(new THREE.ConeGeometry(0.56, 1.15, 12), roofMat);
+                const spire = new THREE.Mesh(new THREE.ConeGeometry(0.56, 1.15, 10), roofMat);
                 spire.position.set(tx, 3.55, tz);
                 spire.castShadow = true;
                 citadel.add(spire);
             });
 
-            // Floating Glowing Citadel Crystal Core
             citadelCrystal = new THREE.Mesh(
                 new THREE.OctahedronGeometry(0.55, 0),
-                new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 1.5, roughness: 0.15 })
+                new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
             );
             citadelCrystal.position.y = 3.2;
             citadel.add(citadelCrystal);
             scene.add(citadel);
 
-            // 3. Buildable Stone Foundation Pads
+            // Buildable Foundation Pads
             padMeshes = [];
-            const padBaseMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.65, metalness: 0.25 });
             PAD_COORDS.forEach(([px, pz], idx) => {
                 const pad = new THREE.Mesh(
                     new THREE.BoxGeometry(1.9, 0.22, 1.9),
-                    new THREE.MeshStandardMaterial({ color: 0x1e3a2f, roughness: 0.6, metalness: 0.2 })
+                    new THREE.MeshLambertMaterial({ color: 0x1e3a2f })
                 );
                 pad.position.set(px, 0.11, pz);
                 pad.receiveShadow = true;
                 pad.castShadow = true;
 
-                // Glowing emerald build frame border
                 const rim = new THREE.Mesh(
                     new THREE.BoxGeometry(1.62, 0.04, 1.62),
-                    new THREE.MeshStandardMaterial({ color: 0x22c55e, emissive: 0x16a34a, emissiveIntensity: 0.35 })
+                    new THREE.MeshBasicMaterial({ color: 0x22c55e })
                 );
                 rim.position.y = 0.12;
                 pad.add(rim);
 
-                pad.userData = { padIdx: idx, occupied: false, x: px, z: pz, rimMesh: rim, baseMat: padBaseMat };
+                pad.userData = { padIdx: idx, occupied: false, x: px, z: pz, rimMesh: rim };
                 scene.add(pad);
                 padMeshes.push(pad);
             });
 
-            // 4. Environmental Props: Pine Trees & Mossy Boulders
-            const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4a2e19, roughness: 0.9 });
-            const pineMat1 = new THREE.MeshStandardMaterial({ color: 0x166534, roughness: 0.85 });
-            const pineMat2 = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.82 });
-            const rockMat  = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.88 });
+            // Pine Trees & Boulders
+            const trunkMat = new THREE.MeshLambertMaterial({ color: 0x4a2e19 });
+            const pineMat1 = new THREE.MeshLambertMaterial({ color: 0x166534 });
+            const pineMat2 = new THREE.MeshLambertMaterial({ color: 0x15803d });
+            const rockMat  = new THREE.MeshLambertMaterial({ color: 0x64748b });
 
             const treeCoords = [
                 [-12.5, -10.5], [-13, -3.5], [-12.2, 2.5], [-12.5, 9.5], [-6.5, 9.8],
@@ -721,54 +786,41 @@
             ];
             treeCoords.forEach(([tx, tz]) => {
                 const tree = new THREE.Group();
-                const scale = 0.8 + Math.random() * 0.45;
                 tree.position.set(tx, 0, tz);
-                tree.scale.setScalar(scale);
+                tree.scale.setScalar(0.8 + Math.random() * 0.45);
 
-                const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.22, 1.0, 7), trunkMat);
-                trunk.position.y = 0.5;
-                trunk.castShadow = true;
-                tree.add(trunk);
-
+                const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.22, 1.0, 6), trunkMat);
+                trunk.position.y = 0.5; trunk.castShadow = true; tree.add(trunk);
                 const c1 = new THREE.Mesh(new THREE.ConeGeometry(0.95, 1.6, 7), pineMat1);
                 c1.position.y = 1.45; c1.castShadow = true; tree.add(c1);
-
                 const c2 = new THREE.Mesh(new THREE.ConeGeometry(0.72, 1.35, 7), pineMat2);
                 c2.position.y = 2.25; c2.castShadow = true; tree.add(c2);
-
                 const c3 = new THREE.Mesh(new THREE.ConeGeometry(0.45, 1.0, 7), pineMat1);
-                c3.position.y = 2.95; c3.castShadow = true; tree.add(c3);
-
+                c3.position.y = 2.95; tree.add(c3);
                 scene.add(tree);
             });
 
-            const rockCoords = [
-                [-11.2, -1.2], [-7.8, 7.6], [3.2, -8.8], [11.2, -5.5], [11.5, 1.5], [-0.2, 10.4]
-            ];
-            rockCoords.forEach(([rx, rz]) => {
+            [[-11.2, -1.2], [-7.8, 7.6], [3.2, -8.8], [11.2, -5.5], [11.5, 1.5], [-0.2, 10.4]].forEach(([rx, rz]) => {
                 const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.55 + Math.random() * 0.35, 0), rockMat);
                 rock.position.set(rx, 0.22, rz);
                 rock.scale.set(1.2, 0.65, 1.0);
                 rock.rotation.set(Math.random(), Math.random(), 0);
                 rock.castShadow = true;
-                rock.receiveShadow = true;
                 scene.add(rock);
             });
         }
 
         // ============================================================================
-        // REALISTIC 3D TOWER ARCHITECTURES
+        // 5 DISTINCT 3D TOWER ARCHITECTURES (with Visual Upgrades Lv 2..5)
         // ============================================================================
         function createTowerModel(type) {
             const spec = TOWER_TYPES[type];
             const root = new THREE.Group();
             const steelMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.45, metalness: 0.6 });
-            const darkMat  = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.55, metalness: 0.5 });
-            const accentMat = new THREE.MeshStandardMaterial({
-                color: spec.color, emissive: spec.color, emissiveIntensity: 0.6, roughness: 0.25, metalness: 0.3
-            });
+            const darkMat  = new THREE.MeshLambertMaterial({ color: 0x1e293b });
+            const accentMat = new THREE.MeshBasicMaterial({ color: spec.color });
+            const goldMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.3, metalness: 0.75 });
 
-            // Armored octagonal pedestal base
             const base = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.88, 0.72, 8), steelMat);
             base.position.y = 0.36;
             base.castShadow = true;
@@ -779,78 +831,35 @@
             turret.position.y = 0.85;
             root.add(turret);
 
-            const upgradeParts = []; // Revealed at Lv 2 and Lv 3
+            const upgradeParts = [];
 
             if (type === 'laser') {
-                // Sleek sci-fi emitter housing
                 const body = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.55, 0.85), darkMat);
-                body.castShadow = true;
-                turret.add(body);
+                body.castShadow = true; turret.add(body);
 
-                // Glowing emerald energy core
                 const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.32, 0), accentMat);
-                core.position.set(0, 0.42, -0.05);
-                turret.add(core);
+                core.position.set(0, 0.42, -0.05); turret.add(core);
 
-                // Twin precision rail barrels
                 [-0.18, 0.18].forEach(bx => {
-                    const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 1.25, 10), steelMat);
-                    rail.rotation.x = Math.PI / 2;
-                    rail.position.set(bx, 0.05, 0.62);
-                    rail.castShadow = true;
+                    const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 1.25, 8), steelMat);
+                    rail.rotation.x = Math.PI / 2; rail.position.set(bx, 0.05, 0.62); rail.castShadow = true;
                     turret.add(rail);
-
-                    const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.15, 10), accentMat);
-                    tip.rotation.x = Math.PI / 2;
-                    tip.position.set(bx, 0.05, 1.22);
+                    const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.15, 8), accentMat);
+                    tip.rotation.x = Math.PI / 2; tip.position.set(bx, 0.05, 1.22);
                     turret.add(tip);
                 });
-
-                // Level 2 & 3 visual rings
-                const lv2 = new THREE.Mesh(new THREE.TorusGeometry(0.56, 0.06, 8, 20), accentMat);
-                lv2.rotation.x = Math.PI / 2; lv2.position.y = 0.76; lv2.visible = false;
-                root.add(lv2); upgradeParts.push(lv2);
-
-                const lv3 = new THREE.Mesh(new THREE.TorusGeometry(0.45, 0.05, 8, 20), new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xeab308, emissiveIntensity: 0.7 }));
-                lv3.rotation.x = Math.PI / 2; lv3.position.y = 1.48; lv3.visible = false;
-                root.add(lv3); upgradeParts.push(lv3);
-
             } else if (type === 'cannon') {
-                // Fortified bunker turret dome
-                const dome = new THREE.Mesh(new THREE.SphereGeometry(0.58, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.65), new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.45, metalness: 0.65 }));
-                dome.position.y = -0.08;
-                dome.castShadow = true;
-                turret.add(dome);
+                const dome = new THREE.Mesh(new THREE.SphereGeometry(0.58, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.65), steelMat);
+                dome.position.y = -0.08; dome.castShadow = true; turret.add(dome);
 
-                // Heavy artillery barrel + muzzle brake
-                const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.22, 1.2, 12), darkMat);
-                barrel.rotation.x = Math.PI / 2;
-                barrel.position.set(0, 0.12, 0.65);
-                barrel.castShadow = true;
+                const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.22, 1.2, 10), darkMat);
+                barrel.rotation.x = Math.PI / 2; barrel.position.set(0, 0.12, 0.65); barrel.castShadow = true;
                 turret.add(barrel);
 
-                const muzzle = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.2, 0.24, 12), accentMat);
-                muzzle.rotation.x = Math.PI / 2;
-                muzzle.position.set(0, 0.12, 1.26);
+                const muzzle = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.2, 0.24, 10), accentMat);
+                muzzle.rotation.x = Math.PI / 2; muzzle.position.set(0, 0.12, 1.26);
                 turret.add(muzzle);
-
-                // Lv 2 armor side plates
-                const lv2 = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.34, 0.65), accentMat);
-                lv2.position.set(0, 0.08, -0.05); lv2.visible = false;
-                turret.add(lv2); upgradeParts.push(lv2);
-
-                // Lv 3 twin heavy top rocket pods
-                const lv3 = new THREE.Group();
-                [-0.45, 0.45].forEach(px => {
-                    const pod = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.65, 10), new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.6, roughness: 0.3 }));
-                    pod.rotation.x = Math.PI / 2; pod.position.set(px, 0.42, 0.1);
-                    lv3.add(pod);
-                });
-                lv3.visible = false;
-                turret.add(lv3); upgradeParts.push(lv3);
-
             } else if (type === 'frost') {
-                // 4 angled cryo-emitter pylons
                 for (let i = 0; i < 4; i++) {
                     const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
                     const pylon = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.85, 0.16), darkMat);
@@ -860,121 +869,182 @@
                     pylon.castShadow = true;
                     turret.add(pylon);
                 }
-
-                // Hovering glowing Cryo Crystal
                 const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.42, 0), accentMat);
-                crystal.position.y = 0.68;
-                crystal.scale.set(0.85, 1.45, 0.85);
-                crystal.castShadow = true;
+                crystal.position.y = 0.68; crystal.scale.set(0.85, 1.45, 0.85);
                 turret.add(crystal);
+            } else if (type === 'tesla') {
+                // High-voltage copper/neon Tesla Spire
+                const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.24, 1.35, 10), darkMat);
+                stalk.position.y = 0.55; stalk.castShadow = true; turret.add(stalk);
 
-                // Lv 2 icy collar
-                const lv2 = new THREE.Mesh(new THREE.TorusGeometry(0.6, 0.06, 8, 20), accentMat);
-                lv2.rotation.x = Math.PI / 2; lv2.position.y = 0.76; lv2.visible = false;
-                root.add(lv2); upgradeParts.push(lv2);
+                [0.25, 0.55, 0.85].forEach((cy, idx) => {
+                    const coil = new THREE.Mesh(new THREE.TorusGeometry(0.38 - idx * 0.05, 0.065, 8, 18), steelMat);
+                    coil.rotation.x = Math.PI / 2; coil.position.y = cy;
+                    turret.add(coil);
+                });
 
-                // Lv 3 orbiting cryo shards
-                const lv3 = new THREE.Group();
-                for (let i = 0; i < 3; i++) {
-                    const a = (i / 3) * Math.PI * 2;
-                    const shard = new THREE.Mesh(new THREE.OctahedronGeometry(0.16, 0), new THREE.MeshBasicMaterial({ color: 0xe0f2fe }));
-                    shard.position.set(Math.cos(a) * 0.62, 0.72, Math.sin(a) * 0.62);
-                    lv3.add(shard);
-                }
-                lv3.visible = false;
-                turret.add(lv3); upgradeParts.push(lv3);
+                const orb = new THREE.Mesh(new THREE.SphereGeometry(0.32, 12, 10), accentMat);
+                orb.position.y = 1.32;
+                turret.add(orb);
+            } else if (type === 'railgun') {
+                // Long-range Heavy Sniper Railgun
+                const housing = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.48, 1.05), darkMat);
+                housing.position.set(0, 0.08, -0.1); housing.castShadow = true; turret.add(housing);
+
+                [-0.14, 0.14].forEach(rx => {
+                    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.14, 2.05), steelMat);
+                    rail.position.set(rx, 0.12, 0.92); rail.castShadow = true;
+                    turret.add(rail);
+                });
+
+                const glowStrip = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.06, 1.95), accentMat);
+                glowStrip.position.set(0, 0.12, 0.92);
+                turret.add(glowStrip);
+
+                const scope = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.55, 8), goldMat);
+                scope.rotation.x = Math.PI / 2; scope.position.set(0.28, 0.38, 0.15);
+                turret.add(scope);
             }
+
+            // Shared progressive upgrade visual markers (Lv 2, Lv 3, Lv 4, Lv 5)
+            const lv2 = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.055, 6, 20), accentMat);
+            lv2.rotation.x = Math.PI / 2; lv2.position.y = 0.74; lv2.visible = false;
+            root.add(lv2); upgradeParts.push(lv2);
+
+            const lv3 = new THREE.Mesh(new THREE.TorusGeometry(0.54, 0.055, 6, 20), goldMat);
+            lv3.rotation.x = Math.PI / 2; lv3.position.y = 0.24; lv3.visible = false;
+            root.add(lv3); upgradeParts.push(lv3);
+
+            const lv4 = new THREE.Mesh(new THREE.TorusGeometry(0.45, 0.05, 6, 18), accentMat);
+            lv4.rotation.x = Math.PI / 2; lv4.position.y = 1.65; lv4.visible = false;
+            root.add(lv4); upgradeParts.push(lv4);
+
+            const lv5 = new THREE.Group();
+            for (let i = 0; i < 3; i++) {
+                const a = (i / 3) * Math.PI * 2;
+                const orb = new THREE.Mesh(new THREE.OctahedronGeometry(0.13, 0), goldMat);
+                orb.position.set(Math.cos(a) * 0.78, 1.35, Math.sin(a) * 0.78);
+                lv5.add(orb);
+            }
+            lv5.visible = false;
+            root.add(lv5); upgradeParts.push(lv5);
 
             return { mesh: root, turret, upgradeParts };
         }
 
         // ============================================================================
-        // REALISTIC 3D ENEMY UNITS (Scout Rover, Tracked Tank, Hover Drone)
+        // 7 DISTINCT 3D ENEMY UNITS (Scout, Swarm, Tank, Sprinter, Shielded, Medic, BOSS)
         // ============================================================================
         function createEnemyModel(kind) {
             const g = new THREE.Group();
-            const wheelMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.9 });
+            const wheelMat = new THREE.MeshLambertMaterial({ color: 0x0f172a });
+            let shieldDome = null;
 
-            if (kind === 'tank') {
-                const hullMat = new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.48, metalness: 0.45 });
-                const hull = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.46, 1.35), hullMat);
+            if (kind === 'boss') {
+                // Massive Crimson Siege Dreadnought Boss
+                const hullMat = new THREE.MeshStandardMaterial({ color: 0x450a0a, roughness: 0.4, metalness: 0.65 });
+                const trimMat = new THREE.MeshBasicMaterial({ color: 0xf43f5e });
+
+                const hull = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.85, 2.35), hullMat);
+                hull.position.y = 0.65; hull.castShadow = true; g.add(hull);
+
+                [-0.95, 0.95].forEach(tx => {
+                    const track = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.52, 2.5), wheelMat);
+                    track.position.set(tx, 0.3, 0); track.castShadow = true; g.add(track);
+                });
+
+                const bridge = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.78, 0.65, 8), hullMat);
+                bridge.position.set(0, 1.32, -0.1); bridge.castShadow = true; g.add(bridge);
+
+                const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.42, 0), trimMat);
+                core.position.set(0, 1.78, -0.1); g.add(core);
+
+                [-0.36, 0.36].forEach(cx => {
+                    const gun = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 1.35, 8), wheelMat);
+                    gun.rotation.x = Math.PI / 2; gun.position.set(cx, 1.25, 0.85); g.add(gun);
+                });
+            } else if (kind === 'tank') {
+                const hull = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.46, 1.35), new THREE.MeshLambertMaterial({ color: 0x991b1b }));
                 hull.position.y = 0.42; hull.castShadow = true; g.add(hull);
-
-                // Twin caterpillar tracks
                 [-0.52, 0.52].forEach(tx => {
                     const track = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.34, 1.42), wheelMat);
-                    track.position.set(tx, 0.22, 0); track.castShadow = true; g.add(track);
+                    track.position.set(tx, 0.22, 0); g.add(track);
                 });
-
-                // Tank turret & barrel
-                const turret = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.42, 0.32, 10), new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.4, metalness: 0.5 }));
-                turret.position.set(0, 0.78, -0.05); turret.castShadow = true; g.add(turret);
-
-                const cannon = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 0.9, 8), wheelMat);
+                const turret = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.42, 0.32, 8), new THREE.MeshLambertMaterial({ color: 0xdc2626 }));
+                turret.position.set(0, 0.78, -0.05); g.add(turret);
+                const cannon = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 0.9, 6), wheelMat);
                 cannon.rotation.x = Math.PI / 2; cannon.position.set(0, 0.8, 0.52); g.add(cannon);
-
             } else if (kind === 'swarm') {
-                // Sleek hovering cyber-drone
-                const coreMat = new THREE.MeshStandardMaterial({ color: 0x9333ea, emissive: 0x7e22ce, emissiveIntensity: 0.45, roughness: 0.3 });
-                const pod = new THREE.Mesh(new THREE.SphereGeometry(0.34, 12, 10), coreMat);
-                pod.position.y = 0.85; pod.scale.set(1.1, 0.72, 1.35); pod.castShadow = true; g.add(pod);
-
-                const eye = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 8), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
-                eye.position.set(0, 0.88, 0.36); g.add(eye);
-
-                [-0.45, 0.45].forEach(wx => {
-                    const wing = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.04, 6, 16), new THREE.MeshStandardMaterial({ color: 0xc084fc, metalness: 0.6, roughness: 0.25 }));
-                    wing.rotation.x = Math.PI / 2;
-                    wing.position.set(wx, 0.92, -0.05);
-                    g.add(wing);
-                });
-
+                const pod = new THREE.Mesh(new THREE.SphereGeometry(0.32, 10, 8), new THREE.MeshLambertMaterial({ color: 0x9333ea }));
+                pod.position.y = 0.85; pod.scale.set(1.1, 0.72, 1.35); g.add(pod);
+                const eye = new THREE.Mesh(new THREE.SphereGeometry(0.11, 6, 6), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
+                eye.position.set(0, 0.88, 0.34); g.add(eye);
+            } else if (kind === 'sprinter') {
+                // Sleek aerodynamic speedster
+                const dart = new THREE.Mesh(new THREE.ConeGeometry(0.38, 1.35, 6), new THREE.MeshLambertMaterial({ color: 0xf43f5e }));
+                dart.rotation.x = Math.PI / 2; dart.position.y = 0.42; dart.castShadow = true; g.add(dart);
+                const thruster = new THREE.Mesh(new THREE.SphereGeometry(0.16, 6, 6), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
+                thruster.position.set(0, 0.42, -0.68); g.add(thruster);
+            } else if (kind === 'shielded') {
+                // Armored Sentinel inside translucent Cyan Shield Dome
+                const body = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.58, 1.05), new THREE.MeshLambertMaterial({ color: 0x0284c7 }));
+                body.position.y = 0.42; body.castShadow = true; g.add(body);
+                shieldDome = new THREE.Mesh(
+                    new THREE.SphereGeometry(0.84, 14, 10),
+                    new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.34, wireframe: false })
+                );
+                shieldDome.position.y = 0.52;
+                g.add(shieldDome);
+            } else if (kind === 'medic') {
+                // Floating Emerald Repair Drone with Glowing Cross
+                const orb = new THREE.Mesh(new THREE.SphereGeometry(0.44, 12, 10), new THREE.MeshLambertMaterial({ color: 0x10b981 }));
+                orb.position.y = 0.78; orb.castShadow = true; g.add(orb);
+                const cMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+                const c1 = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.14, 0.14), cMat); c1.position.set(0, 0.78, 0.42);
+                const c2 = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.46, 0.14), cMat); c2.position.set(0, 0.78, 0.42);
+                g.add(c1, c2);
             } else {
-                // Agile Armored Recon Buggy (Scout)
-                const bodyMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.42, metalness: 0.4 });
-                const body = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.34, 0.98), bodyMat);
+                // Scout Recon Buggy
+                const body = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.34, 0.98), new THREE.MeshLambertMaterial({ color: 0xd97706 }));
                 body.position.y = 0.34; body.castShadow = true; g.add(body);
-
-                const cab = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.24, 0.46), new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.15, metalness: 0.85 }));
+                const cab = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.24, 0.46), wheelMat);
                 cab.position.set(0, 0.58, -0.05); g.add(cab);
-
-                const visor = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.1, 0.06), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
-                visor.position.set(0, 0.38, 0.50); g.add(visor);
-
                 [[-0.36, 0.3], [0.36, 0.3], [-0.36, -0.3], [0.36, -0.3]].forEach(([wx, wz]) => {
-                    const w = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.12, 10), wheelMat);
+                    const w = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.12, 8), wheelMat);
                     w.rotation.z = Math.PI / 2; w.position.set(wx, 0.18, wz); g.add(w);
                 });
             }
 
-            // Frost slow indicator halo (hidden until slowed)
             const frostRing = new THREE.Mesh(
-                new THREE.RingGeometry(0.55, 0.72, 20),
-                new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide, transparent: true, opacity: 0.75 })
+                new THREE.RingGeometry(kind === 'boss' ? 1.15 : 0.55, kind === 'boss' ? 1.38 : 0.72, 18),
+                new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide, transparent: true, opacity: 0.78 })
             );
             frostRing.rotation.x = -Math.PI / 2;
             frostRing.position.y = 0.12;
             frostRing.visible = false;
             g.add(frostRing);
 
-            return { mesh: g, frostRing };
+            return { mesh: g, frostRing, shieldDome };
         }
 
         // ============================================================================
-        // TOWER BUILD, INSPECT, UPGRADE & SELL
+        // TOWER BUILD, INSPECT, UPGRADE (LV 1..5) & SELL
         // ============================================================================
         function getUpgradeCost(t) {
-            return Math.round(TOWER_TYPES[t.type].cost * (0.75 * t.level));
+            return Math.round(TOWER_TYPES[t.type].cost * Math.pow(1.48, t.level));
         }
 
         function getSellRefund(t) {
-            return Math.round(t.invested * 0.7);
+            return Math.round(t.invested * 0.65);
         }
 
         function buildTowerOnPad(padMesh) {
             const d = padMesh.userData;
             const spec = TOWER_TYPES[state.selectedBuildType];
-            if (state.gold < spec.cost) return;
+            if (state.gold < spec.cost) {
+                showToast(`Need $${spec.cost} to build ${spec.name}!`);
+                return;
+            }
 
             state.gold -= spec.cost;
             d.occupied = true;
@@ -991,16 +1061,18 @@
                 type: state.selectedBuildType,
                 level: 1,
                 invested: spec.cost,
-                x: d.x,
-                z: d.z,
+                x: d.x, z: d.z,
                 cooldown: 0,
                 range: spec.range,
                 dmg: spec.dmg,
                 rate: spec.rate,
                 splash: spec.splash,
                 slow: spec.slow,
+                chain: spec.chain,
+                pierceArmor: spec.pierceArmor,
+                bossMult: spec.bossMult,
                 color: spec.color,
-                priority: 'first', // 'first' | 'strong' | 'close'
+                priority: state.selectedBuildType === 'railgun' ? 'strong' : 'first',
                 kills: 0,
                 totalDmg: 0,
                 mesh: built.mesh,
@@ -1041,15 +1113,15 @@
 
             document.getElementById('insp-icon').textContent = spec.icon;
             document.getElementById('insp-name').textContent = spec.name;
-            document.getElementById('insp-level').textContent = `LVL ${t.level} / 3`;
+            document.getElementById('insp-level').textContent = `LVL ${t.level} / ${MAX_TOWER_LEVEL}`;
             document.getElementById('insp-role').textContent = spec.role;
 
             document.getElementById('insp-dmg').textContent = t.dmg;
             document.getElementById('insp-range').textContent = `${t.range.toFixed(1)}m`;
             document.getElementById('insp-rof').textContent = `${(1 / t.rate).toFixed(1)}/s`;
-            document.getElementById('insp-special').textContent = spec.specialText;
+            document.getElementById('insp-special').textContent = t.type === 'tesla' ? `${t.chain}x Chain Arc` : spec.specialText;
             document.getElementById('insp-kills').textContent = t.kills;
-            document.getElementById('insp-total-dmg').textContent = Math.round(t.totalDmg);
+            document.getElementById('insp-total-dmg').textContent = Math.round(t.totalDmg).toLocaleString();
 
             document.querySelectorAll('.prio-btn').forEach(btn => {
                 const active = btn.dataset.prio === t.priority;
@@ -1059,7 +1131,7 @@
             });
 
             const upBtn = document.getElementById('insp-btn-upgrade');
-            if (t.level >= 3) {
+            if (t.level >= MAX_TOWER_LEVEL) {
                 upBtn.textContent = '★ MAX LEVEL';
                 upBtn.disabled = true;
             } else {
@@ -1074,19 +1146,21 @@
 
         function upgradeInspectedTower() {
             const t = state.inspectedTower;
-            if (!t || t.level >= 3) return;
+            if (!t || t.level >= MAX_TOWER_LEVEL) return;
             const cost = getUpgradeCost(t);
             if (state.gold < cost) return;
 
             state.gold -= cost;
             t.invested += cost;
             t.level++;
-            t.dmg = Math.round(t.dmg * 1.48);
-            t.range += 0.65;
-            t.rate *= 0.87;
+            t.dmg = Math.round(t.dmg * 1.44);
+            t.range += 0.45;
+            t.rate *= 0.90;
+            if (t.type === 'tesla') t.chain = Math.min(6, t.chain + 1);
+            if (t.type === 'frost') t.slow = Math.min(0.65, t.slow + 0.04);
 
-            if (t.level === 2 && t.upgradeParts[0]) t.upgradeParts[0].visible = true;
-            if (t.level === 3 && t.upgradeParts[1]) t.upgradeParts[1].visible = true;
+            const partIdx = t.level - 2;
+            if (t.upgradeParts[partIdx]) t.upgradeParts[partIdx].visible = true;
 
             playSound('build');
             refreshInspectorUI();
@@ -1110,63 +1184,91 @@
         }
 
         // ============================================================================
-        // WAVES & ENEMY SPAWNING
+        // ENDLESS WAVE GENERATOR & PROGRESSIVE DIFFICULTY SCALING
         // ============================================================================
         function getWaveComposition(waveNum) {
             const list = [];
-            const count = 6 + waveNum * 3;
+            const isBossWave = (waveNum % 10 === 0);
+            const count = Math.min(48, 6 + Math.floor(waveNum * 2.2));
+
             for (let i = 0; i < count; i++) {
-                const isTank = waveNum >= 2 && i % 5 === 4;
-                const isSwarm = waveNum >= 3 && i % 4 === 2;
-                list.push(isTank ? 'tank' : isSwarm ? 'swarm' : 'scout');
+                if (waveNum >= 8 && i % 9 === 8) list.push('medic');
+                else if (waveNum >= 6 && i % 7 === 5) list.push('shielded');
+                else if (waveNum >= 4 && i % 6 === 3) list.push('sprinter');
+                else if (waveNum >= 3 && i % 5 === 4) list.push('tank');
+                else if (waveNum >= 2 && i % 4 === 2) list.push('swarm');
+                else list.push('scout');
+            }
+
+            if (isBossWave) {
+                const bossCount = Math.floor(waveNum / 10); // 1 boss at W10, 2 at W20, etc.
+                for (let b = 0; b < bossCount; b++) list.push('boss');
             }
             return list;
         }
 
         function formatWaveSummary(waveNum) {
-            if (waveNum > MAX_WAVES) return 'All waves cleared!';
             const list = getWaveComposition(waveNum);
-            const counts = { scout: 0, swarm: 0, tank: 0 };
+            const counts = { scout: 0, swarm: 0, tank: 0, sprinter: 0, shielded: 0, medic: 0, boss: 0 };
             list.forEach(k => counts[k]++);
             const parts = [];
-            if (counts.scout) parts.push(`${counts.scout}× Scout`);
-            if (counts.swarm) parts.push(`${counts.swarm}× Drone`);
-            if (counts.tank)  parts.push(`${counts.tank}× Tank`);
-            return parts.join(' · ');
+            if (counts.boss)     parts.push(`☠️ ${counts.boss}× BOSS`);
+            if (counts.tank)     parts.push(`${counts.tank}× Tank`);
+            if (counts.shielded) parts.push(`${counts.shielded}× Shield`);
+            if (counts.medic)    parts.push(`${counts.medic}× Medic`);
+            if (counts.sprinter) parts.push(`${counts.sprinter}× Sprint`);
+            if (counts.swarm)    parts.push(`${counts.swarm}× Drone`);
+            if (counts.scout)    parts.push(`${counts.scout}× Scout`);
+            return parts.slice(0, 4).join(' · ') + (parts.length > 4 ? ' +' : '');
         }
 
         function startNextWave() {
-            if (state.waveActive || state.ended || state.wave >= MAX_WAVES) return;
+            if (state.waveActive || state.ended) return;
             state.wave++;
             state.waveActive = true;
             state.spawnQueue = getWaveComposition(state.wave);
             state.spawnTimer = 0.2;
+
+            if (state.wave % 10 === 0) {
+                playSound('boss');
+                showToast(`☠️ WAVE ${state.wave}: SIEGE DREADNOUGHT BOSS INBOUND!`);
+            }
             updateHUD();
         }
 
         function spawnEnemy(kind) {
-            const scaleHp = 1 + (state.wave - 1) * 0.36;
-            const cfg = kind === 'tank'
-                ? { hp: 155 * scaleHp, speed: 2.25, yBar: 1.55, reward: 24 }
-                : kind === 'swarm'
-                ? { hp: 46 * scaleHp,  speed: 4.9,  yBar: 1.50, reward: 12 }
-                : { hp: 72 * scaleHp,  speed: 3.4,  yBar: 1.25, reward: 15 };
+            // Difficulty reduced by ~25%: softer HP & speed scaling + slightly healthier gold rewards
+            const w = state.wave - 1;
+            const hpScale = (1 + w * 0.19) * Math.pow(1.045, Math.max(0, w - 6));
+            const spdScale = Math.min(1.38, 1 + w * 0.011);
+            const rewardMult = Math.max(0.72, 1 - Math.max(0, state.wave - 16) * 0.015);
+
+            const specs = {
+                scout:    { hp: 50,   shield: 0,   armor: 0.0,  speed: 2.85, yBar: 1.25, reward: 8,   lifeCost: 1 },
+                swarm:    { hp: 29,   shield: 0,   armor: 0.0,  speed: 4.1,  yBar: 1.48, reward: 5,   lifeCost: 1 },
+                tank:     { hp: 132,  shield: 0,   armor: 0.22, speed: 1.85, yBar: 1.55, reward: 17,  lifeCost: 2 },
+                sprinter: { hp: 42,   shield: 0,   armor: 0.0,  speed: 5.1,  yBar: 1.25, reward: 9,   lifeCost: 1 },
+                shielded: { hp: 76,   shield: 72,  armor: 0.10, speed: 2.45, yBar: 1.65, reward: 15,  lifeCost: 1 },
+                medic:    { hp: 92,   shield: 0,   armor: 0.0,  speed: 2.35, yBar: 1.58, reward: 19,  lifeCost: 1 },
+                boss:     { hp: 1480, shield: 320, armor: 0.20, speed: 1.15, yBar: 2.55, reward: 105, lifeCost: 5 }
+            };
+            const cfg = specs[kind] || specs.scout;
 
             const built = createEnemyModel(kind);
             const g = built.mesh;
 
-            // Billboard HP Bar Group
             const hpGroup = new THREE.Group();
             hpGroup.position.y = cfg.yBar;
+            const barW = kind === 'boss' ? 2.2 : 1.1;
             const hpBg = new THREE.Mesh(
-                new THREE.PlaneGeometry(1.15, 0.14),
+                new THREE.PlaneGeometry(barW, 0.14),
                 new THREE.MeshBasicMaterial({ color: 0x0f172a, side: THREE.DoubleSide })
             );
             hpGroup.add(hpBg);
 
             const hpFill = new THREE.Mesh(
-                new THREE.PlaneGeometry(1.06, 0.09),
-                new THREE.MeshBasicMaterial({ color: 0x22c55e, side: THREE.DoubleSide })
+                new THREE.PlaneGeometry(barW - 0.08, 0.09),
+                new THREE.MeshBasicMaterial({ color: kind === 'boss' ? 0xf43f5e : 0x22c55e, side: THREE.DoubleSide })
             );
             hpFill.position.z = 0.01;
             hpGroup.add(hpFill);
@@ -1175,36 +1277,60 @@
             g.position.set(WAYPOINTS[0].x, 0.12, WAYPOINTS[0].z);
             enemiesGroup.add(g);
 
+            const maxHp = Math.round(cfg.hp * hpScale);
+            const maxShield = Math.round(cfg.shield * hpScale);
+
             enemies.push({
                 mesh: g,
                 kind,
-                hp: cfg.hp,
-                maxHp: cfg.hp,
-                speed: cfg.speed,
+                hp: maxHp,
+                maxHp,
+                shield: maxShield,
+                maxShield,
+                armor: cfg.armor,
+                speed: cfg.speed * spdScale,
                 wpIdx: 1,
                 distTraveled: 0,
                 slowTimer: 0,
-                reward: cfg.reward,
+                healTimer: 2.2,
+                reward: Math.max(2, Math.round(cfg.reward * rewardMult)),
+                lifeCost: cfg.lifeCost,
                 hpGroup,
                 hpFill,
-                frostRing: built.frostRing
+                frostRing: built.frostRing,
+                shieldDome: built.shieldDome
             });
         }
 
         // ============================================================================
-        // VISUAL EFFECTS (Beams, Explosions, Frost Rings)
+        // VISUAL EFFECTS (Laser, Chain Lightning Arc, Railgun Beam, Rings)
         // ============================================================================
-        function spawnLaserBeam(fromVec, toVec, colorHex) {
-            const geo = new THREE.BufferGeometry().setFromPoints([fromVec, toVec]);
-            const mat = new THREE.LineBasicMaterial({ color: colorHex, transparent: true, opacity: 0.95 });
+        function spawnBeam(pointsVec3, colorHex, duration = 0.14) {
+            const geo = new THREE.BufferGeometry().setFromPoints(pointsVec3);
+            const mat = new THREE.LineBasicMaterial({ color: colorHex, transparent: true, opacity: 0.98 });
             const line = new THREE.Line(geo, mat);
             fxGroup.add(line);
-            fxList.push({ mesh: line, life: 0.12, maxLife: 0.12, kind: 'beam' });
+            fxList.push({ mesh: line, life: duration, maxLife: duration, kind: 'beam' });
+        }
+
+        function spawnJaggedLightning(fromVec, toVec, colorHex) {
+            const pts = [fromVec.clone()];
+            const steps = 4;
+            for (let i = 1; i < steps; i++) {
+                const t = i / steps;
+                pts.push(new THREE.Vector3(
+                    THREE.MathUtils.lerp(fromVec.x, toVec.x, t) + (Math.random() - 0.5) * 0.45,
+                    THREE.MathUtils.lerp(fromVec.y, toVec.y, t) + (Math.random() - 0.5) * 0.35,
+                    THREE.MathUtils.lerp(fromVec.z, toVec.z, t) + (Math.random() - 0.5) * 0.45
+                ));
+            }
+            pts.push(toVec.clone());
+            spawnBeam(pts, colorHex, 0.16);
         }
 
         function spawnImpactRing(x, z, colorHex, radius) {
             const ring = new THREE.Mesh(
-                new THREE.RingGeometry(0.2, radius * 0.55, 24),
+                new THREE.RingGeometry(0.18, radius * 0.55, 20),
                 new THREE.MeshBasicMaterial({ color: colorHex, side: THREE.DoubleSide, transparent: true, opacity: 0.85 })
             );
             ring.rotation.x = -Math.PI / 2;
@@ -1214,17 +1340,18 @@
         }
 
         // ============================================================================
-        // GAME SIMULATION LOOP
+        // COMBAT & SIMULATION LOOP
         // ============================================================================
         function pickTargetForTower(t) {
             let best = null;
             let bestScore = -Infinity;
-            for (const e of enemies) {
+            for (let i = 0; i < enemies.length; i++) {
+                const e = enemies[i];
                 const dist = Math.hypot(e.mesh.position.x - t.x, e.mesh.position.z - t.z);
                 if (dist > t.range) continue;
                 let score = 0;
                 if (t.priority === 'first') score = e.distTraveled;
-                else if (t.priority === 'strong') score = e.hp;
+                else if (t.priority === 'strong') score = e.hp + e.shield + (e.kind === 'boss' ? 50000 : 0);
                 else score = -dist;
                 if (score > bestScore) {
                     bestScore = score;
@@ -1234,10 +1361,36 @@
             return best;
         }
 
-        function damageEnemy(e, amount, sourceTower, applySlow) {
-            e.hp -= amount;
-            if (sourceTower) sourceTower.totalDmg += amount;
-            if (applySlow > 0) e.slowTimer = 2.6;
+        function damageEnemy(e, rawAmount, sourceTower, applySlow) {
+            if (!enemies.includes(e)) return;
+
+            let dmg = rawAmount;
+            if (sourceTower && e.kind === 'boss') dmg *= sourceTower.bossMult;
+
+            // Armor reduction unless tower pierces armor (Railgun & Tesla)
+            if (e.armor > 0 && (!sourceTower || !sourceTower.pierceArmor)) {
+                dmg *= (1 - e.armor);
+            }
+
+            // Shield absorbs damage first (Tesla deals +35% bonus to shields!)
+            if (e.shield > 0) {
+                const shieldDmg = (sourceTower && sourceTower.type === 'tesla') ? dmg * 1.35 : dmg;
+                if (e.shield >= shieldDmg) {
+                    e.shield -= shieldDmg;
+                    dmg = 0;
+                } else {
+                    dmg -= e.shield;
+                    e.shield = 0;
+                }
+                if (e.shieldDome) e.shieldDome.visible = e.shield > 0;
+            }
+
+            e.hp -= dmg;
+            if (sourceTower) sourceTower.totalDmg += rawAmount;
+            if (applySlow > 0) {
+                // Bosses resist slow duration slightly
+                e.slowTimer = Math.max(e.slowTimer, e.kind === 'boss' ? 1.25 : 2.6);
+            }
 
             if (e.hp <= 0) {
                 const idx = enemies.indexOf(e);
@@ -1246,53 +1399,109 @@
                     enemies.splice(idx, 1);
                     state.gold += e.reward;
                     state.kills++;
+                    if (e.kind === 'boss') {
+                        state.bossesSlain++;
+                        showToast(`🏆 BOSS DEFEATED! +$${e.reward} Bounty`);
+                    }
                     if (sourceTower) sourceTower.kills++;
-                    spawnImpactRing(e.mesh.position.x, e.mesh.position.z, 0xfbbf24, 1.3);
+                    spawnImpactRing(e.mesh.position.x, e.mesh.position.z, e.kind === 'boss' ? 0xf43f5e : 0xfbbf24, e.kind === 'boss' ? 3.2 : 1.3);
                 }
             }
+        }
+
+        function fireTeslaChain(tower, firstTarget) {
+            const hitSet = new Set([firstTarget]);
+            let prevPos = new THREE.Vector3(tower.x, 2.15, tower.z);
+            let cur = firstTarget;
+            let curDmg = tower.dmg;
+
+            for (let jump = 0; jump < tower.chain && cur; jump++) {
+                const curPos = new THREE.Vector3(cur.mesh.position.x, 0.75, cur.mesh.position.z);
+                spawnJaggedLightning(prevPos, curPos, tower.color);
+                damageEnemy(cur, curDmg, tower, 0);
+
+                prevPos = curPos;
+                curDmg *= 0.78;
+
+                // Find closest unhit enemy within 3.6m jump radius
+                let nextBest = null, bestD = 3.6;
+                for (let i = 0; i < enemies.length; i++) {
+                    const cand = enemies[i];
+                    if (hitSet.has(cand)) continue;
+                    const d = Math.hypot(cand.mesh.position.x - prevPos.x, cand.mesh.position.z - prevPos.z);
+                    if (d < bestD) { bestD = d; nextBest = cand; }
+                }
+                if (nextBest) hitSet.add(nextBest);
+                cur = nextBest;
+            }
+            playSound('tesla');
         }
 
         function updateGame(dt) {
             state.elapsed += dt;
 
-            // Ambient animations (Portal spin, Citadel crystal float, Frost crystals spin)
             if (portalRingMesh) portalRingMesh.rotation.z = state.elapsed * 1.4;
             if (citadelCrystal) {
                 citadelCrystal.rotation.y = state.elapsed * 0.9;
                 citadelCrystal.position.y = 3.2 + Math.sin(state.elapsed * 2.2) * 0.16;
             }
             towers.forEach(t => {
-                if (t.type === 'frost') t.turret.rotation.y += dt * 1.1;
+                if (t.type === 'frost' || t.type === 'tesla') t.turret.rotation.y += dt * 1.1;
+                if (t.upgradeParts[3] && t.upgradeParts[3].visible) t.upgradeParts[3].rotation.y += dt * 2.0;
             });
 
             if (state.ended) return;
             const simDt = dt * state.speedMult;
 
-            // Spawning
+            // Auto-wave countdown
+            if (!state.waveActive && state.autoWave && state.wave > 0) {
+                state.autoWaveDelay -= simDt;
+                if (state.autoWaveDelay <= 0) startNextWave();
+            }
+
+            // Spawning (faster cadence on higher waves!)
             if (state.waveActive && state.spawnQueue.length > 0) {
                 state.spawnTimer -= simDt;
                 if (state.spawnTimer <= 0) {
-                    spawnEnemy(state.spawnQueue.shift());
-                    state.spawnTimer = 0.68;
+                    const nextKind = state.spawnQueue.shift();
+                    spawnEnemy(nextKind);
+                    const baseGap = Math.max(0.28, 0.68 - state.wave * 0.015);
+                    state.spawnTimer = nextKind === 'boss' ? 1.6 : (nextKind === 'swarm' ? baseGap * 0.65 : baseGap);
                     updateHUD();
                 }
             }
 
-            // Enemies Movement
+            // Enemies Movement & Medic Healing Aura
+            let activeBoss = null;
             for (let i = enemies.length - 1; i >= 0; i--) {
                 const e = enemies[i];
+                if (e.kind === 'boss') activeBoss = e;
                 if (e.slowTimer > 0) e.slowTimer -= simDt;
                 e.frostRing.visible = e.slowTimer > 0;
 
-                const spd = e.speed * (e.slowTimer > 0 ? 0.52 : 1.0);
+                // Medic heals nearby allies every 2.4s
+                if (e.kind === 'medic') {
+                    e.healTimer -= simDt;
+                    if (e.healTimer <= 0) {
+                        e.healTimer = 2.4;
+                        spawnImpactRing(e.mesh.position.x, e.mesh.position.z, 0x34d399, 2.8);
+                        for (let j = 0; j < enemies.length; j++) {
+                            const ally = enemies[j];
+                            if (Math.hypot(ally.mesh.position.x - e.mesh.position.x, ally.mesh.position.z - e.mesh.position.z) <= 3.2) {
+                                ally.hp = Math.min(ally.maxHp, ally.hp + ally.maxHp * 0.14);
+                            }
+                        }
+                    }
+                }
+
+                const slowFactor = e.slowTimer > 0 ? (e.kind === 'boss' ? 0.76 : 0.52) : 1.0;
+                const spd = e.speed * slowFactor;
                 const wp = WAYPOINTS[e.wpIdx];
                 const dx = wp.x - e.mesh.position.x;
                 const dz = wp.z - e.mesh.position.z;
                 const dist = Math.hypot(dx, dz);
 
-                if (dist > 0.01) {
-                    e.mesh.rotation.y = Math.atan2(dx, dz);
-                }
+                if (dist > 0.01) e.mesh.rotation.y = Math.atan2(dx, dz);
 
                 const step = spd * simDt;
                 if (dist < step) {
@@ -1303,10 +1512,10 @@
                     if (e.wpIdx >= WAYPOINTS.length) {
                         enemiesGroup.remove(e.mesh);
                         enemies.splice(i, 1);
-                        state.lives = Math.max(0, state.lives - 1);
+                        state.lives = Math.max(0, state.lives - e.lifeCost);
                         playSound('leak');
                         updateHUD();
-                        if (state.lives <= 0) endGame(false);
+                        if (state.lives <= 0) endGame();
                         continue;
                     }
                 } else {
@@ -1315,43 +1524,63 @@
                     e.distTraveled += step;
                 }
 
-                // Subtle hover bob for Swarm drones
-                if (e.kind === 'swarm') {
-                    e.mesh.position.y = 0.14 + Math.sin(state.elapsed * 8 + i) * 0.08;
+                if (e.kind === 'swarm' || e.kind === 'medic') {
+                    e.mesh.position.y = 0.14 + Math.sin(state.elapsed * 7 + i) * 0.08;
                 }
 
-                // Billboard HP Bar facing camera
                 e.hpGroup.lookAt(camera.position);
                 const ratio = Math.max(0.01, e.hp / e.maxHp);
                 e.hpFill.scale.x = ratio;
-                e.hpFill.material.color.setHex(ratio > 0.5 ? 0x22c55e : ratio > 0.25 ? 0xfacc15 : 0xef4444);
+                if (e.kind !== 'boss') {
+                    e.hpFill.material.color.setHex(ratio > 0.5 ? 0x22c55e : ratio > 0.25 ? 0xfacc15 : 0xef4444);
+                }
+            }
+
+            // Update Top-Center Boss Health Banner
+            const bossBanner = document.getElementById('boss-banner');
+            if (activeBoss) {
+                bossBanner.classList.remove('hidden');
+                const pct = Math.max(0, Math.round((activeBoss.hp / activeBoss.maxHp) * 100));
+                document.getElementById('boss-name').textContent = `☠️ WAVE ${state.wave} DREADNOUGHT BOSS`;
+                document.getElementById('boss-hp-text').textContent = `${Math.max(0, Math.round(activeBoss.hp)).toLocaleString()} / ${activeBoss.maxHp.toLocaleString()}`;
+                document.getElementById('boss-hp-bar').style.width = `${pct}%`;
+            } else {
+                bossBanner.classList.add('hidden');
             }
 
             // Towers Targeting & Firing
-            towers.forEach(t => {
+            for (let i = 0; i < towers.length; i++) {
+                const t = towers[i];
                 if (t.cooldown > 0) t.cooldown -= simDt;
                 const target = pickTargetForTower(t);
-                if (!target) return;
+                if (!target) continue;
 
-                if (t.type !== 'frost') {
+                if (t.type !== 'frost' && t.type !== 'tesla') {
                     t.turret.lookAt(target.mesh.position.x, 1.05, target.mesh.position.z);
                 }
 
                 if (t.cooldown <= 0) {
                     t.cooldown = t.rate;
                     if (t.type === 'laser') {
-                        spawnLaserBeam(
+                        spawnBeam([
                             new THREE.Vector3(t.x, 1.15, t.z),
-                            new THREE.Vector3(target.mesh.position.x, 0.7, target.mesh.position.z),
-                            t.color
-                        );
+                            new THREE.Vector3(target.mesh.position.x, 0.7, target.mesh.position.z)
+                        ], t.color, 0.11);
                         damageEnemy(target, t.dmg, t, 0);
                         playSound('laser');
-                        updateHUD();
-                        if (state.inspectedTower === t) refreshInspectorUI();
+                    } else if (t.type === 'tesla') {
+                        fireTeslaChain(t, target);
+                    } else if (t.type === 'railgun') {
+                        spawnBeam([
+                            new THREE.Vector3(t.x, 1.02, t.z),
+                            new THREE.Vector3(target.mesh.position.x, 0.75, target.mesh.position.z)
+                        ], t.color, 0.22);
+                        spawnImpactRing(target.mesh.position.x, target.mesh.position.z, t.color, 1.4);
+                        damageEnemy(target, t.dmg, t, 0);
+                        playSound('railgun');
                     } else {
                         const pMesh = new THREE.Mesh(
-                            new THREE.SphereGeometry(t.type === 'cannon' ? 0.22 : 0.16, 10, 8),
+                            new THREE.SphereGeometry(t.type === 'cannon' ? 0.22 : 0.16, 8, 6),
                             new THREE.MeshBasicMaterial({ color: t.color })
                         );
                         pMesh.position.set(t.x, 1.25, t.z);
@@ -1370,8 +1599,10 @@
                         });
                         playSound(t.type === 'cannon' ? 'cannon' : 'frost');
                     }
+                    updateHUD();
+                    if (state.inspectedTower === t) refreshInspectorUI();
                 }
-            });
+            }
 
             // Projectiles
             for (let i = projectiles.length - 1; i >= 0; i--) {
@@ -1387,7 +1618,8 @@
                 if (dist < p.speed * simDt + 0.35) {
                     spawnImpactRing(p.tx, p.tz, p.color, p.splash);
                     const snapshot = [...enemies];
-                    for (const e of snapshot) {
+                    for (let k = 0; k < snapshot.length; k++) {
+                        const e = snapshot[k];
                         if (Math.hypot(e.mesh.position.x - p.tx, e.mesh.position.z - p.tz) <= p.splash) {
                             damageEnemy(e, p.dmg, p.tower, p.slow);
                         }
@@ -1404,7 +1636,7 @@
                 }
             }
 
-            // Fade FX (beams & impact rings)
+            // Fade FX
             for (let i = fxList.length - 1; i >= 0; i--) {
                 const fx = fxList[i];
                 fx.life -= simDt;
@@ -1422,24 +1654,42 @@
                 }
             }
 
-            // Wave Complete Check
+            // Endless Wave Complete Check
             if (state.waveActive && state.spawnQueue.length === 0 && enemies.length === 0) {
                 state.waveActive = false;
-                state.gold += 40 + state.wave * 10;
+                const clearBonus = 28 + Math.min(state.wave, 25) * 4;
+                state.gold += clearBonus;
+                state.autoWaveDelay = 2.0;
+
+                if (state.wave > state.bestWave) {
+                    state.bestWave = state.wave;
+                    localStorage.setItem(BEST_WAVE_KEY, String(state.bestWave));
+                }
+
+                showToast(`Wave ${state.wave} Cleared! +$${clearBonus} Gold`);
                 updateHUD();
                 if (state.inspectedTower) refreshInspectorUI();
-                if (state.wave >= MAX_WAVES) endGame(true);
             }
         }
 
         // ============================================================================
-        // HUD & MODALS
+        // HUD, TOASTS & GAME OVER
         // ============================================================================
+        let toastTimer = null;
+        function showToast(msg) {
+            const el = document.getElementById('toast');
+            el.textContent = msg;
+            el.classList.remove('hidden');
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => el.classList.add('hidden'), 2400);
+        }
+
         function updateHUD() {
             document.getElementById('stat-gold').textContent = state.gold;
             document.getElementById('stat-lives').textContent = state.lives;
             document.getElementById('stat-wave').textContent = state.wave;
             document.getElementById('stat-kills').textContent = state.kills;
+            document.getElementById('stat-best').textContent = state.bestWave;
 
             const remaining = enemies.length + state.spawnQueue.length;
             document.getElementById('wave-remaining').textContent = `${remaining} left`;
@@ -1447,32 +1697,43 @@
             const pill = document.getElementById('wave-status-pill');
             const intel = document.getElementById('wave-intel-text');
             if (state.waveActive) {
-                pill.textContent = `Wave ${state.wave} Active`;
-                pill.className = 'text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-400/35';
+                const isBoss = state.wave % 10 === 0;
+                pill.textContent = isBoss ? `BOSS WAVE ${state.wave}` : `Wave ${state.wave} Active`;
+                pill.className = isBoss
+                    ? 'text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-rose-500/25 text-rose-300 border border-rose-400/45'
+                    : 'text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-400/35';
                 intel.innerHTML = `Incoming: <strong class="text-sky-200">${formatWaveSummary(state.wave)}</strong>`;
             } else {
-                pill.textContent = state.wave >= MAX_WAVES ? 'Cleared' : 'Ready';
-                pill.className = 'text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/30';
                 const nextW = state.wave + 1;
-                intel.innerHTML = nextW <= MAX_WAVES
-                    ? `Next Wave ${nextW}: <strong class="text-amber-200">${formatWaveSummary(nextW)}</strong>`
-                    : `<strong class="text-emerald-300">All 10 Waves Defeated!</strong>`;
+                const nextBoss = nextW % 10 === 0;
+                pill.textContent = nextBoss ? 'Boss Next!' : 'Ready';
+                pill.className = nextBoss
+                    ? 'text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-rose-500/25 text-rose-300 border border-rose-400/45'
+                    : 'text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/30';
+                intel.innerHTML = `Next Wave ${nextW}: <strong class="${nextBoss ? 'text-rose-300' : 'text-amber-200'}">${formatWaveSummary(nextW)}</strong>`;
             }
 
-            document.getElementById('btn-next-wave').disabled = state.waveActive || state.ended || state.wave >= MAX_WAVES;
+            document.getElementById('btn-next-wave').disabled = state.waveActive || state.ended;
         }
 
-        function endGame(won) {
+        function endGame() {
             state.ended = true;
             selectTower(null);
-            document.getElementById('go-emoji').textContent = won ? '🏆' : '💥';
-            document.getElementById('go-title').textContent = won ? 'Citadel Saved!' : 'Citadel Fallen';
-            document.getElementById('go-subtitle').textContent = won
-                ? 'Outstanding defense! Every enemy wave was crushed.'
-                : `Your defenses were breached on Wave ${state.wave}. Upgrade Frost & Cannon towers together!`;
-            document.getElementById('go-waves').textContent = `${state.wave}/${MAX_WAVES}`;
+            document.getElementById('boss-banner').classList.add('hidden');
+
+            let isNewBest = false;
+            if (state.wave > state.bestWave) {
+                state.bestWave = state.wave;
+                localStorage.setItem(BEST_WAVE_KEY, String(state.bestWave));
+                isNewBest = true;
+            }
+
+            document.getElementById('go-subtitle').textContent = `Your defenses held strong until Wave ${state.wave}. Combine Frost, Tesla & Railgun for Boss waves!`;
+            document.getElementById('go-new-best').classList.toggle('hidden', !isNewBest);
+            document.getElementById('go-waves').textContent = state.wave;
             document.getElementById('go-kills').textContent = state.kills;
-            document.getElementById('go-lives').textContent = state.lives;
+            document.getElementById('go-bosses').textContent = state.bossesSlain;
+
             const m = document.getElementById('gameover-modal');
             m.classList.remove('hidden');
             m.classList.add('flex');
@@ -1491,14 +1752,16 @@
                 p.material.color.setHex(0x1e3a2f);
             });
 
-            state.gold = 180;
+            state.gold = 165;
             state.lives = 20;
             state.wave = 0;
             state.kills = 0;
+            state.bossesSlain = 0;
             state.waveActive = false;
             state.spawnQueue = [];
             state.ended = false;
 
+            document.getElementById('boss-banner').classList.add('hidden');
             const m = document.getElementById('gameover-modal');
             m.classList.add('hidden');
             m.classList.remove('flex');
@@ -1519,7 +1782,6 @@
             canvas.addEventListener('pointerup', e => {
                 if (state.ended) return;
                 if (e.button !== undefined && e.button !== 0) return;
-                // Ignore OrbitControls camera drags
                 if (Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y) > 7) return;
 
                 const rect = canvas.getBoundingClientRect();
@@ -1527,7 +1789,6 @@
                 pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
                 raycaster.setFromCamera(pointer, camera);
 
-                // 1. Check if clicking an existing 3D tower
                 const towerHits = raycaster.intersectObjects(towersGroup.children, true);
                 if (towerHits.length > 0) {
                     let obj = towerHits[0].object;
@@ -1538,7 +1799,6 @@
                     }
                 }
 
-                // 2. Check if clicking a build pad
                 const padHits = raycaster.intersectObjects(padMeshes, false);
                 if (padHits.length > 0) {
                     const pad = padHits[0].object;
@@ -1551,11 +1811,9 @@
                     return;
                 }
 
-                // 3. Clicked empty ground -> deselect inspector
                 selectTower(null);
             });
 
-            // Build Palette Buttons
             document.querySelectorAll('.tower-btn').forEach(btn => {
                 btn.addEventListener('click', () => {
                     state.selectedBuildType = btn.dataset.tower;
@@ -1565,7 +1823,6 @@
                 });
             });
 
-            // Inspector Controls
             document.getElementById('insp-close').addEventListener('click', () => selectTower(null));
             document.getElementById('insp-btn-upgrade').addEventListener('click', upgradeInspectedTower);
             document.getElementById('insp-btn-sell').addEventListener('click', sellInspectedTower);
@@ -1577,16 +1834,26 @@
                 });
             });
 
-            // Top Action Buttons
             document.getElementById('btn-next-wave').addEventListener('click', startNextWave);
+
+            document.getElementById('btn-auto-wave').addEventListener('click', e => {
+                state.autoWave = !state.autoWave;
+                e.currentTarget.textContent = state.autoWave ? 'Auto: ON' : 'Auto: OFF';
+                e.currentTarget.className = state.autoWave
+                    ? 'px-2.5 py-1.5 rounded-xl bg-sky-500/25 text-sky-200 font-bold text-xs transition cursor-pointer border border-sky-400/45'
+                    : 'px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-slate-300 font-bold text-xs transition cursor-pointer border border-white/10';
+            });
+
             document.getElementById('btn-speed').addEventListener('click', e => {
-                state.speedMult = state.speedMult === 1 ? 2 : 1;
+                state.speedMult = state.speedMult === 1 ? 2 : (state.speedMult === 2 ? 3 : 1);
                 e.currentTarget.textContent = `${state.speedMult}x`;
             });
+
             document.getElementById('btn-sound').addEventListener('click', () => {
                 soundEnabled = !soundEnabled;
                 document.getElementById('sound-icon').textContent = soundEnabled ? '🔊' : '🔇';
             });
+
             document.getElementById('btn-reset').addEventListener('click', resetGame);
             document.getElementById('go-btn-replay').addEventListener('click', resetGame);
 
@@ -1594,6 +1861,7 @@
                 camera.aspect = window.innerWidth / window.innerHeight;
                 camera.updateProjectionMatrix();
                 renderer.setSize(window.innerWidth, window.innerHeight);
+                renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, MAX_DPR));
             });
         }
 
@@ -1603,14 +1871,18 @@
                 initScene();
                 setupUI();
                 updateHUD();
-                animate();
+                requestAnimationFrame(animate);
             } catch (err) {
                 console.error('Failed to initialize 3D Tower Defense:', err);
             }
         }
 
-        function animate() {
+        function animate(now = 0) {
             requestAnimationFrame(animate);
+            if (document.hidden) return;
+            if (now - lastFrameTime < FRAME_INTERVAL) return;
+            lastFrameTime = now;
+
             const dt = Math.min(clock.getDelta(), 0.05);
             controls.update();
             updateGame(dt);
