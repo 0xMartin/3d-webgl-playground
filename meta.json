@@ -691,6 +691,23 @@
                 "Metronome"
             ],
             "featured": true
+        },
+        {
+            "id": "chaos-nonlinear-dynamics-lab",
+            "title": "Chaos & Nonlinear Dynamics Lab",
+            "category": "Simulation",
+            "description": "Interactive lab for exploring chaos theory and nonlinear dynamics through various simulations and experiments.",
+            "htmlPath": "data/chaos-nonlinear-dynamics-lab.html",
+            "imagePath": "image/chaos-nonlinear-dynamics-lab.png",
+            "emoji": "🌀",
+            "accentColor": "#ef4444",
+            "tags": [
+                "Three.js",
+                "Simulation",
+                "Chaos",
+                "Nonlinear Dynamics"
+            ],
+            "featured": true
         }
     ]
 }
