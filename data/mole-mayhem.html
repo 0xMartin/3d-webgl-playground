@@ -1,0 +1,2213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mole Mayhem 3D: Garden Wrecker</title>
+    <!-- Universal FPS Limiter (built-in 60 FPS cap also active) -->
+    <script src="../fps_limiter.js"></script>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@600;800&display=swap" rel="stylesheet">
+
+    <!-- Three.js v0.160.0 ES Modules via CDN Importmap -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
+            }
+        }
+    </script>
+
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            font-family: 'Inter', sans-serif;
+            background-color: #0e1610;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: none;
+        }
+
+        .font-mono-num {
+            font-family: 'JetBrains Mono', monospace;
+            font-variant-numeric: tabular-nums;
+        }
+
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+        }
+
+        /* Clean semi-transparent dark panels with ZERO backdrop-filter blur */
+        .hud-panel {
+            background: rgba(14, 22, 16, 0.90);
+            border: 1px solid rgba(167, 243, 208, 0.22);
+            box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+        }
+
+        /* Floating 3D-projected score popups */
+        .score-pop {
+            position: fixed;
+            left: 0;
+            top: 0;
+            font-weight: 900;
+            pointer-events: none;
+            white-space: nowrap;
+            text-shadow: 0 3px 10px rgba(0, 0, 0, 0.92);
+            animation: floatUpPop 1.05s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+            z-index: 30;
+            will-change: transform, opacity;
+        }
+
+        @keyframes floatUpPop {
+            0%   { opacity: 0; transform: translate(-50%, -20%) scale(0.75); }
+            18%  { opacity: 1; transform: translate(-50%, -65%) scale(1.14); }
+            100% { opacity: 0; transform: translate(-50%, -175%) scale(0.95); }
+        }
+
+        /* Gardener AI Alert Badge (? / !) */
+        .ai-badge {
+            position: fixed;
+            left: 0;
+            top: 0;
+            pointer-events: none;
+            z-index: 25;
+            font-weight: 900;
+            font-size: 20px;
+            line-height: 1;
+            padding: 4px 10px;
+            border-radius: 9999px;
+            text-shadow: 0 2px 6px rgba(0, 0, 0, 0.8);
+            will-change: transform;
+        }
+
+        /* Center Chaos Announcement Toast */
+        .toast-anim {
+            animation: toastSlide 2.6s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+
+        @keyframes toastSlide {
+            0%   { opacity: 0; transform: translate(-50%, -18px) scale(0.92); }
+            12%  { opacity: 1; transform: translate(-50%, 0) scale(1); }
+            84%  { opacity: 1; transform: translate(-50%, 0) scale(1); }
+            100% { opacity: 0; transform: translate(-50%, -14px) scale(0.96); }
+        }
+    </style>
+</head>
+<body class="text-emerald-50">
+
+    <!-- 3D WebGL Canvas -->
+    <div id="canvas-container"></div>
+
+    <!-- Floating Popups & AI Status Badges -->
+    <div id="fx-layer" class="fixed inset-0 pointer-events-none z-30 overflow-hidden"></div>
+    <div id="gardener-badge" class="ai-badge hidden bg-amber-400 text-stone-950 border-2 border-white">?</div>
+    <div id="wife-badge" class="ai-badge hidden bg-sky-400 text-stone-950 border-2 border-white">🌱</div>
+    <div id="toast-layer" class="fixed top-20 left-1/2 z-35 pointer-events-none"></div>
+
+    <!-- Error Banner -->
+    <div id="error-banner" class="hidden fixed inset-x-4 top-4 z-50 max-w-xl mx-auto bg-rose-950 border border-rose-500/70 text-rose-100 rounded-2xl p-4 shadow-2xl">
+        <div class="font-bold text-sm mb-1">WebGL Initialization Error</div>
+        <div id="error-message" class="text-xs text-rose-200 font-mono break-words"></div>
+    </div>
+
+    <!-- TOP HUD -->
+    <div id="game-hud" class="hidden fixed inset-x-0 top-0 z-20 pointer-events-none p-3 sm:p-4 flex flex-col md:flex-row justify-between items-start gap-2.5">
+
+        <!-- Top-Left: Score, Chaos %, Hearts, Timer, Combo, Best -->
+        <div class="pointer-events-auto hud-panel rounded-2xl p-3 sm:px-4 w-full md:w-auto flex flex-col gap-2">
+            <div class="flex flex-wrap items-center gap-3 sm:gap-4">
+                <div class="flex items-center gap-2 pr-3 border-r border-emerald-200/15">
+                    <div class="w-9 h-9 rounded-xl bg-amber-500/20 border border-amber-400/45 flex items-center justify-center text-lg">
+                        🐾
+                    </div>
+                    <div>
+                        <div class="text-[9px] uppercase tracking-wider text-amber-300 font-bold">Score</div>
+                        <div id="hud-score" class="font-mono-num text-lg sm:text-xl font-black text-white leading-none">0</div>
+                    </div>
+                </div>
+
+                <div>
+                    <div class="text-[9px] uppercase tracking-wider text-emerald-200/70 font-bold">Time</div>
+                    <div id="hud-time" class="font-mono-num text-base sm:text-lg font-extrabold text-amber-300 leading-none">03:00</div>
+                </div>
+
+                <div>
+                    <div class="text-[9px] uppercase tracking-wider text-emerald-200/70 font-bold">Hearts</div>
+                    <div id="hud-hearts" class="text-sm sm:text-base leading-none tracking-tight">❤️❤️❤️</div>
+                </div>
+
+                <div>
+                    <div class="text-[9px] uppercase tracking-wider text-emerald-200/70 font-bold">Combo</div>
+                    <div id="hud-combo" class="font-mono-num text-base sm:text-lg font-extrabold text-cyan-300 leading-none">x1</div>
+                </div>
+
+                <div class="pl-2 border-l border-emerald-200/15">
+                    <div class="text-[9px] uppercase tracking-wider text-emerald-200/70 font-bold">Best</div>
+                    <div id="hud-best" class="font-mono-num text-base sm:text-lg font-extrabold text-yellow-300 leading-none">0</div>
+                </div>
+            </div>
+
+            <!-- Garden Chaos % Progress Bar -->
+            <div class="flex items-center gap-3 pt-1.5 border-t border-white/10">
+                <div class="flex-1 min-w-[160px]">
+                    <div class="flex items-center justify-between text-[10px] mb-1">
+                        <span class="font-extrabold text-rose-300 uppercase tracking-wider">Garden Chaos</span>
+                        <span class="font-mono-num text-slate-300">Wrecked: <strong id="hud-wrecked" class="text-white">0</strong> · Replanted: <strong id="hud-replanted" class="text-sky-300">0</strong></span>
+                    </div>
+                    <div class="w-full h-2.5 bg-black/55 rounded-full overflow-hidden border border-white/10">
+                        <div id="hud-chaos-bar" class="h-full bg-gradient-to-r from-emerald-400 via-amber-400 to-rose-500 rounded-full transition-all duration-100" style="width: 0%"></div>
+                    </div>
+                </div>
+                <div class="text-right shrink-0 w-12">
+                    <div id="hud-chaos-pct" class="font-mono-num text-lg font-black text-amber-300 leading-none">0%</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Top-Right: Mode Switcher, Audio & Restart -->
+        <div class="pointer-events-auto hud-panel rounded-2xl p-1.5 sm:p-2 flex flex-wrap items-center gap-1.5 text-xs">
+            <div class="flex bg-black/40 p-0.5 rounded-xl border border-white/10 text-[11px]">
+                <button data-mode="rush180" class="hud-mode-btn px-2.5 py-1 rounded-lg font-bold cursor-pointer bg-amber-400 text-stone-950">3:00 Rush</button>
+                <button data-mode="blitz90" class="hud-mode-btn px-2.5 py-1 rounded-lg font-medium cursor-pointer text-emerald-100 hover:bg-white/10">1:30 Blitz</button>
+                <button data-mode="endless" class="hud-mode-btn px-2.5 py-1 rounded-lg font-medium cursor-pointer text-emerald-100 hover:bg-white/10">Endless</button>
+            </div>
+            <button id="btn-audio" title="Toggle Audio" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-emerald-50 border border-white/15 font-bold cursor-pointer transition">
+                🔊
+            </button>
+            <button id="btn-restart" title="Restart (R)" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-emerald-50 border border-white/15 font-bold cursor-pointer transition">
+                ↺
+            </button>
+        </div>
+    </div>
+
+    <!-- BOTTOM BAR: Stamina & Controls Hint -->
+    <div id="bottom-bar" class="hidden fixed bottom-3 inset-x-0 z-20 pointer-events-none flex flex-col items-center gap-1.5 px-3">
+        <div class="pointer-events-auto hud-panel rounded-2xl px-4 py-2 flex items-center gap-3 w-full max-w-md">
+            <span class="text-[10px] uppercase tracking-wider text-sky-300 font-extrabold whitespace-nowrap">⚡ Turbo Dig (Shift)</span>
+            <div class="flex-1 h-2 bg-black/55 rounded-full overflow-hidden border border-white/10">
+                <div id="hud-stamina-bar" class="h-full bg-gradient-to-r from-sky-400 to-emerald-300 rounded-full transition-all duration-75" style="width: 100%"></div>
+            </div>
+            <span id="hud-state-badge" class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-500/25 text-emerald-200 border border-emerald-400/40 whitespace-nowrap">UNDERGROUND</span>
+        </div>
+        <div class="hud-panel rounded-full px-4 py-1 text-[10px] sm:text-[11px] text-emerald-100/85 text-center">
+            <kbd class="px-1 rounded bg-white/15 text-white font-mono-num">WASD / Arrows</kbd> Move •
+            <kbd class="px-1 rounded bg-white/15 text-white font-mono-num">Space / Click</kbd> Erupt / Burrow •
+            <kbd class="px-1 rounded bg-white/15 text-white font-mono-num">Shift</kbd> Turbo •
+            <span class="text-rose-300 font-bold">🪤 Dodge Traps!</span>
+        </div>
+    </div>
+
+    <!-- START OVERLAY -->
+    <div id="start-overlay" class="fixed inset-0 z-40 bg-black/72 flex items-center justify-center p-4">
+        <div class="hud-panel rounded-3xl p-6 sm:p-7 max-w-lg w-full text-center border-2 border-emerald-400/40">
+            <div class="text-5xl mb-2">🐾🥕🏡</div>
+            <h1 class="text-2xl sm:text-3xl font-black text-white tracking-tight mb-1.5">Mole Mayhem 3D: Garden Wrecker</h1>
+            <p class="text-xs sm:text-sm text-emerald-100/85 mb-4 leading-relaxed">
+                Tunnel beneath a sunlit suburban backyard and rack up the highest score! Press <strong class="text-amber-300">Space / Click</strong> to erupt and smash veggies, press again to burrow back underground, and dodge the <strong class="text-rose-300">Mole Traps</strong> the Gardener's Wife lays across the lawn — they snap even underground!
+            </p>
+
+            <!-- Target Point Values -->
+            <div class="grid grid-cols-4 gap-1.5 mb-4 text-[10px]">
+                <div class="bg-white/5 rounded-xl p-2 border border-white/10">
+                    <div class="text-lg leading-none mb-1">🌷</div>
+                    <div class="font-bold text-pink-300">Flowers</div>
+                    <div class="font-mono-num text-white">+110–160</div>
+                </div>
+                <div class="bg-white/5 rounded-xl p-2 border border-white/10">
+                    <div class="text-lg leading-none mb-1">🥕</div>
+                    <div class="font-bold text-orange-300">Veggies</div>
+                    <div class="font-mono-num text-white">+100–220</div>
+                </div>
+                <div class="bg-white/5 rounded-xl p-2 border border-white/10">
+                    <div class="text-lg leading-none mb-1">🦩</div>
+                    <div class="font-bold text-rose-300">Ornaments</div>
+                    <div class="font-mono-num text-white">+200–250</div>
+                </div>
+                <div class="bg-white/5 rounded-xl p-2 border border-white/10">
+                    <div class="text-lg leading-none mb-1">💦</div>
+                    <div class="font-bold text-sky-300">Sprinklers</div>
+                    <div class="font-mono-num text-white">+300</div>
+                </div>
+            </div>
+
+            <!-- Mode Selector -->
+            <div class="grid grid-cols-3 gap-2 mb-5 text-left" id="start-mode-cards">
+                <button data-mode="rush180" class="start-mode-card p-2.5 rounded-2xl border-2 transition cursor-pointer bg-amber-500/20 border-amber-400 shadow-lg">
+                    <div class="text-xs font-extrabold text-amber-300">⏱️ 3:00 High Score</div>
+                    <p class="text-[10px] text-emerald-100/80 mt-0.5 leading-snug">Endless replanting for 3 full minutes. 3 Hearts!</p>
+                </button>
+                <button data-mode="blitz90" class="start-mode-card p-2.5 rounded-2xl border transition cursor-pointer bg-white/5 border-white/10 hover:bg-white/10">
+                    <div class="text-xs font-extrabold text-orange-300">⚡ 1:30 Blitz</div>
+                    <p class="text-[10px] text-emerald-100/70 mt-0.5 leading-snug">Fast 90-second garden wrecking sprint. 3 Hearts!</p>
+                </button>
+                <button data-mode="endless" class="start-mode-card p-2.5 rounded-2xl border transition cursor-pointer bg-white/5 border-white/10 hover:bg-white/10">
+                    <div class="text-xs font-extrabold text-emerald-300">🌿 Endless Free</div>
+                    <p class="text-[10px] text-emerald-100/70 mt-0.5 leading-snug">No timer, unlimited hearts — pure sandbox chaos.</p>
+                </button>
+            </div>
+
+            <button id="btn-start-game" class="w-full py-3.5 px-6 rounded-2xl bg-gradient-to-r from-emerald-400 via-teal-400 to-amber-300 hover:from-emerald-300 hover:to-amber-200 text-stone-950 font-black text-base transition shadow-xl cursor-pointer">
+                Start Digging!
+            </button>
+        </div>
+    </div>
+
+    <!-- END-OF-ROUND SUMMARY MODAL -->
+    <div id="summary-overlay" class="hidden fixed inset-0 z-40 bg-black/78 flex items-center justify-center p-4">
+        <div class="hud-panel rounded-3xl p-6 sm:p-7 max-w-md w-full text-center border-2 border-amber-400/55">
+            <div id="sum-icon" class="text-5xl mb-1">🏆</div>
+            <h2 id="sum-title" class="text-2xl sm:text-3xl font-black text-white tracking-tight mb-1">Time's Up!</h2>
+            <p id="sum-subtitle" class="text-xs text-emerald-200/80 mb-2">The neighborhood will never recover.</p>
+            <p id="sum-new-best" class="hidden text-xs font-bold uppercase tracking-widest text-yellow-300 mb-2">★ New High Score! ★</p>
+
+            <div class="text-4xl font-black text-amber-300 font-mono-num my-2" id="sum-score">0</div>
+
+            <div class="grid grid-cols-2 gap-2 text-xs mb-5">
+                <div class="bg-white/5 rounded-xl p-2.5 border border-white/10 flex justify-between">
+                    <span class="text-emerald-300 font-semibold">Total Wrecked</span>
+                    <strong id="sum-wrecked" class="font-mono-num text-white">0</strong>
+                </div>
+                <div class="bg-white/5 rounded-xl p-2.5 border border-white/10 flex justify-between">
+                    <span class="text-sky-300 font-semibold">Replanted by Wife</span>
+                    <strong id="sum-replanted" class="font-mono-num text-white">0</strong>
+                </div>
+                <div class="bg-white/5 rounded-xl p-2.5 border border-white/10 flex justify-between">
+                    <span class="text-cyan-300 font-semibold">Max Combo</span>
+                    <strong id="sum-max-combo" class="font-mono-num text-white">x1</strong>
+                </div>
+                <div class="bg-white/5 rounded-xl p-2.5 border border-white/10 flex justify-between">
+                    <span class="text-amber-300 font-semibold">Molehills Dug</span>
+                    <strong id="sum-holes" class="font-mono-num text-white">0</strong>
+                </div>
+            </div>
+
+            <button id="btn-play-again" class="w-full py-3.5 px-6 rounded-2xl bg-gradient-to-r from-emerald-400 via-teal-400 to-amber-300 hover:from-emerald-300 hover:to-amber-200 text-stone-950 font-black text-base transition shadow-xl cursor-pointer">
+                Play Again
+            </button>
+        </div>
+    </div>
+
+    <!-- MAIN 3D SCRIPT -->
+    <script type="module">
+        import * as THREE from 'three';
+
+        /**
+         * ============================================================================
+         * MOLE MAYHEM 3D: GARDEN WRECKER (GPU-Optimized for Apple Silicon / M4 Pro)
+         * ============================================================================
+         * - 60 FPS cap + document.hidden pause, DPR <= 1.5, zero backdrop-filter,
+         *   1 HemisphereLight + 1 DirectionalLight (1024 PCFShadowMap), Lambert/Basic
+         *   materials, shared geometries, max 70 molehills, 0% idle GPU on overlays.
+         */
+        const $ = (id) => document.getElementById(id);
+
+        const TARGET_FPS = 60;
+        const FRAME_INTERVAL = (1000 / TARGET_FPS) - 1.2;
+        const MAX_DPR = 1.5;
+        const MAX_MOLEHILLS = 70;
+        const MAX_TRAPS = 8;
+        const BURROW_DURATION = 0.5;
+        const YARD_HALF_X = 20.0;
+        const YARD_HALF_Z = 17.5;
+        const BEST_KEY = 'mole_mayhem_3d_best_v1';
+
+        // Core Three.js
+        let scene, camera, renderer, clock;
+        let gardenGroup = null;
+        let moleGroup, moleBodyPivot, moleMoundMesh, dizzyStarsGroup;
+        let gardener = null;
+        let wife = null;
+        let patrolDog = null;
+
+        // Entities & Pools
+        let targets = [];         // Destructible veggies, flowers, gnomes, flamingos, sprinklers
+        let molehills = [];       // FIFO capped at MAX_MOLEHILLS
+        let traps = [];           // Underground-piercing mole traps laid by the Gardener's Wife
+        let flyingDebris = [];    // Spinning gnomes/flamingos/pumpkins
+        let geysers = [];         // Active broken sprinkler water fountains
+        let bursts = [];          // Dirt clod / petal / water splash bursts
+
+        // Shared Geometries & Materials (Zero per-spawn VRAM leaks)
+        const sharedGeo = {
+            molehill: new THREE.ConeGeometry(1.05, 0.58, 10),
+            clod: new THREE.DodecahedronGeometry(0.14, 0),
+            drop: new THREE.SphereGeometry(0.12, 6, 6),
+            carrotBody: new THREE.ConeGeometry(0.18, 0.55, 7),
+            carrotLeaf: new THREE.ConeGeometry(0.24, 0.42, 6),
+            cabbage: new THREE.DodecahedronGeometry(0.42, 1),
+            pumpkin: new THREE.SphereGeometry(0.62, 12, 10),
+            stem: new THREE.CylinderGeometry(0.04, 0.05, 0.65, 6),
+            tulipCup: new THREE.ConeGeometry(0.22, 0.34, 7),
+            sunCenter: new THREE.CylinderGeometry(0.24, 0.24, 0.08, 10),
+            sunPetals: new THREE.CylinderGeometry(0.42, 0.42, 0.05, 10),
+            gnomeBody: new THREE.CylinderGeometry(0.26, 0.34, 0.72, 10),
+            gnomeHead: new THREE.SphereGeometry(0.22, 10, 8),
+            gnomeHat: new THREE.ConeGeometry(0.26, 0.62, 10),
+            gnomeBeard: new THREE.ConeGeometry(0.18, 0.36, 8),
+            flamLeg: new THREE.CylinderGeometry(0.025, 0.025, 0.85, 5),
+            flamBody: new THREE.SphereGeometry(0.28, 10, 8),
+            flamNeck: new THREE.CylinderGeometry(0.05, 0.06, 0.65, 6),
+            sprinkBase: new THREE.CylinderGeometry(0.32, 0.38, 0.16, 10),
+            sprinkHead: new THREE.CylinderGeometry(0.06, 0.06, 0.36, 8),
+            trapPlate: new THREE.CylinderGeometry(0.62, 0.68, 0.1, 12),
+            trapJaw: new THREE.TorusGeometry(0.46, 0.06, 6, 14, Math.PI),
+            trapStake: new THREE.CylinderGeometry(0.035, 0.035, 1.05, 6),
+            trapFlag: new THREE.BoxGeometry(0.46, 0.28, 0.04),
+            trapRing: new THREE.RingGeometry(0.82, 0.98, 22)
+        };
+        sharedGeo.molehill.translate(0, 0.29, 0);
+        sharedGeo.carrotBody.rotateX(Math.PI);
+        sharedGeo.tulipCup.rotateX(Math.PI);
+        sharedGeo.sunCenter.rotateX(Math.PI / 2);
+        sharedGeo.sunPetals.rotateX(Math.PI / 2);
+        sharedGeo.gnomeBeard.rotateX(Math.PI);
+        sharedGeo.trapRing.rotateX(-Math.PI / 2);
+
+        const sharedMat = {
+            soil: new THREE.MeshLambertMaterial({ color: 0x4a311e }),
+            soilDark: new THREE.MeshLambertMaterial({ color: 0x3b2617 }),
+            carrot: new THREE.MeshLambertMaterial({ color: 0xf97316 }),
+            leafGreen: new THREE.MeshLambertMaterial({ color: 0x22c55e }),
+            cabbage: new THREE.MeshLambertMaterial({ color: 0x4ade80 }),
+            pumpkin: new THREE.MeshLambertMaterial({ color: 0xea580c }),
+            tulipRed: new THREE.MeshLambertMaterial({ color: 0xf43f5e }),
+            tulipYellow: new THREE.MeshLambertMaterial({ color: 0xfacc15 }),
+            tulipPurple: new THREE.MeshLambertMaterial({ color: 0xa855f7 }),
+            sunBrown: new THREE.MeshLambertMaterial({ color: 0x451a03 }),
+            gnomeBlue: new THREE.MeshLambertMaterial({ color: 0x2563eb }),
+            gnomeRed: new THREE.MeshLambertMaterial({ color: 0xdc2626 }),
+            skin: new THREE.MeshLambertMaterial({ color: 0xf1c27d }),
+            white: new THREE.MeshLambertMaterial({ color: 0xf8fafc }),
+            flamingo: new THREE.MeshLambertMaterial({ color: 0xf472b6 }),
+            metal: new THREE.MeshLambertMaterial({ color: 0x94a3b8 }),
+            trapIron: new THREE.MeshLambertMaterial({ color: 0x334155 }),
+            trapWarn: new THREE.MeshBasicMaterial({ color: 0xef4444, transparent: true, opacity: 0.72, side: THREE.DoubleSide }),
+            trapFlag: new THREE.MeshBasicMaterial({ color: 0xfacc15 }),
+            water: new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.85 }),
+            dirtClod: new THREE.MeshBasicMaterial({ color: 0x5c3d24 })
+        };
+
+        // Input State
+        const keys = { up: false, down: false, left: false, right: false, boost: false };
+
+        // Game State
+        const game = {
+            phase: 'start',       // 'start' | 'playing' | 'summary'
+            mode: 'rush180',      // 'rush180' | 'blitz90' | 'endless'
+            score: 0,
+            bestScore: parseInt(localStorage.getItem(BEST_KEY) || '0', 10) || 0,
+            timeLeft: 180.0,
+            runElapsed: 0,
+            lastCountdownSec: -1,
+            hearts: 3,
+            combo: 0,
+            maxCombo: 1,
+            comboTimer: 0,
+            totalTargets: 1,
+            wreckedTotal: 0,
+            replantedTotal: 0,
+            holesDug: 0,
+            dogSpawned: false,
+            audioEnabled: true,
+            elapsed: 0
+        };
+
+        // Mole State
+        const mole = {
+            x: 0, z: 6,
+            vx: 0, vz: 0,
+            heading: Math.PI,
+            stamina: 100,
+            surfaced: false,
+            burrowing: false,
+            burrowTimer: 0,       // Fixed 0.5s burrow-down animation
+            eruptCooldown: 0,
+            invulnTimer: 0,
+            puffTimer: 0,
+            y: -0.9
+        };
+
+        // HUD Change-Gating Cache
+        const hudCache = {
+            score: '', time: '', hearts: '', combo: '', best: '',
+            chaos: '', wrecked: '', replanted: '', stamina: '', state: ''
+        };
+
+        let lastFrameTime = 0;
+        let needsStaticRender = true;
+        const tmpProj = new THREE.Vector3();
+        const camPosTarget = new THREE.Vector3();
+        const camLookTarget = new THREE.Vector3();
+
+        // ============================================================================
+        // PROCEDURAL WEB AUDIO SYNTHESIZER
+        // ============================================================================
+        let audioCtx = null;
+        let rumbleGain = null;
+
+        function ensureAudio() {
+            if (!game.audioEnabled) return null;
+            try {
+                if (!audioCtx) {
+                    const AC = window.AudioContext || window.webkitAudioContext;
+                    if (!AC) return null;
+                    audioCtx = new AC();
+
+                    // Continuous subtle dirt-tunneling rumble
+                    const len = audioCtx.sampleRate * 2;
+                    const buf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+                    const d = buf.getChannelData(0);
+                    let last = 0;
+                    for (let i = 0; i < len; i++) {
+                        last = (last + 0.05 * (Math.random() * 2 - 1)) / 1.05;
+                        d[i] = last;
+                    }
+                    const src = audioCtx.createBufferSource();
+                    src.buffer = buf;
+                    src.loop = true;
+                    const filter = audioCtx.createBiquadFilter();
+                    filter.type = 'lowpass';
+                    filter.frequency.value = 180;
+                    rumbleGain = audioCtx.createGain();
+                    rumbleGain.gain.value = 0;
+                    src.connect(filter);
+                    filter.connect(rumbleGain);
+                    rumbleGain.connect(audioCtx.destination);
+                    src.start();
+                }
+                if (audioCtx.state === 'suspended') audioCtx.resume();
+                return audioCtx;
+            } catch (_) { return null; }
+        }
+
+        function updateTunnelAudio(speedNorm) {
+            if (!audioCtx || !rumbleGain) return;
+            const target = (!game.audioEnabled || game.phase !== 'playing' || mole.surfaced) ? 0 : speedNorm * 0.14;
+            rumbleGain.gain.setTargetAtTime(target, audioCtx.currentTime, 0.06);
+        }
+
+        function playTone(f0, f1, dur = 0.14, type = 'sine', vol = 0.12, delay = 0) {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            try {
+                const t0 = ctx.currentTime + delay;
+                const osc = ctx.createOscillator();
+                const g = ctx.createGain();
+                osc.type = type;
+                osc.frequency.setValueAtTime(f0, t0);
+                osc.frequency.exponentialRampToValueAtTime(Math.max(30, f1), t0 + dur);
+                g.gain.setValueAtTime(0.001, t0);
+                g.gain.linearRampToValueAtTime(vol, t0 + 0.015);
+                g.gain.exponentialRampToValueAtTime(0.001, t0 + dur + 0.02);
+                osc.connect(g); g.connect(ctx.destination);
+                osc.start(t0); osc.stop(t0 + dur + 0.03);
+            } catch (_) {}
+        }
+
+        function playEruptPop() {
+            playTone(130, 420, 0.13, 'triangle', 0.18, 0);
+            playTone(220, 85, 0.14, 'sawtooth', 0.09, 0.03);
+        }
+
+        function playVeggieCrunch(combo) {
+            const pitch = Math.pow(1.05, Math.min(8, combo - 1));
+            playTone(460 * pitch, 820 * pitch, 0.09, 'triangle', 0.12, 0);
+        }
+
+        function playCeramicBoing() {
+            playTone(320, 980, 0.18, 'sine', 0.15, 0);
+            playTone(980, 540, 0.16, 'triangle', 0.1, 0.08);
+        }
+
+        function playSprinklerHiss() {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            try {
+                const now = ctx.currentTime;
+                const len = Math.floor(ctx.sampleRate * 0.45);
+                const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+                const d = buf.getChannelData(0);
+                for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (len * 0.6));
+                const src = ctx.createBufferSource();
+                src.buffer = buf;
+                const bp = ctx.createBiquadFilter();
+                bp.type = 'bandpass';
+                bp.frequency.value = 1800;
+                const g = ctx.createGain();
+                g.gain.setValueAtTime(0.16, now);
+                g.gain.exponentialRampToValueAtTime(0.001, now + 0.44);
+                src.connect(bp); bp.connect(g); g.connect(ctx.destination);
+                src.start(now);
+            } catch (_) {}
+        }
+
+        function playGardenerShout() {
+            playTone(210, 145, 0.22, 'sawtooth', 0.12, 0);
+            playTone(185, 110, 0.2, 'sawtooth', 0.1, 0.14);
+        }
+
+        function playDogBark() {
+            playTone(480, 260, 0.09, 'sawtooth', 0.1, 0);
+            playTone(540, 290, 0.1, 'sawtooth', 0.1, 0.13);
+        }
+
+        function playShovelBonk() {
+            playTone(280, 65, 0.18, 'square', 0.2, 0);
+            playTone(720, 480, 0.22, 'sine', 0.12, 0.05);
+        }
+
+        function playWifeGasp() {
+            playTone(540, 1180, 0.14, 'sine', 0.14, 0);
+            playTone(960, 740, 0.12, 'triangle', 0.09, 0.11);
+        }
+
+        function playReplantChime() {
+            playTone(587.33, 880, 0.12, 'sine', 0.1, 0);
+            playTone(880, 1174.66, 0.16, 'triangle', 0.09, 0.08);
+        }
+
+        function playCountdownTick(isFinal = false) {
+            playTone(isFinal ? 880 : 660, isFinal ? 880 : 620, 0.09, 'sine', 0.11, 0);
+        }
+
+        function playTrapSetSound() {
+            playTone(340, 520, 0.08, 'square', 0.08, 0);
+            playTone(580, 420, 0.09, 'triangle', 0.09, 0.07);
+        }
+
+        function playTrapSnapSound() {
+            playTone(920, 140, 0.14, 'sawtooth', 0.22, 0);
+            playTone(220, 55, 0.18, 'square', 0.18, 0.03);
+        }
+
+        function playBurrowCompleteSound() {
+            playTone(360, 140, 0.14, 'triangle', 0.16, 0);
+            playTone(520, 780, 0.12, 'sine', 0.11, 0.06);
+        }
+
+        function playEndJingle(win) {
+            const notes = win ? [523.25, 659.25, 783.99, 1046.5] : [392, 349.2, 311.1, 261.6];
+            notes.forEach((f, i) => playTone(f, f * 1.02, 0.28, 'triangle', 0.13, i * 0.09));
+        }
+
+        // ============================================================================
+        // 3D SUBURBAN BACKYARD ENVIRONMENT
+        // ============================================================================
+        function createStripedLawnTexture() {
+            const c = document.createElement('canvas');
+            c.width = 512; c.height = 512;
+            const ctx = c.getContext('2d');
+            const stripes = 12;
+            const sw = 512 / stripes;
+            for (let i = 0; i < stripes; i++) {
+                ctx.fillStyle = i % 2 === 0 ? '#4d9636' : '#41852d';
+                ctx.fillRect(i * sw, 0, sw + 1, 512);
+            }
+            const tex = new THREE.CanvasTexture(c);
+            tex.colorSpace = THREE.SRGBColorSpace;
+            return tex;
+        }
+
+        function createEnvironment() {
+            // 1. Bright Sunny Sky Dome Shader
+            const skyGeo = new THREE.SphereGeometry(120, 24, 16);
+            const skyMat = new THREE.ShaderMaterial({
+                side: THREE.BackSide,
+                uniforms: {
+                    topColor: { value: new THREE.Color(0x2563eb) },
+                    horizonColor: { value: new THREE.Color(0xbae6fd) }
+                },
+                vertexShader: `
+                    varying vec3 vWorldPos;
+                    void main() {
+                        vec4 wp = modelMatrix * vec4(position, 1.0);
+                        vWorldPos = wp.xyz;
+                        gl_Position = projectionMatrix * viewMatrix * wp;
+                    }
+                `,
+                fragmentShader: `
+                    uniform vec3 topColor;
+                    uniform vec3 horizonColor;
+                    varying vec3 vWorldPos;
+                    void main() {
+                        float h = max(normalize(vWorldPos).y, 0.0);
+                        gl_FragColor = vec4(mix(horizonColor, topColor, pow(h, 0.55)), 1.0);
+                    }
+                `
+            });
+            scene.add(new THREE.Mesh(skyGeo, skyMat));
+            scene.fog = new THREE.FogExp2(0xc7e6f5, 0.0085);
+
+            // 2. ONLY 1 HemisphereLight + 1 DirectionalLight (1024 PCFShadowMap, ZERO PointLights)
+            const hemi = new THREE.HemisphereLight(0xf0f9ff, 0x3b6329, 0.92);
+            scene.add(hemi);
+
+            const sun = new THREE.DirectionalLight(0xfff8e1, 1.38);
+            sun.position.set(18, 28, 16);
+            sun.castShadow = true;
+            sun.shadow.mapSize.width = 1024;
+            sun.shadow.mapSize.height = 1024;
+            sun.shadow.camera.near = 4;
+            sun.shadow.camera.far = 76;
+            const d = 25;
+            sun.shadow.camera.left = -d; sun.shadow.camera.right = d;
+            sun.shadow.camera.top = d; sun.shadow.camera.bottom = -d;
+            sun.shadow.bias = -0.0006;
+            scene.add(sun);
+
+            // 3. Striped Mowed Lawn Ground Plane
+            const lawn = new THREE.Mesh(
+                new THREE.PlaneGeometry(58, 54),
+                new THREE.MeshLambertMaterial({ map: createStripedLawnTexture() })
+            );
+            lawn.rotation.x = -Math.PI / 2;
+            lawn.receiveShadow = true;
+            scene.add(lawn);
+
+            // Outer green meadow skirt
+            const outerGround = new THREE.Mesh(
+                new THREE.PlaneGeometry(160, 160),
+                new THREE.MeshLambertMaterial({ color: 0x387027 })
+            );
+            outerGround.rotation.x = -Math.PI / 2;
+            outerGround.position.y = -0.04;
+            scene.add(outerGround);
+
+            // 4. White Picket Fence Perimeter
+            const picketGeo = new THREE.BoxGeometry(0.28, 1.5, 0.1);
+            const railGeoX = new THREE.BoxGeometry(YARD_HALF_X * 2 + 2.4, 0.14, 0.12);
+            const railGeoZ = new THREE.BoxGeometry(0.12, 0.14, YARD_HALF_Z * 2 + 2.4);
+            const fenceMat = sharedMat.white;
+
+            const fx = YARD_HALF_X + 1.2;
+            const fz = YARD_HALF_Z + 1.2;
+
+            [-fz, fz].forEach(z => {
+                [0.45, 1.15].forEach(y => {
+                    const r = new THREE.Mesh(railGeoX, fenceMat);
+                    r.position.set(0, y, z);
+                    scene.add(r);
+                });
+                for (let x = -fx; x <= fx; x += 0.9) {
+                    const p = new THREE.Mesh(picketGeo, fenceMat);
+                    p.position.set(x, 0.75, z);
+                    scene.add(p);
+                }
+            });
+
+            [-fx, fx].forEach(x => {
+                [0.45, 1.15].forEach(y => {
+                    const r = new THREE.Mesh(railGeoZ, fenceMat);
+                    r.position.set(x, y, 0);
+                    scene.add(r);
+                });
+                for (let z = -fz; z <= fz; z += 0.9) {
+                    const p = new THREE.Mesh(picketGeo, fenceMat);
+                    p.rotation.y = Math.PI / 2;
+                    p.position.set(x, 0.75, z);
+                    scene.add(p);
+                }
+            });
+
+            // 5. Cozy Suburban House Facade on North Edge + Patio
+            const houseMat = new THREE.MeshLambertMaterial({ color: 0xfef3c7 });
+            const roofMat = new THREE.MeshLambertMaterial({ color: 0x991b1b });
+            const winMat = new THREE.MeshBasicMaterial({ color: 0x7dd3fc });
+            const doorMat = new THREE.MeshLambertMaterial({ color: 0x78350f });
+
+            const house = new THREE.Mesh(new THREE.BoxGeometry(20, 7.5, 7), houseMat);
+            house.position.set(-2, 3.75, -23.5);
+            house.castShadow = true;
+            house.receiveShadow = true;
+            scene.add(house);
+
+            const roof = new THREE.Mesh(new THREE.ConeGeometry(15, 4.2, 4), roofMat);
+            roof.rotation.y = Math.PI / 4;
+            roof.position.set(-2, 9.6, -23.5);
+            scene.add(roof);
+
+            const patio = new THREE.Mesh(new THREE.BoxGeometry(11, 0.24, 4.2), new THREE.MeshLambertMaterial({ color: 0x94a3b8 }));
+            patio.position.set(-2, 0.12, -18.2);
+            patio.receiveShadow = true;
+            scene.add(patio);
+
+            const door = new THREE.Mesh(new THREE.BoxGeometry(1.8, 3.2, 0.16), doorMat);
+            door.position.set(-2, 1.8, -19.95);
+            scene.add(door);
+
+            [-7.5, 3.5].forEach(wx => {
+                const win = new THREE.Mesh(new THREE.BoxGeometry(2.8, 2.2, 0.16), winMat);
+                win.position.set(wx, 4.4, -19.95);
+                scene.add(win);
+            });
+
+            // 6. Red Garden Shed on East Side
+            const shed = new THREE.Mesh(new THREE.BoxGeometry(5.2, 4.2, 5.2), new THREE.MeshLambertMaterial({ color: 0xb91c1c }));
+            shed.position.set(16.5, 2.1, -13.5);
+            shed.castShadow = true;
+            scene.add(shed);
+            const shedRoof = new THREE.Mesh(new THREE.ConeGeometry(4.2, 2.0, 4), new THREE.MeshLambertMaterial({ color: 0x334155 }));
+            shedRoof.rotation.y = Math.PI / 4;
+            shedRoof.position.set(16.5, 5.2, -13.5);
+            scene.add(shedRoof);
+
+            // 7. Stone Stepping Path from Patio to Center
+            const stoneGeo = new THREE.CylinderGeometry(0.82, 0.88, 0.08, 8);
+            const stoneMat = new THREE.MeshLambertMaterial({ color: 0xcbd5e1 });
+            for (let z = -15; z <= 14; z += 2.6) {
+                const st = new THREE.Mesh(stoneGeo, stoneMat);
+                st.position.set(-2 + Math.sin(z * 0.25) * 1.1, 0.04, z);
+                st.receiveShadow = true;
+                scene.add(st);
+            }
+
+            // 8. Decorative Trees & Hedges outside the fence
+            const trunkMat = new THREE.MeshLambertMaterial({ color: 0x5c3a21 });
+            const treeMat = new THREE.MeshLambertMaterial({ color: 0x1e6b34 });
+            const trunkGeo = new THREE.CylinderGeometry(0.32, 0.44, 2.6, 7);
+            const crownGeo = new THREE.DodecahedronGeometry(2.2, 0);
+
+            [
+                [-26, -16], [-27, -4], [-25, 10], [-18, 24], [6, 24],
+                [26, -14], [27, 2], [25, 16], [16, -24], [-18, -24]
+            ].forEach(([tx, tz]) => {
+                const tr = new THREE.Mesh(trunkGeo, trunkMat);
+                tr.position.set(tx, 1.3, tz);
+                const cr = new THREE.Mesh(crownGeo, treeMat);
+                cr.position.set(tx, 3.8, tz);
+                scene.add(tr, cr);
+            });
+
+            // 9. Tilled Soil Beds for Vegetable Patches & Flowerbeds
+            const bedMat = sharedMat.soilDark;
+            [
+                [-12.5, -8.5, 10.5, 6.2], // NW Veggie Patch
+                [-12.5,  7.5, 10.5, 6.2], // SW Veggie Patch
+                [ 10.5,  6.5, 10.5, 6.5], // SE Flower & Pumpkin Patch
+                [  9.5, -6.5,  8.5, 4.2]  // NE Flowerbed
+            ].forEach(([bx, bz, bw, bd]) => {
+                const bed = new THREE.Mesh(new THREE.BoxGeometry(bw, 0.14, bd), bedMat);
+                bed.position.set(bx, 0.07, bz);
+                bed.receiveShadow = true;
+                scene.add(bed);
+            });
+
+            gardenGroup = new THREE.Group();
+            scene.add(gardenGroup);
+        }
+
+        // ============================================================================
+        // DESTRUCTIBLE GARDEN TARGETS (Veggies, Flowers, Gnomes, Flamingos, Sprinklers)
+        // ============================================================================
+        function addTarget(kind, x, z) {
+            const grp = new THREE.Group();
+            grp.position.set(x, 0, z);
+            let pts = 100, cat = 'veggie', label = 'VEGGIE', radius = 1.0, launchable = false;
+
+            if (kind === 'carrot') {
+                pts = 100; cat = 'veggie'; label = 'CARROT';
+                const c = new THREE.Mesh(sharedGeo.carrotBody, sharedMat.carrot);
+                c.position.y = 0.2;
+                const l = new THREE.Mesh(sharedGeo.carrotLeaf, sharedMat.leafGreen);
+                l.position.y = 0.62;
+                grp.add(c, l);
+            } else if (kind === 'cabbage') {
+                pts = 120; cat = 'veggie'; label = 'CABBAGE';
+                const m = new THREE.Mesh(sharedGeo.cabbage, sharedMat.cabbage);
+                m.position.y = 0.38; m.castShadow = true;
+                grp.add(m);
+            } else if (kind === 'pumpkin') {
+                pts = 220; cat = 'veggie'; label = 'PUMPKIN SMASH!'; radius = 1.25; launchable = true;
+                const m = new THREE.Mesh(sharedGeo.pumpkin, sharedMat.pumpkin);
+                m.scale.set(1.15, 0.82, 1.15); m.position.y = 0.5; m.castShadow = true;
+                const st = new THREE.Mesh(sharedGeo.stem, sharedMat.leafGreen);
+                st.scale.set(1, 0.35, 1); st.position.y = 0.98;
+                grp.add(m, st);
+            } else if (kind === 'tulip') {
+                pts = 110; cat = 'flower'; label = 'TULIP';
+                const st = new THREE.Mesh(sharedGeo.stem, sharedMat.leafGreen);
+                st.position.y = 0.32;
+                const mats = [sharedMat.tulipRed, sharedMat.tulipYellow, sharedMat.tulipPurple];
+                const cup = new THREE.Mesh(sharedGeo.tulipCup, mats[Math.floor(Math.random() * mats.length)]);
+                cup.position.y = 0.72;
+                grp.add(st, cup);
+            } else if (kind === 'sunflower') {
+                pts = 160; cat = 'flower'; label = 'SUNFLOWER';
+                const st = new THREE.Mesh(sharedGeo.stem, sharedMat.leafGreen);
+                st.scale.y = 1.8; st.position.y = 0.58;
+                const pet = new THREE.Mesh(sharedGeo.sunPetals, sharedMat.tulipYellow);
+                pet.position.set(0, 1.2, 0.04);
+                const ctr = new THREE.Mesh(sharedGeo.sunCenter, sharedMat.sunBrown);
+                ctr.position.set(0, 1.2, 0.07);
+                grp.add(st, pet, ctr);
+            } else if (kind === 'gnome') {
+                pts = 250; cat = 'ornament'; label = 'GNOME SMASH!'; radius = 1.15; launchable = true;
+                const body = new THREE.Mesh(sharedGeo.gnomeBody, sharedMat.gnomeBlue);
+                body.position.y = 0.36; body.castShadow = true;
+                const head = new THREE.Mesh(sharedGeo.gnomeHead, sharedMat.skin);
+                head.position.y = 0.86;
+                const hat = new THREE.Mesh(sharedGeo.gnomeHat, sharedMat.gnomeRed);
+                hat.position.y = 1.32; hat.castShadow = true;
+                const beard = new THREE.Mesh(sharedGeo.gnomeBeard, sharedMat.white);
+                beard.position.set(0, 0.72, 0.18);
+                grp.add(body, head, hat, beard);
+            } else if (kind === 'flamingo') {
+                pts = 200; cat = 'ornament'; label = 'FLAMINGO FLING!'; radius = 1.15; launchable = true;
+                const leg = new THREE.Mesh(sharedGeo.flamLeg, sharedMat.metal);
+                leg.position.y = 0.42;
+                const body = new THREE.Mesh(sharedGeo.flamBody, sharedMat.flamingo);
+                body.scale.set(0.8, 0.75, 1.4); body.position.y = 0.92; body.castShadow = true;
+                const neck = new THREE.Mesh(sharedGeo.flamNeck, sharedMat.flamingo);
+                neck.position.set(0, 1.28, 0.26); neck.rotation.x = -0.25;
+                const head = new THREE.Mesh(sharedGeo.gnomeHead, sharedMat.flamingo);
+                head.scale.setScalar(0.62); head.position.set(0, 1.56, 0.34);
+                grp.add(leg, body, neck, head);
+            } else if (kind === 'sprinkler') {
+                pts = 300; cat = 'ornament'; label = 'GEYSER!'; radius = 1.25;
+                const base = new THREE.Mesh(sharedGeo.sprinkBase, sharedMat.metal);
+                base.position.y = 0.08;
+                const head = new THREE.Mesh(sharedGeo.sprinkHead, sharedMat.gnomeRed);
+                head.position.y = 0.28;
+                grp.add(base, head);
+            }
+
+            gardenGroup.add(grp);
+            targets.push({ kind, cat, label, pts, x, z, radius, launchable, group: grp, alive: true, growAnim: 1.0 });
+        }
+
+        function populateGarden() {
+            // Clear old garden targets, molehills, traps, debris, geysers
+            while (gardenGroup.children.length > 0) gardenGroup.remove(gardenGroup.children[0]);
+            molehills.forEach(m => scene.remove(m));
+            traps.forEach(tr => scene.remove(tr.group));
+            flyingDebris.forEach(d => scene.remove(d.mesh));
+            geysers.forEach(g => g.drops.forEach(m => scene.remove(m.mesh)));
+            bursts.forEach(b => b.items.forEach(it => scene.remove(it.mesh)));
+
+            targets = [];
+            molehills = [];
+            traps = [];
+            flyingDebris = [];
+            geysers = [];
+            bursts = [];
+
+            // NW Veggie Patch: Carrots & Cabbages
+            for (let x = -16.5; x <= -8.5; x += 2.0) {
+                addTarget('carrot', x, -10.2);
+                addTarget('cabbage', x, -8.2);
+                addTarget('carrot', x, -6.4);
+            }
+
+            // SW Veggie Patch: Giant Pumpkins & Cabbages
+            for (let x = -16.0; x <= -9.0; x += 2.3) {
+                addTarget('pumpkin', x, 5.8);
+                addTarget('cabbage', x, 8.8);
+            }
+
+            // SE Flower & Pumpkin Patch
+            for (let x = 6.5; x <= 14.5; x += 2.0) {
+                addTarget('tulip', x, 4.6);
+                addTarget('sunflower', x, 6.8);
+                addTarget('tulip', x, 8.8);
+            }
+
+            // NE Flowerbed
+            for (let x = 6.2; x <= 12.8; x += 1.65) {
+                addTarget('tulip', x, -7.4);
+                addTarget('sunflower', x, -5.4);
+            }
+
+            // Lawn Ornaments: Garden Gnomes & Pink Flamingos
+            [[-5.5, -12], [4.5, -11], [-6.0, 2.0], [4.2, 1.5], [15.5, 0.5]].forEach(([x, z], idx) => {
+                addTarget(idx % 2 === 0 ? 'gnome' : 'flamingo', x, z);
+            });
+
+            // 3 Water Sprinklers across the lawn
+            [[-6.5, -2.5], [5.5, -1.5], [0.5, 11.5]].forEach(([x, z]) => {
+                addTarget('sprinkler', x, z);
+            });
+
+            game.totalTargets = Math.max(1, targets.length);
+        }
+
+        // ============================================================================
+        // PLAYABLE 3D MOLE + ANGRY GARDENER + PATROL DOG
+        // ============================================================================
+        function createMole() {
+            moleGroup = new THREE.Group();
+            scene.add(moleGroup);
+
+            // Animated underground rumbling mound
+            moleMoundMesh = new THREE.Mesh(sharedGeo.molehill, sharedMat.soil);
+            moleMoundMesh.scale.set(0.82, 0.72, 0.82);
+            moleGroup.add(moleMoundMesh);
+
+            // Articulated 3D Mole character
+            moleBodyPivot = new THREE.Group();
+            moleBodyPivot.position.y = -1.0;
+            moleGroup.add(moleBodyPivot);
+
+            const furMat = new THREE.MeshLambertMaterial({ color: 0x292524 });
+            const pinkMat = new THREE.MeshLambertMaterial({ color: 0xf9a8d4 });
+            const eyeMat = new THREE.MeshBasicMaterial({ color: 0x09090b });
+
+            const body = new THREE.Mesh(new THREE.SphereGeometry(0.58, 14, 12), furMat);
+            body.scale.set(1.0, 1.18, 1.0);
+            body.position.y = 0.52;
+            body.castShadow = true;
+            moleBodyPivot.add(body);
+
+            // Pointed pink snout
+            const snout = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.44, 8), pinkMat);
+            snout.rotation.x = Math.PI / 2;
+            snout.position.set(0, 0.68, 0.64);
+            moleBodyPivot.add(snout);
+
+            const noseTip = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 6), new THREE.MeshBasicMaterial({ color: 0xf43f5e }));
+            noseTip.position.set(0, 0.68, 0.86);
+            moleBodyPivot.add(noseTip);
+
+            // Cute dark eyes
+            [-0.22, 0.22].forEach(ex => {
+                const eye = new THREE.Mesh(new THREE.SphereGeometry(0.075, 8, 6), eyeMat);
+                eye.position.set(ex, 0.82, 0.48);
+                moleBodyPivot.add(eye);
+            });
+
+            // Big pink digging paws
+            const pawGeo = new THREE.BoxGeometry(0.28, 0.14, 0.36);
+            [-0.48, 0.48].forEach(px => {
+                const paw = new THREE.Mesh(pawGeo, pinkMat);
+                paw.position.set(px, 0.42, 0.42);
+                moleBodyPivot.add(paw);
+            });
+
+            // Orbiting Dizzy Stars (shown briefly if whacked)
+            dizzyStarsGroup = new THREE.Group();
+            dizzyStarsGroup.position.y = 1.35;
+            dizzyStarsGroup.visible = false;
+            const starMat = new THREE.MeshBasicMaterial({ color: 0xfde047 });
+            for (let i = 0; i < 4; i++) {
+                const a = (i / 4) * Math.PI * 2;
+                const st = new THREE.Mesh(new THREE.OctahedronGeometry(0.11, 0), starMat);
+                st.position.set(Math.cos(a) * 0.65, 0, Math.sin(a) * 0.65);
+                dizzyStarsGroup.add(st);
+            }
+            moleBodyPivot.add(dizzyStarsGroup);
+        }
+
+        function createGardener() {
+            const grp = new THREE.Group();
+            const overallsMat = new THREE.MeshLambertMaterial({ color: 0x1d4ed8 });
+            const shirtMat = new THREE.MeshLambertMaterial({ color: 0xdc2626 });
+            const hatMat = new THREE.MeshLambertMaterial({ color: 0xfde047 });
+            const woodMat = new THREE.MeshLambertMaterial({ color: 0x78350f });
+
+            const torso = new THREE.Mesh(new THREE.BoxGeometry(0.92, 1.18, 0.56), overallsMat);
+            torso.position.y = 1.55; torso.castShadow = true;
+            grp.add(torso);
+
+            const chest = new THREE.Mesh(new THREE.BoxGeometry(0.94, 0.45, 0.58), shirtMat);
+            chest.position.y = 1.92;
+            grp.add(chest);
+
+            const head = new THREE.Mesh(new THREE.SphereGeometry(0.38, 12, 10), sharedMat.skin);
+            head.position.y = 2.48; head.castShadow = true;
+            grp.add(head);
+
+            // Mustache
+            const stache = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.1, 0.12), woodMat);
+            stache.position.set(0, 2.38, 0.36);
+            grp.add(stache);
+
+            // Straw Sunhat
+            const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.78, 0.08, 14), hatMat);
+            brim.position.y = 2.76;
+            const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.44, 0.36, 12), hatMat);
+            crown.position.y = 2.94;
+            grp.add(brim, crown);
+
+            // Legs
+            const legGeo = new THREE.CylinderGeometry(0.16, 0.14, 0.95, 8);
+            legGeo.translate(0, -0.47, 0);
+            const leftLeg = new THREE.Mesh(legGeo, overallsMat);
+            leftLeg.position.set(-0.24, 0.95, 0);
+            const rightLeg = new THREE.Mesh(legGeo, overallsMat);
+            rightLeg.position.set(0.24, 0.95, 0);
+            grp.add(leftLeg, rightLeg);
+
+            // Right Arm + Shovel Pivot
+            const armPivot = new THREE.Group();
+            armPivot.position.set(0.58, 1.92, 0.1);
+            const arm = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.75, 0.24), shirtMat);
+            arm.position.y = -0.32;
+            const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 1.8, 6), woodMat);
+            handle.position.set(0, -0.45, 0.45);
+            handle.rotation.x = Math.PI * 0.35;
+            const blade = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.45, 0.06), sharedMat.metal);
+            blade.position.set(0, -0.82, 1.25);
+            blade.rotation.x = Math.PI * 0.35;
+            armPivot.add(arm, handle, blade);
+            grp.add(armPivot);
+
+            scene.add(grp);
+            gardener = {
+                group: grp,
+                leftLeg, rightLeg, armPivot,
+                x: -6, z: -12,
+                heading: 0,
+                state: 'PATROL', // 'PATROL' | 'INVESTIGATE' | 'CHASE' | 'WHACK' | 'DISTRACTED'
+                targetX: 4, targetZ: -4,
+                stateTimer: 0,
+                whackCooldown: 0,
+                gaitPhase: 0
+            };
+        }
+
+        function createGardenerWife() {
+            const grp = new THREE.Group();
+            const dressMat = new THREE.MeshLambertMaterial({ color: 0x38bdf8 });
+            const apronMat = sharedMat.white;
+            const hatMat = new THREE.MeshLambertMaterial({ color: 0xfde68a });
+            const ribbonMat = new THREE.MeshLambertMaterial({ color: 0xf472b6 });
+            const canMat = new THREE.MeshLambertMaterial({ color: 0x16a34a });
+
+            const bodyPivot = new THREE.Group();
+            grp.add(bodyPivot);
+
+            // Flowing sky-blue dress + white apron
+            const skirt = new THREE.Mesh(new THREE.ConeGeometry(0.68, 1.55, 12), dressMat);
+            skirt.position.y = 1.05; skirt.castShadow = true;
+            bodyPivot.add(skirt);
+
+            const apron = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.92, 0.14), apronMat);
+            apron.position.set(0, 1.05, 0.34);
+            bodyPivot.add(apron);
+
+            const head = new THREE.Mesh(new THREE.SphereGeometry(0.35, 12, 10), sharedMat.skin);
+            head.position.y = 2.15; head.castShadow = true;
+            bodyPivot.add(head);
+
+            // Wide-brimmed pastel sun hat with pink ribbon
+            const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.76, 0.8, 0.07, 16), hatMat);
+            brim.position.y = 2.42;
+            const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.38, 0.32, 12), hatMat);
+            crown.position.y = 2.58;
+            const ribbon = new THREE.Mesh(new THREE.TorusGeometry(0.37, 0.055, 6, 14), ribbonMat);
+            ribbon.rotation.x = Math.PI / 2;
+            ribbon.position.y = 2.46;
+            bodyPivot.add(brim, crown, ribbon);
+
+            // Right Arm + Green Watering Can
+            const canArm = new THREE.Group();
+            canArm.position.set(0.46, 1.62, 0.14);
+            const arm = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.62, 0.18), sharedMat.skin);
+            arm.position.y = -0.26;
+            const canBody = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.22, 0.38, 10), canMat);
+            canBody.position.set(0, -0.52, 0.22);
+            const spout = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.06, 0.44, 6), canMat);
+            spout.position.set(0, -0.44, 0.52);
+            spout.rotation.x = Math.PI * 0.32;
+            canArm.add(arm, canBody, spout);
+            bodyPivot.add(canArm);
+
+            grp.position.set(6, 0, -14);
+            scene.add(grp);
+
+            wife = {
+                group: grp,
+                bodyPivot,
+                canArm,
+                x: 6, z: -14,
+                heading: 0,
+                state: 'IDLE', // 'IDLE' | 'WALKING' | 'PLANTING' | 'WALKING_TRAP' | 'LAYING_TRAP' | 'STARTLED'
+                target: null,
+                trapX: 0, trapZ: 0,
+                trapCooldown: 9.0,
+                plantTimer: 0,
+                waterDropTimer: 0,
+                stateTimer: 0,
+                gaitPhase: 0
+            };
+        }
+
+        function createPatrolDog() {
+            if (patrolDog) return;
+            const grp = new THREE.Group();
+            const brownMat = new THREE.MeshLambertMaterial({ color: 0xb45309 });
+            const darkMat = new THREE.MeshLambertMaterial({ color: 0x451a03 });
+
+            const body = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.48, 1.05), brownMat);
+            body.position.y = 0.52; body.castShadow = true;
+            const head = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.38, 0.45), brownMat);
+            head.position.set(0, 0.78, 0.56);
+            const collar = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.05, 6, 12), sharedMat.gnomeRed);
+            collar.position.set(0, 0.65, 0.38);
+            const tail = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.35, 0.1), darkMat);
+            tail.position.set(0, 0.78, -0.52); tail.rotation.x = -0.4;
+            grp.add(body, head, collar, tail);
+
+            grp.position.set(14, 0, -14);
+            scene.add(grp);
+            patrolDog = { group: grp, x: 14, z: -14, heading: 0, barkTimer: 1.5 };
+            playDogBark();
+            showToast('🐕 50% CHAOS! The Lawn Patrol Dog joined the chase!');
+        }
+
+        // ============================================================================
+        // ERUPT, WRECK, MOLEHILLS & VFX
+        // ============================================================================
+        function spawnMolehill(x, z) {
+            const m = new THREE.Mesh(sharedGeo.molehill, sharedMat.soil);
+            m.position.set(x, 0, z);
+            const s = 0.85 + Math.random() * 0.35;
+            m.scale.set(s, s, s);
+            m.receiveShadow = true;
+            scene.add(m);
+            molehills.push(m);
+            game.holesDug++;
+
+            if (molehills.length > MAX_MOLEHILLS) {
+                const oldest = molehills.shift();
+                scene.remove(oldest);
+            }
+        }
+
+        function spawnMoleTrap(x, z) {
+            const grp = new THREE.Group();
+            grp.position.set(x, 0.04, z);
+
+            const plate = new THREE.Mesh(sharedGeo.trapPlate, sharedMat.trapIron);
+            plate.position.y = 0.05;
+            grp.add(plate);
+
+            const jawL = new THREE.Mesh(sharedGeo.trapJaw, sharedMat.metal);
+            jawL.position.set(0, 0.11, -0.08);
+            jawL.rotation.x = -0.35;
+            const jawR = new THREE.Mesh(sharedGeo.trapJaw, sharedMat.metal);
+            jawR.position.set(0, 0.11, 0.08);
+            jawR.rotation.x = Math.PI + 0.35;
+            grp.add(jawL, jawR);
+
+            // Tall warning stake + yellow/red flag so player can spot traps while tunneling
+            const stake = new THREE.Mesh(sharedGeo.trapStake, sharedMat.gnomeRed);
+            stake.position.set(0.42, 0.52, 0);
+            const flag = new THREE.Mesh(sharedGeo.trapFlag, sharedMat.trapFlag);
+            flag.position.set(0.65, 0.88, 0);
+            grp.add(stake, flag);
+
+            const warnRing = new THREE.Mesh(sharedGeo.trapRing, sharedMat.trapWarn);
+            warnRing.position.y = 0.03;
+            grp.add(warnRing);
+
+            scene.add(grp);
+            traps.push({ x, z, group: grp, warnRing, armDelay: 0.65 });
+
+            if (traps.length > MAX_TRAPS) {
+                const oldest = traps.shift();
+                scene.remove(oldest.group);
+            }
+        }
+
+        function spawnBurst(x, y, z, mat, count = 10, power = 1.0) {
+            const items = [];
+            for (let i = 0; i < count; i++) {
+                const m = new THREE.Mesh(sharedGeo.clod, mat);
+                m.position.set(x, y, z);
+                scene.add(m);
+                const a = Math.random() * Math.PI * 2;
+                const spd = (1.6 + Math.random() * 3.4) * power;
+                items.push({
+                    mesh: m,
+                    vel: new THREE.Vector3(Math.cos(a) * spd, (2.2 + Math.random() * 3.4) * power, Math.sin(a) * spd)
+                });
+            }
+            bursts.push({ items, life: 0.65 });
+        }
+
+        function spawnGeyser(x, z) {
+            const drops = [];
+            for (let i = 0; i < 16; i++) {
+                const m = new THREE.Mesh(sharedGeo.drop, sharedMat.water);
+                m.position.set(x, 0.3, z);
+                scene.add(m);
+                drops.push({ mesh: m, phase: i / 16, angle: (i / 16) * Math.PI * 2 });
+            }
+            geysers.push({ x, z, drops, life: 7.5 });
+        }
+
+        function spawnScorePopup(wx, wy, wz, text, colorCls = 'text-amber-300 text-lg') {
+            tmpProj.set(wx, wy, wz).project(camera);
+            if (tmpProj.z > 1) return;
+            const sx = (tmpProj.x * 0.5 + 0.5) * window.innerWidth;
+            const sy = (-tmpProj.y * 0.5 + 0.5) * window.innerHeight;
+            const el = document.createElement('div');
+            el.className = `score-pop ${colorCls}`;
+            el.textContent = text;
+            el.style.left = `${sx}px`;
+            el.style.top = `${sy}px`;
+            $('fx-layer').appendChild(el);
+            setTimeout(() => el.remove(), 1050);
+        }
+
+        function showToast(msg) {
+            const layer = $('toast-layer');
+            layer.innerHTML = '';
+            const el = document.createElement('div');
+            el.className = 'toast-anim hud-panel px-4 py-2 rounded-full text-xs sm:text-sm font-extrabold text-amber-300 border border-amber-400/50 whitespace-nowrap';
+            el.textContent = msg;
+            layer.appendChild(el);
+            setTimeout(() => { if (el.parentNode) el.remove(); }, 2650);
+        }
+
+        function triggerErupt() {
+            if (game.phase !== 'playing') return;
+            ensureAudio();
+
+            if (mole.surfaced || mole.burrowing || mole.eruptCooldown > 0) return;
+
+            mole.surfaced = true;
+            mole.burrowing = false;
+            mole.burrowTimer = 0;
+            mole.eruptCooldown = 0.15;
+
+            spawnMolehill(mole.x, mole.z);
+            spawnBurst(mole.x, 0.35, mole.z, sharedMat.dirtClod, 12, 1.1);
+            playEruptPop();
+
+            // Check destructible targets within eruption radius
+            let hitSomething = false;
+            for (let i = 0; i < targets.length; i++) {
+                const t = targets[i];
+                if (!t.alive) continue;
+                const d = Math.hypot(t.x - mole.x, t.z - mole.z);
+                if (d <= t.radius + 1.45) {
+                    t.alive = false;
+                    hitSomething = true;
+                    game.wreckedTotal++;
+
+                    game.combo = Math.min(5, game.combo + 1);
+                    if (game.combo > game.maxCombo) game.maxCombo = game.combo;
+                    game.comboTimer = 4.0;
+                    const pts = t.pts * game.combo;
+                    game.score += pts;
+
+                    if (t.kind === 'sprinkler') {
+                        gardenGroup.remove(t.group);
+                        spawnGeyser(t.x, t.z);
+                        playSprinklerHiss();
+                        spawnScorePopup(t.x, 1.5, t.z, `+${pts} ${t.label}`, 'text-sky-300 text-xl');
+                        // Distract gardener toward broken sprinkler!
+                        if (gardener) {
+                            gardener.state = 'DISTRACTED';
+                            gardener.targetX = t.x;
+                            gardener.targetZ = t.z;
+                            gardener.stateTimer = 4.5;
+                        }
+                    } else if (t.launchable) {
+                        gardenGroup.remove(t.group);
+                        scene.add(t.group);
+                        const a = Math.atan2(t.z - mole.z, t.x - mole.x) + (Math.random() - 0.5) * 0.5;
+                        flyingDebris.push({
+                            mesh: t.group,
+                            targetRef: t,
+                            vx: Math.cos(a) * 5.2,
+                            vy: 7.5 + Math.random() * 2.5,
+                            vz: Math.sin(a) * 5.2,
+                            rx: (Math.random() - 0.5) * 12,
+                            rz: (Math.random() - 0.5) * 12,
+                            life: 1.4
+                        });
+                        playCeramicBoing();
+                        spawnScorePopup(t.x, 1.6, t.z, `+${pts} ${t.label}`, 'text-amber-300 text-xl');
+                    } else {
+                        gardenGroup.remove(t.group);
+                        playVeggieCrunch(game.combo);
+                        spawnBurst(t.x, 0.5, t.z, t.cat === 'flower' ? sharedMat.tulipYellow : sharedMat.leafGreen, 8, 0.9);
+                        spawnScorePopup(t.x, 1.2, t.z, `+${pts} ${t.label}`, 'text-emerald-300 text-base');
+                    }
+                }
+            }
+
+            // Slapstick Wife Startle if mole erupts right next to her!
+            if (wife && wife.state !== 'STARTLED') {
+                const wd = Math.hypot(wife.x - mole.x, wife.z - mole.z);
+                if (wd < 2.9) {
+                    wife.state = 'STARTLED';
+                    wife.stateTimer = 1.65;
+                    wife.target = null;
+                    game.score += 50;
+                    playWifeGasp();
+                    spawnScorePopup(wife.x, 2.8, wife.z, '+50 STARTLE! 😱', 'text-pink-300 text-xl');
+                }
+            }
+
+            // Alert gardener if he is nearby or sees us pop up
+            if (gardener && gardener.state !== 'DISTRACTED') {
+                const gd = Math.hypot(gardener.x - mole.x, gardener.z - mole.z);
+                if (gd < 14.5) {
+                    gardener.state = 'CHASE';
+                    gardener.stateTimer = 4.2;
+                    playGardenerShout();
+                } else if (gd < 24.0) {
+                    gardener.state = 'INVESTIGATE';
+                    gardener.targetX = mole.x;
+                    gardener.targetZ = mole.z;
+                    gardener.stateTimer = 4.0;
+                }
+            }
+
+            updateHUD();
+        }
+
+        function triggerBurrow() {
+            if (game.phase !== 'playing') return;
+            if (!mole.surfaced || mole.burrowing) return;
+            ensureAudio();
+
+            mole.burrowing = true;
+            mole.burrowTimer = BURROW_DURATION;
+            playBurrowCompleteSound();
+            spawnBurst(mole.x, 0.3, mole.z, sharedMat.dirtClod, 8, 0.85);
+            updateHUD();
+        }
+
+        function damageMole(srcX, srcZ, label = 'BONK! 💫', isTrap = false) {
+            if (mole.invulnTimer > 0) return;
+            mole.invulnTimer = 1.65;
+            mole.surfaced = false;
+            mole.burrowing = false;
+            mole.burrowTimer = 0;
+            game.combo = 0;
+
+            const a = Math.atan2(mole.z - srcZ, mole.x - srcX);
+            mole.vx = Math.cos(a) * 14;
+            mole.vz = Math.sin(a) * 14;
+
+            if (isTrap) playTrapSnapSound();
+            else playShovelBonk();
+            spawnScorePopup(mole.x, 1.8, mole.z, label, 'text-rose-400 text-2xl');
+
+            if (game.mode !== 'endless') {
+                game.hearts--;
+                if (game.hearts <= 0) {
+                    game.hearts = 0;
+                    finishGame(false);
+                }
+            }
+            updateHUD();
+        }
+
+        function formatMMSS(sec) {
+            const s = Math.max(0, Math.ceil(sec));
+            const m = Math.floor(s / 60);
+            const r = s % 60;
+            return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+        }
+
+        // ============================================================================
+        // GAME FLOW & CHANGE-GATED HUD
+        // ============================================================================
+        function setMode(mode) {
+            game.mode = mode;
+            document.querySelectorAll('.start-mode-card').forEach(b => {
+                const a = b.dataset.mode === mode;
+                b.className = a
+                    ? 'start-mode-card p-2.5 rounded-2xl border-2 transition cursor-pointer bg-amber-500/20 border-amber-400 shadow-lg'
+                    : 'start-mode-card p-2.5 rounded-2xl border transition cursor-pointer bg-white/5 border-white/10 hover:bg-white/10';
+            });
+            document.querySelectorAll('.hud-mode-btn').forEach(b => {
+                const a = b.dataset.mode === mode;
+                b.className = a
+                    ? 'hud-mode-btn px-2.5 py-1 rounded-lg font-bold cursor-pointer bg-amber-400 text-stone-950'
+                    : 'hud-mode-btn px-2.5 py-1 rounded-lg font-medium cursor-pointer text-emerald-100 hover:bg-white/10';
+            });
+        }
+
+        function startGame() {
+            ensureAudio();
+            game.phase = 'playing';
+            game.score = 0;
+            game.timeLeft = game.mode === 'rush180' ? 180.0 : (game.mode === 'blitz90' ? 90.0 : 0);
+            game.runElapsed = 0;
+            game.lastCountdownSec = -1;
+            game.hearts = 3;
+            game.combo = 0;
+            game.maxCombo = 1;
+            game.comboTimer = 0;
+            game.wreckedTotal = 0;
+            game.replantedTotal = 0;
+            game.holesDug = 0;
+            game.dogSpawned = false;
+
+            if (patrolDog) { scene.remove(patrolDog.group); patrolDog = null; }
+
+            mole.x = 0; mole.z = 8; mole.vx = 0; mole.vz = 0;
+            mole.stamina = 100; mole.surfaced = false; mole.burrowing = false; mole.burrowTimer = 0; mole.invulnTimer = 0;
+
+            gardener.x = -6; gardener.z = -12;
+            gardener.state = 'PATROL'; gardener.targetX = 4; gardener.targetZ = -4;
+            gardener.whackCooldown = 0;
+
+            wife.x = 6; wife.z = -14;
+            wife.state = 'IDLE'; wife.target = null; wife.plantTimer = 0; wife.stateTimer = 0;
+            wife.trapCooldown = 8.5;
+            wife.group.position.set(6, 0, -14);
+
+            populateGarden();
+            Object.keys(hudCache).forEach(k => { hudCache[k] = ''; });
+
+            $('start-overlay').classList.add('hidden');
+            $('summary-overlay').classList.add('hidden');
+            $('game-hud').classList.remove('hidden');
+            $('bottom-bar').classList.remove('hidden');
+
+            updateHUD();
+        }
+
+        function finishGame(won) {
+            game.phase = 'summary';
+            updateTunnelAudio(0);
+            playEndJingle(won || game.score >= 2000);
+
+            let isNewBest = false;
+            if (game.mode !== 'endless' && game.score > game.bestScore) {
+                game.bestScore = game.score;
+                localStorage.setItem(BEST_KEY, String(game.bestScore));
+                isNewBest = true;
+            }
+
+            $('sum-icon').textContent = game.hearts <= 0 ? '🤕' : (game.score >= 4000 ? '🏆' : '🐾');
+            $('sum-title').textContent = game.hearts <= 0 ? 'Whacked by the Gardener!' : "Time's Up!";
+            $('sum-subtitle').textContent = game.score >= 4000
+                ? 'Legendary backyard chaos! The Gardener and his Wife are exhausted.'
+                : 'Great digging — ready to beat your high score?';
+            $('sum-new-best').classList.toggle('hidden', !isNewBest);
+
+            $('sum-score').textContent = game.score.toLocaleString();
+            $('sum-wrecked').textContent = game.wreckedTotal;
+            $('sum-replanted').textContent = game.replantedTotal;
+            $('sum-max-combo').textContent = `x${game.maxCombo}`;
+            $('sum-holes').textContent = game.holesDug;
+
+            $('gardener-badge').classList.add('hidden');
+            $('wife-badge').classList.add('hidden');
+            $('game-hud').classList.add('hidden');
+            $('bottom-bar').classList.add('hidden');
+            $('summary-overlay').classList.remove('hidden');
+            needsStaticRender = true;
+        }
+
+        function updateHUD() {
+            const scoreStr = game.score.toLocaleString();
+            if (scoreStr !== hudCache.score) { hudCache.score = scoreStr; $('hud-score').textContent = scoreStr; }
+
+            const bestStr = game.bestScore.toLocaleString();
+            if (bestStr !== hudCache.best) { hudCache.best = bestStr; $('hud-best').textContent = bestStr; }
+
+            const timeStr = game.mode === 'endless' ? '∞ Free' : formatMMSS(game.timeLeft);
+            if (timeStr !== hudCache.time) {
+                hudCache.time = timeStr;
+                const el = $('hud-time');
+                el.textContent = timeStr;
+                el.className = (game.mode !== 'endless' && game.timeLeft <= 10)
+                    ? 'font-mono-num text-base sm:text-lg font-extrabold text-rose-400 leading-none'
+                    : 'font-mono-num text-base sm:text-lg font-extrabold text-amber-300 leading-none';
+            }
+
+            const heartsStr = game.mode === 'endless' ? '∞' : ('❤️'.repeat(game.hearts) + '🖤'.repeat(Math.max(0, 3 - game.hearts)));
+            if (heartsStr !== hudCache.hearts) { hudCache.hearts = heartsStr; $('hud-hearts').textContent = heartsStr; }
+
+            const comboStr = game.combo > 1 ? `x${game.combo}` : 'x1';
+            if (comboStr !== hudCache.combo) { hudCache.combo = comboStr; $('hud-combo').textContent = comboStr; }
+
+            let activeDestroyed = 0;
+            for (let i = 0; i < targets.length; i++) {
+                if (!targets[i].alive) activeDestroyed++;
+            }
+            const chaosPct = Math.min(100, Math.round((activeDestroyed / game.totalTargets) * 100));
+            const chaosStr = `${chaosPct}%`;
+            if (chaosStr !== hudCache.chaos) {
+                hudCache.chaos = chaosStr;
+                $('hud-chaos-pct').textContent = chaosStr;
+                $('hud-chaos-bar').style.width = chaosStr;
+            }
+
+            const wreckedStr = String(game.wreckedTotal);
+            if (wreckedStr !== hudCache.wrecked) { hudCache.wrecked = wreckedStr; $('hud-wrecked').textContent = wreckedStr; }
+
+            const replantedStr = String(game.replantedTotal);
+            if (replantedStr !== hudCache.replanted) { hudCache.replanted = replantedStr; $('hud-replanted').textContent = replantedStr; }
+
+            const stamStr = `${Math.round(mole.stamina)}%`;
+            if (stamStr !== hudCache.stamina) { hudCache.stamina = stamStr; $('hud-stamina-bar').style.width = stamStr; }
+
+            const stateStr = mole.burrowing
+                ? 'BURROWING...'
+                : (mole.surfaced ? 'SURFACED!' : 'UNDERGROUND');
+            if (stateStr !== hudCache.state) {
+                hudCache.state = stateStr;
+                const b = $('hud-state-badge');
+                b.textContent = stateStr;
+                b.className = mole.burrowing
+                    ? 'text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-500/35 text-amber-200 border border-amber-400/60 whitespace-nowrap'
+                    : (mole.surfaced
+                        ? 'text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-rose-500/35 text-rose-200 border border-rose-400/60 whitespace-nowrap'
+                        : 'text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-500/25 text-emerald-200 border border-emerald-400/40 whitespace-nowrap');
+            }
+        }
+
+        // ============================================================================
+        // UI & INPUT BINDINGS
+        // ============================================================================
+        function setupUI() {
+            $('btn-start-game').addEventListener('click', startGame);
+            $('btn-play-again').addEventListener('click', startGame);
+            $('btn-restart').addEventListener('click', startGame);
+
+            $('btn-audio').addEventListener('click', () => {
+                game.audioEnabled = !game.audioEnabled;
+                $('btn-audio').textContent = game.audioEnabled ? '🔊' : '🔇';
+            });
+
+            document.querySelectorAll('.start-mode-card').forEach(btn => {
+                btn.addEventListener('click', () => setMode(btn.dataset.mode));
+            });
+            document.querySelectorAll('.hud-mode-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    setMode(btn.dataset.mode);
+                    if (game.phase === 'playing') startGame();
+                });
+            });
+
+            window.addEventListener('keydown', (e) => {
+                const k = e.key.toLowerCase();
+                if (k === 'w' || e.key === 'ArrowUp') keys.up = true;
+                if (k === 's' || e.key === 'ArrowDown') keys.down = true;
+                if (k === 'a' || e.key === 'ArrowLeft') keys.left = true;
+                if (k === 'd' || e.key === 'ArrowRight') keys.right = true;
+                if (e.key === 'Shift') keys.boost = true;
+                if (e.code === 'Space' && game.phase === 'playing') {
+                    e.preventDefault();
+                    if (!e.repeat) {
+                        if (!mole.surfaced && !mole.burrowing) triggerErupt();
+                        else if (mole.surfaced && !mole.burrowing) triggerBurrow();
+                    }
+                } else if (k === 'r' && !e.repeat && game.phase === 'playing') {
+                    startGame();
+                }
+            });
+
+            window.addEventListener('keyup', (e) => {
+                const k = e.key.toLowerCase();
+                if (k === 'w' || e.key === 'ArrowUp') keys.up = false;
+                if (k === 's' || e.key === 'ArrowDown') keys.down = false;
+                if (k === 'a' || e.key === 'ArrowLeft') keys.left = false;
+                if (k === 'd' || e.key === 'ArrowRight') keys.right = false;
+                if (e.key === 'Shift') keys.boost = false;
+            });
+
+            renderer.domElement.addEventListener('pointerdown', (e) => {
+                if (e.button === 0 && game.phase === 'playing') {
+                    if (!mole.surfaced && !mole.burrowing) triggerErupt();
+                    else if (mole.surfaced && !mole.burrowing) triggerBurrow();
+                }
+            });
+        }
+
+        // ============================================================================
+        // AI & PHYSICS UPDATE
+        // ============================================================================
+        function updateGardenerAI(dt) {
+            const g = gardener;
+            const chaosFactor = 1 + (game.wreckedTotal / game.totalTargets) * 0.35;
+            if (g.whackCooldown > 0) g.whackCooldown -= dt;
+            if (g.stateTimer > 0) g.stateTimer -= dt;
+
+            const distMole = Math.hypot(mole.x - g.x, mole.z - g.z);
+
+            // Spot surfaced mole or feel rumbling right underfoot
+            if (g.state !== 'DISTRACTED') {
+                if (mole.surfaced && distMole < 16.5) {
+                    if (g.state !== 'CHASE') playGardenerShout();
+                    g.state = 'CHASE';
+                    g.stateTimer = 4.0;
+                } else if (!mole.surfaced && distMole < 4.8 && g.state === 'PATROL') {
+                    g.state = 'INVESTIGATE';
+                    g.targetX = mole.x;
+                    g.targetZ = mole.z;
+                    g.stateTimer = 3.0;
+                }
+            }
+
+            let speed = 4.2 * chaosFactor;
+            if (g.state === 'CHASE') {
+                g.targetX = mole.x;
+                g.targetZ = mole.z;
+                speed = 7.6 * chaosFactor;
+                if (distMole < 2.2 && g.whackCooldown <= 0) {
+                    g.state = 'WHACK';
+                    g.stateTimer = 0.45;
+                    g.whackCooldown = 1.25;
+                    if (mole.surfaced) {
+                        damageMole(g.x, g.z);
+                    } else {
+                        playShovelBonk();
+                        spawnBurst(g.x + Math.sin(g.heading) * 1.1, 0.2, g.z + Math.cos(g.heading) * 1.1, sharedMat.dirtClod, 6, 0.7);
+                        spawnScorePopup(g.x, 2.8, g.z, 'MISSED!', 'text-emerald-300 text-base');
+                    }
+                }
+                if (g.stateTimer <= 0 && !mole.surfaced) g.state = 'PATROL';
+            } else if (g.state === 'WHACK') {
+                speed = 0;
+                if (g.stateTimer <= 0) g.state = 'PATROL';
+            } else if (g.state === 'INVESTIGATE' || g.state === 'DISTRACTED') {
+                speed = 5.4 * chaosFactor;
+                if (Math.hypot(g.targetX - g.x, g.targetZ - g.z) < 1.5 || g.stateTimer <= 0) {
+                    g.state = 'PATROL';
+                }
+            } else {
+                // PATROL
+                if (Math.hypot(g.targetX - g.x, g.targetZ - g.z) < 1.8) {
+                    g.targetX = (Math.random() - 0.5) * 32;
+                    g.targetZ = (Math.random() - 0.5) * 26;
+                }
+            }
+
+            const dx = g.targetX - g.x;
+            const dz = g.targetZ - g.z;
+            const d = Math.hypot(dx, dz);
+            if (d > 0.2 && speed > 0) {
+                g.x += (dx / d) * speed * dt;
+                g.z += (dz / d) * speed * dt;
+                g.heading = Math.atan2(dx, dz);
+                g.gaitPhase += dt * speed * 2.1;
+            }
+
+            g.group.position.set(g.x, 0, g.z);
+            g.group.rotation.y = g.heading;
+            g.leftLeg.rotation.x = Math.sin(g.gaitPhase) * 0.55;
+            g.rightLeg.rotation.x = -Math.sin(g.gaitPhase) * 0.55;
+
+            // Shovel arm animation
+            if (g.state === 'WHACK') {
+                g.armPivot.rotation.x = -1.6 + Math.sin(g.stateTimer * 14) * 1.1;
+            } else if (g.state === 'CHASE') {
+                g.armPivot.rotation.x = -2.2 + Math.sin(game.elapsed * 12) * 0.2;
+            } else {
+                g.armPivot.rotation.x = Math.sin(g.gaitPhase) * 0.2;
+            }
+
+            // Update 3D-projected AI badge (? / !)
+            const badge = $('gardener-badge');
+            if (g.state === 'CHASE' || g.state === 'WHACK' || g.state === 'INVESTIGATE' || g.state === 'DISTRACTED') {
+                tmpProj.set(g.x, 3.6, g.z).project(camera);
+                if (tmpProj.z < 1) {
+                    const sx = (tmpProj.x * 0.5 + 0.5) * window.innerWidth;
+                    const sy = (-tmpProj.y * 0.5 + 0.5) * window.innerHeight;
+                    badge.style.transform = `translate3d(${sx}px, ${sy}px, 0) translate(-50%, -100%)`;
+                    badge.textContent = g.state === 'CHASE' || g.state === 'WHACK' ? '!' : (g.state === 'DISTRACTED' ? '💦' : '?');
+                    badge.className = (g.state === 'CHASE' || g.state === 'WHACK')
+                        ? 'ai-badge bg-rose-500 text-white border-2 border-white'
+                        : 'ai-badge bg-amber-400 text-stone-950 border-2 border-white';
+                } else {
+                    badge.classList.add('hidden');
+                }
+            } else {
+                badge.classList.add('hidden');
+            }
+        }
+
+        function updatePatrolDog(dt) {
+            if (!patrolDog) return;
+            const d = patrolDog;
+            const dx = mole.x - d.x;
+            const dz = mole.z - d.z;
+            const dist = Math.hypot(dx, dz) || 1;
+            const spd = mole.surfaced ? 9.5 : 5.2;
+
+            d.x += (dx / dist) * spd * dt;
+            d.z += (dz / dist) * spd * dt;
+            d.heading = Math.atan2(dx, dz);
+            d.group.position.set(d.x, Math.abs(Math.sin(game.elapsed * 14)) * 0.16, d.z);
+            d.group.rotation.y = d.heading;
+
+            d.barkTimer -= dt;
+            if (d.barkTimer <= 0 && dist < 12) {
+                d.barkTimer = 3.2;
+                playDogBark();
+            }
+
+            if (mole.surfaced && dist < 1.45) {
+                damageMole(d.x, d.z);
+            }
+        }
+
+        function updateWifeAI(dt) {
+            if (!wife) return;
+            const w = wife;
+            const finalMin = game.mode !== 'endless' && game.timeLeft <= 60;
+            if (w.trapCooldown > 0) w.trapCooldown -= dt;
+
+            if (w.state === 'STARTLED') {
+                w.stateTimer -= dt;
+                w.group.position.y = Math.abs(Math.sin(w.stateTimer * 18)) * 0.42;
+                w.bodyPivot.rotation.x = -0.18;
+                w.canArm.rotation.x = -1.4;
+                if (w.stateTimer <= 0) {
+                    w.group.position.y = 0;
+                    w.bodyPivot.rotation.x = 0;
+                    w.state = 'IDLE';
+                }
+            } else if (w.state === 'LAYING_TRAP') {
+                w.plantTimer -= dt;
+                w.bodyPivot.rotation.x = 0.34;
+                w.canArm.rotation.x = -0.45 + Math.sin(game.elapsed * 14) * 0.16;
+                if (w.plantTimer <= 0) {
+                    spawnMoleTrap(w.trapX, w.trapZ);
+                    playTrapSetSound();
+                    spawnBurst(w.trapX, 0.3, w.trapZ, sharedMat.dirtClod, 6, 0.6);
+                    spawnScorePopup(w.trapX, 1.5, w.trapZ, '🪤 TRAP SET!', 'text-rose-300 text-base');
+                    w.trapCooldown = finalMin ? 9.5 : 13.5;
+                    w.bodyPivot.rotation.x = 0;
+                    w.state = 'IDLE';
+                }
+            } else if (w.state === 'WALKING_TRAP') {
+                const dx = w.trapX - w.x;
+                const dz = w.trapZ - w.z;
+                const dist = Math.hypot(dx, dz);
+                const walkSpd = finalMin ? 6.8 : 5.6;
+                if (dist < 1.2) {
+                    w.state = 'LAYING_TRAP';
+                    w.plantTimer = 1.15;
+                    w.heading = Math.atan2(dx, dz);
+                } else {
+                    w.x += (dx / dist) * walkSpd * dt;
+                    w.z += (dz / dist) * walkSpd * dt;
+                    w.heading = Math.atan2(dx, dz);
+                    w.gaitPhase += dt * walkSpd * 2.2;
+                    w.group.position.y = Math.abs(Math.sin(w.gaitPhase)) * 0.1;
+                    w.bodyPivot.rotation.x = 0.06;
+                    w.canArm.rotation.x = Math.sin(w.gaitPhase) * 0.22;
+                }
+            } else if (w.state === 'PLANTING') {
+                if (!w.target || w.target.alive) {
+                    w.state = 'IDLE';
+                    w.target = null;
+                } else {
+                    w.plantTimer -= dt;
+                    w.bodyPivot.rotation.x = 0.24;
+                    w.canArm.rotation.x = -0.65 + Math.sin(game.elapsed * 10) * 0.14;
+
+                    // Lightweight blue watering droplet particles
+                    w.waterDropTimer -= dt;
+                    if (w.waterDropTimer <= 0) {
+                        w.waterDropTimer = 0.24;
+                        spawnBurst(w.target.x, 0.85, w.target.z, sharedMat.water, 2, 0.35);
+                    }
+
+                    if (w.plantTimer <= 0) {
+                        // Reuse exact existing 3D mesh/geometry with spring scale-up (ZERO VRAM allocation!)
+                        const t = w.target;
+                        // Remove from flyingDebris if it somehow hadn't finished
+                        for (let i = flyingDebris.length - 1; i >= 0; i--) {
+                            if (flyingDebris[i].targetRef === t) {
+                                scene.remove(flyingDebris[i].mesh);
+                                flyingDebris.splice(i, 1);
+                            }
+                        }
+                        t.group.position.set(t.x, 0, t.z);
+                        t.group.rotation.set(0, 0, 0);
+                        t.group.scale.setScalar(0.05);
+                        t.growAnim = 0.0;
+                        t.alive = true;
+                        gardenGroup.add(t.group);
+
+                        // Clear/flatten any molehill directly on top of the replanted spot
+                        for (let i = molehills.length - 1; i >= 0; i--) {
+                            const mh = molehills[i];
+                            if (Math.hypot(mh.position.x - t.x, mh.position.z - t.z) < 1.65) {
+                                scene.remove(mh);
+                                molehills.splice(i, 1);
+                            }
+                        }
+
+                        game.replantedTotal++;
+                        playReplantChime();
+                        spawnBurst(t.x, 0.45, t.z, sharedMat.leafGreen, 6, 0.65);
+
+                        w.target = null;
+                        w.bodyPivot.rotation.x = 0;
+                        w.state = 'IDLE';
+                    }
+                }
+            } else {
+                // Periodically pick a random lawn spot to lay an underground-piercing Mole Trap
+                if (w.trapCooldown <= 0 && traps.length < MAX_TRAPS) {
+                    for (let tries = 0; tries < 10; tries++) {
+                        const tx = (Math.random() - 0.5) * (YARD_HALF_X * 1.75);
+                        const tz = (Math.random() - 0.5) * (YARD_HALF_Z * 1.65);
+                        if (Math.hypot(tx - mole.x, tz - mole.z) < 5.5) continue;
+                        if (traps.some(tr => Math.hypot(tr.x - tx, tr.z - tz) < 3.8)) continue;
+                        w.trapX = tx;
+                        w.trapZ = tz;
+                        w.target = null;
+                        w.state = 'WALKING_TRAP';
+                        break;
+                    }
+                }
+
+                // IDLE or WALKING: find nearest destroyed plant (or ornament/sprinkler if all plants intact)
+                if (w.state !== 'WALKING_TRAP') {
+                    if (!w.target || w.target.alive) {
+                        let bestPlant = null, bestPlantD = 9999;
+                        let bestOther = null, bestOtherD = 9999;
+                        for (let i = 0; i < targets.length; i++) {
+                            const t = targets[i];
+                            if (t.alive) continue;
+                            const d = Math.hypot(t.x - w.x, t.z - w.z);
+                            if (t.cat === 'veggie' || t.cat === 'flower') {
+                                if (d < bestPlantD) { bestPlantD = d; bestPlant = t; }
+                            } else if (d < bestOtherD) {
+                                bestOtherD = d; bestOther = t;
+                            }
+                        }
+                        w.target = bestPlant || bestOther;
+                    }
+
+                    if (w.target) {
+                        w.state = 'WALKING';
+                        const dx = w.target.x - w.x;
+                        const dz = w.target.z - w.z;
+                        const dist = Math.hypot(dx, dz);
+                        const walkSpd = finalMin ? 6.8 : 5.4;
+
+                        if (dist < 1.35) {
+                            w.state = 'PLANTING';
+                            w.plantTimer = finalMin ? 1.45 : 2.0;
+                            w.waterDropTimer = 0.05;
+                            w.heading = Math.atan2(dx, dz);
+                        } else {
+                            w.x += (dx / dist) * walkSpd * dt;
+                            w.z += (dz / dist) * walkSpd * dt;
+                            w.heading = Math.atan2(dx, dz);
+                            w.gaitPhase += dt * walkSpd * 2.2;
+                            w.group.position.y = Math.abs(Math.sin(w.gaitPhase)) * 0.1;
+                            w.bodyPivot.rotation.x = 0.06;
+                            w.canArm.rotation.x = Math.sin(w.gaitPhase) * 0.22;
+                        }
+                    } else {
+                        w.state = 'IDLE';
+                        w.group.position.y = 0;
+                        w.bodyPivot.rotation.x = 0;
+                        w.canArm.rotation.x = 0;
+                    }
+                }
+            }
+
+            w.group.position.x = w.x;
+            w.group.position.z = w.z;
+            w.group.rotation.y = w.heading;
+
+            // Update Wife 3D-projected status badge (🌱 while planting, 🪤 while laying trap, ! when startled)
+            const badge = $('wife-badge');
+            if (w.state === 'PLANTING' || w.state === 'LAYING_TRAP' || w.state === 'STARTLED') {
+                tmpProj.set(w.x, 3.2, w.z).project(camera);
+                if (tmpProj.z < 1) {
+                    const sx = (tmpProj.x * 0.5 + 0.5) * window.innerWidth;
+                    const sy = (-tmpProj.y * 0.5 + 0.5) * window.innerHeight;
+                    badge.style.transform = `translate3d(${sx}px, ${sy}px, 0) translate(-50%, -100%)`;
+                    badge.textContent = w.state === 'STARTLED' ? '!' : (w.state === 'LAYING_TRAP' ? '🪤' : '🌱');
+                    badge.className = w.state === 'STARTLED'
+                        ? 'ai-badge bg-pink-500 text-white border-2 border-white'
+                        : (w.state === 'LAYING_TRAP'
+                            ? 'ai-badge bg-rose-500 text-white border-2 border-white'
+                            : 'ai-badge bg-sky-400 text-stone-950 border-2 border-white');
+                } else {
+                    badge.classList.add('hidden');
+                }
+            } else {
+                badge.classList.add('hidden');
+            }
+        }
+
+        // ============================================================================
+        // INITIALIZATION & 60 FPS ANIMATION LOOP (0% IDLE GPU ON OVERLAYS)
+        // ============================================================================
+        function init() {
+            try {
+                const container = $('canvas-container');
+                scene = new THREE.Scene();
+
+                camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.2, 160);
+                camera.position.set(0, 14, 21);
+                camera.lookAt(0, 0, 2);
+
+                renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'default' });
+                renderer.setSize(window.innerWidth, window.innerHeight);
+                renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, MAX_DPR));
+                renderer.shadowMap.enabled = true;
+                renderer.shadowMap.type = THREE.PCFShadowMap;
+                container.appendChild(renderer.domElement);
+
+                createEnvironment();
+                createMole();
+                createGardener();
+                createGardenerWife();
+                populateGarden();
+                setupUI();
+                setMode('rush180');
+
+                clock = new THREE.Clock();
+
+                window.addEventListener('resize', () => {
+                    camera.aspect = window.innerWidth / window.innerHeight;
+                    camera.updateProjectionMatrix();
+                    renderer.setSize(window.innerWidth, window.innerHeight);
+                    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, MAX_DPR));
+                    needsStaticRender = true;
+                });
+
+                // Render initial scenic frame once and pause idle GPU until Start Digging!
+                renderer.render(scene, camera);
+                needsStaticRender = false;
+
+                requestAnimationFrame(animate);
+            } catch (err) {
+                $('error-message').textContent = err && err.message ? err.message : String(err);
+                $('error-banner').classList.remove('hidden');
+                console.error(err);
+            }
+        }
+
+        function animate(now = 0) {
+            requestAnimationFrame(animate);
+            if (document.hidden) return;
+            if (now - lastFrameTime < FRAME_INTERVAL) return;
+            lastFrameTime = now;
+
+            const dt = Math.min(clock.getDelta(), 0.05);
+
+            // 0% idle GPU on Start / Summary overlays
+            if (game.phase !== 'playing') {
+                if (needsStaticRender) {
+                    renderer.render(scene, camera);
+                    needsStaticRender = false;
+                }
+                return;
+            }
+
+            game.elapsed += dt;
+            game.runElapsed += dt;
+
+            // Countdown timer (3:00 Rush / 1:30 Blitz) + final 10s ticks
+            if (game.mode !== 'endless') {
+                game.timeLeft -= dt;
+                if (game.timeLeft <= 10 && game.timeLeft > 0) {
+                    const sec = Math.ceil(game.timeLeft);
+                    if (sec !== game.lastCountdownSec) {
+                        game.lastCountdownSec = sec;
+                        playCountdownTick(sec <= 3);
+                    }
+                }
+                if (game.timeLeft <= 0) {
+                    game.timeLeft = 0;
+                    finishGame(true);
+                    return;
+                }
+            }
+
+            // Combo decay
+            if (game.comboTimer > 0) {
+                game.comboTimer -= dt;
+                if (game.comboTimer <= 0) game.combo = 0;
+            }
+
+            // Spawn Lawn Patrol Dog at 50% Garden Chaos
+            if (!game.dogSpawned) {
+                let destroyedNow = 0;
+                for (let i = 0; i < targets.length; i++) {
+                    if (!targets[i].alive) destroyedNow++;
+                }
+                if (destroyedNow / game.totalTargets >= 0.5) {
+                    game.dogSpawned = true;
+                    createPatrolDog();
+                }
+            }
+
+            // 1. Mole Movement & Dual-State Animation (Instant 0.5s Burrow)
+            if (mole.eruptCooldown > 0) mole.eruptCooldown -= dt;
+            if (mole.invulnTimer > 0) mole.invulnTimer -= dt;
+
+            if (mole.burrowing) {
+                mole.burrowTimer -= dt;
+                mole.puffTimer -= dt;
+                if (mole.puffTimer <= 0) {
+                    mole.puffTimer = 0.12;
+                    spawnBurst(mole.x, 0.25, mole.z, sharedMat.dirtClod, 3, 0.55);
+                }
+                if (mole.burrowTimer <= 0) {
+                    mole.burrowing = false;
+                    mole.surfaced = false;
+                    mole.burrowTimer = 0;
+                    mole.eruptCooldown = 0.15;
+                }
+            }
+
+            let ix = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
+            let iz = (keys.down ? 1 : 0) - (keys.up ? 1 : 0);
+            const hasInput = ix !== 0 || iz !== 0;
+            if (hasInput) {
+                const len = Math.hypot(ix, iz);
+                ix /= len; iz /= len;
+                mole.heading = Math.atan2(ix, iz);
+            }
+
+            const boosting = keys.boost && hasInput && mole.stamina > 1 && !mole.surfaced;
+            if (boosting) mole.stamina = Math.max(0, mole.stamina - 34 * dt);
+            else mole.stamina = Math.min(100, mole.stamina + 20 * dt);
+
+            const maxSpd = mole.burrowing
+                ? 2.2
+                : (mole.surfaced ? 5.8 : (boosting ? 15.5 : 10.0));
+            mole.vx = THREE.MathUtils.lerp(mole.vx, ix * maxSpd, Math.min(1, dt * 10));
+            mole.vz = THREE.MathUtils.lerp(mole.vz, iz * maxSpd, Math.min(1, dt * 10));
+
+            mole.x = THREE.MathUtils.clamp(mole.x + mole.vx * dt, -YARD_HALF_X, YARD_HALF_X);
+            mole.z = THREE.MathUtils.clamp(mole.z + mole.vz * dt, -YARD_HALF_Z, YARD_HALF_Z);
+
+            // Check Mole Traps (snaps & removes 1 heart EVEN WHILE UNDERGROUND!)
+            for (let i = traps.length - 1; i >= 0; i--) {
+                const tr = traps[i];
+                if (tr.armDelay > 0) tr.armDelay -= dt;
+                const pulse = 0.92 + Math.sin(game.elapsed * 7 + i) * 0.1;
+                tr.warnRing.scale.setScalar(pulse);
+                if (tr.armDelay <= 0 && Math.hypot(mole.x - tr.x, mole.z - tr.z) < 1.15) {
+                    scene.remove(tr.group);
+                    traps.splice(i, 1);
+                    spawnBurst(tr.x, 0.35, tr.z, sharedMat.dirtClod, 10, 1.0);
+                    damageMole(tr.x, tr.z, 'SNAP! 🪤 -1 ❤️', true);
+                }
+            }
+
+            const curSpd = Math.hypot(mole.vx, mole.vz);
+            updateTunnelAudio(Math.min(1, curSpd / 12));
+
+            // Underground dirt puffs while moving
+            if (!mole.surfaced && curSpd > 2.0) {
+                mole.puffTimer -= dt;
+                if (mole.puffTimer <= 0) {
+                    mole.puffTimer = 0.14;
+                    spawnBurst(mole.x, 0.15, mole.z, sharedMat.dirtClod, 2, 0.45);
+                }
+            }
+
+            moleGroup.position.set(mole.x, 0, mole.z);
+            moleGroup.rotation.y = mole.heading;
+            let targetMoleY = -1.05;
+            if (mole.burrowing) {
+                const progress = 1 - Math.max(0, mole.burrowTimer / BURROW_DURATION);
+                targetMoleY = THREE.MathUtils.lerp(0.08, -1.05, progress);
+            } else if (mole.surfaced) {
+                targetMoleY = 0.08;
+            }
+            mole.y = THREE.MathUtils.lerp(mole.y, targetMoleY, Math.min(1, dt * 20));
+            moleBodyPivot.position.y = mole.y;
+            moleMoundMesh.visible = !mole.surfaced;
+            if (!mole.surfaced) {
+                const rumble = 0.72 + Math.sin(game.elapsed * 22) * (curSpd > 1.5 ? 0.14 : 0.03);
+                moleMoundMesh.scale.set(0.82, rumble, 0.82);
+            }
+            dizzyStarsGroup.visible = mole.invulnTimer > 0;
+            if (dizzyStarsGroup.visible) dizzyStarsGroup.rotation.y += dt * 7.5;
+
+            // 2. Smooth Follow Camera
+            camPosTarget.set(mole.x * 0.72, 13.5, mole.z * 0.72 + 15.5);
+            camLookTarget.set(mole.x * 0.85, 0.5, mole.z * 0.85 - 1.5);
+            camera.position.lerp(camPosTarget, Math.min(1, dt * 5.2));
+            camera.lookAt(camLookTarget);
+
+            // 3. AI Updates & Replanted Plant Spring Scale-Up
+            updateGardenerAI(dt);
+            updateWifeAI(dt);
+            updatePatrolDog(dt);
+
+            for (let i = 0; i < targets.length; i++) {
+                const t = targets[i];
+                if (t.alive && t.growAnim < 1.0) {
+                    t.growAnim = Math.min(1.0, t.growAnim + dt * 3.8);
+                    // Juicy spring overshoot curve
+                    const s = t.growAnim < 0.75
+                        ? (t.growAnim / 0.75) * 1.18
+                        : 1.18 - ((t.growAnim - 0.75) / 0.25) * 0.18;
+                    t.group.scale.setScalar(Math.max(0.05, s));
+                }
+            }
+
+            // 4. Flying Debris, Sprinkler Geysers & Dirt Bursts
+            for (let i = flyingDebris.length - 1; i >= 0; i--) {
+                const d = flyingDebris[i];
+                d.life -= dt;
+                d.vy -= 18 * dt;
+                d.mesh.position.x += d.vx * dt;
+                d.mesh.position.y += d.vy * dt;
+                d.mesh.position.z += d.vz * dt;
+                d.mesh.rotation.x += d.rx * dt;
+                d.mesh.rotation.z += d.rz * dt;
+                if (d.life <= 0) {
+                    scene.remove(d.mesh);
+                    flyingDebris.splice(i, 1);
+                }
+            }
+
+            for (let i = geysers.length - 1; i >= 0; i--) {
+                const g = geysers[i];
+                g.life -= dt;
+                for (let j = 0; j < g.drops.length; j++) {
+                    const dr = g.drops[j];
+                    dr.phase = (dr.phase + dt * 1.45) % 1;
+                    const t = dr.phase;
+                    const rad = t * 2.2;
+                    const y = Math.sin(t * Math.PI) * 3.8;
+                    dr.mesh.position.set(g.x + Math.cos(dr.angle) * rad, y, g.z + Math.sin(dr.angle) * rad);
+                }
+                if (g.life <= 0) {
+                    g.drops.forEach(dr => scene.remove(dr.mesh));
+                    geysers.splice(i, 1);
+                }
+            }
+
+            for (let i = bursts.length - 1; i >= 0; i--) {
+                const b = bursts[i];
+                b.life -= dt;
+                for (let j = 0; j < b.items.length; j++) {
+                    const it = b.items[j];
+                    it.vel.y -= 11 * dt;
+                    it.mesh.position.addScaledVector(it.vel, dt);
+                }
+                if (b.life <= 0) {
+                    b.items.forEach(it => scene.remove(it.mesh));
+                    bursts.splice(i, 1);
+                }
+            }
+
+            updateHUD();
+            renderer.render(scene, camera);
+        }
+
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', init);
+        } else {
+            init();
+        }
+    </script>
+</body>
+</html>

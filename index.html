@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>3D WebGL Playground — HTML Animations & Games</title>
+    <title>3D WebGL Playground — HTML Animations &amp; Games</title>
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
     <!-- Google Fonts: Inter & JetBrains Mono -->
@@ -114,6 +114,14 @@
         .animate-card {
             animation: cardIn 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
             opacity: 0;
+        }
+
+        @keyframes modalPop {
+            from { opacity: 0; transform: scale(0.94) translateY(10px); }
+            to { opacity: 1; transform: scale(1) translateY(0); }
+        }
+        .animate-modal {
+            animation: modalPop 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
         }
     </style>
 </head>
@@ -247,6 +255,31 @@
         </footer>
     </div>
 
+    <!-- Mobile Device Warning Dialog (Shown automatically on phones) -->
+    <div id="mobile-warning-modal" role="dialog" aria-modal="true" aria-labelledby="mobile-warning-title" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md">
+        <div class="animate-modal w-full max-w-md rounded-3xl bg-slate-900/95 border border-amber-400/35 p-6 text-center shadow-2xl shadow-black/70">
+            <div class="w-14 h-14 mx-auto mb-4 rounded-2xl bg-amber-500/15 border border-amber-400/35 flex items-center justify-center text-3xl">
+                🖥️
+            </div>
+            <div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/30 text-amber-300 text-[10px] font-bold uppercase tracking-wider mb-2">
+                Desktop Only Experience
+            </div>
+            <h2 id="mobile-warning-title" class="text-xl font-black text-white tracking-tight mb-2">
+                Optimized for Desktop
+            </h2>
+            <p class="text-xs sm:text-sm text-slate-300 leading-relaxed mb-5">
+                All 3D WebGL games and simulations in this playground are designed and optimized <strong class="text-white">exclusively for desktop browsers</strong> with a keyboard and mouse. Controls, layout, and performance may not work properly on a phone.
+            </p>
+            <button
+                id="mobile-warning-close"
+                type="button"
+                class="w-full py-3 px-5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-sm transition shadow-lg shadow-amber-500/20 cursor-pointer"
+            >
+                I Understand, Continue Anyway
+            </button>
+        </div>
+    </div>
+
     <!-- Fullscreen Theater Modal (Embedded Player) -->
     <div id="theater-modal" class="fixed inset-0 z-50 hidden flex-col bg-slate-950/95 backdrop-blur-md">
         <!-- Modal Top Bar -->
@@ -295,18 +328,39 @@
 
         function shuffle(array) {
             let currentIndex = array.length;
-
-            // While there remain elements to shuffle...
-            while (currentIndex != 0) {
-
-                // Pick a remaining element...
-                let randomIndex = Math.floor(Math.random() * currentIndex);
+            while (currentIndex !== 0) {
+                const randomIndex = Math.floor(Math.random() * currentIndex);
                 currentIndex--;
-
-                // And swap it with the current element.
                 [array[currentIndex], array[randomIndex]] = [
-                array[randomIndex], array[currentIndex]];
+                    array[randomIndex], array[currentIndex]
+                ];
             }
+        }
+
+        // Detect smartphone / mobile phone devices
+        function isMobilePhone() {
+            const ua = navigator.userAgent || '';
+            const mobileUA = /Android.*Mobile|webOS|iPhone|iPod|BlackBerry|IEMobile|Opera Mini/i.test(ua);
+            const coarseSmallScreen = window.matchMedia &&
+                window.matchMedia('(pointer: coarse) and (max-width: 768px)').matches;
+            return mobileUA || coarseSmallScreen;
+        }
+
+        function checkMobileWarning() {
+            if (!isMobilePhone()) return;
+            const modal = document.getElementById('mobile-warning-modal');
+            if (!modal) return;
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            document.body.style.overflow = 'hidden';
+        }
+
+        function closeMobileWarning() {
+            const modal = document.getElementById('mobile-warning-modal');
+            if (!modal || modal.classList.contains('hidden')) return;
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+            document.body.style.overflow = '';
         }
 
         // Load catalog from ./animations.json
@@ -436,14 +490,11 @@
                             ${tagsHtml}
                         </div>
 
-                        <!-- Controls Hint + Launch Action -->
-                        <div class="pt-3.5 border-t border-white/10 flex items-center justify-between gap-3">
-                            <div class="text-[11px] text-slate-400 truncate" title="${escapeHtml(item.controls || '')}">
-                                ${escapeHtml(item.controls || 'Interactive 3D')}
-                            </div>
+                        <!-- Launch Action -->
+                        <div class="pt-3.5 border-t border-white/10">
                             <a
                                 href="${escapeHtml(item.htmlPath)}"
-                                class="flex-shrink-0 px-4 py-2 rounded-xl bg-white/10 hover:bg-sky-400 hover:text-slate-950 text-white font-bold text-xs transition flex items-center gap-1.5 shadow-sm"
+                                class="w-full px-4 py-2.5 rounded-xl bg-white/10 hover:bg-sky-400 hover:text-slate-950 text-white font-bold text-xs transition flex items-center justify-center gap-1.5 shadow-sm"
                             >
                                 <span>Launch</span>
                                 <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -507,15 +558,26 @@
                 renderCards();
             });
 
-            // Close Modal
+            // Close Theater Modal
             document.getElementById('modal-close').addEventListener('click', closeTheaterModal);
+
+            // Close Mobile Warning Dialog
+            document.getElementById('mobile-warning-close').addEventListener('click', closeMobileWarning);
+            document.getElementById('mobile-warning-modal').addEventListener('click', (e) => {
+                if (e.target.id === 'mobile-warning-modal') closeMobileWarning();
+            });
+
             window.addEventListener('keydown', (e) => {
-                if (e.key === 'Escape') closeTheaterModal();
+                if (e.key === 'Escape') {
+                    closeTheaterModal();
+                    closeMobileWarning();
+                }
             });
         }
 
         window.addEventListener('DOMContentLoaded', () => {
             setupInteractions();
+            checkMobileWarning();
             loadCatalog();
         });
     </script>

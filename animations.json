@@ -17,7 +17,6 @@
                 "Web Audio",
                 "AI"
             ],
-            "controls": "Space/W Throttle • S/Down Brake",
             "featured": true
         },
         {
@@ -34,7 +33,6 @@
                 "Arcade",
                 "Procedural Audio"
             ],
-            "controls": "A/D or Arrow Keys • Drag/Tap",
             "featured": true
         },
         {
@@ -51,7 +49,6 @@
                 "Swarm AI",
                 "Shaders"
             ],
-            "controls": "Orbit Camera • Shift+Click Drop Food",
             "featured": false
         },
         {
@@ -68,7 +65,6 @@
                 "Ballistics",
                 "Particles"
             ],
-            "controls": "Orbit Camera • Shift+Click Giant Snowball",
             "featured": false
         },
         {
@@ -85,7 +81,6 @@
                 "Educational",
                 "3D Labels"
             ],
-            "controls": "Orbit / Follow Bee / Flower Close-up",
             "featured": false
         },
         {
@@ -103,7 +98,6 @@
                 "Switches",
                 "Day/Night"
             ],
-            "controls": "Click Signals & Switches • Orbit / Follow Train",
             "featured": true
         },
         {
@@ -121,7 +115,6 @@
                 "Lifecycle",
                 "AI"
             ],
-            "controls": "Add Birds • Shift+Click Drop Worms • Click Registry to Follow",
             "featured": true
         },
         {
@@ -139,7 +132,6 @@
                 "AI",
                 "Particles"
             ],
-            "controls": "Click Tree to Ignite • Orbit Camera • Adjust Trees, Firefighters & Wind",
             "featured": true
         },
         {
@@ -157,7 +149,6 @@
                 "SIR Chart",
                 "InstancedMesh"
             ],
-            "controls": "Start Outbreak • Click to Infect/Vaccinate • Toggle Masks, Lockdown & Cure Lab",
             "featured": true
         },
         {
@@ -175,7 +166,6 @@
                 "N-Body",
                 "Physics"
             ],
-            "controls": "Drag to Slingshot • Right-Drag Orbit • Scroll Zoom",
             "featured": true
         },
         {
@@ -193,7 +183,6 @@
                 "InstancedMesh",
                 "Underwater"
             ],
-            "controls": "Click to Drop Food • + Shark • Follow Shark Camera",
             "featured": true
         },
         {
@@ -211,7 +200,6 @@
                 "Physics",
                 "Sandbox"
             ],
-            "controls": "Drag to Draw • Click to Flick • WASD Fly • Ctrl+Z Undo",
             "featured": true
         },
         {
@@ -229,7 +217,6 @@
                 "Robotics",
                 "Web Audio"
             ],
-            "controls": "Keys 1 / 2 / 3 • Click Gates & Robotic Arms • Switch Camera",
             "featured": true
         },
         {
@@ -247,7 +234,6 @@
                 "Ecosystem",
                 "Web Audio"
             ],
-            "controls": "Shift+Click Drop Rabbit • Click Animal to Shoot • Scenarios & Sliders",
             "featured": true
         },
         {
@@ -265,7 +251,6 @@
                 "Simulation",
                 "Web Audio"
             ],
-            "controls": "Keys 1 / 2 / 3 or Space • Click 3D Lights • Auto-Timer & Dispatch",
             "featured": true
         },
         {
@@ -283,7 +268,6 @@
                 "Simulation",
                 "Web Audio"
             ],
-            "controls": "Observe the clock • Switch Camera",
             "featured": true
         },
         {
@@ -301,7 +285,6 @@
                 "Arcade Game",
                 "Web Audio"
             ],
-            "controls": "Tilt maze • Guide marble",
             "featured": true
         },
         {
@@ -319,7 +302,6 @@
                 "Arcade Game",
                 "Web Audio"
             ],
-            "controls": "Move pieces • Rotate camera",
             "featured": true
         },
         {
@@ -337,7 +319,6 @@
                 "Simulation",
                 "Web Audio"
             ],
-            "controls": "Place gates • Connect wires • Test circuits",
             "featured": true
         },
         {
@@ -354,7 +335,6 @@
                 "Arcade Game",
                 "Web Audio"
             ],
-            "controls": "Aim • Shoot • Reload",
             "featured": true
         },
         {
@@ -371,7 +351,6 @@
                 "Arcade Game",
                 "Web Audio"
             ],
-            "controls": "Launch ball • Tilt table • Activate flippers",
             "featured": true
         },
         {
@@ -388,7 +367,6 @@
                 "Strategy Game",
                 "Web Audio"
             ],
-            "controls": "Place towers • Upgrade towers • Manage resources",
             "featured": true
         },
         {
@@ -405,7 +383,6 @@
                 "Arcade Game",
                 "Web Audio"
             ],
-            "controls": "Move crane • Lift objects • Place objects",
             "featured": true
         },
         {
@@ -422,7 +399,6 @@
                 "Arcade Game",
                 "Web Audio"
             ],
-            "controls": "Pull rope • Release rope • Balance team",
             "featured": true
         },
         {
@@ -439,7 +415,6 @@
                 "Arcade Game",
                 "Web Audio"
             ],
-            "controls": "Swing bat • Hit ball • Score runs",
             "featured": true
         },
         {
@@ -456,7 +431,6 @@
                 "Arcade Game",
                 "Web Audio"
             ],
-            "controls": "Aim • Roll ball • Knock pins",
             "featured": true
         },
         {
@@ -471,9 +445,10 @@
             "tags": [
                 "Three.js",
                 "Arcade Game",
-                "Web Audio"
+                "Web Audio",
+                "Neon",
+                "Futuristic"
             ],
-            "controls": "Move paddle • Hit puck • Score goals",
             "featured": true
         },
         {
@@ -487,9 +462,10 @@
             "accentColor": "#34d399",
             "tags": [
                 "Three.js",
-                "Simulation"
+                "Simulation",
+                "Procedural Generation",
+                "L-System"
             ],
-            "controls": "Grow plants • Adjust parameters",
             "featured": true
         },
         {
@@ -503,9 +479,9 @@
             "accentColor": "#3b82f6",
             "tags": [
                 "Three.js",
-                "Simulation"
+                "Simulation",
+                "Wave Interference"
             ],
-            "controls": "Generate waves • Observe interference",
             "featured": true
         },
         {
@@ -519,9 +495,9 @@
             "accentColor": "#f59e0b",
             "tags": [
                 "Three.js",
-                "Simulation"
+                "Simulation",
+                "Nuclear"
             ],
-            "controls": "Start reactor • Adjust parameters • Monitor output",
             "featured": true
         },
         {
@@ -535,41 +511,42 @@
             "accentColor": "#f87171",
             "tags": [
                 "Three.js",
-                "Simulation"
+                "Simulation",
+                "Robotics"
             ],
-            "controls": "Move arm • Adjust joints",
             "featured": true
         },
         {
             "id": "carnival-rail-shooter",
             "title": "Carnival Rail Shooter",
             "category": "Arcade Game",
-            "description": "Experience a carnival-themed rail shooter game in a 3D environment.",
+            "description": "First-person 3D carnival shooting gallery where you aim a brass cork repeater and lead your shots with real projectile physics and gravity.",
             "htmlPath": "data/carnival-rail-shooter.html",
             "imagePath": "image/carnival-rail-shooter.png",
             "emoji": "🎯",
             "accentColor": "#f43f5e",
             "tags": [
                 "Three.js",
-                "Arcade Game"
+                "Arcade Game",
+                "Shooter"
             ],
-            "controls": "Aim • Shoot targets",
             "featured": true
         },
         {
             "id": "forest-hunter",
             "title": "Forest Hunter",
             "category": "Arcade Game",
-            "description": "Hunt targets in a forest-themed 3D environment.",
+            "description": "First-person 3D hunting arcade game set in an elevated wooden forest blind. Track deer, wild boar, foxes, and hares across a clearing using a bolt-action .308 rifle with realistic bullet ballistics and a 2.5x optical scope across Sunny, Rainstorm, Snowy, and flashlight-lit Night modes—while carefully avoiding wandering hikers and mushroom pickers.",
             "htmlPath": "data/forest-hunter.html",
             "imagePath": "image/forest-hunter.png",
             "emoji": "🏹",
             "accentColor": "#10b981",
             "tags": [
                 "Three.js",
-                "Arcade Game"
+                "Arcade Game",
+                "Hunting",
+                "Forest"
             ],
-            "controls": "Aim • Shoot targets",
             "featured": true
         },
         {
@@ -587,7 +564,6 @@
                 "Shaders",
                 "Web Audio"
             ],
-            "controls": "WASD Swim & Dive • Space Breach/Spin • Shift Boost • V Chirp • C Camera",
             "featured": true
         },
         {
@@ -601,25 +577,30 @@
             "accentColor": "#f59e0b",
             "tags": [
                 "Three.js",
-                "Arcade Game"
+                "Arcade Game",
+                "Racing",
+                "Flying",
+                "AI Rivals",
+                "Eagle"
             ],
-            "controls": "WASD Fly • Space Dive • Shift Boost",
             "featured": true
         },
         {
             "id": "living-world",
             "title": "Living World",
             "category": "Simulation",
-            "description": "Explore a vibrant 3D ecosystem filled with interactive flora and fauna.",
+            "description": "Simulate and interact with a dynamic 3D ecosystem, observing the behaviors of flora in a sunlit environment.",
             "htmlPath": "data/living-world.html",
             "imagePath": "image/living-world.png",
             "emoji": "🌿",
             "accentColor": "#34d399",
             "tags": [
                 "Three.js",
-                "Arcade Game"
+                "Simulation",
+                "Flora",
+                "Ecosystem",
+                "Sunlit Environment"
             ],
-            "controls": "WASD Move • Space Interact • Shift Sprint",
             "featured": true
         },
         {
@@ -633,9 +614,27 @@
             "accentColor": "#f87171",
             "tags": [
                 "Three.js",
-                "Arcade Game"
+                "Arcade Game",
+                "Timber",
+                "Chainsaw"
             ],
-            "controls": "WASD Move • Space Chop • Shift Sprint",
+            "featured": true
+        },
+        {
+            "id": "mole-mayhem",
+            "title": "Mole Mayhem",
+            "category": "Arcade Game",
+            "description": "Backyard arcade game where you play as a mischievous tunneling mole wrecking a sunlit suburban garden. Erupt underground to smash vegetables, flowers, gnomes, flamingos, and water sprinklers.",
+            "htmlPath": "data/mole-mayhem.html",
+            "imagePath": "image/mole-mayhem.png",
+            "emoji": "🐹",
+            "accentColor": "#f43f5e",
+            "tags": [
+                "Three.js",
+                "Arcade Game",
+                "Mole",
+                "Garden"
+            ],
             "featured": true
         }
     ]
