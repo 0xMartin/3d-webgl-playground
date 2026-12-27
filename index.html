@@ -207,7 +207,7 @@
         <!-- Cards Grid -->
         <main class="flex-1">
             <div id="cards-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                <!-- Cards dynamically rendered from animations.json -->
+                <!-- Cards dynamically rendered from meta.json -->
             </div>
 
             <!-- Empty Search State -->
@@ -250,7 +250,7 @@
         <!-- Footer -->
         <footer class="mt-12 pt-6 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
             <div>
-                Powered by <span class="text-slate-300 font-semibold">Three.js</span> &amp; <span class="text-slate-300 font-semibold">animations.json</span>
+                Powered by <span class="text-slate-300 font-semibold">Three.js</span> &amp; <span class="text-slate-300 font-semibold">meta.json</span>
             </div>
         </footer>
     </div>
@@ -310,7 +310,7 @@
          * ============================================================================
          * 3D WEBGL PLAYGROUND — CATALOG LOADER & UI CONTROLLER
          * ============================================================================
-         * Fetches metadata from ./animations.json.
+         * Fetches metadata from ./meta.json.
          */
 
         let catalogItems = [];
@@ -363,18 +363,18 @@
             document.body.style.overflow = '';
         }
 
-        // Load catalog from ./animations.json
+        // Load catalog from ./meta.json
         async function loadCatalog() {
             let data = null;
             let loadedFromJson = false;
 
             try {
-                const res = await fetch('./animations.json', { cache: 'no-cache' });
+                const res = await fetch('./meta.json', { cache: 'no-cache' });
                 if (!res.ok) throw new Error(`HTTP ${res.status}`);
                 data = await res.json();
                 loadedFromJson = true;
             } catch (err) {
-                console.warn('Could not fetch ./animations.json:', err.message);
+                console.warn('Could not fetch ./meta.json:', err.message);
             }
 
             if (data && data.siteTitle) document.getElementById('site-title').textContent = data.siteTitle;
