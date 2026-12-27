@@ -1,0 +1,2328 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D MIDI Orchestra Concert Hall</title>
+    <!-- Optional external FPS limiter (built-in 60 FPS cap & DPR 1.5 also active) -->
+    <script src="../fps_limiter.js"></script>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+    <!-- Real General MIDI Soundfont Player (with seamless Web Audio synth fallback) -->
+    <script src="https://cdn.jsdelivr.net/npm/soundfont-player@0.12.0/dist/soundfont-player.min.js"></script>
+
+    <!-- Three.js v0.160.0 ES Modules via CDN Importmap -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            font-family: 'Inter', sans-serif;
+            background-color: #0d0a12;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        .font-mono-num {
+            font-family: 'JetBrains Mono', monospace;
+            font-variant-numeric: tabular-nums;
+        }
+
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+        }
+
+        /* GPU-friendly dark concert panels (zero backdrop-filter blur readbacks) */
+        .hud-panel {
+            background: rgba(16, 12, 22, 0.90);
+            border: 1px solid rgba(251, 191, 36, 0.22);
+            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+        }
+
+        /* Custom sleek range inputs for Seek Bar & Volume */
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            background: transparent;
+            cursor: pointer;
+        }
+
+        #seek-slider::-webkit-slider-runnable-track {
+            height: 7px;
+            border-radius: 9999px;
+            background: rgba(255, 255, 255, 0.16);
+        }
+
+        #seek-slider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            background: #fbbf24;
+            border: 2px solid #0d0a12;
+            margin-top: -4.5px;
+            box-shadow: 0 0 10px rgba(251, 191, 36, 0.8);
+            transition: transform 0.12s ease;
+        }
+
+        #seek-slider::-webkit-slider-thumb:hover {
+            transform: scale(1.18);
+        }
+
+        #volume-slider::-webkit-slider-runnable-track,
+        #reverb-slider::-webkit-slider-runnable-track {
+            height: 5px;
+            border-radius: 9999px;
+            background: rgba(255, 255, 255, 0.2);
+        }
+
+        #volume-slider::-webkit-slider-thumb,
+        #reverb-slider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 13px;
+            height: 13px;
+            border-radius: 50%;
+            background: #38bdf8;
+            border: 2px solid #0d0a12;
+            margin-top: -4px;
+        }
+
+        #reverb-slider::-webkit-slider-thumb {
+            background: #c084fc;
+        }
+
+        .thin-scroll::-webkit-scrollbar { width: 5px; }
+        .thin-scroll::-webkit-scrollbar-track { background: transparent; }
+        .thin-scroll::-webkit-scrollbar-thumb {
+            background: rgba(251, 191, 36, 0.28);
+            border-radius: 9999px;
+        }
+
+        /* Drag & Drop Highlight */
+        #drop-overlay {
+            background: rgba(13, 10, 18, 0.86);
+            border: 3px dashed rgba(251, 191, 36, 0.85);
+        }
+
+        /* Floating 3D musician hover tooltip */
+        #musician-tooltip {
+            position: fixed;
+            left: 0;
+            top: 0;
+            pointer-events: none;
+            z-index: 28;
+            will-change: transform;
+        }
+    </style>
+</head>
+<body class="text-amber-50">
+
+    <!-- 3D Concert Hall WebGL Canvas -->
+    <div id="canvas-container"></div>
+
+    <!-- Hidden File Input for Loading MIDI from Computer -->
+    <input type="file" id="midi-file-input" accept=".mid,.midi,audio/midi,audio/x-midi" class="hidden">
+
+    <!-- Musician Hover / Selection Tooltip -->
+    <div id="musician-tooltip" class="hidden hud-panel rounded-xl px-3 py-1.5 text-xs">
+        <div id="tt-title" class="font-extrabold text-amber-200 leading-tight">Grand Piano</div>
+        <div id="tt-sub" class="text-[10px] text-slate-300">Track 1 · Acoustic Grand Piano</div>
+    </div>
+
+    <!-- Fullscreen Drag & Drop Indicator -->
+    <div id="drop-overlay" class="hidden fixed inset-4 z-50 rounded-3xl flex flex-col items-center justify-center pointer-events-none">
+        <div class="text-6xl mb-3">🎼</div>
+        <div class="text-2xl font-black text-amber-300">Drop MIDI File onto the Stage</div>
+        <div class="text-sm text-slate-300 mt-1">Supports Standard MIDI Files (.mid / .midi)</div>
+    </div>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="hidden fixed top-20 left-1/2 -translate-x-1/2 z-40 hud-panel px-4 py-2 rounded-full text-xs font-bold text-amber-200 border border-amber-400/45 pointer-events-none"></div>
+
+    <!-- Error Banner -->
+    <div id="error-banner" class="hidden fixed inset-x-4 top-4 z-50 max-w-xl mx-auto bg-rose-950 border border-rose-500/70 text-rose-100 rounded-2xl p-4 shadow-2xl">
+        <div class="font-bold text-sm mb-1">Notice</div>
+        <div id="error-message" class="text-xs text-rose-200 font-mono break-words"></div>
+    </div>
+
+    <!-- TOP HUD BAR -->
+    <div class="fixed inset-x-0 top-0 z-20 pointer-events-none p-3 sm:p-4 flex flex-col lg:flex-row justify-between items-start gap-2.5">
+
+        <!-- Top-Left: Concert Title, Loaded Song Info & Load Button -->
+        <div class="pointer-events-auto hud-panel rounded-2xl p-3 sm:px-4 flex flex-wrap items-center gap-3 max-w-full">
+            <div class="flex items-center gap-2.5 pr-3 border-r border-amber-200/15">
+                <div class="w-10 h-10 rounded-xl bg-amber-500/20 border border-amber-400/45 flex items-center justify-center text-xl shadow-inner shrink-0">
+                    🎻
+                </div>
+                <div class="min-w-0">
+                    <h1 class="text-sm sm:text-base font-black text-white leading-tight tracking-tight">3D MIDI Orchestra</h1>
+                    <p id="hud-song-name" class="text-[11px] text-amber-300/90 font-semibold truncate max-w-[200px] sm:max-w-[260px]">No MIDI loaded yet</p>
+                </div>
+            </div>
+
+            <button id="btn-load-top" class="px-3.5 py-2 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-300 hover:from-amber-300 hover:to-yellow-200 text-stone-950 font-extrabold text-xs transition shadow-lg flex items-center gap-1.5 cursor-pointer shrink-0">
+                <span>📂</span>
+                <span>Load MIDI</span>
+            </button>
+
+            <div class="flex items-center gap-2 text-[11px] font-mono-num">
+                <span id="badge-tracks" class="px-2.5 py-1 rounded-lg bg-white/5 border border-white/10 text-slate-200">
+                    0 Musicians
+                </span>
+                <span id="badge-audio-engine" class="px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-400/35 text-emerald-300 font-semibold">
+                    Synth Ready
+                </span>
+            </div>
+        </div>
+
+        <!-- Top-Right: Camera Presets & Orchestra Roster Toggle -->
+        <div class="pointer-events-auto flex flex-col items-end gap-2 w-full lg:w-auto">
+            <div class="hud-panel rounded-2xl p-1.5 sm:p-2 flex flex-wrap items-center gap-1.5 text-xs">
+                <div class="flex bg-black/40 p-0.5 rounded-xl border border-white/10 text-[11px]">
+                    <button data-cam="hall" class="cam-btn px-2.5 py-1 rounded-lg font-bold cursor-pointer bg-amber-400 text-stone-950">Hall</button>
+                    <button data-cam="conductor" class="cam-btn px-2.5 py-1 rounded-lg font-medium cursor-pointer text-amber-100 hover:bg-white/10">Conductor</button>
+                    <button data-cam="sweep" class="cam-btn px-2.5 py-1 rounded-lg font-medium cursor-pointer text-amber-100 hover:bg-white/10">Sweep</button>
+                    <button data-cam="top" class="cam-btn px-2.5 py-1 rounded-lg font-medium cursor-pointer text-amber-100 hover:bg-white/10">Stage</button>
+                </div>
+                <button id="btn-toggle-roster" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-amber-100 border border-white/15 font-bold cursor-pointer transition flex items-center gap-1.5">
+                    <span>🎼</span>
+                    <span>Tracks</span>
+                </button>
+            </div>
+
+            <!-- Collapsible Orchestra Track Mixer / Roster -->
+            <div id="roster-panel" class="hidden hud-panel rounded-2xl p-3 w-full sm:w-80 max-h-[54vh] flex flex-col">
+                <div class="flex items-center justify-between pb-2 mb-2 border-b border-white/10 shrink-0">
+                    <span class="text-xs font-extrabold uppercase tracking-wider text-amber-200">Orchestra Roster</span>
+                    <button id="btn-unmute-all" class="text-[10px] px-2 py-0.5 rounded-lg bg-white/10 hover:bg-white/20 text-slate-200 font-semibold cursor-pointer">
+                        Reset M/S
+                    </button>
+                </div>
+                <div id="roster-list" class="thin-scroll overflow-y-auto space-y-1.5 pr-1 text-xs">
+                    <div class="text-center text-slate-400 py-6 text-[11px]">
+                        Load a .mid file to populate the orchestra stage.
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- EMPTY-STAGE WELCOME CARD (Shown until a MIDI file is loaded) -->
+    <div id="welcome-overlay" class="fixed inset-0 z-30 pointer-events-none flex items-center justify-center p-4 pb-28">
+        <div class="pointer-events-auto hud-panel rounded-3xl p-6 sm:p-8 max-w-md w-full text-center border-2 border-amber-400/45">
+            <div class="text-5xl mb-3">🎼🎻🎹🥁</div>
+            <h2 class="text-2xl sm:text-3xl font-black text-white tracking-tight mb-2">Concert Hall Awaits</h2>
+            <p class="text-xs sm:text-sm text-amber-100/80 mb-5 leading-relaxed">
+                Load any Standard MIDI file (<span class="font-mono-num text-amber-300">.mid / .midi</span>) from your computer. Every track's instrument is detected automatically and placed onto the 3D stage with live musicians, Soundfont synthesis, and subtle note effects.
+            </p>
+            <button id="btn-load-welcome" class="w-full py-3.5 px-6 rounded-2xl bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-400 hover:from-amber-300 hover:to-yellow-200 text-stone-950 font-black text-base transition shadow-xl cursor-pointer flex items-center justify-center gap-2">
+                <span>📂</span>
+                <span>Load MIDI from Computer</span>
+            </button>
+            <div class="text-[11px] text-slate-400 mt-3">
+                Or drag &amp; drop a <span class="font-mono-num text-amber-200">.mid</span> file anywhere onto the stage
+            </div>
+        </div>
+    </div>
+
+    <!-- BOTTOM PLAYBACK BAR (Play/Pause, Stop, Progress/Seek, Time, Speed, Reverb, Volume) -->
+    <div class="fixed bottom-3 inset-x-0 z-30 pointer-events-none flex justify-center px-3">
+        <div class="pointer-events-auto hud-panel rounded-2xl px-3.5 py-2.5 sm:px-5 sm:py-3 w-full max-w-4xl flex flex-col gap-2">
+
+            <!-- Progress / Seek Bar Row -->
+            <div class="flex items-center gap-3">
+                <span id="time-current" class="font-mono-num text-xs font-bold text-amber-300 w-12 text-right shrink-0">00:00</span>
+
+                <div class="relative flex-1 flex items-center">
+                    <div class="absolute inset-x-0 h-[7px] rounded-full bg-white/10 overflow-hidden pointer-events-none">
+                        <div id="seek-fill" class="h-full bg-gradient-to-r from-amber-500 via-yellow-300 to-amber-200 rounded-full" style="width: 0%"></div>
+                    </div>
+                    <input type="range" id="seek-slider" min="0" max="1000" value="0" step="1" class="relative z-10 w-full" disabled>
+                </div>
+
+                <span id="time-total" class="font-mono-num text-xs font-bold text-slate-300 w-12 shrink-0">00:00</span>
+            </div>
+
+            <!-- Transport Controls, BPM, Speed, Reverb & Volume Row -->
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <!-- Left: Play/Pause, Stop & Quick Skip -->
+                <div class="flex items-center gap-1.5">
+                    <button id="btn-play-pause" disabled class="px-4 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-40 disabled:cursor-not-allowed text-stone-950 font-black text-xs sm:text-sm transition flex items-center gap-1.5 cursor-pointer shadow">
+                        <span id="play-icon">▶</span>
+                        <span id="play-label">Play</span>
+                    </button>
+                    <button id="btn-stop" disabled class="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 disabled:opacity-40 disabled:cursor-not-allowed text-white font-bold text-xs border border-white/15 transition cursor-pointer">
+                        ⏹ Stop
+                    </button>
+                    <button id="btn-skip-back" disabled title="Rewind 10s" class="px-2 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 disabled:opacity-40 disabled:cursor-not-allowed text-amber-200 font-mono-num font-bold text-[11px] border border-white/15 transition cursor-pointer">
+                        -10s
+                    </button>
+                    <button id="btn-skip-fwd" disabled title="Forward 10s" class="px-2 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 disabled:opacity-40 disabled:cursor-not-allowed text-amber-200 font-mono-num font-bold text-[11px] border border-white/15 transition cursor-pointer">
+                        +10s
+                    </button>
+                </div>
+
+                <!-- Center: Live BPM & Note Telemetry -->
+                <div class="hidden md:flex items-center gap-2.5 text-[11px] text-slate-300 font-mono-num">
+                    <span>BPM: <strong id="hud-bpm" class="text-amber-300">--</strong></span>
+                    <span class="text-white/20">|</span>
+                    <span>Notes: <strong id="hud-notes-count" class="text-sky-300">0</strong></span>
+                </div>
+
+                <!-- Right: Playback Speed, Hall Reverb & Master Volume -->
+                <div class="flex flex-wrap items-center gap-2.5">
+                    <select id="speed-select" title="Playback Speed" class="bg-black/45 border border-white/15 rounded-lg px-2 py-1 text-[11px] font-mono-num font-bold text-amber-200 outline-none cursor-pointer">
+                        <option value="0.5">0.5x</option>
+                        <option value="0.75">0.75x</option>
+                        <option value="1" selected>1.0x</option>
+                        <option value="1.25">1.25x</option>
+                        <option value="1.5">1.5x</option>
+                    </select>
+
+                    <div class="flex items-center gap-1.5" title="Concert Hall Reverb">
+                        <span class="text-xs select-none">🏛️</span>
+                        <input type="range" id="reverb-slider" min="0" max="100" value="52" class="w-16 sm:w-20">
+                        <span id="reverb-val" class="font-mono-num text-[10px] text-purple-300 w-7">52%</span>
+                    </div>
+
+                    <div class="flex items-center gap-1.5" title="Master Volume">
+                        <button id="btn-mute" title="Mute / Unmute" class="text-sm hover:scale-110 transition cursor-pointer">🔊</button>
+                        <input type="range" id="volume-slider" min="0" max="100" value="80" class="w-16 sm:w-20">
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- MAIN 3D MIDI ORCHESTRA SCRIPT -->
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+        /**
+         * ============================================================================
+         * 3D MIDI ORCHESTRA CONCERT HALL
+         * ============================================================================
+         * - Complete binary SMF (Format 0 & 1) MIDI parser with multi-tempo map
+         * - Automatic GM instrument detection & 3D musician instantiation (8 families)
+         * - Real General MIDI Soundfont samples via MusyngKite CDN + instant Web Audio
+         *   polyphonic synthesizer fallback & dedicated Web Audio acoustic drum kit
+         * - GPU-optimized: 60 FPS cap, DPR <= 1.5, 1024 PCFShadowMap, 0 PointLights,
+         *   zero backdrop-filter blur, shared geometries & clean disposal.
+         */
+        const $ = (id) => document.getElementById(id);
+
+        const TARGET_FPS = 60;
+        const FRAME_INTERVAL = (1000 / TARGET_FPS) - 1.2;
+        const MAX_DPR = 1.5;
+
+        // ============================================================================
+        // GENERAL MIDI INSTRUMENT CATALOG & 3D ARCHETYPE CLASSIFICATION
+        // ============================================================================
+        const GM_NAMES = [
+            'Acoustic Grand Piano','Bright Acoustic Piano','Electric Grand Piano','Honky-tonk Piano','Electric Piano 1','Electric Piano 2','Harpsichord','Clavinet',
+            'Celesta','Glockenspiel','Music Box','Vibraphone','Marimba','Xylophone','Tubular Bells','Dulcimer',
+            'Drawbar Organ','Percussive Organ','Rock Organ','Church Organ','Reed Organ','Accordion','Harmonica','Tango Accordion',
+            'Acoustic Guitar (Nylon)','Acoustic Guitar (Steel)','Electric Guitar (Jazz)','Electric Guitar (Clean)','Electric Guitar (Muted)','Overdriven Guitar','Distortion Guitar','Guitar Harmonics',
+            'Acoustic Bass','Electric Bass (Finger)','Electric Bass (Pick)','Fretless Bass','Slap Bass 1','Slap Bass 2','Synth Bass 1','Synth Bass 2',
+            'Violin','Viola','Cello','Contrabass','Tremolo Strings','Pizzicato Strings','Orchestral Harp','Timpani',
+            'String Ensemble 1','String Ensemble 2','Synth Strings 1','Synth Strings 2','Choir Aahs','Voice Oohs','Synth Voice','Orchestra Hit',
+            'Trumpet','Trombone','Tuba','Muted Trumpet','French Horn','Brass Section','Synth Brass 1','Synth Brass 2',
+            'Soprano Sax','Alto Sax','Tenor Sax','Baritone Sax','Oboe','English Horn','Bassoon','Clarinet',
+            'Piccolo','Flute','Recorder','Pan Flute','Blown Bottle','Shakuhachi','Whistle','Ocarina',
+            'Square Lead','Sawtooth Lead','Calliope Lead','Chiff Lead','Charang Lead','Voice Lead','Fifths Lead','Bass + Lead',
+            'New Age Pad','Warm Pad','Polysynth Pad','Choir Pad','Bowed Pad','Metallic Pad','Halo Pad','Sweep Pad',
+            'Rain FX','Soundtrack FX','Crystal FX','Atmosphere FX','Brightness FX','Goblins FX','Echoes FX','Sci-Fi FX',
+            'Sitar','Banjo','Shamisen','Koto','Kalimba','Bagpipe','Fiddle','Shanai',
+            'Tinkle Bell','Agogo','Steel Drums','Woodblock','Taiko Drum','Melodic Tom','Synth Drum','Reverse Cymbal',
+            'Guitar Fret Noise','Breath Noise','Seashore','Bird Tweet','Telephone Ring','Helicopter','Applause','Gunshot'
+        ];
+
+        // MusyngKite Soundfont instrument slugs per GM program family
+        const FAMILY_META = {
+            piano:    { label: 'Piano / Keys',  emoji: '🎹', colorHex: 0xfbbf24, css: '#fbbf24', tier: 0, sfDefault: 'acoustic_grand_piano' },
+            strings:  { label: 'Strings',       emoji: '🎻', colorHex: 0x38bdf8, css: '#38bdf8', tier: 0, sfDefault: 'string_ensemble_1' },
+            guitar:   { label: 'Guitar',        emoji: '🎸', colorHex: 0xfb923c, css: '#fb923c', tier: 1, sfDefault: 'acoustic_guitar_nylon' },
+            woodwind: { label: 'Woodwinds',     emoji: '🎷', colorHex: 0x34d399, css: '#34d399', tier: 1, sfDefault: 'flute' },
+            bass:     { label: 'Bass',          emoji: '🎸', colorHex: 0xa78bfa, css: '#a78bfa', tier: 1, sfDefault: 'acoustic_bass' },
+            brass:    { label: 'Brass',         emoji: '🎺', colorHex: 0xfacc15, css: '#facc15', tier: 2, sfDefault: 'trumpet' },
+            synth:    { label: 'Synth / Pad',   emoji: '🎛️', colorHex: 0xe879f9, css: '#e879f9', tier: 2, sfDefault: 'lead_1_square' },
+            drums:    { label: 'Percussion',    emoji: '🥁', colorHex: 0xf43f5e, css: '#f43f5e', tier: 2, sfDefault: null }
+        };
+
+        function getSoundfontName(program) {
+            const p = program & 0x7f;
+            if (p <= 3) return 'acoustic_grand_piano';
+            if (p <= 5) return 'electric_piano_1';
+            if (p === 6) return 'harpsichord';
+            if (p === 7) return 'clavinet';
+            if (p <= 15) return 'marimba';
+            if (p <= 20) return 'church_organ';
+            if (p <= 23) return 'accordion';
+            if (p === 24) return 'acoustic_guitar_nylon';
+            if (p === 25) return 'acoustic_guitar_steel';
+            if (p <= 28) return 'electric_guitar_clean';
+            if (p <= 31) return 'overdriven_guitar';
+            if (p === 32) return 'acoustic_bass';
+            if (p <= 37) return 'electric_bass_finger';
+            if (p <= 39) return 'synth_bass_1';
+            if (p === 40 || p === 41) return 'violin';
+            if (p === 42 || p === 43) return 'cello';
+            if (p === 46) return 'orchestral_harp';
+            if (p === 47) return 'timpani';
+            if (p <= 51) return 'string_ensemble_1';
+            if (p <= 55) return 'choir_aahs';
+            if (p === 56 || p === 59) return 'trumpet';
+            if (p === 57) return 'trombone';
+            if (p === 58) return 'tuba';
+            if (p === 60) return 'french_horn';
+            if (p <= 63) return 'brass_section';
+            if (p <= 67) return 'alto_sax';
+            if (p <= 70) return 'oboe';
+            if (p === 71) return 'clarinet';
+            if (p <= 79) return 'flute';
+            if (p <= 87) return 'lead_2_sawtooth';
+            if (p <= 95) return 'pad_2_warm';
+            if (p <= 103) return 'fx_3_crystal';
+            if (p <= 111) return 'banjo';
+            return 'acoustic_grand_piano';
+        }
+
+        function classifyInstrument(channel, program, trackName = '') {
+            const lower = (trackName || '').toLowerCase();
+
+            // Channel 9 (MIDI Channel 10) is always Standard GM Percussion
+            if (channel === 9 || (program >= 112 && program <= 119)) {
+                return { family: 'drums', gmName: channel === 9 ? 'Drum Kit' : (GM_NAMES[program] || 'Percussion'), sfName: null };
+            }
+
+            // If Program Change was explicitly set (> 0), trust GM specification first
+            if (program > 0) {
+                let family = 'piano';
+                if (program <= 7 || (program >= 16 && program <= 23)) family = 'piano';
+                else if (program >= 8 && program <= 15) family = 'piano';
+                else if (program >= 24 && program <= 31) family = 'guitar';
+                else if (program >= 32 && program <= 39) family = 'bass';
+                else if (program >= 40 && program <= 51) family = 'strings';
+                else if (program >= 52 && program <= 55) family = 'synth';
+                else if (program >= 56 && program <= 63) family = 'brass';
+                else if (program >= 64 && program <= 79) family = 'woodwind';
+                else if (program >= 80 && program <= 103) family = 'synth';
+                else if (program >= 104 && program <= 111) family = 'guitar';
+                else family = 'synth';
+                return { family, gmName: GM_NAMES[program] || 'Instrument', sfName: getSoundfontName(program) };
+            }
+
+            // Program 0 fallback: check track name hints in case MIDI omitted Program Change
+            if (/drum|perc|kit|snare|kick|beat|buben|bic/.test(lower)) {
+                return { family: 'drums', gmName: 'Drum Kit', sfName: null };
+            }
+            if (/bass|kontrabas/.test(lower)) {
+                return { family: 'bass', gmName: 'Acoustic Bass', sfName: 'acoustic_bass' };
+            }
+            if (/guitar|kytar|banjo|ukulele/.test(lower)) {
+                return { family: 'guitar', gmName: 'Acoustic Guitar', sfName: 'acoustic_guitar_nylon' };
+            }
+            if (/violin|viola|cello|string|smycc|harp/.test(lower)) {
+                return { family: 'strings', gmName: 'String Ensemble', sfName: 'string_ensemble_1' };
+            }
+            if (/trumpet|horn|tromb|tuba|brass|trubk/.test(lower)) {
+                return { family: 'brass', gmName: 'Brass Section', sfName: 'trumpet' };
+            }
+            if (/flute|sax|clarinet|oboe|bassoon|wind|fletn/.test(lower)) {
+                return { family: 'woodwind', gmName: 'Flute / Winds', sfName: 'flute' };
+            }
+            if (/synth|pad|lead|choir|vox|voice/.test(lower)) {
+                return { family: 'synth', gmName: 'Synthesizer', sfName: 'lead_2_sawtooth' };
+            }
+
+            return { family: 'piano', gmName: GM_NAMES[0], sfName: 'acoustic_grand_piano' };
+        }
+
+        // ============================================================================
+        // STANDARD MIDI FILE (SMF FORMAT 0 & 1) BINARY PARSER
+        // ============================================================================
+        function parseMidiBuffer(arrayBuffer, fileName = 'Untitled.mid') {
+            const view = new DataView(arrayBuffer);
+            const bytes = new Uint8Array(arrayBuffer);
+            let offset = 0;
+
+            const readStr = (len) => {
+                let s = '';
+                for (let i = 0; i < len && offset < bytes.length; i++) {
+                    s += String.fromCharCode(bytes[offset++]);
+                }
+                return s;
+            };
+            const readU32 = () => { const v = view.getUint32(offset); offset += 4; return v; };
+            const readU16 = () => { const v = view.getUint16(offset); offset += 2; return v; };
+            const readVLQ = () => {
+                let val = 0;
+                for (let i = 0; i < 4 && offset < bytes.length; i++) {
+                    const b = bytes[offset++];
+                    val = (val << 7) | (b & 0x7f);
+                    if ((b & 0x80) === 0) break;
+                }
+                return val;
+            };
+
+            if (bytes.length < 14 || readStr(4) !== 'MThd') {
+                throw new Error('Invalid MIDI file header (missing MThd). Please select a valid .mid file.');
+            }
+            const headerLen = readU32();
+            const format = readU16();
+            const numTracks = readU16();
+            const division = readU16();
+            offset = 8 + headerLen;
+
+            if (division & 0x8000) {
+                throw new Error('SMPTE timecode MIDI files are not supported. Please use a standard PPQ MIDI file.');
+            }
+            const ticksPerBeat = division || 480;
+
+            const tempoEvents = [{ tick: 0, usPerBeat: 500000 }]; // Default 120 BPM
+            // Group notes by (trackIdx, channel) so Format 0 files also split cleanly into individual musicians!
+            const bucketMap = new Map();
+
+            const getBucket = (trackIdx, channel, trackName) => {
+                const key = `${trackIdx}_${channel}`;
+                if (!bucketMap.has(key)) {
+                    bucketMap.set(key, {
+                        trackIdx,
+                        channel,
+                        name: trackName || '',
+                        program: 0,
+                        hasProgram: false,
+                        notes: []
+                    });
+                } else if (trackName && !bucketMap.get(key).name) {
+                    bucketMap.get(key).name = trackName;
+                }
+                return bucketMap.get(key);
+            };
+
+            for (let t = 0; t < numTracks && offset < bytes.length; t++) {
+                const chunkId = readStr(4);
+                const chunkLen = readU32();
+                const chunkEnd = Math.min(bytes.length, offset + chunkLen);
+
+                if (chunkId !== 'MTrk') {
+                    offset = chunkEnd;
+                    continue;
+                }
+
+                let tick = 0;
+                let runningStatus = 0;
+                let trackName = '';
+                const channelPrograms = new Int16Array(16).fill(0);
+                const activeNotes = new Map(); // `${ch}_${note}` -> array of { startTick, velocity }
+
+                while (offset < chunkEnd) {
+                    tick += readVLQ();
+                    if (offset >= chunkEnd) break;
+
+                    let status = bytes[offset];
+                    if (status < 0x80) {
+                        status = runningStatus;
+                    } else {
+                        offset++;
+                        if (status < 0xf0) runningStatus = status;
+                    }
+
+                    if (status === 0xff) {
+                        // Meta Event
+                        const metaType = bytes[offset++];
+                        const len = readVLQ();
+                        const dataStart = offset;
+                        if (metaType === 0x51 && len === 3) {
+                            const us = (bytes[dataStart] << 16) | (bytes[dataStart + 1] << 8) | bytes[dataStart + 2];
+                            if (us > 0) tempoEvents.push({ tick, usPerBeat: us });
+                        } else if (metaType === 0x03 && len > 0) {
+                            let str = '';
+                            for (let k = 0; k < len; k++) {
+                                const code = bytes[dataStart + k];
+                                if (code >= 32 && code < 127) str += String.fromCharCode(code);
+                            }
+                            if (str.trim()) trackName = str.trim();
+                        } else if (metaType === 0x2f) {
+                            offset = chunkEnd;
+                            break;
+                        }
+                        offset = dataStart + len;
+                    } else if (status === 0xf0 || status === 0xf7) {
+                        // SysEx Event
+                        const len = readVLQ();
+                        offset += len;
+                    } else {
+                        const type = status & 0xf0;
+                        const ch = status & 0x0f;
+
+                        if (type === 0x90) {
+                            const midi = bytes[offset++];
+                            const vel = bytes[offset++];
+                            const nKey = `${ch}_${midi}`;
+                            if (vel > 0) {
+                                if (!activeNotes.has(nKey)) activeNotes.set(nKey, []);
+                                activeNotes.get(nKey).push({ startTick: tick, velocity: vel / 127 });
+                            } else {
+                                // Note On vel 0 === Note Off
+                                const stack = activeNotes.get(nKey);
+                                if (stack && stack.length > 0) {
+                                    const start = stack.shift();
+                                    const b = getBucket(t, ch, trackName);
+                                    if (!b.hasProgram) b.program = channelPrograms[ch];
+                                    b.notes.push({
+                                        midi,
+                                        startTick: start.startTick,
+                                        endTick: Math.max(start.startTick + 1, tick),
+                                        velocity: start.velocity
+                                    });
+                                }
+                            }
+                        } else if (type === 0x80) {
+                            const midi = bytes[offset++];
+                            offset++; // release velocity
+                            const nKey = `${ch}_${midi}`;
+                            const stack = activeNotes.get(nKey);
+                            if (stack && stack.length > 0) {
+                                const start = stack.shift();
+                                const b = getBucket(t, ch, trackName);
+                                if (!b.hasProgram) b.program = channelPrograms[ch];
+                                b.notes.push({
+                                    midi,
+                                    startTick: start.startTick,
+                                    endTick: Math.max(start.startTick + 1, tick),
+                                    velocity: start.velocity
+                                });
+                            }
+                        } else if (type === 0xc0) {
+                            const prog = bytes[offset++];
+                            channelPrograms[ch] = prog;
+                            const b = getBucket(t, ch, trackName);
+                            if (!b.hasProgram) {
+                                b.program = prog;
+                                b.hasProgram = true;
+                            }
+                        } else if (type === 0xd0) {
+                            offset += 1;
+                        } else if (type === 0xa0 || type === 0xb0 || type === 0xe0) {
+                            offset += 2;
+                        }
+                    }
+                }
+
+                // Close any lingering open notes at end of track
+                activeNotes.forEach((stack, nKey) => {
+                    const [chStr, midiStr] = nKey.split('_');
+                    const ch = parseInt(chStr, 10);
+                    const midi = parseInt(midiStr, 10);
+                    const b = getBucket(t, ch, trackName);
+                    if (!b.hasProgram) b.program = channelPrograms[ch];
+                    stack.forEach(start => {
+                        b.notes.push({
+                            midi,
+                            startTick: start.startTick,
+                            endTick: start.startTick + Math.round(ticksPerBeat * 0.5),
+                            velocity: start.velocity
+                        });
+                    });
+                });
+
+                offset = chunkEnd;
+            }
+
+            // Build sorted tempo map for exact tick -> seconds conversion
+            tempoEvents.sort((a, b) => a.tick - b.tick);
+            const tempoMap = [];
+            let accTime = 0;
+            let lastTick = 0;
+            let curUs = 500000;
+
+            for (let i = 0; i < tempoEvents.length; i++) {
+                const ev = tempoEvents[i];
+                if (ev.tick > lastTick) {
+                    accTime += ((ev.tick - lastTick) / ticksPerBeat) * (curUs / 1e6);
+                }
+                curUs = ev.usPerBeat;
+                lastTick = ev.tick;
+                if (tempoMap.length > 0 && tempoMap[tempoMap.length - 1].tick === ev.tick) {
+                    tempoMap[tempoMap.length - 1] = { tick: ev.tick, time: accTime, usPerBeat: curUs, bpm: Math.round(60000000 / curUs) };
+                } else {
+                    tempoMap.push({ tick: ev.tick, time: accTime, usPerBeat: curUs, bpm: Math.round(60000000 / curUs) });
+                }
+            }
+
+            const tickToSeconds = (tk) => {
+                let seg = tempoMap[0];
+                for (let i = 1; i < tempoMap.length; i++) {
+                    if (tempoMap[i].tick <= tk) seg = tempoMap[i];
+                    else break;
+                }
+                return seg.time + ((tk - seg.tick) / ticksPerBeat) * (seg.usPerBeat / 1e6);
+            };
+
+            // Finalize non-empty tracks
+            const tracks = [];
+            let duration = 0;
+            let totalNotes = 0;
+
+            bucketMap.forEach((b) => {
+                if (b.notes.length === 0) return;
+                const info = classifyInstrument(b.channel, b.program, b.name);
+                const converted = b.notes.map(n => {
+                    const start = tickToSeconds(n.startTick);
+                    const end = Math.max(start + 0.05, tickToSeconds(n.endTick));
+                    if (end > duration) duration = end;
+                    return {
+                        midi: n.midi,
+                        time: start,
+                        duration: Math.min(6.0, end - start),
+                        velocity: n.velocity
+                    };
+                }).sort((a, b2) => a.time - b2.time);
+
+                totalNotes += converted.length;
+                tracks.push({
+                    id: tracks.length,
+                    name: b.name || info.gmName,
+                    gmName: info.gmName,
+                    family: info.family,
+                    sfName: info.sfName,
+                    channel: b.channel,
+                    program: b.program,
+                    notes: converted,
+                    muted: false,
+                    solo: false
+                });
+            });
+
+            if (tracks.length === 0) {
+                throw new Error('This MIDI file contains no playable notes.');
+            }
+
+            // Cap to 20 largest tracks if a gigantic 64-track orchestral MIDI is loaded
+            if (tracks.length > 20) {
+                tracks.sort((a, b) => b.notes.length - a.notes.length);
+                tracks.length = 20;
+                tracks.forEach((tr, i) => { tr.id = i; });
+            }
+
+            return {
+                title: fileName.replace(/\.(mid|midi)$/i, ''),
+                format,
+                duration: Math.max(1, duration + 0.6),
+                totalNotes,
+                tempoMap,
+                tracks
+            };
+        }
+
+        // ============================================================================
+        // AUDIO ENGINE: REAL SOUNDFONT SAMPLES + POLYPHONIC WEB AUDIO SYNTH + DRUM KIT
+        // ============================================================================
+        class OrchestraAudioEngine {
+            constructor() {
+                this.ctx = null;
+                this.masterGain = null;
+                this.dryGain = null;
+                this.reverbSend = null;
+                this.volume = 0.8;
+                this.reverbAmount = 0.52;
+                this.muted = false;
+                this.sfCache = new Map();       // sfName -> loaded Soundfont instrument
+                this.sfLoading = new Set();
+                this.activeNodes = new Set();
+                this.noiseBuffer = null;
+                this.loadedCount = 0;
+                this.requestedCount = 0;
+            }
+
+            createConcertHallImpulse(ctx) {
+                // Realistic 2.7s stereo symphonic hall impulse with early reflections & warm decay
+                const sr = ctx.sampleRate;
+                const duration = 2.7;
+                const len = Math.floor(sr * duration);
+                const impulse = ctx.createBuffer(2, len, sr);
+                const preDelaySamples = Math.floor(sr * 0.024);
+
+                // Early wall/ceiling reflection taps (seconds, gain, pan bias)
+                const earlyTaps = [
+                    [0.018, 0.42, -0.35],
+                    [0.031, 0.36,  0.40],
+                    [0.047, 0.28, -0.25],
+                    [0.068, 0.24,  0.30],
+                    [0.092, 0.19, -0.18],
+                    [0.125, 0.14,  0.22]
+                ];
+
+                for (let ch = 0; ch < 2; ch++) {
+                    const data = impulse.getChannelData(ch);
+                    const chSign = ch === 0 ? -1 : 1;
+
+                    // Inject crisp early hall reflections
+                    for (let k = 0; k < earlyTaps.length; k++) {
+                        const [tSec, amp, pan] = earlyTaps[k];
+                        const idx = Math.floor(tSec * sr);
+                        if (idx < len) {
+                            const stereoGain = amp * (1 + chSign * pan * 0.45);
+                            data[idx] += stereoGain * (Math.random() > 0.5 ? 1 : -1);
+                            if (idx + 1 < len) data[idx + 1] += stereoGain * 0.5;
+                        }
+                    }
+
+                    // Diffuse warm late reverberation tail with gentle high-frequency smoothing
+                    let lp = 0;
+                    for (let i = preDelaySamples; i < len; i++) {
+                        const t = (i - preDelaySamples) / (len - preDelaySamples);
+                        const attack = Math.min(1, (i - preDelaySamples) / (sr * 0.035));
+                        const decay = Math.pow(1 - t, 2.35);
+                        const white = Math.random() * 2 - 1;
+                        // One-pole lowpass smooths harsh highs over time like real concert wood
+                        const smooth = 0.28 + t * 0.52;
+                        lp = lp * smooth + white * (1 - smooth);
+                        data[i] += lp * attack * decay * 0.55;
+                    }
+                }
+                return impulse;
+            }
+
+            ensureContext() {
+                if (!this.ctx) {
+                    const AC = window.AudioContext || window.webkitAudioContext;
+                    if (!AC) return null;
+                    this.ctx = new AC();
+
+                    const comp = this.ctx.createDynamicsCompressor();
+                    comp.threshold.value = -14;
+                    comp.knee.value = 18;
+                    comp.ratio.value = 4.5;
+
+                    this.masterGain = this.ctx.createGain();
+                    this.masterGain.gain.value = this.muted ? 0 : this.volume;
+
+                    // Dry direct bus + Lush Concert Hall Reverb bus (HPF + Convolver + warm LPF)
+                    this.dryGain = this.ctx.createGain();
+                    this.dryGain.gain.value = 1.0 - this.reverbAmount * 0.28;
+
+                    const convolver = this.ctx.createConvolver();
+                    convolver.buffer = this.createConcertHallImpulse(this.ctx);
+
+                    const reverbHPF = this.ctx.createBiquadFilter();
+                    reverbHPF.type = 'highpass';
+                    reverbHPF.frequency.value = 140;
+
+                    const reverbLPF = this.ctx.createBiquadFilter();
+                    reverbLPF.type = 'lowpass';
+                    reverbLPF.frequency.value = 3400;
+
+                    this.reverbSend = this.ctx.createGain();
+                    this.reverbSend.gain.value = this.reverbAmount * 0.95;
+
+                    this.masterGain.connect(this.dryGain);
+                    this.dryGain.connect(comp);
+
+                    this.masterGain.connect(this.reverbSend);
+                    this.reverbSend.connect(reverbHPF);
+                    reverbHPF.connect(convolver);
+                    convolver.connect(reverbLPF);
+                    reverbLPF.connect(comp);
+
+                    comp.connect(this.ctx.destination);
+
+                    // Precompute noise buffer for acoustic snare/hihat/crash drums
+                    const nLen = Math.floor(this.ctx.sampleRate * 0.8);
+                    this.noiseBuffer = this.ctx.createBuffer(1, nLen, this.ctx.sampleRate);
+                    const nd = this.noiseBuffer.getChannelData(0);
+                    for (let i = 0; i < nLen; i++) nd[i] = Math.random() * 2 - 1;
+                }
+                if (this.ctx.state === 'suspended') this.ctx.resume();
+                return this.ctx;
+            }
+
+            setVolume(v) {
+                this.volume = v;
+                if (this.masterGain && this.ctx) {
+                    this.masterGain.gain.setTargetAtTime(this.muted ? 0 : this.volume, this.ctx.currentTime, 0.03);
+                }
+            }
+
+            setReverb(amount) {
+                this.reverbAmount = Math.max(0, Math.min(1, amount));
+                if (this.reverbSend && this.dryGain && this.ctx) {
+                    const now = this.ctx.currentTime;
+                    this.reverbSend.gain.setTargetAtTime(this.reverbAmount * 0.95, now, 0.04);
+                    this.dryGain.gain.setTargetAtTime(1.0 - this.reverbAmount * 0.28, now, 0.04);
+                }
+            }
+
+            setMuted(m) {
+                this.muted = m;
+                if (this.masterGain && this.ctx) {
+                    this.masterGain.gain.setTargetAtTime(this.muted ? 0 : this.volume, this.ctx.currentTime, 0.03);
+                }
+            }
+
+            async preloadInstrumentsForSong(tracks) {
+                const ctx = this.ensureContext();
+                if (!ctx || typeof window.Soundfont === 'undefined') {
+                    this.updateEngineBadge('Web Audio Synth');
+                    return;
+                }
+
+                const uniqueNames = [...new Set(tracks.map(t => t.sfName).filter(Boolean))];
+                this.requestedCount = uniqueNames.length;
+                this.loadedCount = uniqueNames.filter(n => this.sfCache.has(n)).length;
+
+                if (uniqueNames.length === 0) {
+                    this.updateEngineBadge('Studio Drum Synth');
+                    return;
+                }
+
+                if (this.loadedCount < this.requestedCount) {
+                    this.updateEngineBadge(`Loading Soundfonts (${this.loadedCount}/${this.requestedCount})...`);
+                } else {
+                    this.updateEngineBadge('Soundfont HD');
+                }
+
+                for (const sfName of uniqueNames) {
+                    if (this.sfCache.has(sfName) || this.sfLoading.has(sfName)) continue;
+                    this.sfLoading.add(sfName);
+                    window.Soundfont.instrument(ctx, sfName, {
+                        soundfont: 'MusyngKite',
+                        destination: this.masterGain
+                    }).then((inst) => {
+                        this.sfCache.set(sfName, inst);
+                        this.sfLoading.delete(sfName);
+                        this.loadedCount++;
+                        if (this.loadedCount >= this.requestedCount) {
+                            this.updateEngineBadge('Soundfont HD');
+                        } else {
+                            this.updateEngineBadge(`Loading Soundfonts (${this.loadedCount}/${this.requestedCount})...`);
+                        }
+                    }).catch(() => {
+                        this.sfLoading.delete(sfName);
+                        this.updateEngineBadge(this.loadedCount > 0 ? 'Soundfont + Synth' : 'Web Audio Synth');
+                    });
+                }
+            }
+
+            updateEngineBadge(text) {
+                const el = $('badge-audio-engine');
+                if (el) el.textContent = text;
+            }
+
+            stopAll() {
+                this.sfCache.forEach(inst => {
+                    try { inst.stop(); } catch (_) {}
+                });
+                this.activeNodes.forEach(n => {
+                    try { n.stop(); } catch (_) {}
+                });
+                this.activeNodes.clear();
+            }
+
+            playNote(track, midi, duration, velocity, whenOffset = 0) {
+                const ctx = this.ensureContext();
+                if (!ctx || this.muted) return;
+                const when = Math.max(ctx.currentTime, ctx.currentTime + whenOffset);
+
+                // Dedicated Acoustic Drum Kit for Channel 9 / Percussion
+                if (track.family === 'drums') {
+                    this.playDrumHit(midi, velocity, when);
+                    return;
+                }
+
+                // Prefer loaded MusyngKite Soundfont sample
+                if (track.sfName && this.sfCache.has(track.sfName)) {
+                    try {
+                        const inst = this.sfCache.get(track.sfName);
+                        inst.play(midi, when, {
+                            duration: Math.max(0.08, duration),
+                            gain: Math.min(1.1, velocity * 0.9)
+                        });
+                        return;
+                    } catch (_) {}
+                }
+
+                // Instant Multi-Timbral Web Audio Fallback Synthesizer
+                this.playSynthVoice(track.family, midi, duration, velocity, when);
+            }
+
+            playSynthVoice(family, midi, duration, velocity, when) {
+                const ctx = this.ctx;
+                const freq = 440 * Math.pow(2, (midi - 69) / 12);
+                const dur = Math.max(0.09, Math.min(3.5, duration));
+                const amp = Math.min(0.24, velocity * 0.18);
+
+                const osc = ctx.createOscillator();
+                const filter = ctx.createBiquadFilter();
+                const gain = ctx.createGain();
+
+                if (family === 'piano') {
+                    osc.type = 'triangle';
+                    filter.type = 'lowpass';
+                    filter.frequency.setValueAtTime(Math.min(6000, freq * 6), when);
+                    filter.frequency.exponentialRampToValueAtTime(Math.max(300, freq * 1.4), when + dur);
+                    gain.gain.setValueAtTime(0.001, when);
+                    gain.gain.linearRampToValueAtTime(amp, when + 0.008);
+                    gain.gain.exponentialRampToValueAtTime(0.0008, when + dur + 0.18);
+                } else if (family === 'strings') {
+                    osc.type = 'sawtooth';
+                    filter.type = 'lowpass';
+                    filter.frequency.setValueAtTime(Math.min(3200, freq * 3.5), when);
+                    gain.gain.setValueAtTime(0.001, when);
+                    gain.gain.linearRampToValueAtTime(amp * 0.72, when + Math.min(0.12, dur * 0.35));
+                    gain.gain.setValueAtTime(amp * 0.65, when + Math.max(0.05, dur - 0.08));
+                    gain.gain.exponentialRampToValueAtTime(0.0008, when + dur + 0.25);
+                } else if (family === 'guitar' || family === 'bass') {
+                    osc.type = family === 'bass' ? 'triangle' : 'sawtooth';
+                    filter.type = 'lowpass';
+                    filter.frequency.setValueAtTime(family === 'bass' ? 420 : Math.min(4000, freq * 5), when);
+                    filter.frequency.exponentialRampToValueAtTime(family === 'bass' ? 140 : Math.max(250, freq * 1.2), when + dur);
+                    gain.gain.setValueAtTime(0.001, when);
+                    gain.gain.linearRampToValueAtTime(amp * (family === 'bass' ? 1.25 : 0.85), when + 0.006);
+                    gain.gain.exponentialRampToValueAtTime(0.0008, when + dur + 0.12);
+                } else if (family === 'brass') {
+                    osc.type = 'sawtooth';
+                    filter.type = 'lowpass';
+                    filter.frequency.setValueAtTime(Math.min(2800, freq * 2.2), when);
+                    filter.frequency.linearRampToValueAtTime(Math.min(4800, freq * 4.5), when + 0.08);
+                    gain.gain.setValueAtTime(0.001, when);
+                    gain.gain.linearRampToValueAtTime(amp * 0.8, when + 0.045);
+                    gain.gain.exponentialRampToValueAtTime(0.0008, when + dur + 0.12);
+                } else if (family === 'woodwind') {
+                    osc.type = 'sine';
+                    filter.type = 'lowpass';
+                    filter.frequency.value = 3200;
+                    gain.gain.setValueAtTime(0.001, when);
+                    gain.gain.linearRampToValueAtTime(amp * 0.9, when + 0.04);
+                    gain.gain.exponentialRampToValueAtTime(0.0008, when + dur + 0.12);
+                } else {
+                    osc.type = 'square';
+                    filter.type = 'lowpass';
+                    filter.frequency.value = 2400;
+                    gain.gain.setValueAtTime(0.001, when);
+                    gain.gain.linearRampToValueAtTime(amp * 0.6, when + 0.02);
+                    gain.gain.exponentialRampToValueAtTime(0.0008, when + dur + 0.18);
+                }
+
+                osc.frequency.setValueAtTime(freq, when);
+                osc.connect(filter);
+                filter.connect(gain);
+                gain.connect(this.masterGain);
+
+                this.activeNodes.add(osc);
+                osc.onended = () => this.activeNodes.delete(osc);
+                osc.start(when);
+                osc.stop(when + dur + 0.28);
+            }
+
+            playDrumHit(midi, velocity, when) {
+                const ctx = this.ctx;
+                const v = Math.min(1.0, Math.max(0.15, velocity));
+
+                if (midi === 35 || midi === 36) {
+                    // Kick Drum
+                    const osc = ctx.createOscillator();
+                    const g = ctx.createGain();
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(145, when);
+                    osc.frequency.exponentialRampToValueAtTime(38, when + 0.12);
+                    g.gain.setValueAtTime(v * 0.42, when);
+                    g.gain.exponentialRampToValueAtTime(0.001, when + 0.24);
+                    osc.connect(g); g.connect(this.masterGain);
+                    osc.start(when); osc.stop(when + 0.26);
+                } else if (midi === 38 || midi === 40 || midi === 39) {
+                    // Snare / Clap
+                    const src = ctx.createBufferSource();
+                    src.buffer = this.noiseBuffer;
+                    const hp = ctx.createBiquadFilter();
+                    hp.type = 'bandpass'; hp.frequency.value = 1800; hp.Q.value = 0.8;
+                    const ng = ctx.createGain();
+                    ng.gain.setValueAtTime(v * 0.28, when);
+                    ng.gain.exponentialRampToValueAtTime(0.001, when + 0.16);
+                    src.connect(hp); hp.connect(ng); ng.connect(this.masterGain);
+                    src.start(when); src.stop(when + 0.18);
+
+                    const body = ctx.createOscillator();
+                    const bg = ctx.createGain();
+                    body.type = 'triangle';
+                    body.frequency.setValueAtTime(210, when);
+                    body.frequency.exponentialRampToValueAtTime(110, when + 0.08);
+                    bg.gain.setValueAtTime(v * 0.2, when);
+                    bg.gain.exponentialRampToValueAtTime(0.001, when + 0.1);
+                    body.connect(bg); bg.connect(this.masterGain);
+                    body.start(when); body.stop(when + 0.12);
+                } else if (midi === 42 || midi === 44 || midi === 46) {
+                    // Closed / Open Hi-Hat
+                    const open = midi === 46;
+                    const src = ctx.createBufferSource();
+                    src.buffer = this.noiseBuffer;
+                    const hp = ctx.createBiquadFilter();
+                    hp.type = 'highpass'; hp.frequency.value = 7200;
+                    const g = ctx.createGain();
+                    g.gain.setValueAtTime(v * 0.15, when);
+                    g.gain.exponentialRampToValueAtTime(0.001, when + (open ? 0.32 : 0.06));
+                    src.connect(hp); hp.connect(g); g.connect(this.masterGain);
+                    src.start(when); src.stop(when + (open ? 0.35 : 0.08));
+                } else if (midi === 49 || midi === 51 || midi === 52 || midi === 55 || midi === 57) {
+                    // Crash / Ride Cymbal
+                    const src = ctx.createBufferSource();
+                    src.buffer = this.noiseBuffer;
+                    const hp = ctx.createBiquadFilter();
+                    hp.type = 'highpass'; hp.frequency.value = 5200;
+                    const g = ctx.createGain();
+                    g.gain.setValueAtTime(v * 0.18, when);
+                    g.gain.exponentialRampToValueAtTime(0.001, when + 0.62);
+                    src.connect(hp); hp.connect(g); g.connect(this.masterGain);
+                    src.start(when); src.stop(when + 0.65);
+                } else {
+                    // Toms & Auxiliary Percussion
+                    const osc = ctx.createOscillator();
+                    const g = ctx.createGain();
+                    const pitch = 95 + ((midi - 41 + 24) % 24) * 14;
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(pitch * 1.3, when);
+                    osc.frequency.exponentialRampToValueAtTime(pitch * 0.65, when + 0.14);
+                    g.gain.setValueAtTime(v * 0.24, when);
+                    g.gain.exponentialRampToValueAtTime(0.001, when + 0.18);
+                    osc.connect(g); g.connect(this.masterGain);
+                    osc.start(when); osc.stop(when + 0.2);
+                }
+            }
+        }
+
+        const audioEngine = new OrchestraAudioEngine();
+
+        // ============================================================================
+        // THREE.JS CONCERT HALL & 3D ORCHESTRA ENGINE
+        // ============================================================================
+        let scene, camera, renderer, controls, clock;
+        let orchestraGroup = null;
+        let conductorRig = null;
+        let musicians = [];     // { track, group, anim, haloMesh, floorGlow, energy, targetPitch, ... }
+        let noteSparks = [];    // Subtle floating glowing motes above playing musicians
+
+        // Shared Materials & Geometries (zero VRAM leak across MIDI loads)
+        const sharedGeo = {
+            torso: new THREE.CylinderGeometry(0.28, 0.34, 0.92, 10),
+            shirt: new THREE.BoxGeometry(0.22, 0.56, 0.12),
+            head: new THREE.SphereGeometry(0.24, 12, 10),
+            arm: new THREE.CylinderGeometry(0.075, 0.065, 0.62, 7),
+            leg: new THREE.CylinderGeometry(0.085, 0.075, 0.72, 7),
+            chairSeat: new THREE.BoxGeometry(0.56, 0.08, 0.54),
+            standPole: new THREE.CylinderGeometry(0.025, 0.03, 1.05, 6),
+            standDesk: new THREE.BoxGeometry(0.68, 0.44, 0.04),
+            haloRing: new THREE.TorusGeometry(0.62, 0.032, 6, 24),
+            floorDisc: new THREE.CircleGeometry(1.15, 22),
+            spark: new THREE.OctahedronGeometry(0.075, 0)
+        };
+        sharedGeo.arm.translate(0, -0.28, 0);
+        sharedGeo.haloRing.rotateX(Math.PI / 2);
+        sharedGeo.floorDisc.rotateX(-Math.PI / 2);
+
+        const sharedMat = {
+            tux: new THREE.MeshLambertMaterial({ color: 0x18181b }),
+            white: new THREE.MeshLambertMaterial({ color: 0xf8fafc }),
+            skin: new THREE.MeshLambertMaterial({ color: 0xf1c27d }),
+            hairDark: new THREE.MeshLambertMaterial({ color: 0x292524 }),
+            hairWarm: new THREE.MeshLambertMaterial({ color: 0x78350f }),
+            woodDark: new THREE.MeshLambertMaterial({ color: 0x5c361c }),
+            woodSpruce: new THREE.MeshLambertMaterial({ color: 0xb45309 }),
+            pianoGloss: new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.25, metalness: 0.35 }),
+            brass: new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.25, metalness: 0.82 }),
+            silver: new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.25, metalness: 0.8 }),
+            drumShell: new THREE.MeshLambertMaterial({ color: 0xbe123c }),
+            drumHead: new THREE.MeshLambertMaterial({ color: 0xfef3c7 }),
+            synthGlow: new THREE.MeshBasicMaterial({ color: 0xe879f9 })
+        };
+
+        // Playback & Camera State
+        const playerState = {
+            song: null,
+            playing: false,
+            currentTime: 0,
+            playbackSpeed: 1.0,
+            cursors: [],
+            isSeeking: false,
+            cameraMode: 'hall',   // 'hall' | 'conductor' | 'sweep' | 'top'
+            hoveredMusician: null,
+            elapsed: 0
+        };
+
+        const hudCache = { curTime: '', bpm: '', seekVal: -1 };
+        const raycaster = new THREE.Raycaster();
+        const pointer = new THREE.Vector2();
+        let lastFrameTime = 0;
+
+        // ============================================================================
+        // BUILD GRAND CONCERT HALL ENVIRONMENT
+        // ============================================================================
+        function createArcRiserMesh(innerR, outerR, height, halfArc, material, trimMat) {
+            // Build a closed, watertight annular arc step centered at local (0, 0, 0)
+            // After rotateX(-PI/2), 2D (sx, sy) maps to 3D (sx, +sz, -sy),
+            // so phi in [PI/2 - halfArc, PI/2 + halfArc] arches cleanly backward (-Z) behind the conductor!
+            const startPhi = Math.PI * 0.5 - halfArc;
+            const endPhi   = Math.PI * 0.5 + halfArc;
+            const segs = 36;
+
+            const shape = new THREE.Shape();
+            for (let i = 0; i <= segs; i++) {
+                const phi = startPhi + (i / segs) * (endPhi - startPhi);
+                const x = Math.cos(phi) * outerR;
+                const y = Math.sin(phi) * outerR;
+                if (i === 0) shape.moveTo(x, y);
+                else shape.lineTo(x, y);
+            }
+            for (let i = segs; i >= 0; i--) {
+                const phi = startPhi + (i / segs) * (endPhi - startPhi);
+                const x = Math.cos(phi) * innerR;
+                const y = Math.sin(phi) * innerR;
+                shape.lineTo(x, y);
+            }
+            shape.closePath();
+
+            const geo = new THREE.ExtrudeGeometry(shape, { depth: height, bevelEnabled: false });
+            geo.rotateX(-Math.PI / 2);
+
+            const grp = new THREE.Group();
+            const mesh = new THREE.Mesh(geo, material);
+            mesh.receiveShadow = true;
+            mesh.castShadow = true;
+            grp.add(mesh);
+
+            // Crisp golden edge trim along the front lip of the step
+            const lipPts = [];
+            for (let i = 0; i <= segs; i++) {
+                const phi = startPhi + (i / segs) * (endPhi - startPhi);
+                lipPts.push(new THREE.Vector3(Math.cos(phi) * innerR, height + 0.015, -Math.sin(phi) * innerR));
+            }
+            const lipCurve = new THREE.CatmullRomCurve3(lipPts);
+            const lip = new THREE.Mesh(new THREE.TubeGeometry(lipCurve, 32, 0.045, 6, false), trimMat);
+            grp.add(lip);
+
+            return grp;
+        }
+
+        function createConcertHall() {
+            scene.background = new THREE.Color(0x0d0a12);
+            scene.fog = new THREE.FogExp2(0x0d0a12, 0.015);
+
+            // Clean 2-light setup (ZERO PointLights, 1024 PCFShadowMap)
+            const hemi = new THREE.HemisphereLight(0xfef3c7, 0x261529, 0.78);
+            scene.add(hemi);
+
+            const stageSun = new THREE.DirectionalLight(0xfff1d6, 1.38);
+            stageSun.position.set(10, 22, 16);
+            stageSun.castShadow = true;
+            stageSun.shadow.mapSize.width = 1024;
+            stageSun.shadow.mapSize.height = 1024;
+            stageSun.shadow.camera.near = 4;
+            stageSun.shadow.camera.far = 60;
+            const d = 22;
+            stageSun.shadow.camera.left = -d; stageSun.shadow.camera.right = d;
+            stageSun.shadow.camera.top = d; stageSun.shadow.camera.bottom = -d;
+            stageSun.shadow.bias = -0.0007;
+            scene.add(stageSun);
+
+            // Polished Warm Concert Wood Stage Floor + Solid Tiered Arc Risers
+            const stageWood = new THREE.MeshLambertMaterial({ color: 0x6b3e22 });
+            const riserWood = new THREE.MeshLambertMaterial({ color: 0x563019 });
+            const backWood  = new THREE.MeshLambertMaterial({ color: 0x4a2815 });
+            const goldTrim  = new THREE.MeshLambertMaterial({ color: 0xd97706 });
+            const velvetMat = new THREE.MeshLambertMaterial({ color: 0x6b0f24 });
+            const wallMat   = new THREE.MeshLambertMaterial({ color: 0x1c1424 });
+
+            // Main Flat Semi-Circular Stage (top surface strictly at y = 0.0)
+            const mainStage = new THREE.Mesh(new THREE.CylinderGeometry(17.5, 18.0, 1.0, 56), stageWood);
+            mainStage.position.set(0, -0.5, -1.0);
+            mainStage.receiveShadow = true;
+            scene.add(mainStage);
+
+            const stageRim = new THREE.Mesh(new THREE.TorusGeometry(17.6, 0.14, 8, 56), goldTrim);
+            stageRim.rotation.x = Math.PI / 2;
+            stageRim.position.set(0, 0.0, -1.0);
+            scene.add(stageRim);
+
+            // Solid Annular Middle Riser (top at y = 0.42, centered at (0, 0, 4.6) matching Row 1!)
+            // Front-row musicians sit at radius 6.2 on flat y = 0.0, completely in front of innerR = 8.1
+            const midRiser = createArcRiserMesh(8.1, 11.5, 0.42, Math.PI * 0.43, riserWood, goldTrim);
+            midRiser.position.set(0, 0.0, 4.6);
+            scene.add(midRiser);
+
+            // Solid Annular Back Riser (top at y = 0.84, centered at (0, 0, 4.6) matching Row 2!)
+            const backRiser = createArcRiserMesh(11.5, 15.0, 0.84, Math.PI * 0.41, backWood, goldTrim);
+            backRiser.position.set(0, 0.0, 4.6);
+            scene.add(backRiser);
+
+            // Hall Floor below stage
+            const hallFloor = new THREE.Mesh(new THREE.PlaneGeometry(110, 110), new THREE.MeshLambertMaterial({ color: 0x120c18 }));
+            hallFloor.rotation.x = -Math.PI / 2;
+            hallFloor.position.y = -1.0;
+            scene.add(hallFloor);
+
+            // Curved Acoustic Back Wall + Golden Pipe Organ Facade
+            const backShell = new THREE.Mesh(
+                new THREE.CylinderGeometry(21, 21, 18, 36, 1, true, Math.PI * 0.6, Math.PI * 0.8),
+                wallMat
+            );
+            backShell.material.side = THREE.BackSide;
+            backShell.position.set(0, 8, 2);
+            scene.add(backShell);
+
+            // Grand Golden Concert Pipe Organ Backdrop
+            const organGroup = new THREE.Group();
+            organGroup.position.set(0, 5.2, -16.2);
+            const organCase = new THREE.Mesh(new THREE.BoxGeometry(15.5, 9.2, 1.4), new THREE.MeshLambertMaterial({ color: 0x3b2214 }));
+            organGroup.add(organCase);
+
+            const pipeGeo = new THREE.CylinderGeometry(0.18, 0.18, 1.0, 8);
+            for (let i = -12; i <= 12; i++) {
+                const h = 4.2 + (1 - Math.abs(i) / 13) * 4.5 + (Math.abs(i) % 3 === 0 ? 0.6 : 0);
+                const pipe = new THREE.Mesh(pipeGeo, sharedMat.brass);
+                pipe.scale.set(1, h, 1);
+                pipe.position.set(i * 0.56, -1.2 + h * 0.5, 0.8);
+                organGroup.add(pipe);
+            }
+            scene.add(organGroup);
+
+            // Velvet Red Stage Curtains framing Left & Right
+            [-14.5, 14.5].forEach(cx => {
+                for (let k = 0; k < 4; k++) {
+                    const fold = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.05, 17, 10), velvetMat);
+                    fold.position.set(cx + (cx < 0 ? k * 0.9 : -k * 0.9), 8.2, -6 + k * 0.5);
+                    scene.add(fold);
+                }
+            });
+
+            // Soft Additive Overhead Stage Spotlight Cones (Atmospheric glow, zero PointLight shader cost!)
+            const coneGeo = new THREE.ConeGeometry(4.2, 16.5, 16, 1, true);
+            const coneMat = new THREE.MeshBasicMaterial({
+                color: 0xfef3c7,
+                transparent: true,
+                opacity: 0.045,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false,
+                side: THREE.DoubleSide
+            });
+            [[-7.5, -2.5], [0, -5.5], [7.5, -2.5]].forEach(([bx, bz]) => {
+                const beam = new THREE.Mesh(coneGeo, coneMat);
+                beam.position.set(bx, 8.2, bz);
+                scene.add(beam);
+            });
+
+            // Conductor's Podium & Animated 3D Conductor
+            buildConductor();
+
+            orchestraGroup = new THREE.Group();
+            scene.add(orchestraGroup);
+        }
+
+        function buildConductor() {
+            const grp = new THREE.Group();
+            grp.position.set(0, 0, 7.6);
+
+            const podium = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.42, 1.6), new THREE.MeshLambertMaterial({ color: 0x452018 }));
+            podium.position.y = 0.21;
+            podium.receiveShadow = true;
+            grp.add(podium);
+
+            const rail = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.08, 0.08), sharedMat.brass);
+            rail.position.set(0, 1.3, 0.75);
+            grp.add(rail);
+
+            // Conductor figure facing the orchestra (-Z)
+            const fig = new THREE.Group();
+            fig.position.set(0, 0.42, 0);
+            fig.rotation.y = Math.PI;
+
+            const torso = new THREE.Mesh(sharedGeo.torso, sharedMat.tux);
+            torso.position.y = 1.15; torso.castShadow = true;
+            const head = new THREE.Mesh(sharedGeo.head, sharedMat.skin);
+            head.position.y = 1.85;
+            const hair = new THREE.Mesh(new THREE.SphereGeometry(0.25, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), sharedMat.white);
+            hair.position.y = 1.89;
+            const legL = new THREE.Mesh(sharedGeo.leg, sharedMat.tux); legL.position.set(-0.15, 0.36, 0);
+            const legR = new THREE.Mesh(sharedGeo.leg, sharedMat.tux); legR.position.set( 0.15, 0.36, 0);
+
+            const armR = new THREE.Group();
+            armR.position.set(0.36, 1.48, 0.05);
+            const armRMesh = new THREE.Mesh(sharedGeo.arm, sharedMat.tux);
+            const baton = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.018, 0.65, 5), sharedMat.white);
+            baton.rotation.x = Math.PI * 0.45;
+            baton.position.set(0, -0.58, 0.28);
+            armR.add(armRMesh, baton);
+
+            const armL = new THREE.Group();
+            armL.position.set(-0.36, 1.48, 0.05);
+            armL.add(new THREE.Mesh(sharedGeo.arm, sharedMat.tux));
+
+            fig.add(torso, head, hair, legL, legR, armR, armL);
+            grp.add(fig);
+            scene.add(grp);
+
+            conductorRig = { group: grp, fig, armR, armL, beatPhase: 0 };
+        }
+
+        // ============================================================================
+        // 3D MUSICIAN & INSTRUMENT FACTORY (8 Distinct Archetypes)
+        // ============================================================================
+        function createMusicianForTrack(track, pos, lookTarget) {
+            const meta = FAMILY_META[track.family] || FAMILY_META.piano;
+            const root = new THREE.Group();
+            root.position.copy(pos);
+            root.lookAt(lookTarget.x, pos.y, lookTarget.z);
+
+            const bodyPivot = new THREE.Group();
+            root.add(bodyPivot);
+
+            const isStanding = (track.family === 'bass' || track.family === 'guitar' || track.family === 'synth');
+            const seatY = isStanding ? 0.0 : 0.48;
+
+            // Chair for seated musicians
+            if (!isStanding) {
+                const seat = new THREE.Mesh(sharedGeo.chairSeat, sharedMat.woodDark);
+                seat.position.set(0, 0.48, -0.05);
+                const back = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.62, 0.06), sharedMat.woodDark);
+                back.position.set(0, 0.82, -0.3);
+                root.add(seat, back);
+            }
+
+            // Musician Body
+            const torsoY = isStanding ? 1.12 : 0.94;
+            const torso = new THREE.Mesh(sharedGeo.torso, sharedMat.tux);
+            torso.position.y = torsoY;
+            torso.castShadow = true;
+            torso.userData.trackId = track.id;
+            bodyPivot.add(torso);
+
+            const shirt = new THREE.Mesh(sharedGeo.shirt, sharedMat.white);
+            shirt.position.set(0, torsoY + 0.08, 0.27);
+            bodyPivot.add(shirt);
+
+            const headGroup = new THREE.Group();
+            headGroup.position.set(0, torsoY + 0.68, 0);
+            const head = new THREE.Mesh(sharedGeo.head, sharedMat.skin);
+            head.userData.trackId = track.id;
+            const hair = new THREE.Mesh(
+                new THREE.SphereGeometry(0.25, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.55),
+                track.id % 2 === 0 ? sharedMat.hairDark : sharedMat.hairWarm
+            );
+            hair.position.y = 0.04;
+            headGroup.add(head, hair);
+            bodyPivot.add(headGroup);
+
+            // Legs
+            [-0.15, 0.15].forEach(lx => {
+                const leg = new THREE.Mesh(sharedGeo.leg, sharedMat.tux);
+                leg.position.set(lx, isStanding ? 0.36 : 0.34, isStanding ? 0 : 0.18);
+                if (!isStanding) leg.rotation.x = -0.35;
+                root.add(leg);
+            });
+
+            // Articulated Arms
+            const leftArm = new THREE.Group();
+            leftArm.position.set(-0.34, torsoY + 0.34, 0.06);
+            leftArm.add(new THREE.Mesh(sharedGeo.arm, sharedMat.tux));
+            bodyPivot.add(leftArm);
+
+            const rightArm = new THREE.Group();
+            rightArm.position.set(0.34, torsoY + 0.34, 0.06);
+            rightArm.add(new THREE.Mesh(sharedGeo.arm, sharedMat.tux));
+            bodyPivot.add(rightArm);
+
+            // Build the specific 3D Instrument
+            const animExtras = {};
+
+            if (track.family === 'piano') {
+                // 3D Grand Piano in front of seated pianist
+                const pianoGrp = new THREE.Group();
+                pianoGrp.position.set(0, 0, 1.05);
+
+                const body = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.36, 1.35), sharedMat.pianoGloss);
+                body.position.set(0, 0.92, 0.22); body.castShadow = true;
+                const keysBed = new THREE.Mesh(new THREE.BoxGeometry(1.58, 0.08, 0.32), sharedMat.white);
+                keysBed.position.set(0, 0.94, -0.45);
+                const lid = new THREE.Mesh(new THREE.BoxGeometry(1.72, 0.06, 1.3), sharedMat.pianoGloss);
+                lid.position.set(0.15, 1.42, 0.22);
+                lid.rotation.z = 0.42;
+
+                [[-0.75, 0.45, -0.35], [0.75, 0.45, -0.35], [0, 0.45, 0.78]].forEach(([x, y, z]) => {
+                    const pLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.045, 0.9, 6), sharedMat.pianoGloss);
+                    pLeg.position.set(x, y, z);
+                    pianoGrp.add(pLeg);
+                });
+                pianoGrp.add(body, keysBed, lid);
+                root.add(pianoGrp);
+                leftArm.rotation.x = -1.1;
+                rightArm.rotation.x = -1.1;
+                animExtras.pianoLid = lid;
+            } else if (track.family === 'drums') {
+                // 3D Acoustic Drum Kit
+                const kit = new THREE.Group();
+                kit.position.set(0, 0, 0.95);
+
+                const kick = new THREE.Mesh(new THREE.CylinderGeometry(0.54, 0.54, 0.56, 16), sharedMat.drumShell);
+                kick.rotation.x = Math.PI / 2;
+                kick.position.set(0, 0.54, 0.22); kick.castShadow = true;
+                const kickFront = new THREE.Mesh(new THREE.CircleGeometry(0.5, 16), sharedMat.drumHead);
+                kickFront.position.set(0, 0.54, 0.51);
+
+                const snare = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.16, 14), sharedMat.drumHead);
+                snare.position.set(-0.46, 0.82, -0.15);
+
+                const tomL = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.22, 12), sharedMat.drumShell);
+                tomL.position.set(-0.22, 1.16, 0.15); tomL.rotation.x = -0.35;
+                const tomR = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.24, 12), sharedMat.drumShell);
+                tomR.position.set( 0.24, 1.14, 0.15); tomR.rotation.x = -0.35;
+
+                // Crash Cymbal on stand
+                const cymPole = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 1.48, 6), sharedMat.silver);
+                cymPole.position.set(0.75, 0.74, 0.1);
+                const crash = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.44, 0.03, 16), sharedMat.brass);
+                crash.position.set(0.75, 1.48, 0.1);
+                crash.rotation.z = 0.18;
+
+                // Hi-Hat on stand
+                const hhPole = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 1.2, 6), sharedMat.silver);
+                hhPole.position.set(-0.78, 0.6, -0.05);
+                const hihat = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.04, 14), sharedMat.brass);
+                hihat.position.set(-0.78, 1.2, -0.05);
+
+                kit.add(kick, kickFront, snare, tomL, tomR, cymPole, crash, hhPole, hihat);
+                root.add(kit);
+
+                // Drumsticks in hands
+                const stickGeo = new THREE.CylinderGeometry(0.015, 0.018, 0.52, 5);
+                stickGeo.rotateX(Math.PI / 2);
+                const stickL = new THREE.Mesh(stickGeo, sharedMat.drumHead); stickL.position.set(0, -0.52, 0.22);
+                const stickR = new THREE.Mesh(stickGeo, sharedMat.drumHead); stickR.position.set(0, -0.52, 0.22);
+                leftArm.add(stickL);
+                rightArm.add(stickR);
+                leftArm.rotation.x = -1.0;
+                rightArm.rotation.x = -1.0;
+                animExtras.crash = crash;
+            } else if (track.family === 'strings') {
+                // Violin & Animated Bow
+                const violin = new THREE.Group();
+                violin.position.set(-0.18, torsoY + 0.34, 0.36);
+                violin.rotation.set(0.15, 0.35, -0.2);
+                const vBody = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.08, 0.56), sharedMat.woodSpruce);
+                const vNeck = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.05, 0.46), sharedMat.woodDark);
+                vNeck.position.z = 0.42;
+                violin.add(vBody, vNeck);
+                bodyPivot.add(violin);
+
+                const bow = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.92, 5), sharedMat.drumHead);
+                bow.rotation.z = Math.PI / 2;
+                bow.position.set(-0.28, -0.45, 0.22);
+                rightArm.add(bow);
+                leftArm.rotation.set(-1.15, 0.2, 0.25);
+                rightArm.rotation.set(-0.95, 0, -0.1);
+                animExtras.bow = bow;
+            } else if (track.family === 'guitar' || track.family === 'bass') {
+                const isBass = track.family === 'bass';
+                const gGrp = new THREE.Group();
+                gGrp.position.set(0.05, torsoY - 0.05, 0.38);
+                gGrp.rotation.z = isBass ? 0.55 : 0.35;
+
+                const gBody = new THREE.Mesh(
+                    new THREE.CylinderGeometry(isBass ? 0.32 : 0.28, isBass ? 0.36 : 0.32, 0.12, 12),
+                    isBass ? sharedMat.woodDark : sharedMat.woodSpruce
+                );
+                gBody.rotation.x = Math.PI / 2;
+                const gNeck = new THREE.Mesh(new THREE.BoxGeometry(0.08, isBass ? 1.15 : 0.85, 0.05), sharedMat.woodDark);
+                gNeck.position.set(0, isBass ? 0.65 : 0.52, 0);
+                gGrp.add(gBody, gNeck);
+                bodyPivot.add(gGrp);
+
+                leftArm.rotation.set(-0.9, 0.3, 0.4);
+                rightArm.rotation.set(-0.95, -0.2, -0.2);
+            } else if (track.family === 'brass') {
+                // Golden Trumpet / Horn
+                const horn = new THREE.Group();
+                horn.position.set(0, torsoY + 0.5, 0.42);
+                const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.65, 8), sharedMat.brass);
+                tube.rotation.x = Math.PI / 2;
+                tube.position.z = 0.24;
+                const bell = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.36, 12, 1, true), sharedMat.brass);
+                bell.rotation.x = -Math.PI / 2;
+                bell.position.z = 0.62;
+                horn.add(tube, bell);
+                bodyPivot.add(horn);
+                leftArm.rotation.set(-1.3, 0.25, 0.15);
+                rightArm.rotation.set(-1.3, -0.25, -0.15);
+                animExtras.horn = horn;
+            } else if (track.family === 'woodwind') {
+                // Silver Flute / Clarinet
+                const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.045, 0.78, 8), sharedMat.silver);
+                pipe.rotation.x = Math.PI * 0.28;
+                pipe.position.set(0, torsoY + 0.32, 0.46);
+                bodyPivot.add(pipe);
+                leftArm.rotation.set(-1.15, 0.3, 0.1);
+                rightArm.rotation.set(-1.15, -0.3, -0.1);
+            } else {
+                // Glowing Synthesizer Workstation
+                const stand = new THREE.Group();
+                stand.position.set(0, 0, 0.72);
+                const deck = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.12, 0.52), sharedMat.pianoGloss);
+                deck.position.y = 1.06;
+                const keysStrip = new THREE.Mesh(new THREE.BoxGeometry(1.26, 0.05, 0.22), sharedMat.white);
+                keysStrip.position.set(0, 1.13, -0.08);
+                const ledBar = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.04, 0.04), sharedMat.synthGlow);
+                ledBar.position.set(0, 1.11, 0.26);
+                const legA = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.06, 0.42), sharedMat.tux); legA.position.set(-0.55, 0.53, 0);
+                const legB = legA.clone(); legB.position.x = 0.55;
+                stand.add(deck, keysStrip, ledBar, legA, legB);
+                root.add(stand);
+                leftArm.rotation.x = -1.05;
+                rightArm.rotation.x = -1.05;
+            }
+
+            // Music Stand for orchestral sections (strings, woodwind, brass)
+            if (track.family === 'strings' || track.family === 'woodwind' || track.family === 'brass') {
+                const pole = new THREE.Mesh(sharedGeo.standPole, sharedMat.tux);
+                pole.position.set(0, 0.52, 0.95);
+                const desk = new THREE.Mesh(sharedGeo.standDesk, sharedMat.white);
+                desk.position.set(0, 1.08, 0.95);
+                desk.rotation.x = -0.45;
+                root.add(pole, desk);
+            }
+
+            // Subtle Overhead Halo Aura & Floor Pool (pulses softly when playing a note!)
+            const haloMat = new THREE.MeshBasicMaterial({
+                color: meta.colorHex,
+                transparent: true,
+                opacity: 0.0,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false
+            });
+            const haloMesh = new THREE.Mesh(sharedGeo.haloRing, haloMat);
+            haloMesh.position.set(0, 2.38, 0);
+            root.add(haloMesh);
+
+            const floorMat = new THREE.MeshBasicMaterial({
+                color: meta.colorHex,
+                transparent: true,
+                opacity: 0.06,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false
+            });
+            const floorGlow = new THREE.Mesh(sharedGeo.floorDisc, floorMat);
+            floorGlow.position.set(0, 0.02, 0.15);
+            root.add(floorGlow);
+
+            // Invisible click/hover hitbox for easy selection
+            const hitbox = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.85, 0.85, 2.4, 8),
+                new THREE.MeshBasicMaterial({ visible: false })
+            );
+            hitbox.position.y = 1.2;
+            hitbox.userData.trackId = track.id;
+            root.add(hitbox);
+
+            orchestraGroup.add(root);
+
+            return {
+                track,
+                meta,
+                root,
+                bodyPivot,
+                headGroup,
+                leftArm,
+                rightArm,
+                animExtras,
+                haloMesh,
+                haloMat,
+                floorMat,
+                hitbox,
+                energy: 0,
+                notePulse: 0,
+                playPhase: Math.random() * Math.PI * 2,
+                sparkCooldown: 0
+            };
+        }
+
+        function disposeOrchestra() {
+            if (!orchestraGroup) return;
+            musicians.forEach(m => {
+                m.haloMat.dispose();
+                m.floorMat.dispose();
+            });
+            while (orchestraGroup.children.length > 0) {
+                orchestraGroup.remove(orchestraGroup.children[0]);
+            }
+            musicians = [];
+            noteSparks.forEach(s => {
+                scene.remove(s.mesh);
+                s.mat.dispose();
+            });
+            noteSparks = [];
+        }
+
+        function buildOrchestraOnStage(tracks) {
+            disposeOrchestra();
+
+            // Group tracks into 3 classic orchestral seating tiers (Front / Middle / Back Riser)
+            const tierBuckets = [[], [], []];
+            tracks.forEach(tr => {
+                const tIdx = (FAMILY_META[tr.family]?.tier ?? 1);
+                tierBuckets[tIdx].push(tr);
+            });
+
+            // Rebalance if one tier is overcrowded (>8) so nobody overlaps
+            const allOrdered = [...tierBuckets[0], ...tierBuckets[1], ...tierBuckets[2]];
+            const rowSpecs = [
+                { radius: 6.2,  y: 0.0,  maxCap: 6 },
+                { radius: 9.8,  y: 0.42, maxCap: 7 },
+                { radius: 13.2, y: 0.84, maxCap: 9 }
+            ];
+
+            // Distribute musicians gracefully across semi-circular rows
+            const rows = [[], [], []];
+            if (allOrdered.length <= 6) {
+                rows[0] = allOrdered;
+            } else if (allOrdered.length <= 13) {
+                const half = Math.ceil(allOrdered.length * 0.46);
+                rows[0] = allOrdered.slice(0, half);
+                rows[1] = allOrdered.slice(half);
+            } else {
+                rows[0] = allOrdered.slice(0, 6);
+                rows[1] = allOrdered.slice(6, 13);
+                rows[2] = allOrdered.slice(13);
+            }
+
+            const centerOrigin = new THREE.Vector3(0, 0, 5.2);
+
+            rows.forEach((rowTracks, rIdx) => {
+                const count = rowTracks.length;
+                if (count === 0) return;
+                const spec = rowSpecs[rIdx];
+                const arcSpan = Math.min(Math.PI * 0.78, Math.max(0.45, (count - 1) * 0.34));
+
+                rowTracks.forEach((tr, i) => {
+                    const frac = count === 1 ? 0.5 : i / (count - 1);
+                    const angle = -arcSpan * 0.5 + frac * arcSpan; // 0 = straight back (-Z)
+                    const wx = Math.sin(angle) * spec.radius;
+                    const wz = 4.6 - Math.cos(angle) * spec.radius;
+                    const pos = new THREE.Vector3(wx, spec.y, wz);
+                    const m = createMusicianForTrack(tr, pos, centerOrigin);
+                    musicians.push(m);
+                });
+            });
+        }
+
+        // Subtle Rising Musical Spark above Musician on Note Hit
+        function spawnMusicianSpark(musician, midi, velocity) {
+            if (noteSparks.length > 48) return;
+            const mat = new THREE.MeshBasicMaterial({
+                color: musician.meta.colorHex,
+                transparent: true,
+                opacity: 0.78
+            });
+            const m = new THREE.Mesh(sharedGeo.spark, mat);
+            const pitchOffset = ((midi - 60) / 36) * 0.45;
+            m.position.set(
+                musician.root.position.x + (Math.random() - 0.5) * 0.55 + pitchOffset,
+                musician.root.position.y + 2.35,
+                musician.root.position.z + (Math.random() - 0.5) * 0.4
+            );
+            const scale = 0.65 + velocity * 0.65;
+            m.scale.setScalar(scale);
+            scene.add(m);
+
+            noteSparks.push({
+                mesh: m,
+                mat,
+                vy: 1.05 + velocity * 0.85,
+                driftX: (Math.random() - 0.5) * 0.35,
+                life: 0.95,
+                maxLife: 0.95
+            });
+        }
+
+        // ============================================================================
+        // MIDI PLAYBACK ENGINE (Seek, Play, Pause, Stop, Solo/Mute)
+        // ============================================================================
+        function isTrackAudible(track) {
+            if (!playerState.song) return false;
+            const anySolo = playerState.song.tracks.some(t => t.solo);
+            if (anySolo) return track.solo;
+            return !track.muted;
+        }
+
+        function resetCursorsToTime(tSec) {
+            if (!playerState.song) return;
+            playerState.cursors = playerState.song.tracks.map(tr => {
+                let lo = 0, hi = tr.notes.length;
+                while (lo < hi) {
+                    const mid = (lo + hi) >> 1;
+                    if (tr.notes[mid].time < tSec) lo = mid + 1;
+                    else hi = mid;
+                }
+                return lo;
+            });
+        }
+
+        function getCurrentBPM(tSec) {
+            if (!playerState.song || !playerState.song.tempoMap.length) return 120;
+            const map = playerState.song.tempoMap;
+            let bpm = map[0].bpm;
+            for (let i = 1; i < map.length; i++) {
+                if (map[i].time <= tSec) bpm = map[i].bpm;
+                else break;
+            }
+            return Math.round(bpm * playerState.playbackSpeed);
+        }
+
+        function startPlayback() {
+            if (!playerState.song) return;
+            audioEngine.ensureContext();
+            if (playerState.currentTime >= playerState.song.duration - 0.05) {
+                playerState.currentTime = 0;
+                resetCursorsToTime(0);
+            }
+            playerState.playing = true;
+            syncPlayButtonsUI();
+        }
+
+        function pausePlayback() {
+            playerState.playing = false;
+            audioEngine.stopAll();
+            syncPlayButtonsUI();
+        }
+
+        function stopPlayback() {
+            playerState.playing = false;
+            audioEngine.stopAll();
+            playerState.currentTime = 0;
+            resetCursorsToTime(0);
+            musicians.forEach(m => { m.energy = 0; m.notePulse = 0; });
+            syncPlayButtonsUI();
+            updateTimeUI(true);
+        }
+
+        function seekTo(seconds) {
+            if (!playerState.song) return;
+            audioEngine.stopAll();
+            playerState.currentTime = THREE.MathUtils.clamp(seconds, 0, playerState.song.duration);
+            resetCursorsToTime(playerState.currentTime);
+            musicians.forEach(m => { m.energy = 0; });
+            updateTimeUI(true);
+        }
+
+        function stepMidiPlayback(dt) {
+            if (!playerState.playing || !playerState.song || playerState.isSeeking) return;
+
+            const prevTime = playerState.currentTime;
+            const nextTime = prevTime + dt * playerState.playbackSpeed;
+            playerState.currentTime = nextTime;
+
+            const tracks = playerState.song.tracks;
+            for (let i = 0; i < tracks.length; i++) {
+                const tr = tracks[i];
+                const notes = tr.notes;
+                let idx = playerState.cursors[i];
+                const audible = isTrackAudible(tr);
+                const musician = musicians.find(m => m.track.id === tr.id);
+
+                while (idx < notes.length && notes[idx].time <= nextTime) {
+                    const n = notes[idx];
+                    if (audible) {
+                        const durScaled = n.duration / playerState.playbackSpeed;
+                        audioEngine.playNote(tr, n.midi, durScaled, n.velocity, 0);
+
+                        if (musician) {
+                            musician.energy = Math.min(1.0, Math.max(musician.energy, 0.55 + n.velocity * 0.55));
+                            musician.notePulse = 1.0;
+                            if (musician.sparkCooldown <= 0) {
+                                spawnMusicianSpark(musician, n.midi, n.velocity);
+                                musician.sparkCooldown = 0.14;
+                            }
+                        }
+                    }
+                    idx++;
+                }
+                playerState.cursors[i] = idx;
+            }
+
+            if (nextTime >= playerState.song.duration) {
+                stopPlayback();
+                showToast('🎶 Performance finished!');
+            }
+        }
+
+        // ============================================================================
+        // MIDI FILE LOADING & ROSTER UI
+        // ============================================================================
+        async function loadMidiFile(file) {
+            if (!file) return;
+            try {
+                $('error-banner').classList.add('hidden');
+                const buf = await file.arrayBuffer();
+                const parsed = parseMidiBuffer(buf, file.name);
+
+                stopPlayback();
+                playerState.song = parsed;
+                playerState.currentTime = 0;
+                resetCursorsToTime(0);
+
+                buildOrchestraOnStage(parsed.tracks);
+                renderRosterUI();
+
+                $('welcome-overlay').classList.add('hidden');
+                $('hud-song-name').textContent = parsed.title;
+                $('badge-tracks').textContent = `${parsed.tracks.length} Musician${parsed.tracks.length === 1 ? '' : 's'}`;
+                $('hud-notes-count').textContent = parsed.totalNotes.toLocaleString();
+                $('time-total').textContent = formatMMSS(parsed.duration);
+                $('seek-slider').disabled = false;
+                $('btn-play-pause').disabled = false;
+                $('btn-stop').disabled = false;
+                $('btn-skip-back').disabled = false;
+                $('btn-skip-fwd').disabled = false;
+
+                updateTimeUI(true);
+                audioEngine.preloadInstrumentsForSong(parsed.tracks);
+                showToast(`🎼 Loaded "${parsed.title}" (${parsed.tracks.length} tracks)`);
+
+                // Auto-start performance after loading
+                startPlayback();
+            } catch (err) {
+                $('error-message').textContent = err && err.message ? err.message : String(err);
+                $('error-banner').classList.remove('hidden');
+                console.error(err);
+            }
+        }
+
+        function renderRosterUI() {
+            const list = $('roster-list');
+            if (!playerState.song) return;
+
+            list.innerHTML = playerState.song.tracks.map(tr => {
+                const meta = FAMILY_META[tr.family] || FAMILY_META.piano;
+                const mCls = tr.muted ? 'bg-rose-500 text-white' : 'bg-white/10 text-slate-300 hover:bg-white/20';
+                const sCls = tr.solo ? 'bg-amber-400 text-stone-950' : 'bg-white/10 text-slate-300 hover:bg-white/20';
+                return `
+                    <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-white/5 border border-white/10">
+                        <div class="flex items-center gap-2 min-w-0">
+                            <span id="led-${tr.id}" class="w-2 h-2 rounded-full shrink-0 transition-opacity duration-75 opacity-25" style="background:${meta.css}"></span>
+                            <span class="text-sm shrink-0">${meta.emoji}</span>
+                            <div class="min-w-0">
+                                <div class="font-bold text-white truncate leading-tight text-[11px]">${escapeHtml(tr.name)}</div>
+                                <div class="text-[9px] text-slate-400 truncate">${escapeHtml(tr.gmName)} · ${tr.notes.length} notes</div>
+                            </div>
+                        </div>
+                        <div class="flex items-center gap-1 shrink-0">
+                            <button data-mute="${tr.id}" class="btn-mute-tr w-6 h-6 rounded-lg font-extrabold text-[10px] cursor-pointer transition ${mCls}" title="Mute Track">M</button>
+                            <button data-solo="${tr.id}" class="btn-solo-tr w-6 h-6 rounded-lg font-extrabold text-[10px] cursor-pointer transition ${sCls}" title="Solo Track">S</button>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            list.querySelectorAll('.btn-mute-tr').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const id = parseInt(btn.dataset.mute, 10);
+                    const tr = playerState.song.tracks.find(x => x.id === id);
+                    if (tr) { tr.muted = !tr.muted; renderRosterUI(); }
+                });
+            });
+
+            list.querySelectorAll('.btn-solo-tr').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const id = parseInt(btn.dataset.solo, 10);
+                    const tr = playerState.song.tracks.find(x => x.id === id);
+                    if (tr) { tr.solo = !tr.solo; renderRosterUI(); }
+                });
+            });
+        }
+
+        function escapeHtml(s) {
+            return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        }
+
+        function formatMMSS(sec) {
+            const s = Math.max(0, Math.floor(sec));
+            const m = Math.floor(s / 60);
+            const r = s % 60;
+            return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+        }
+
+        function syncPlayButtonsUI() {
+            $('play-icon').textContent = playerState.playing ? '⏸' : '▶';
+            $('play-label').textContent = playerState.playing ? 'Pause' : 'Play';
+        }
+
+        function updateTimeUI(force = false) {
+            if (!playerState.song) return;
+            const curStr = formatMMSS(playerState.currentTime);
+            if (force || curStr !== hudCache.curTime) {
+                hudCache.curTime = curStr;
+                $('time-current').textContent = curStr;
+            }
+
+            const bpmStr = String(getCurrentBPM(playerState.currentTime));
+            if (force || bpmStr !== hudCache.bpm) {
+                hudCache.bpm = bpmStr;
+                $('hud-bpm').textContent = bpmStr;
+            }
+
+            if (!playerState.isSeeking) {
+                const frac = Math.min(1, Math.max(0, playerState.currentTime / playerState.song.duration));
+                const sliderVal = Math.round(frac * 1000);
+                if (force || sliderVal !== hudCache.seekVal) {
+                    hudCache.seekVal = sliderVal;
+                    $('seek-slider').value = String(sliderVal);
+                    $('seek-fill').style.width = `${(frac * 100).toFixed(2)}%`;
+                }
+            }
+        }
+
+        let toastTimer = null;
+        function showToast(msg) {
+            const el = $('toast');
+            el.textContent = msg;
+            el.classList.remove('hidden');
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => el.classList.add('hidden'), 2400);
+        }
+
+        // ============================================================================
+        // UI, CAMERA PRESETS, DRAG & DROP & INTERACTIONS
+        // ============================================================================
+        function setCameraPreset(mode) {
+            playerState.cameraMode = mode;
+            document.querySelectorAll('.cam-btn').forEach(b => {
+                const a = b.dataset.cam === mode;
+                b.className = a
+                    ? 'cam-btn px-2.5 py-1 rounded-lg font-bold cursor-pointer bg-amber-400 text-stone-950'
+                    : 'cam-btn px-2.5 py-1 rounded-lg font-medium cursor-pointer text-amber-100 hover:bg-white/10';
+            });
+
+            if (mode === 'hall') {
+                camera.position.set(0, 10.5, 22.0);
+                controls.target.set(0, 2.0, -2.5);
+            } else if (mode === 'conductor') {
+                camera.position.set(0, 3.6, 8.2);
+                controls.target.set(0, 2.2, -5.5);
+            } else if (mode === 'top') {
+                camera.position.set(0, 24.5, 11.5);
+                controls.target.set(0, 0.5, -2.0);
+            }
+            controls.update();
+        }
+
+        function setupUI() {
+            const fileInput = $('midi-file-input');
+            const openPicker = () => { fileInput.value = ''; fileInput.click(); };
+            $('btn-load-top').addEventListener('click', openPicker);
+            $('btn-load-welcome').addEventListener('click', openPicker);
+
+            fileInput.addEventListener('change', (e) => {
+                if (e.target.files && e.target.files[0]) loadMidiFile(e.target.files[0]);
+            });
+
+            // Drag & Drop anywhere on window
+            window.addEventListener('dragover', (e) => {
+                e.preventDefault();
+                $('drop-overlay').classList.remove('hidden');
+            });
+            window.addEventListener('dragleave', (e) => {
+                if (e.relatedTarget === null) $('drop-overlay').classList.add('hidden');
+            });
+            window.addEventListener('drop', (e) => {
+                e.preventDefault();
+                $('drop-overlay').classList.add('hidden');
+                if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+                    loadMidiFile(e.dataTransfer.files[0]);
+                }
+            });
+
+            // Transport Controls
+            $('btn-play-pause').addEventListener('click', () => {
+                if (playerState.playing) pausePlayback();
+                else startPlayback();
+            });
+            $('btn-stop').addEventListener('click', stopPlayback);
+            $('btn-skip-back').addEventListener('click', () => seekTo(playerState.currentTime - 10));
+            $('btn-skip-fwd').addEventListener('click', () => seekTo(playerState.currentTime + 10));
+
+            // Interactive Seek Bar
+            const seek = $('seek-slider');
+            seek.addEventListener('pointerdown', () => { playerState.isSeeking = true; });
+            seek.addEventListener('input', (e) => {
+                if (!playerState.song) return;
+                const frac = parseInt(e.target.value, 10) / 1000;
+                $('seek-fill').style.width = `${(frac * 100).toFixed(2)}%`;
+                $('time-current').textContent = formatMMSS(frac * playerState.song.duration);
+            });
+            const commitSeek = () => {
+                if (!playerState.song) return;
+                const frac = parseInt(seek.value, 10) / 1000;
+                playerState.isSeeking = false;
+                seekTo(frac * playerState.song.duration);
+            };
+            seek.addEventListener('change', commitSeek);
+            seek.addEventListener('pointerup', commitSeek);
+
+            // Speed, Hall Reverb & Volume
+            $('speed-select').addEventListener('change', (e) => {
+                playerState.playbackSpeed = parseFloat(e.target.value) || 1.0;
+                updateTimeUI(true);
+            });
+            $('reverb-slider').addEventListener('input', (e) => {
+                const pct = parseInt(e.target.value, 10);
+                $('reverb-val').textContent = `${pct}%`;
+                audioEngine.setReverb(pct / 100);
+            });
+            $('volume-slider').addEventListener('input', (e) => {
+                const v = parseInt(e.target.value, 10) / 100;
+                audioEngine.setVolume(v);
+            });
+            $('btn-mute').addEventListener('click', () => {
+                audioEngine.setMuted(!audioEngine.muted);
+                $('btn-mute').textContent = audioEngine.muted ? '🔇' : '🔊';
+            });
+
+            // Camera Presets & Track Roster Toggle
+            document.querySelectorAll('.cam-btn').forEach(btn => {
+                btn.addEventListener('click', () => setCameraPreset(btn.dataset.cam));
+            });
+
+            $('btn-toggle-roster').addEventListener('click', () => {
+                $('roster-panel').classList.toggle('hidden');
+            });
+            $('btn-unmute-all').addEventListener('click', () => {
+                if (!playerState.song) return;
+                playerState.song.tracks.forEach(tr => { tr.muted = false; tr.solo = false; });
+                renderRosterUI();
+            });
+
+            // Spacebar to Play / Pause
+            window.addEventListener('keydown', (e) => {
+                if (e.code === 'Space' && e.target.tagName !== 'INPUT' && e.target.tagName !== 'SELECT') {
+                    if (!playerState.song) return;
+                    e.preventDefault();
+                    if (playerState.playing) pausePlayback();
+                    else startPlayback();
+                }
+            });
+
+            // Hover & Click 3D Musicians to Inspect or Solo
+            let downPos = { x: 0, y: 0 };
+            const dom = renderer.domElement;
+            dom.addEventListener('pointerdown', (e) => { downPos.x = e.clientX; downPos.y = e.clientY; });
+
+            dom.addEventListener('pointermove', (e) => {
+                if (musicians.length === 0) return;
+                pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
+                pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
+                raycaster.setFromCamera(pointer, camera);
+                const hits = raycaster.intersectObjects(musicians.map(m => m.hitbox), false);
+                const tt = $('musician-tooltip');
+
+                if (hits.length > 0) {
+                    const tid = hits[0].object.userData.trackId;
+                    const found = musicians.find(m => m.track.id === tid);
+                    if (found) {
+                        playerState.hoveredMusician = found;
+                        $('tt-title').textContent = `${found.meta.emoji} ${found.track.name}`;
+                        $('tt-sub').textContent = `${found.track.gmName} • Click to ${found.track.solo ? 'Unsolo' : 'Solo'}`;
+                        tt.style.transform = `translate3d(${e.clientX + 14}px, ${e.clientY - 12}px, 0)`;
+                        tt.classList.remove('hidden');
+                        dom.style.cursor = 'pointer';
+                        return;
+                    }
+                }
+                playerState.hoveredMusician = null;
+                tt.classList.add('hidden');
+                dom.style.cursor = 'grab';
+            });
+
+            dom.addEventListener('pointerup', (e) => {
+                if (e.button !== 0 || !playerState.hoveredMusician) return;
+                if (Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y) > 6) return;
+                const tr = playerState.hoveredMusician.track;
+                tr.solo = !tr.solo;
+                renderRosterUI();
+                showToast(tr.solo ? `Solo: ${tr.name}` : `Unsoloed: ${tr.name}`);
+            });
+        }
+
+        // ============================================================================
+        // ANIMATION LOOP (60 FPS Cap, Musician Performance, Conductor & Subtle Sparks)
+        // ============================================================================
+        function init() {
+            try {
+                const container = $('canvas-container');
+                scene = new THREE.Scene();
+
+                camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.2, 160);
+                camera.position.set(0, 10.5, 22.0);
+
+                renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'default' });
+                renderer.setSize(window.innerWidth, window.innerHeight);
+                renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, MAX_DPR));
+                renderer.shadowMap.enabled = true;
+                renderer.shadowMap.type = THREE.PCFShadowMap;
+                container.appendChild(renderer.domElement);
+
+                controls = new OrbitControls(camera, renderer.domElement);
+                controls.enableDamping = true;
+                controls.dampingFactor = 0.06;
+                controls.maxPolarAngle = Math.PI * 0.48;
+                controls.minDistance = 6;
+                controls.maxDistance = 38;
+                controls.target.set(0, 2.0, -2.5);
+
+                createConcertHall();
+                setupUI();
+
+                clock = new THREE.Clock();
+
+                window.addEventListener('resize', () => {
+                    camera.aspect = window.innerWidth / window.innerHeight;
+                    camera.updateProjectionMatrix();
+                    renderer.setSize(window.innerWidth, window.innerHeight);
+                    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, MAX_DPR));
+                });
+
+                requestAnimationFrame(animate);
+            } catch (err) {
+                $('error-message').textContent = err && err.message ? err.message : String(err);
+                $('error-banner').classList.remove('hidden');
+                console.error(err);
+            }
+        }
+
+        function animate(now = 0) {
+            requestAnimationFrame(animate);
+            if (document.hidden) return;
+            if (now - lastFrameTime < FRAME_INTERVAL) return;
+            lastFrameTime = now;
+
+            const dt = Math.min(clock.getDelta(), 0.05);
+            playerState.elapsed += dt;
+
+            // 1. Step MIDI Audio & Note Triggers
+            stepMidiPlayback(dt);
+            if (playerState.playing) updateTimeUI(false);
+
+            // 2. Smooth Scenic Sweep Camera if selected
+            if (playerState.cameraMode === 'sweep') {
+                const a = playerState.elapsed * 0.14;
+                camera.position.x = Math.sin(a) * 18.5;
+                camera.position.z = 11.5 + Math.cos(a) * 9.5;
+                camera.position.y = 8.5 + Math.sin(a * 0.7) * 2.2;
+                camera.lookAt(0, 2.0, -2.5);
+            } else {
+                controls.update();
+            }
+
+            // 3. Animate Conductor Baton to Live BPM
+            if (conductorRig) {
+                if (playerState.playing) {
+                    const bpm = getCurrentBPM(playerState.currentTime);
+                    conductorRig.beatPhase += dt * (bpm / 60) * Math.PI * 2;
+                    conductorRig.armR.rotation.x = -1.6 + Math.sin(conductorRig.beatPhase) * 0.55;
+                    conductorRig.armR.rotation.z = Math.cos(conductorRig.beatPhase * 0.5) * 0.35;
+                    conductorRig.armL.rotation.x = -1.35 + Math.sin(conductorRig.beatPhase * 0.5) * 0.25;
+                } else {
+                    conductorRig.armR.rotation.x = THREE.MathUtils.lerp(conductorRig.armR.rotation.x, -0.25, dt * 5);
+                    conductorRig.armR.rotation.z = THREE.MathUtils.lerp(conductorRig.armR.rotation.z, 0, dt * 5);
+                    conductorRig.armL.rotation.x = THREE.MathUtils.lerp(conductorRig.armL.rotation.x, -0.2, dt * 5);
+                }
+            }
+
+            // 4. Animate Every 3D Musician & Subtle Overhead Effect
+            for (let i = 0; i < musicians.length; i++) {
+                const m = musicians[i];
+                if (m.sparkCooldown > 0) m.sparkCooldown -= dt;
+
+                m.energy = Math.max(0, m.energy - dt * 2.1);
+                m.notePulse = Math.max(0, m.notePulse - dt * 4.2);
+                const e = m.energy;
+                m.playPhase += dt * (2.5 + e * 14.0);
+
+                // Expressive upper-body sway & head nod
+                m.bodyPivot.rotation.x = Math.sin(m.playPhase * 0.5) * (0.02 + e * 0.12);
+                m.bodyPivot.rotation.z = Math.cos(m.playPhase * 0.4) * (0.015 + e * 0.08);
+                m.headGroup.rotation.x = Math.sin(m.playPhase) * (0.03 + e * 0.16);
+
+                // Instrument-specific limb & prop animations
+                const fam = m.track.family;
+                if (fam === 'piano' || fam === 'synth') {
+                    m.leftArm.rotation.x = -1.08 + Math.sin(m.playPhase * 1.4) * e * 0.24;
+                    m.rightArm.rotation.x = -1.08 + Math.cos(m.playPhase * 1.6) * e * 0.24;
+                } else if (fam === 'drums') {
+                    m.leftArm.rotation.x = -1.0 - Math.abs(Math.sin(m.playPhase * 1.8)) * e * 0.58;
+                    m.rightArm.rotation.x = -1.0 - Math.abs(Math.cos(m.playPhase * 1.8)) * e * 0.58;
+                    if (m.animExtras.crash) {
+                        m.animExtras.crash.rotation.z = 0.18 + Math.sin(m.playPhase * 2.2) * m.notePulse * 0.25;
+                    }
+                } else if (fam === 'strings') {
+                    m.rightArm.rotation.z = -0.1 + Math.sin(m.playPhase * 0.85) * (0.08 + e * 0.45);
+                } else if (fam === 'guitar' || fam === 'bass') {
+                    m.rightArm.rotation.x = -0.95 + Math.sin(m.playPhase * 1.5) * e * 0.35;
+                } else if (fam === 'brass') {
+                    if (m.animExtras.horn) {
+                        m.animExtras.horn.rotation.x = -e * 0.24;
+                    }
+                } else if (fam === 'woodwind') {
+                    m.bodyPivot.rotation.y = Math.sin(m.playPhase * 0.5) * e * 0.18;
+                }
+
+                // Subtle glowing halo above musician + soft floor glow
+                m.haloMat.opacity = e * 0.52;
+                m.haloMesh.position.y = 2.32 + m.notePulse * 0.22;
+                m.haloMesh.scale.setScalar(0.88 + m.notePulse * 0.34);
+                m.floorMat.opacity = 0.06 + e * 0.32;
+
+                // Roster activity LED
+                const led = $(`led-${m.track.id}`);
+                if (led) led.style.opacity = e > 0.12 ? '1' : '0.22';
+            }
+
+            // 5. Update Subtle Floating Note Sparks
+            for (let i = noteSparks.length - 1; i >= 0; i--) {
+                const sp = noteSparks[i];
+                sp.life -= dt;
+                sp.mesh.position.y += sp.vy * dt;
+                sp.mesh.position.x += sp.driftX * dt;
+                sp.mesh.rotation.y += dt * 3.5;
+                sp.mat.opacity = Math.max(0, (sp.life / sp.maxLife) * 0.78);
+                if (sp.life <= 0) {
+                    scene.remove(sp.mesh);
+                    sp.mat.dispose();
+                    noteSparks.splice(i, 1);
+                }
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', init);
+        } else {
+            init();
+        }
+    </script>
+</body>
+</html>
