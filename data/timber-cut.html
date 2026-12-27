@@ -182,7 +182,6 @@
         <div class="hud-panel rounded-full px-4 py-1 text-[10px] sm:text-[11px] text-emerald-100/85 text-center">
             <strong class="text-orange-300">Drag Left-Click</strong> across slab to saw •
             <strong class="text-rose-300">Right-Click / Esc</strong> cancel cut •
-            <strong class="text-sky-300">Z</strong> undo •
             <strong class="text-emerald-300">Space</strong> deliver
         </div>
     </div>
@@ -1150,15 +1149,6 @@
             updateHUD();
         }
 
-        function undoLastCut() {
-            if (game.phase !== 'playing' || game.polyHistory.length === 0) return;
-            game.currentPoly = game.polyHistory.pop();
-            game.cutsThisPiece = Math.max(0, game.cutsThisPiece - 1);
-            game.currentAcc = computeIoU(game.currentPoly, game.targetPoly);
-            rebuildActiveWoodMesh();
-            updateHUD();
-        }
-
         function spawnSawdustLine(a, b) {
             const items = [];
             const count = 18;
@@ -1497,8 +1487,6 @@
                 if (e.code === 'Space' && !e.repeat) {
                     e.preventDefault();
                     submitCurrentPiece();
-                } else if (k === 'z' && !e.repeat) {
-                    undoLastCut();
                 } else if (k === 'x' && !e.repeat) {
                     game.combo = 0;
                     spawnNextOrder();

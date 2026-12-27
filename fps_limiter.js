@@ -2,8 +2,6 @@
  * <script src="../fps_limiter.js"></script> in your HTML head (game / animation) to enable FPS limiting
  * ============================================================================ */
 (function initPlaygroundFPSCap(targetFPS = 60, maxDPR = 1.5) {
-    // Volitelné omezení Retina pixelRatio (1.5 místo 2.0 = o 44 % méně pixelů pro GPU,
-    // obraz na MacBooku zůstane ostrý). Pokud nechcete DPR měnit, nastavte maxDPR = null.
     if (maxDPR && window.devicePixelRatio > maxDPR) {
         try {
             Object.defineProperty(window, 'devicePixelRatio', {
@@ -18,7 +16,7 @@
     const nativeRAF = window.requestAnimationFrame.bind(window);
     const nativeCancelRAF = window.cancelAnimationFrame.bind(window);
 
-    // Malá tolerance 1.2 ms zajistí stabilních 60 FPS i na běžných 60Hz displejích
+    // Small tolerance ensures stable 60 FPS even on typical 60Hz displays
     const frameInterval = (1000 / targetFPS) - 1.2;
 
     let nextId = 1;
@@ -34,14 +32,14 @@
 
         nativeRAF(masterTick);
 
-        // Pauza při přepnutí na jinou záložku
+        // Skip frame if the document is hidden to save resources
         if (document.hidden) return;
 
-        // Přeskočit snímek, pokud ještě neuplynul interval pro 60 FPS
+        // Skip frame if the required interval has not yet passed for the target FPS
         if (now - lastFrameTime < frameInterval) return;
         lastFrameTime = now;
 
-        // Bezpečně spustit všechny naplánované callbacky pro tento snímek
+        // Execute all scheduled callbacks for this frame
         const batch = Array.from(callbacks.values());
         callbacks.clear();
 
@@ -54,7 +52,7 @@
         }
     }
 
-    // Přepsání globálního requestAnimationFrame / cancelAnimationFrame
+    // Override the global requestAnimationFrame / cancelAnimationFrame with throttled versions
     window.requestAnimationFrame = function (callback) {
         const id = nextId++;
         callbacks.set(id, callback);
