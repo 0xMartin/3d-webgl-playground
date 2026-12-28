@@ -811,6 +811,23 @@
                 "Web Audio"
             ],
             "featured": true
+        },
+         {
+            "id": "waiter-tray",
+            "title": "Don't Drop the Waiter Tray",
+            "category": "Arcade Game",
+            "description": "Third-person 3D bistro balance arcade game where you guide a clumsy waiter along a winding restaurant carpet to the VIP table. Counter-tilt the silver tray with your mouse or WASD against centrifugal force in sharp turns, hop over puddles and banana peels, and keep wine glasses, steaks, and multi-tier wedding cakes from shattering across the floor!",
+            "htmlPath": "data/waiter-tray.html",
+            "imagePath": "image/waiter-tray.png",
+            "emoji": "🍷",
+            "accentColor": "#f59e0b",
+            "tags": [
+                "Three.js",
+                "Arcade",
+                "Physics",
+                "Web Audio"
+            ],
+            "featured": true
         }
     ]
 }
