@@ -1,0 +1,1909 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>House Cleaner 3D — Procedural Home Cleanup</title>
+    <script src="../lib/fps_limiter.js"></script>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet">
+
+    <!-- Three.js v0.160.0 ES Modules via CDN Importmap -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
+            }
+        }
+    </script>
+
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            font-family: 'Inter', sans-serif;
+            background-color: #090d16;
+            color: #f8fafc;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: none;
+        }
+
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+        }
+
+        .font-mono-num {
+            font-family: 'JetBrains Mono', monospace;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .glass-panel {
+            background: rgba(11, 16, 28, 0.82);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            box-shadow: 0 12px 34px rgba(0, 0, 0, 0.55);
+        }
+
+        /* Center Crosshair */
+        #crosshair {
+            position: fixed;
+            left: 50%;
+            top: 50%;
+            transform: translate(-50%, -50%);
+            pointer-events: none;
+            z-index: 25;
+        }
+
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            height: 6px;
+            border-radius: 9999px;
+            background: rgba(255, 255, 255, 0.16);
+            outline: none;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 16px;
+            height: 16px;
+            border-radius: 9999px;
+            background: #38bdf8;
+            border: 2px solid #0f172a;
+            cursor: pointer;
+        }
+
+        @keyframes popToast {
+            0% { opacity: 0; transform: translate(-50%, 8px) scale(0.84); }
+            15% { opacity: 1; transform: translate(-50%, 0) scale(1.04); }
+            85% { opacity: 1; transform: translate(-50%, -4px) scale(1); }
+            100% { opacity: 0; transform: translate(-50%, -22px) scale(0.95); }
+        }
+        .clean-toast {
+            position: fixed;
+            left: 50%;
+            top: 18%;
+            z-index: 40;
+            pointer-events: none;
+            animation: popToast 1.8s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- 3D WebGL Viewport -->
+    <div id="canvas-container"></div>
+
+    <!-- Center Reticle & Contextual Target Prompt -->
+    <div id="crosshair" class="hidden flex flex-col items-center">
+        <div id="reticle-dot" class="w-2.5 h-2.5 rounded-full border-2 border-white/90 bg-white/30 shadow transition-transform duration-75"></div>
+        <div id="reticle-prompt" class="hidden mt-3 px-2.5 py-1 rounded-lg bg-black/75 border border-white/20 text-[11px] font-bold text-amber-200 whitespace-nowrap shadow-lg">
+            Hold LMB to Vacuum
+        </div>
+    </div>
+
+    <!-- Toast Notifications Layer -->
+    <div id="toast-layer" class="fixed inset-0 pointer-events-none z-40"></div>
+
+    <!-- ========================================================================
+         MAIN IN-GAME HUD
+         ======================================================================== -->
+    <div class="fixed inset-0 pointer-events-none z-20 p-3 sm:p-4 flex flex-col justify-between gap-2">
+
+        <!-- TOP ROW -->
+        <div class="flex flex-wrap items-start justify-between gap-2.5">
+
+            <!-- TOP-LEFT: Overall House Cleanliness & Task Breakdown -->
+            <div class="pointer-events-auto glass-panel rounded-2xl p-3 sm:w-76 border-l-4 border-l-sky-400">
+                <div class="flex items-center justify-between gap-2 mb-1.5">
+                    <div class="flex items-center gap-2 min-w-0">
+                        <span class="text-lg leading-none">🏠</span>
+                        <div class="min-w-0">
+                            <div id="hud-room-name" class="text-xs font-black uppercase tracking-wider text-white truncate">Living Room</div>
+                            <div id="hud-mode-sub" class="text-[10px] font-bold text-sky-300 uppercase tracking-wide">Day Shift • 5 Rooms</div>
+                        </div>
+                    </div>
+                    <div id="hud-timer" class="font-mono-num text-sm font-black text-slate-200 bg-black/45 px-2 py-0.5 rounded-xl border border-white/15 shrink-0">
+                        00:00
+                    </div>
+                </div>
+
+                <!-- Overall Clean Progress Bar -->
+                <div class="mt-2">
+                    <div class="flex justify-between items-center text-[10px] font-bold uppercase tracking-wider mb-1">
+                        <span class="text-slate-400">House Cleanliness</span>
+                        <span id="hud-clean-pct" class="font-mono-num text-emerald-300 text-xs font-black">0%</span>
+                    </div>
+                    <div class="h-2.5 w-full bg-black/60 rounded-full overflow-hidden border border-white/10">
+                        <div id="hud-clean-bar" class="h-full bg-gradient-to-r from-amber-400 via-sky-400 to-emerald-400 rounded-full transition-all duration-150" style="width: 0%;"></div>
+                    </div>
+                </div>
+
+                <!-- 4 Cleaning Categories Remaining -->
+                <div class="grid grid-cols-4 gap-1 mt-2.5 pt-2 border-t border-white/10 text-center text-[10px]">
+                    <div class="rounded-lg bg-black/40 border border-white/10 py-1 px-0.5" title="Floor Dirt (Vacuum)">
+                        <div class="font-mono-num font-black text-white"><span class="mr-0.5">🌀</span><span id="rem-dirt">0</span></div>
+                        <div class="text-[8px] text-slate-400 uppercase font-bold">Dirt</div>
+                    </div>
+                    <div class="rounded-lg bg-black/40 border border-white/10 py-1 px-0.5" title="Trash Items (Pick Up)">
+                        <div class="font-mono-num font-black text-white"><span class="mr-0.5">🗑️</span><span id="rem-trash">0</span></div>
+                        <div class="text-[8px] text-slate-400 uppercase font-bold">Trash</div>
+                    </div>
+                    <div class="rounded-lg bg-black/40 border border-white/10 py-1 px-0.5" title="Dirty Windows (Rag)">
+                        <div class="font-mono-num font-black text-white"><span class="mr-0.5">🪟</span><span id="rem-win">0</span></div>
+                        <div class="text-[8px] text-slate-400 uppercase font-bold">Glass</div>
+                    </div>
+                    <div class="rounded-lg bg-black/40 border border-white/10 py-1 px-0.5" title="Wall Cobwebs (Broom)">
+                        <div class="font-mono-num font-black text-white"><span class="mr-0.5">🕸️</span><span id="rem-web">0</span></div>
+                        <div class="text-[8px] text-slate-400 uppercase font-bold">Webs</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- TOP-RIGHT: Mini Floorplan Map & Quick Controls -->
+            <div class="pointer-events-auto flex flex-col items-end gap-2">
+                <div class="glass-panel rounded-2xl p-1.5 flex items-center gap-1.5 text-xs">
+                    <button id="btn-flash" title="Toggle Flashlight (F)" class="px-2.5 py-1.5 rounded-xl bg-amber-400/20 hover:bg-amber-400/35 text-amber-200 border border-amber-400/40 font-bold cursor-pointer transition">
+                        🔦 <span id="flash-lbl">OFF</span>
+                    </button>
+                    <button id="btn-audio" title="Toggle Audio" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/10 font-bold cursor-pointer transition">
+                        <span id="audio-icon">🔊</span>
+                    </button>
+                    <button id="btn-new-house" title="New House / Settings" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-sky-200 border border-white/10 font-bold cursor-pointer transition">
+                        ⚙️ Menu
+                    </button>
+                </div>
+
+                <!-- Live Floorplan Minimap -->
+                <div id="minimap-box" class="glass-panel rounded-2xl p-2 flex flex-col items-center">
+                    <div class="text-[8px] uppercase tracking-widest text-slate-400 font-bold mb-1 w-full flex justify-between px-1">
+                        <span>Floorplan</span>
+                        <span class="text-amber-300">● Mess</span>
+                    </div>
+                    <canvas id="minimap-canvas" width="128" height="128" class="w-[116px] h-[116px] rounded-xl bg-slate-950 border border-white/10 block"></canvas>
+                </div>
+            </div>
+        </div>
+
+        <!-- BOTTOM ROW: 4-Tool Hotbar & Controls Hint -->
+        <div class="flex flex-col items-center gap-2 mt-auto">
+            <div class="pointer-events-auto glass-panel rounded-2xl p-1.5 flex items-center gap-1.5 text-xs">
+                <button data-tool="vacuum" class="tool-btn px-3 py-2 rounded-xl bg-sky-400 text-slate-950 font-black transition cursor-pointer flex items-center gap-1.5 shadow">
+                    <span class="text-base leading-none">🌀</span>
+                    <div class="text-left leading-tight">
+                        <div class="text-[11px]">Vacuum</div>
+                        <div class="text-[9px] opacity-75 font-mono-num">[1] Dirt</div>
+                    </div>
+                </button>
+                <button data-tool="hand" class="tool-btn px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 font-bold transition cursor-pointer flex items-center gap-1.5">
+                    <span class="text-base leading-none">🗑️</span>
+                    <div class="text-left leading-tight">
+                        <div class="text-[11px]">Pick Up</div>
+                        <div class="text-[9px] opacity-75 font-mono-num">[2] Trash</div>
+                    </div>
+                </button>
+                <button data-tool="rag" class="tool-btn px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 font-bold transition cursor-pointer flex items-center gap-1.5">
+                    <span class="text-base leading-none">🧽</span>
+                    <div class="text-left leading-tight">
+                        <div class="text-[11px]">Rag</div>
+                        <div class="text-[9px] opacity-75 font-mono-num">[3] Glass</div>
+                    </div>
+                </button>
+                <button data-tool="broom" class="tool-btn px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 font-bold transition cursor-pointer flex items-center gap-1.5">
+                    <span class="text-base leading-none">🧹</span>
+                    <div class="text-left leading-tight">
+                        <div class="text-[11px]">Broom</div>
+                        <div class="text-[9px] opacity-75 font-mono-num">[4] Webs</div>
+                    </div>
+                </button>
+            </div>
+
+            <div class="glass-panel rounded-full px-4 py-1 text-[10px] sm:text-[11px] text-slate-300 text-center">
+                <kbd class="px-1 rounded bg-white/15 text-white font-mono-num">WASD</kbd> Walk •
+                <strong class="text-sky-300">Mouse</strong> Look •
+                <strong class="text-emerald-300">LMB</strong> Clean / Pick Up •
+                <kbd class="px-1 rounded bg-white/15 text-white font-mono-num">1–4</kbd> / <strong class="text-amber-300">Scroll</strong> Switch Tool •
+                <kbd class="px-1 rounded bg-white/15 text-white font-mono-num">F</kbd> Flashlight •
+                <kbd class="px-1 rounded bg-white/15 text-white font-mono-num">Esc</kbd> Cursor
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================================
+         CLICK-TO-RESUME POINTER LOCK BANNER (Shown when paused mid-game)
+         ======================================================================== -->
+    <div id="resume-overlay" class="hidden fixed inset-0 z-30 bg-slate-950/55 backdrop-blur-[2px] flex items-center justify-center p-4">
+        <div class="glass-panel rounded-3xl p-6 max-w-sm w-full text-center border border-sky-400/45 shadow-2xl">
+            <div class="text-3xl mb-2">🧹</div>
+            <h2 class="text-xl font-black text-white uppercase tracking-tight">Paused</h2>
+            <p class="text-xs text-slate-300 mt-1 mb-4">Click below to lock mouse and resume cleaning.</p>
+            <div class="flex gap-2">
+                <button id="btn-resume-menu" class="flex-1 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold text-slate-200 cursor-pointer transition">
+                    New House
+                </button>
+                <button id="btn-resume-play" class="flex-[2] py-2.5 rounded-xl bg-sky-400 hover:bg-sky-300 text-slate-950 font-black text-xs uppercase tracking-wider cursor-pointer transition">
+                    Resume Cleaning
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================================
+         START / HOUSE GENERATOR MODAL
+         ======================================================================== -->
+    <div id="start-modal" class="fixed inset-0 z-40 bg-slate-950/84 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="glass-panel rounded-3xl p-6 max-w-lg w-full border-2 border-sky-400/45 text-center shadow-2xl">
+            <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-sky-400/15 border border-sky-400/40 text-sky-300 text-[11px] font-extrabold uppercase tracking-wider mb-2.5">
+                <span>🏠</span><span>Procedural 3D Home Cleanup</span>
+            </div>
+            <h1 class="text-3xl sm:text-4xl font-black text-white tracking-tight">House Cleaner 3D</h1>
+            <p class="text-xs sm:text-sm text-slate-300 mt-1.5 leading-relaxed">
+                Explore a randomly generated furnished house and scrub every room spotless! Vacuum floor dirt, pick up bulky trash, polish grimy windows, and sweep wall cobwebs.
+            </p>
+
+            <!-- Room Count Selector -->
+            <div class="mt-4 bg-black/40 rounded-2xl p-3.5 border border-white/10 text-left">
+                <div class="flex justify-between items-center text-xs mb-2">
+                    <span class="font-bold text-slate-200 uppercase tracking-wider text-[11px]">Number of Rooms</span>
+                    <span id="setup-rooms-val" class="font-mono-num text-sm font-black text-sky-300">5 Rooms</span>
+                </div>
+                <input id="sl-rooms" type="range" min="2" max="8" step="1" value="5" class="w-full">
+                <div class="flex justify-between text-[9px] text-slate-400 font-mono-num mt-1">
+                    <span>2 (Cozy Flat)</span>
+                    <span>5 (Family House)</span>
+                    <span>8 (Big Manor)</span>
+                </div>
+            </div>
+
+            <!-- Day vs Spooky Night Mode Selector -->
+            <div class="grid grid-cols-2 gap-2 my-4 text-left">
+                <button data-light="day" class="light-btn p-3 rounded-2xl border-2 border-amber-400 bg-amber-400/15 transition cursor-pointer">
+                    <div class="flex items-center gap-2 font-black text-sm text-amber-300">
+                        <span>☀️</span><span>Day Mode</span>
+                    </div>
+                    <div class="text-[10px] text-slate-300 mt-1">Bright sunlit rooms &amp; relaxing cleanup atmosphere.</div>
+                </button>
+                <button data-light="night" class="light-btn p-3 rounded-2xl border-2 border-white/15 bg-white/5 hover:bg-white/10 transition cursor-pointer">
+                    <div class="flex items-center gap-2 font-black text-sm text-indigo-300">
+                        <span>🔦</span><span>Spooky Night</span>
+                    </div>
+                    <div class="text-[10px] text-slate-400 mt-1">Pitch-dark haunted house — use your flashlight [F] &amp; listen to creaks!</div>
+                </button>
+            </div>
+
+            <button id="btn-generate" class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-sky-400 via-teal-400 to-emerald-400 hover:from-sky-300 hover:to-emerald-300 text-slate-950 font-black text-sm uppercase tracking-wider shadow-lg transition cursor-pointer">
+                Generate House &amp; Start Cleaning
+            </button>
+        </div>
+    </div>
+
+    <!-- ========================================================================
+         VICTORY MODAL (100% CLEAN!)
+         ======================================================================== -->
+    <div id="win-modal" class="hidden fixed inset-0 z-50 bg-slate-950/86 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="glass-panel rounded-3xl p-6 max-w-md w-full border-2 border-emerald-400/60 text-center shadow-2xl">
+            <div class="text-5xl mb-2">✨🏠✨</div>
+            <h2 class="text-2xl sm:text-3xl font-black text-white uppercase tracking-tight">Spotless House!</h2>
+            <p id="win-sub" class="text-xs sm:text-sm text-emerald-300 font-semibold mt-1">Every single room is sparkling clean!</p>
+
+            <div class="grid grid-cols-2 gap-2.5 my-5">
+                <div class="rounded-2xl bg-white/5 border border-white/10 p-3">
+                    <div class="text-[10px] uppercase tracking-wider text-slate-400 font-bold">Time Taken</div>
+                    <div id="win-time" class="font-mono-num text-2xl font-black text-amber-300 mt-0.5">01:42</div>
+                </div>
+                <div class="rounded-2xl bg-white/5 border border-white/10 p-3">
+                    <div class="text-[10px] uppercase tracking-wider text-slate-400 font-bold">Rooms Cleaned</div>
+                    <div id="win-rooms" class="font-mono-num text-2xl font-black text-emerald-300 mt-0.5">5</div>
+                </div>
+            </div>
+
+            <button id="btn-win-new" class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-emerald-400 to-sky-400 hover:from-emerald-300 hover:to-sky-300 text-slate-950 font-black text-sm uppercase tracking-wider shadow-lg transition cursor-pointer">
+                🏠 Generate New House
+            </button>
+        </div>
+    </div>
+
+    <!-- ========================================================================
+         MAIN 3D PROCEDURAL HOUSE CLEANER SCRIPT
+         ======================================================================== -->
+    <script type="module">
+        import * as THREE from 'three';
+
+        const $ = (id) => document.getElementById(id);
+
+        // ============================================================================
+        // HOUSE GEOMETRY CONSTANTS
+        // ============================================================================
+        const ROOM_SIZE = 6.4;          // Each room is 6.4m x 6.4m
+        const ROOM_HALF = ROOM_SIZE * 0.5;
+        const WALL_H = 3.35;
+        const WALL_T = 0.22;
+        const DOOR_W = 1.75;
+        const DOOR_H = 2.42;
+        const EYE_Y = 1.62;
+        const PLAYER_R = 0.42;
+        const INTERACT_RANGE = 3.15;
+
+        const ROOM_THEMES = [
+            { name: 'Living Room', wall: 0xe7dfd5, floor: 0x9c6e46 },
+            { name: 'Study',       wall: 0xdbe4ee, floor: 0x7c5434 },
+            { name: 'Dining Room', wall: 0xede0d4, floor: 0xa67c52 },
+            { name: 'Bedroom',     wall: 0xe2e8f0, floor: 0x8b6343 },
+            { name: 'Lounge',      wall: 0xe6e1d6, floor: 0x946842 },
+            { name: 'Parlor',      wall: 0xdce7e1, floor: 0x82593a },
+            { name: 'Guest Room',  wall: 0xece4db, floor: 0x9e734c },
+            { name: 'Den',         wall: 0xdfd9d2, floor: 0x785235 }
+        ];
+
+        // ============================================================================
+        // GLOBAL THREE.JS & GAME STATE
+        // ============================================================================
+        let scene, camera, renderer, clock;
+        let houseGroup = null;
+        let hemiLight, dirLight;
+        let flashlight = null, flashlightTarget = null;
+        let toolRig = null;
+        let toolMeshes = {};
+        let minimapCtx = null;
+
+        // Generated house data
+        let rooms = [];                 // { id, gx, gz, cx, cz, name, doors: {N,S,E,W}, windows: [] }
+        let roomMap = new Map();        // "gx,gz" -> room
+        let furnitureBoxes = [];        // { minX, maxX, minZ, maxZ } for player collision
+
+        // Interactive mess items
+        let messItems = [];             // { id, kind: 'dirt'|'trash'|'window'|'web', mesh, health, maxHealth, roomId, clean, baseScale }
+        let messMeshes = [];            // Flat list for fast raycasting
+        let particles = [];
+
+        // Textures cache
+        let texCache = {};
+
+        // Controls
+        const raycaster = new THREE.Raycaster();
+        const centerNDC = new THREE.Vector2(0, 0);
+        const keys = { w: false, s: false, a: false, d: false };
+
+        const game = {
+            started: false,
+            locked: false,
+            won: false,
+            roomCount: 5,
+            isNight: false,
+            flashlightOn: false,
+            audioEnabled: true,
+
+            activeTool: 'vacuum',       // 'vacuum' | 'hand' | 'rag' | 'broom'
+            isActionDown: false,
+            actionAnim: 0,
+
+            // Player transform
+            px: 0,
+            pz: 0,
+            yaw: 0,
+            pitch: 0,
+            stepPhase: 0,
+            lastStepSign: 1,
+
+            // Progress
+            totalMess: 0,
+            cleanedMess: 0,
+            elapsed: 0,
+            spookyTimer: 6.0
+        };
+
+        // ============================================================================
+        // PROCEDURAL WEB AUDIO API (Vacuum Hum, Grab, Glass Squeak, Broom, Spooky Creaks)
+        // ============================================================================
+        let audioCtx = null;
+        let vacOsc = null, vacNoiseGain = null, vacGain = null;
+
+        function ensureAudio() {
+            if (!game.audioEnabled) return null;
+            try {
+                if (!audioCtx) {
+                    const AC = window.AudioContext || window.webkitAudioContext;
+                    if (AC) audioCtx = new AC();
+                }
+                if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+                if (audioCtx && !vacOsc) {
+                    // Continuous vacuum motor hum + suction air
+                    vacOsc = audioCtx.createOscillator();
+                    vacOsc.type = 'sawtooth';
+                    vacOsc.frequency.value = 128;
+                    const lp = audioCtx.createBiquadFilter();
+                    lp.type = 'lowpass';
+                    lp.frequency.value = 420;
+                    vacGain = audioCtx.createGain();
+                    vacGain.gain.value = 0;
+                    vacOsc.connect(lp); lp.connect(vacGain); vacGain.connect(audioCtx.destination);
+                    vacOsc.start();
+
+                    const len = audioCtx.sampleRate * 2;
+                    const buf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+                    const d = buf.getChannelData(0);
+                    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+                    const src = audioCtx.createBufferSource();
+                    src.buffer = buf;
+                    src.loop = true;
+                    const bp = audioCtx.createBiquadFilter();
+                    bp.type = 'bandpass';
+                    bp.frequency.value = 1100;
+                    bp.Q.value = 0.8;
+                    vacNoiseGain = audioCtx.createGain();
+                    vacNoiseGain.gain.value = 0;
+                    src.connect(bp); bp.connect(vacNoiseGain); vacNoiseGain.connect(audioCtx.destination);
+                    src.start();
+                }
+                return audioCtx;
+            } catch (_) { return null; }
+        }
+
+        function setVacuumSound(on) {
+            if (!audioCtx || !vacGain || !vacNoiseGain) return;
+            const now = audioCtx.currentTime;
+            if (!game.audioEnabled || !on) {
+                vacGain.gain.setTargetAtTime(0, now, 0.05);
+                vacNoiseGain.gain.setTargetAtTime(0, now, 0.05);
+            } else {
+                vacGain.gain.setTargetAtTime(0.055, now, 0.06);
+                vacNoiseGain.gain.setTargetAtTime(0.045, now, 0.06);
+            }
+        }
+
+        function playCleanSparkle() {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            [784, 1046.5, 1318.5].forEach((f, i) => {
+                const osc = ctx.createOscillator();
+                const g = ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(f, now + i * 0.045);
+                g.gain.setValueAtTime(0.065, now + i * 0.045);
+                g.gain.exponentialRampToValueAtTime(0.0008, now + i * 0.045 + 0.22);
+                osc.connect(g); g.connect(ctx.destination);
+                osc.start(now + i * 0.045); osc.stop(now + i * 0.045 + 0.24);
+            });
+        }
+
+        function playTrashPick() {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(280, now);
+            osc.frequency.exponentialRampToValueAtTime(620, now + 0.09);
+            g.gain.setValueAtTime(0.11, now);
+            g.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+            osc.connect(g); g.connect(ctx.destination);
+            osc.start(now); osc.stop(now + 0.12);
+        }
+
+        function playGlassSqueak() {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(1650 + Math.random() * 400, now);
+            osc.frequency.exponentialRampToValueAtTime(2450, now + 0.07);
+            g.gain.setValueAtTime(0.032, now);
+            g.gain.exponentialRampToValueAtTime(0.0005, now + 0.08);
+            osc.connect(g); g.connect(ctx.destination);
+            osc.start(now); osc.stop(now + 0.09);
+        }
+
+        function playBroomSwish() {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            const len = Math.floor(ctx.sampleRate * 0.14);
+            const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+            const d = buf.getChannelData(0);
+            for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.sin((i / len) * Math.PI);
+            const src = ctx.createBufferSource();
+            src.buffer = buf;
+            const bp = ctx.createBiquadFilter();
+            bp.type = 'bandpass';
+            bp.frequency.value = 1800;
+            const g = ctx.createGain();
+            g.gain.value = 0.08;
+            src.connect(bp); bp.connect(g); g.connect(ctx.destination);
+            src.start(now);
+        }
+
+        function playFlashlightClick() {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = 'square';
+            osc.frequency.setValueAtTime(980, now);
+            g.gain.setValueAtTime(0.06, now);
+            g.gain.exponentialRampToValueAtTime(0.0008, now + 0.025);
+            osc.connect(g); g.connect(ctx.destination);
+            osc.start(now); osc.stop(now + 0.03);
+        }
+
+        function playFootstep() {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(95 + Math.random() * 20, now);
+            osc.frequency.exponentialRampToValueAtTime(38, now + 0.045);
+            g.gain.setValueAtTime(0.035, now);
+            g.gain.exponentialRampToValueAtTime(0.0008, now + 0.05);
+            osc.connect(g); g.connect(ctx.destination);
+            osc.start(now); osc.stop(now + 0.055);
+        }
+
+        function playSpookyCreak() {
+            const ctx = ensureAudio();
+            if (!ctx || !game.isNight) return;
+            const now = ctx.currentTime;
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(88 + Math.random() * 35, now);
+            osc.frequency.exponentialRampToValueAtTime(52, now + 0.75);
+            const flt = ctx.createBiquadFilter();
+            flt.type = 'bandpass';
+            flt.frequency.value = 260;
+            flt.Q.value = 5.0;
+            g.gain.setValueAtTime(0.001, now);
+            g.gain.linearRampToValueAtTime(0.045, now + 0.15);
+            g.gain.exponentialRampToValueAtTime(0.0005, now + 0.85);
+            osc.connect(flt); flt.connect(g); g.connect(ctx.destination);
+            osc.start(now); osc.stop(now + 0.9);
+        }
+
+        // ============================================================================
+        // PROCEDURAL TEXTURES (Wood Floor, Dirt Patch, Window Grime, Cobweb, Paintings)
+        // ============================================================================
+        function createTextures() {
+            // 1. Wood Plank Floor
+            {
+                const c = document.createElement('canvas');
+                c.width = 512; c.height = 512;
+                const ctx = c.getContext('2d');
+                ctx.fillStyle = '#9c7149';
+                ctx.fillRect(0, 0, 512, 512);
+                for (let y = 0; y < 512; y += 32) {
+                    const d = (Math.random() - 0.5) * 20;
+                    ctx.fillStyle = `rgb(${156 + d}, ${113 + d * 0.7}, ${73 + d * 0.5})`;
+                    ctx.fillRect(0, y, 512, 31);
+                    ctx.fillStyle = 'rgba(40, 22, 10, 0.32)';
+                    ctx.fillRect(0, y + 31, 512, 1);
+                }
+                const t = new THREE.CanvasTexture(c);
+                t.wrapS = t.wrapT = THREE.RepeatWrapping;
+                t.repeat.set(2, 2);
+                t.colorSpace = THREE.SRGBColorSpace;
+                texCache.woodFloor = t;
+            }
+
+            // 2. Dusty Floor Dirt Patch (Vacuum target)
+            {
+                const c = document.createElement('canvas');
+                c.width = 256; c.height = 256;
+                const ctx = c.getContext('2d');
+                const grad = ctx.createRadialGradient(128, 128, 12, 128, 128, 118);
+                grad.addColorStop(0, 'rgba(72, 54, 40, 0.92)');
+                grad.addColorStop(0.55, 'rgba(88, 68, 50, 0.65)');
+                grad.addColorStop(1, 'rgba(88, 68, 50, 0.0)');
+                ctx.fillStyle = grad;
+                ctx.fillRect(0, 0, 256, 256);
+                for (let i = 0; i < 420; i++) {
+                    const a = Math.random() * Math.PI * 2;
+                    const r = Math.sqrt(Math.random()) * 105;
+                    ctx.fillStyle = Math.random() < 0.5 ? 'rgba(45, 32, 22, 0.65)' : 'rgba(130, 105, 82, 0.55)';
+                    ctx.beginPath();
+                    ctx.arc(128 + Math.cos(a) * r, 128 + Math.sin(a) * r, 2 + Math.random() * 4, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+                const t = new THREE.CanvasTexture(c);
+                t.colorSpace = THREE.SRGBColorSpace;
+                texCache.dirt = t;
+            }
+
+            // 3. Window Grime / Muddy Smudges (Rag target)
+            {
+                const c = document.createElement('canvas');
+                c.width = 256; c.height = 256;
+                const ctx = c.getContext('2d');
+                ctx.fillStyle = 'rgba(120, 112, 95, 0.42)';
+                ctx.fillRect(0, 0, 256, 256);
+                for (let i = 0; i < 28; i++) {
+                    const x = 20 + Math.random() * 216;
+                    const y = 20 + Math.random() * 216;
+                    const r = 18 + Math.random() * 34;
+                    const g = ctx.createRadialGradient(x, y, 2, x, y, r);
+                    g.addColorStop(0, 'rgba(82, 68, 52, 0.72)');
+                    g.addColorStop(1, 'rgba(82, 68, 52, 0.0)');
+                    ctx.fillStyle = g;
+                    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+                }
+                const t = new THREE.CanvasTexture(c);
+                t.colorSpace = THREE.SRGBColorSpace;
+                texCache.grime = t;
+            }
+
+            // 4. Intricate Cobweb (Broom target)
+            {
+                const c = document.createElement('canvas');
+                c.width = 256; c.height = 256;
+                const ctx = c.getContext('2d');
+                ctx.strokeStyle = 'rgba(235, 240, 248, 0.85)';
+                ctx.lineWidth = 2.2;
+                const cx = 128, cy = 128;
+                const spokes = 10;
+                for (let i = 0; i < spokes; i++) {
+                    const a = (i / spokes) * Math.PI * 2;
+                    ctx.beginPath();
+                    ctx.moveTo(cx, cy);
+                    ctx.lineTo(cx + Math.cos(a) * 120, cy + Math.sin(a) * 120);
+                    ctx.stroke();
+                }
+                ctx.lineWidth = 1.6;
+                for (let r = 22; r <= 112; r += 22) {
+                    ctx.beginPath();
+                    for (let i = 0; i <= spokes; i++) {
+                        const a = (i / spokes) * Math.PI * 2;
+                        const rx = cx + Math.cos(a) * r;
+                        const ry = cy + Math.sin(a) * r;
+                        if (i === 0) ctx.moveTo(rx, ry);
+                        else ctx.lineTo(rx, ry);
+                    }
+                    ctx.stroke();
+                }
+                const t = new THREE.CanvasTexture(c);
+                t.colorSpace = THREE.SRGBColorSpace;
+                texCache.cobweb = t;
+            }
+
+            // 5. Wall Paintings (3 abstract/landscape canvases)
+            const artThemes = [
+                ['#1e3a8a', '#38bdf8', '#fde047', '#15803d'],
+                ['#7c2d12', '#f97316', '#fef08a', '#312e81'],
+                ['#0f172a', '#334155', '#f43f5e', '#e2e8f0']
+            ];
+            texCache.paintings = artThemes.map(cols => {
+                const c = document.createElement('canvas');
+                c.width = 256; c.height = 192;
+                const ctx = c.getContext('2d');
+                const grad = ctx.createLinearGradient(0, 0, 0, 192);
+                grad.addColorStop(0, cols[0]);
+                grad.addColorStop(0.6, cols[1]);
+                grad.addColorStop(1, cols[3]);
+                ctx.fillStyle = grad;
+                ctx.fillRect(0, 0, 256, 192);
+                ctx.fillStyle = cols[2];
+                ctx.beginPath(); ctx.arc(178, 56, 26, 0, Math.PI * 2); ctx.fill();
+                ctx.fillStyle = cols[3];
+                ctx.beginPath();
+                ctx.moveTo(0, 192); ctx.lineTo(75, 108); ctx.lineTo(148, 152); ctx.lineTo(210, 96); ctx.lineTo(256, 192);
+                ctx.closePath(); ctx.fill();
+                const t = new THREE.CanvasTexture(c);
+                t.colorSpace = THREE.SRGBColorSpace;
+                return t;
+            });
+        }
+
+        // ============================================================================
+        // PROCEDURAL HOUSE GENERATOR (Grid Rooms + Doorways + Furniture + 4 Mess Types)
+        // ============================================================================
+        function generateProceduralHouse(numRooms) {
+            if (houseGroup) {
+                scene.remove(houseGroup);
+            }
+            houseGroup = new THREE.Group();
+            rooms = [];
+            roomMap.clear();
+            furnitureBoxes = [];
+            messItems = [];
+            messMeshes = [];
+
+            // 1. Grow connected room graph on integer grid starting at (0, 0)
+            const dirs = [
+                { key: 'N', opp: 'S', dx: 0, dz: -1 },
+                { key: 'S', opp: 'N', dx: 0, dz:  1 },
+                { key: 'E', opp: 'W', dx: 1, dz:  0 },
+                { key: 'W', opp: 'E', dx: -1, dz: 0 }
+            ];
+
+            const createRoom = (gx, gz, idx) => {
+                const theme = ROOM_THEMES[idx % ROOM_THEMES.length];
+                const r = {
+                    id: idx,
+                    gx, gz,
+                    cx: gx * ROOM_SIZE,
+                    cz: gz * ROOM_SIZE,
+                    name: theme.name,
+                    wallColor: theme.wall,
+                    floorColor: theme.floor,
+                    doors: { N: false, S: false, E: false, W: false },
+                    windows: { N: false, S: false, E: false, W: false }
+                };
+                rooms.push(r);
+                roomMap.set(`${gx},${gz}`, r);
+                return r;
+            };
+
+            createRoom(0, 0, 0);
+
+            while (rooms.length < numRooms) {
+                const base = rooms[Math.floor(Math.random() * rooms.length)];
+                const shuffled = [...dirs].sort(() => Math.random() - 0.5);
+                for (const d of shuffled) {
+                    const nx = base.gx + d.dx;
+                    const nz = base.gz + d.dz;
+                    if (!roomMap.has(`${nx},${nz}`)) {
+                        const nr = createRoom(nx, nz, rooms.length);
+                        base.doors[d.key] = true;
+                        nr.doors[d.opp] = true;
+                        break;
+                    }
+                }
+            }
+
+            // Connect a few extra adjacent room pairs for pleasant loops
+            rooms.forEach(r => {
+                dirs.forEach(d => {
+                    const nb = roomMap.get(`${r.gx + d.dx},${r.gz + d.dz}`);
+                    if (nb && !r.doors[d.key] && Math.random() < 0.35) {
+                        r.doors[d.key] = true;
+                        nb.doors[d.opp] = true;
+                    }
+                });
+            });
+
+            // Shared materials
+            const trimMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.65 });
+            const ceilMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.92 });
+            const glassMat = new THREE.MeshStandardMaterial({
+                color: game.isNight ? 0x1e293b : 0xbae6fd,
+                emissive: game.isNight ? 0x0f172a : 0x7dd3fc,
+                emissiveIntensity: game.isNight ? 0.35 : 0.45,
+                roughness: 0.1,
+                metalness: 0.35,
+                transparent: true,
+                opacity: 0.55
+            });
+
+            // 2. Build Each Room's Floor, Ceiling, Walls, Doorways, Windows, Furniture & Mess!
+            rooms.forEach((r, rIdx) => {
+                const wallMat = new THREE.MeshStandardMaterial({ color: r.wallColor, roughness: 0.88 });
+                const floorMat = new THREE.MeshStandardMaterial({
+                    map: texCache.woodFloor,
+                    color: r.floorColor,
+                    roughness: 0.72
+                });
+
+                // Floor & Ceiling
+                const fl = new THREE.Mesh(new THREE.PlaneGeometry(ROOM_SIZE, ROOM_SIZE), floorMat);
+                fl.rotation.x = -Math.PI / 2;
+                fl.position.set(r.cx, 0, r.cz);
+                fl.receiveShadow = true;
+                houseGroup.add(fl);
+
+                const cl = new THREE.Mesh(new THREE.PlaneGeometry(ROOM_SIZE, ROOM_SIZE), ceilMat);
+                cl.rotation.x = Math.PI / 2;
+                cl.position.set(r.cx, WALL_H, r.cz);
+                houseGroup.add(cl);
+
+                // Room Ceiling Lamp (Warm glow in Day Mode; dim/off in Spooky Night Mode!)
+                const lampBulb = new THREE.Mesh(
+                    new THREE.SphereGeometry(0.16, 10, 8),
+                    new THREE.MeshBasicMaterial({ color: game.isNight ? 0x334155 : 0xfffbeb })
+                );
+                lampBulb.position.set(r.cx, WALL_H - 0.14, r.cz);
+                houseGroup.add(lampBulb);
+
+                if (!game.isNight) {
+                    const pLight = new THREE.PointLight(0xfff7df, 9.5, 11, 1.5);
+                    pLight.position.set(r.cx, WALL_H - 0.35, r.cz);
+                    houseGroup.add(pLight);
+                }
+
+                // Choose 1 exterior wall per room to have a Dirty Window
+                const extDirs = dirs.filter(d => !roomMap.has(`${r.gx + d.dx},${r.gz + d.dz}`));
+                if (extDirs.length > 0) {
+                    const winDir = extDirs[Math.floor(Math.random() * extDirs.length)];
+                    r.windows[winDir.key] = true;
+                }
+
+                // Build the 4 walls (avoid duplicating shared interior walls by building N/W always, and S/E only if exterior)
+                dirs.forEach(d => {
+                    const hasNeighbor = roomMap.has(`${r.gx + d.dx},${r.gz + d.dz}`);
+                    const isShared = hasNeighbor && (d.key === 'S' || d.key === 'E');
+                    if (isShared) return;
+
+                    const isHoriz = (d.key === 'N' || d.key === 'S');
+                    const wx = r.cx + d.dx * ROOM_HALF;
+                    const wz = r.cz + d.dz * ROOM_HALF;
+
+                    if (r.doors[d.key]) {
+                        buildDoorwayWall(wx, wz, isHoriz, wallMat, trimMat);
+                    } else if (r.windows[d.key]) {
+                        buildWindowWall(wx, wz, isHoriz, d, wallMat, trimMat, glassMat, r.id);
+                    } else {
+                        // Solid Wall
+                        const geo = isHoriz
+                            ? new THREE.BoxGeometry(ROOM_SIZE + WALL_T, WALL_H, WALL_T)
+                            : new THREE.BoxGeometry(WALL_T, WALL_H, ROOM_SIZE + WALL_T);
+                        const m = new THREE.Mesh(geo, wallMat);
+                        m.position.set(wx, WALL_H * 0.5, wz);
+                        m.receiveShadow = true;
+                        houseGroup.add(m);
+                    }
+                });
+
+                // 3. Place Standard Repeating Furniture along Solid Walls (never blocking doorways!)
+                populateRoomFurniture(r, rIdx);
+
+                // 4. Populate Room with Floor Dirt (Vacuum), Floor Trash (Hand), and Wall Cobwebs (Broom)!
+                populateRoomMess(r);
+            });
+
+            scene.add(houseGroup);
+
+            game.totalMess = messItems.length;
+            game.cleanedMess = 0;
+            game.px = 0;
+            game.pz = 0;
+            game.yaw = 0;
+            game.pitch = 0;
+            game.elapsed = 0;
+            game.won = false;
+            updateHUD();
+        }
+
+        function buildDoorwayWall(wx, wz, isHoriz, wallMat, trimMat) {
+            const sideLen = (ROOM_SIZE - DOOR_W) * 0.5;
+            const topH = WALL_H - DOOR_H;
+            const offset = DOOR_W * 0.5 + sideLen * 0.5;
+
+            const addSeg = (ox, oy, oz, sx, sy, sz, mat) => {
+                const m = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), mat);
+                m.position.set(wx + ox, oy, wz + oz);
+                m.receiveShadow = true;
+                houseGroup.add(m);
+            };
+
+            if (isHoriz) {
+                addSeg(-offset, WALL_H * 0.5, 0, sideLen, WALL_H, WALL_T, wallMat);
+                addSeg( offset, WALL_H * 0.5, 0, sideLen, WALL_H, WALL_T, wallMat);
+                addSeg(0, DOOR_H + topH * 0.5, 0, DOOR_W, topH, WALL_T, wallMat);
+                // Wooden door frame
+                addSeg(-DOOR_W * 0.5, DOOR_H * 0.5, 0, 0.08, DOOR_H, WALL_T + 0.05, trimMat);
+                addSeg( DOOR_W * 0.5, DOOR_H * 0.5, 0, 0.08, DOOR_H, WALL_T + 0.05, trimMat);
+                addSeg(0, DOOR_H, 0, DOOR_W + 0.14, 0.08, WALL_T + 0.05, trimMat);
+            } else {
+                addSeg(0, WALL_H * 0.5, -offset, WALL_T, WALL_H, sideLen, wallMat);
+                addSeg(0, WALL_H * 0.5,  offset, WALL_T, WALL_H, sideLen, wallMat);
+                addSeg(0, DOOR_H + topH * 0.5, 0, WALL_T, topH, DOOR_W, wallMat);
+                addSeg(0, DOOR_H * 0.5, -DOOR_W * 0.5, WALL_T + 0.05, DOOR_H, 0.08, trimMat);
+                addSeg(0, DOOR_H * 0.5,  DOOR_W * 0.5, WALL_T + 0.05, DOOR_H, 0.08, trimMat);
+                addSeg(0, DOOR_H, 0, WALL_T + 0.05, 0.08, DOOR_W + 0.14, trimMat);
+            }
+        }
+
+        function buildWindowWall(wx, wz, isHoriz, dir, wallMat, trimMat, glassMat, roomId) {
+            const winW = 1.9;
+            const winBot = 0.95;
+            const winTop = 2.45;
+            const winH = winTop - winBot;
+            const sideLen = (ROOM_SIZE - winW) * 0.5;
+            const offset = winW * 0.5 + sideLen * 0.5;
+
+            const addSeg = (ox, oy, oz, sx, sy, sz, mat) => {
+                const m = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), mat);
+                m.position.set(wx + ox, oy, wz + oz);
+                m.receiveShadow = true;
+                houseGroup.add(m);
+            };
+
+            if (isHoriz) {
+                addSeg(-offset, WALL_H * 0.5, 0, sideLen, WALL_H, WALL_T, wallMat);
+                addSeg( offset, WALL_H * 0.5, 0, sideLen, WALL_H, WALL_T, wallMat);
+                addSeg(0, winBot * 0.5, 0, winW, winBot, WALL_T, wallMat);
+                addSeg(0, winTop + (WALL_H - winTop) * 0.5, 0, winW, WALL_H - winTop, WALL_T, wallMat);
+                // Frame & Glass
+                addSeg(0, winBot, 0, winW + 0.12, 0.09, WALL_T + 0.08, trimMat);
+                addSeg(0, winTop, 0, winW + 0.12, 0.09, WALL_T + 0.08, trimMat);
+                addSeg(0, winBot + winH * 0.5, 0, winW, winH, 0.04, glassMat);
+            } else {
+                addSeg(0, WALL_H * 0.5, -offset, WALL_T, WALL_H, sideLen, wallMat);
+                addSeg(0, WALL_H * 0.5,  offset, WALL_T, WALL_H, sideLen, wallMat);
+                addSeg(0, winBot * 0.5, 0, WALL_T, winBot, winW, wallMat);
+                addSeg(0, winTop + (WALL_H - winTop) * 0.5, 0, WALL_T, WALL_H - winTop, winW, wallMat);
+                addSeg(0, winBot, 0, WALL_T + 0.08, 0.09, winW + 0.12, trimMat);
+                addSeg(0, winTop, 0, WALL_T + 0.08, 0.09, winW + 0.12, trimMat);
+                addSeg(0, winBot + winH * 0.5, 0, 0.04, winH, winW, glassMat);
+            }
+
+            // Dirty Grime Overlay Plane on the interior side of the window (Rag cleaning target!)
+            const grimeMat = new THREE.MeshBasicMaterial({
+                map: texCache.grime,
+                transparent: true,
+                opacity: 0.92,
+                side: THREE.DoubleSide,
+                depthWrite: false
+            });
+            const grimeMesh = new THREE.Mesh(new THREE.PlaneGeometry(winW - 0.08, winH - 0.08), grimeMat);
+            const inset = WALL_T * 0.5 + 0.03;
+            grimeMesh.position.set(
+                wx - dir.dx * inset,
+                winBot + winH * 0.5,
+                wz - dir.dz * inset
+            );
+            if (!isHoriz) grimeMesh.rotation.y = Math.PI / 2;
+            houseGroup.add(grimeMesh);
+
+            registerMessItem('window', grimeMesh, roomId, 1.0);
+        }
+
+        function populateRoomFurniture(room, rIdx) {
+            const woodMat = new THREE.MeshStandardMaterial({ color: 0x6b4226, roughness: 0.65 });
+            const fabricCols = [0x1e40af, 0x991b1b, 0x065f46, 0x6b21a8, 0x92400e];
+            const fabricMat = new THREE.MeshStandardMaterial({ color: fabricCols[rIdx % fabricCols.length], roughness: 0.85 });
+            const darkMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.35, metalness: 0.4 });
+            const frameMat = new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.45, metalness: 0.4 });
+
+            // Find solid walls (no door and no window) to place furniture against
+            const wallSides = [
+                { key: 'N', dx: 0, dz: -1, yaw: 0 },
+                { key: 'S', dx: 0, dz:  1, yaw: Math.PI },
+                { key: 'E', dx: 1, dz:  0, yaw: -Math.PI / 2 },
+                { key: 'W', dx: -1, dz: 0, yaw: Math.PI / 2 }
+            ].filter(s => !room.doors[s.key] && !room.windows[s.key]);
+
+            // Place a decorative rug in the center of the room
+            const rug = new THREE.Mesh(
+                new THREE.PlaneGeometry(2.6, 1.9),
+                new THREE.MeshStandardMaterial({ color: fabricCols[(rIdx + 2) % fabricCols.length], roughness: 0.95 })
+            );
+            rug.rotation.x = -Math.PI / 2;
+            rug.position.set(room.cx, 0.008, room.cz);
+            rug.receiveShadow = true;
+            houseGroup.add(rug);
+
+            wallSides.forEach((side, idx) => {
+                const distFromCenter = ROOM_HALF - 0.62;
+                const fx = room.cx + side.dx * distFromCenter;
+                const fz = room.cz + side.dz * distFromCenter;
+
+                // Always hang a framed Painting on solid walls!
+                const pFrame = new THREE.Mesh(new THREE.BoxGeometry(1.22, 0.92, 0.06), frameMat);
+                const pArt = new THREE.Mesh(
+                    new THREE.PlaneGeometry(1.08, 0.78),
+                    new THREE.MeshStandardMaterial({ map: texCache.paintings[(rIdx + idx) % texCache.paintings.length], roughness: 0.6 })
+                );
+                pArt.position.z = 0.036;
+                const paintGrp = new THREE.Group();
+                paintGrp.add(pFrame, pArt);
+                paintGrp.position.set(
+                    room.cx + side.dx * (ROOM_HALF - WALL_T * 0.5 - 0.04),
+                    2.05,
+                    room.cz + side.dz * (ROOM_HALF - WALL_T * 0.5 - 0.04)
+                );
+                paintGrp.rotation.y = side.yaw;
+                houseGroup.add(paintGrp);
+
+                // Place furniture piece (Armchair/Sofa, TV Stand, or Table+Chair)
+                const kind = (rIdx + idx) % 3;
+                const grp = new THREE.Group();
+                grp.position.set(fx, 0, fz);
+                grp.rotation.y = side.yaw;
+
+                if (kind === 0) {
+                    // Cozy Armchair / Loveseat
+                    const seat = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.42, 0.82), fabricMat);
+                    seat.position.y = 0.24;
+                    const back = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.62, 0.20), fabricMat);
+                    back.position.set(0, 0.66, -0.31);
+                    const armL = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.34, 0.82), fabricMat);
+                    armL.position.set(-0.69, 0.52, 0);
+                    const armR = armL.clone();
+                    armR.position.x = 0.69;
+                    grp.add(seat, back, armL, armR);
+                } else if (kind === 1) {
+                    // TV on Wooden Credenza Stand
+                    const stand = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.56, 0.52), woodMat);
+                    stand.position.y = 0.28;
+                    const tvFrame = new THREE.Mesh(new THREE.BoxGeometry(1.24, 0.74, 0.08), darkMat);
+                    tvFrame.position.set(0, 0.96, -0.05);
+                    const tvScreen = new THREE.Mesh(
+                        new THREE.PlaneGeometry(1.14, 0.64),
+                        new THREE.MeshStandardMaterial({
+                            color: game.isNight ? 0x1e293b : 0x0f172a,
+                            emissive: game.isNight ? 0x1e3a5f : 0x000000,
+                            emissiveIntensity: game.isNight ? 0.35 : 0,
+                            roughness: 0.12,
+                            metalness: 0.6
+                        })
+                    );
+                    tvScreen.position.set(0, 0.96, -0.005);
+                    grp.add(stand, tvFrame, tvScreen);
+                } else {
+                    // Side Table + Wooden Chair
+                    const tbl = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.08, 0.68), woodMat);
+                    tbl.position.y = 0.74;
+                    [[-0.48, -0.26], [0.48, -0.26], [-0.48, 0.26], [0.48, 0.26]].forEach(([lx, lz]) => {
+                        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.72, 6), woodMat);
+                        leg.position.set(lx, 0.36, lz);
+                        grp.add(leg);
+                    });
+                    const chairSeat = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.06, 0.46), woodMat);
+                    chairSeat.position.set(0, 0.46, 0.48);
+                    const chairBack = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.48, 0.06), woodMat);
+                    chairBack.position.set(0, 0.72, 0.68);
+                    grp.add(tbl, chairSeat, chairBack);
+                }
+
+                grp.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+                houseGroup.add(grp);
+
+                // Register compact collision AABB for this furniture piece
+                const isH = (side.key === 'N' || side.key === 'S');
+                const hw = isH ? 0.78 : 0.46;
+                const hd = isH ? 0.46 : 0.78;
+                furnitureBoxes.push({ minX: fx - hw, maxX: fx + hw, minZ: fz - hd, maxZ: fz + hd });
+            });
+        }
+
+        function createTrashMesh(variant) {
+            const grp = new THREE.Group();
+            if (variant === 0) {
+                // Crushed Red Soda Can
+                const can = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.065, 0.065, 0.18, 10),
+                    new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.3, metalness: 0.6 })
+                );
+                can.rotation.z = Math.PI / 2;
+                can.position.y = 0.07;
+                grp.add(can);
+            } else if (variant === 1) {
+                // Greasy Cardboard Pizza Box
+                const box = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.42, 0.065, 0.42),
+                    new THREE.MeshStandardMaterial({ color: 0xd4a373, roughness: 0.85 })
+                );
+                box.position.y = 0.035;
+                grp.add(box);
+            } else if (variant === 2) {
+                // Green Glass Bottle
+                const bot = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.04, 0.065, 0.28, 10),
+                    new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.15, metalness: 0.2 })
+                );
+                bot.rotation.z = 1.45;
+                bot.position.y = 0.06;
+                grp.add(bot);
+            } else {
+                // Crumpled Paper Ball
+                const paper = new THREE.Mesh(
+                    new THREE.DodecahedronGeometry(0.11, 0),
+                    new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.92, flatShading: true })
+                );
+                paper.position.y = 0.10;
+                grp.add(paper);
+            }
+            grp.traverse(o => { if (o.isMesh) o.castShadow = true; });
+            return grp;
+        }
+
+        function registerMessItem(kind, mesh, roomId, maxHealth = 1.0) {
+            const item = {
+                id: messItems.length,
+                kind,
+                mesh,
+                roomId,
+                health: maxHealth,
+                maxHealth,
+                clean: false,
+                baseScale: mesh.scale.clone()
+            };
+            mesh.traverse(o => {
+                if (o.isMesh) {
+                    o.userData.messItem = item;
+                    messMeshes.push(o);
+                }
+            });
+            messItems.push(item);
+            return item;
+        }
+
+        function populateRoomMess(room) {
+            // 1. Floor Dirt Patches (2-3 per room -> Vacuum)
+            const dirtCount = 2 + (Math.random() < 0.5 ? 1 : 0);
+            for (let i = 0; i < dirtCount; i++) {
+                const rad = 0.48 + Math.random() * 0.28;
+                const m = new THREE.Mesh(
+                    new THREE.PlaneGeometry(rad * 2, rad * 2),
+                    new THREE.MeshBasicMaterial({ map: texCache.dirt, transparent: true, opacity: 0.92, depthWrite: false })
+                );
+                m.rotation.x = -Math.PI / 2;
+                m.rotation.z = Math.random() * Math.PI * 2;
+                m.position.set(
+                    room.cx + (Math.random() * 2 - 1) * 1.85,
+                    0.015 + i * 0.002,
+                    room.cz + (Math.random() * 2 - 1) * 1.85
+                );
+                houseGroup.add(m);
+                registerMessItem('dirt', m, room.id, 1.0);
+            }
+
+            // 2. Bulky Floor Trash (2-3 per room -> Pick Up with Hand)
+            const trashCount = 2 + (Math.random() < 0.45 ? 1 : 0);
+            for (let i = 0; i < trashCount; i++) {
+                const tm = createTrashMesh(Math.floor(Math.random() * 4));
+                tm.position.set(
+                    room.cx + (Math.random() * 2 - 1) * 1.95,
+                    0,
+                    room.cz + (Math.random() * 2 - 1) * 1.95
+                );
+                tm.rotation.y = Math.random() * Math.PI * 2;
+                houseGroup.add(tm);
+                registerMessItem('trash', tm, room.id, 0.25);
+            }
+
+            // 3. Wall / Corner Cobwebs (2 per room -> Sweep with Broom)
+            const corners = [
+                { x: -1, z: -1, yaw:  Math.PI * 0.25 },
+                { x:  1, z: -1, yaw: -Math.PI * 0.25 },
+                { x: -1, z:  1, yaw:  Math.PI * 0.75 },
+                { x:  1, z:  1, yaw: -Math.PI * 0.75 }
+            ].sort(() => Math.random() - 0.5).slice(0, 2);
+
+            corners.forEach(cn => {
+                const webMat = new THREE.MeshBasicMaterial({
+                    map: texCache.cobweb,
+                    transparent: true,
+                    opacity: 0.85,
+                    side: THREE.DoubleSide,
+                    depthWrite: false
+                });
+                const wm = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 0.95), webMat);
+                const inset = ROOM_HALF - 0.48;
+                wm.position.set(
+                    room.cx + cn.x * inset,
+                    2.15 + Math.random() * 0.55,
+                    room.cz + cn.z * inset
+                );
+                wm.rotation.y = cn.yaw;
+                houseGroup.add(wm);
+                registerMessItem('web', wm, room.id, 0.75);
+            });
+        }
+
+        // ============================================================================
+        // FIRST-PERSON 3D HELD TOOLS & FLASHLIGHT
+        // ============================================================================
+        function buildFirstPersonRig() {
+            toolRig = new THREE.Group();
+            camera.add(toolRig);
+
+            const chrome = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.8, roughness: 0.22 });
+            const redPlastic = new THREE.MeshStandardMaterial({ color: 0xe11d48, roughness: 0.35 });
+            const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.6 });
+            const woodMat = new THREE.MeshStandardMaterial({ color: 0xa16207, roughness: 0.75 });
+            const clothMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.85 });
+            const bristleMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.95 });
+
+            // 1. Vacuum Wand
+            const vacGrp = new THREE.Group();
+            const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.028, 0.85, 10), chrome);
+            tube.rotation.x = Math.PI / 2 - 0.35;
+            tube.position.set(0.32, -0.28, -0.58);
+            const nozzle = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.055, 0.14), redPlastic);
+            nozzle.position.set(0.32, -0.42, -0.96);
+            vacGrp.add(tube, nozzle);
+            toolRig.add(vacGrp);
+
+            // 2. Gloved Hand (Trash Pickup)
+            const handGrp = new THREE.Group();
+            const glove = new THREE.Mesh(
+                new THREE.BoxGeometry(0.14, 0.09, 0.24),
+                new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.5 })
+            );
+            glove.position.set(0.30, -0.26, -0.52);
+            handGrp.add(glove);
+            toolRig.add(handGrp);
+
+            // 3. Microfiber Rag (Window Polish)
+            const ragGrp = new THREE.Group();
+            const cloth = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.22, 0.045), clothMat);
+            cloth.position.set(0.28, -0.22, -0.54);
+            cloth.rotation.z = 0.2;
+            ragGrp.add(cloth);
+            toolRig.add(ragGrp);
+
+            // 4. Classic Wooden Broom with Yellow Straw Bristles (Cobwebs)
+            const broomGrp = new THREE.Group();
+            const broomObj = new THREE.Group();
+
+            const strawLight = new THREE.MeshStandardMaterial({ color: 0xfde047, roughness: 0.88 });
+            const strawGold  = new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.92 });
+            const twineMat   = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.72 });
+
+            // Wooden broomstick along local +Y (from hand grip to broom head)
+            const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.020, 0.96, 10), woodMat);
+            handle.position.y = 0.18;
+            broomObj.add(handle);
+
+            // Red/metal neck cap joining handle securely to bristles
+            const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.022, 0.09, 12), twineMat);
+            collar.position.y = 0.67;
+            broomObj.add(collar);
+
+            // Classic flattened fan of yellow straw bristles flaring from collar
+            const coreBundle = new THREE.Mesh(new THREE.CylinderGeometry(0.145, 0.042, 0.30, 14), strawGold);
+            coreBundle.scale.set(1.12, 1.0, 0.38);
+            coreBundle.position.y = 0.85;
+            broomObj.add(coreBundle);
+
+            // Individual fanned yellow straw tufts for crisp, unmistakable bristle silhouette
+            const tuftGeo = new THREE.BoxGeometry(0.020, 0.33, 0.018);
+            for (let i = 0; i < 15; i++) {
+                const frac = (i / 14) * 2 - 1; // -1 .. +1 across the fan width
+                const tuft = new THREE.Mesh(tuftGeo, i % 2 === 0 ? strawLight : strawGold);
+                const zRow = (i % 3 - 1) * 0.018;
+                tuft.position.set(frac * 0.095, 0.86, zRow);
+                tuft.rotation.z = -frac * 0.32;
+                tuft.rotation.x = zRow * 3.5;
+                broomObj.add(tuft);
+            }
+
+            // Two classic red stitched binding straps across the upper bristles
+            [0.76, 0.82].forEach((by, idx) => {
+                const w = idx === 0 ? 0.155 : 0.21;
+                const band = new THREE.Mesh(new THREE.BoxGeometry(w, 0.016, 0.072), twineMat);
+                band.position.y = by;
+                broomObj.add(band);
+            });
+
+            // Angle entire rigid broom forward & slightly up toward the crosshair
+            broomObj.position.set(0.32, -0.34, -0.32);
+            broomObj.rotation.order = 'YXZ';
+            broomObj.rotation.x = -Math.PI / 2 + 0.34;
+            broomObj.rotation.y = 0.18;
+            broomObj.rotation.z = 0.10;
+
+            broomGrp.add(broomObj);
+            toolRig.add(broomGrp);
+
+            toolMeshes = { vacuum: vacGrp, hand: handGrp, rag: ragGrp, broom: broomGrp };
+
+            // --- FLASHLIGHT ATTACHED TO CAMERA (Essential in Spooky Night Mode!) ---
+            flashlight = new THREE.SpotLight(0xfffbeb, 0, 18, 0.44, 0.55, 1.35);
+            flashlight.position.set(-0.22, -0.16, -0.1);
+            flashlightTarget = new THREE.Object3D();
+            flashlightTarget.position.set(0, -0.05, -6);
+            camera.add(flashlightTarget);
+            flashlight.target = flashlightTarget;
+            camera.add(flashlight);
+
+            setActiveTool('vacuum');
+        }
+
+        function setActiveTool(toolKey) {
+            game.activeTool = toolKey;
+            Object.entries(toolMeshes).forEach(([k, mesh]) => {
+                mesh.visible = (k === toolKey);
+            });
+            document.querySelectorAll('.tool-btn').forEach(btn => {
+                const active = btn.dataset.tool === toolKey;
+                btn.className = active
+                    ? 'tool-btn px-3 py-2 rounded-xl bg-sky-400 text-slate-950 font-black transition cursor-pointer flex items-center gap-1.5 shadow'
+                    : 'tool-btn px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 font-bold transition cursor-pointer flex items-center gap-1.5';
+            });
+        }
+
+        function applyLightingMode() {
+            if (game.isNight) {
+                scene.background = new THREE.Color(0x03050a);
+                scene.fog = new THREE.FogExp2(0x03050a, 0.095);
+                hemiLight.intensity = 0.09;
+                hemiLight.color.setHex(0x1e293b);
+                dirLight.intensity = 0.08;
+                game.flashlightOn = true;
+            } else {
+                scene.background = new THREE.Color(0xbae6fd);
+                scene.fog = new THREE.FogExp2(0xdbeafe, 0.012);
+                hemiLight.intensity = 0.85;
+                hemiLight.color.setHex(0xfefce8);
+                dirLight.intensity = 0.95;
+                game.flashlightOn = false;
+            }
+            syncFlashlight();
+        }
+
+        function syncFlashlight() {
+            if (!flashlight) return;
+            flashlight.intensity = game.flashlightOn ? (game.isNight ? 38 : 14) : 0;
+            $('flash-lbl').textContent = game.flashlightOn ? 'ON' : 'OFF';
+        }
+
+        // ============================================================================
+        // PARTICLES, CLEANING INTERACTION & COLLISION-SAFE MOVEMENT
+        // ============================================================================
+        const sparkGeo = new THREE.SphereGeometry(0.032, 5, 5);
+        function spawnSparkles(pos, colors, count = 8) {
+            for (let i = 0; i < count; i++) {
+                const mat = new THREE.MeshBasicMaterial({ color: colors[i % colors.length], transparent: true, opacity: 1 });
+                const m = new THREE.Mesh(sparkGeo, mat);
+                m.position.copy(pos);
+                scene.add(m);
+                const a = Math.random() * Math.PI * 2;
+                const spd = 0.8 + Math.random() * 1.8;
+                particles.push({
+                    mesh: m,
+                    vel: new THREE.Vector3(Math.cos(a) * spd, 0.6 + Math.random() * 1.6, Math.sin(a) * spd),
+                    life: 0.45 + Math.random() * 0.25
+                });
+            }
+        }
+
+        function updateParticles(dt) {
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.life -= dt;
+                p.vel.y -= 4.8 * dt;
+                p.mesh.position.addScaledVector(p.vel, dt);
+                p.mesh.material.opacity = Math.max(0, p.life / 0.65);
+                if (p.life <= 0) {
+                    scene.remove(p.mesh);
+                    p.mesh.material.dispose();
+                    particles.splice(i, 1);
+                }
+            }
+        }
+
+        function getRoomAt(x, z) {
+            const gx = Math.round(x / ROOM_SIZE);
+            const gz = Math.round(z / ROOM_SIZE);
+            return roomMap.get(`${gx},${gz}`) || null;
+        }
+
+        function canStandAt(nx, nz) {
+            const r = getRoomAt(nx, nz);
+            if (!r) return false;
+
+            const lx = nx - r.cx;
+            const lz = nz - r.cz;
+            const maxCoord = ROOM_HALF - WALL_T * 0.5 - PLAYER_R;
+            const doorHalf = DOOR_W * 0.5 - PLAYER_R * 0.55;
+
+            if (lx < -maxCoord && !(r.doors.W && Math.abs(lz) < doorHalf)) return false;
+            if (lx >  maxCoord && !(r.doors.E && Math.abs(lz) < doorHalf)) return false;
+            if (lz < -maxCoord && !(r.doors.N && Math.abs(lx) < doorHalf)) return false;
+            if (lz >  maxCoord && !(r.doors.S && Math.abs(lx) < doorHalf)) return false;
+
+            // Check furniture AABBs
+            for (let i = 0; i < furnitureBoxes.length; i++) {
+                const b = furnitureBoxes[i];
+                if (nx > b.minX - PLAYER_R * 0.65 && nx < b.maxX + PLAYER_R * 0.65 &&
+                    nz > b.minZ - PLAYER_R * 0.65 && nz < b.maxZ + PLAYER_R * 0.65) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        let squeakCD = 0;
+        let swishCD = 0;
+
+        function updateCleaningAndReticle(dt) {
+            if (squeakCD > 0) squeakCD -= dt;
+            if (swishCD > 0) swishCD -= dt;
+
+            raycaster.setFromCamera(centerNDC, camera);
+            raycaster.far = INTERACT_RANGE;
+            const hits = raycaster.intersectObjects(messMeshes, false);
+
+            let targetItem = null;
+            let hitPoint = null;
+            for (let i = 0; i < hits.length; i++) {
+                const it = hits[i].object.userData.messItem;
+                if (it && !it.clean) {
+                    targetItem = it;
+                    hitPoint = hits[i].point;
+                    break;
+                }
+            }
+
+            const prompt = $('reticle-prompt');
+            const dot = $('reticle-dot');
+            const reqToolMap = { dirt: 'vacuum', trash: 'hand', window: 'rag', web: 'broom' };
+            const labelMap = {
+                dirt:   { tool: 'Vacuum [1]', act: 'Hold LMB to Vacuum Dirt' },
+                trash:  { tool: 'Pick Up [2]', act: 'Click LMB to Pick Up Trash' },
+                window: { tool: 'Rag [3]', act: 'Hold LMB to Polish Window' },
+                web:    { tool: 'Broom [4]', act: 'Hold LMB to Sweep Cobweb' }
+            };
+
+            if (targetItem) {
+                const needed = reqToolMap[targetItem.kind];
+                const rightTool = (game.activeTool === needed);
+                prompt.classList.remove('hidden');
+                if (rightTool) {
+                    prompt.textContent = labelMap[targetItem.kind].act;
+                    prompt.className = 'mt-3 px-2.5 py-1 rounded-lg bg-black/80 border border-emerald-400/60 text-[11px] font-bold text-emerald-300 whitespace-nowrap shadow-lg';
+                    dot.style.transform = 'scale(1.4)';
+                } else {
+                    prompt.textContent = `Switch to ${labelMap[targetItem.kind].tool}`;
+                    prompt.className = 'mt-3 px-2.5 py-1 rounded-lg bg-black/80 border border-amber-400/60 text-[11px] font-bold text-amber-300 whitespace-nowrap shadow-lg';
+                    dot.style.transform = 'scale(1.15)';
+                }
+            } else {
+                prompt.classList.add('hidden');
+                dot.style.transform = 'scale(1.0)';
+            }
+
+            // Vacuum hum sound whenever holding LMB with Vacuum equipped
+            setVacuumSound(game.isActionDown && game.activeTool === 'vacuum' && game.locked);
+
+            // Apply cleaning progress if using the right tool on target!
+            if (game.isActionDown && game.locked && targetItem && reqToolMap[targetItem.kind] === game.activeTool) {
+                const rate = targetItem.kind === 'trash' ? 4.0 : (targetItem.kind === 'web' ? 1.65 : 1.25);
+                targetItem.health -= rate * dt;
+
+                // Visual shrink / fade feedback
+                const frac = Math.max(0.01, targetItem.health / targetItem.maxHealth);
+                if (targetItem.kind === 'dirt') {
+                    targetItem.mesh.scale.copy(targetItem.baseScale).multiplyScalar(0.25 + frac * 0.75);
+                    targetItem.mesh.material.opacity = frac * 0.92;
+                } else if (targetItem.kind === 'window') {
+                    targetItem.mesh.material.opacity = frac * 0.92;
+                    if (squeakCD <= 0) { squeakCD = 0.22; playGlassSqueak(); }
+                } else if (targetItem.kind === 'web') {
+                    targetItem.mesh.scale.copy(targetItem.baseScale).multiplyScalar(0.3 + frac * 0.7);
+                    targetItem.mesh.material.opacity = frac * 0.85;
+                    if (swishCD <= 0) { swishCD = 0.24; playBroomSwish(); }
+                }
+
+                if (targetItem.health <= 0) {
+                    targetItem.clean = true;
+                    targetItem.mesh.visible = false;
+                    game.cleanedMess++;
+
+                    if (targetItem.kind === 'trash') playTrashPick();
+                    else playCleanSparkle();
+
+                    if (hitPoint) {
+                        spawnSparkles(hitPoint, [0x38bdf8, 0x34d399, 0xfef08a, 0xffffff], 10);
+                    }
+                    updateHUD();
+
+                    // Check if whole room is now spotless!
+                    const roomLeft = messItems.filter(m => m.roomId === targetItem.roomId && !m.clean).length;
+                    if (roomLeft === 0 && game.cleanedMess < game.totalMess) {
+                        const rm = rooms[targetItem.roomId];
+                        showToast(`✨ ${rm.name.toUpperCase()} CLEAN!`, 'Move on to the next room!');
+                    }
+
+                    if (game.cleanedMess >= game.totalMess) {
+                        triggerVictory();
+                    }
+                }
+            }
+        }
+
+        function showToast(title, sub) {
+            const el = document.createElement('div');
+            el.className = 'clean-toast glass-panel rounded-2xl px-5 py-2.5 text-center border-2 border-emerald-400/75 shadow-2xl';
+            el.innerHTML = `<div class="text-base font-black text-emerald-300 uppercase">${title}</div><div class="text-xs text-white/90 font-semibold">${sub}</div>`;
+            $('toast-layer').appendChild(el);
+            setTimeout(() => el.remove(), 1850);
+        }
+
+        function triggerVictory() {
+            game.won = true;
+            setVacuumSound(false);
+            if (document.pointerLockElement) document.exitPointerLock();
+            const mins = Math.floor(game.elapsed / 60);
+            const secs = Math.floor(game.elapsed % 60);
+            $('win-time').textContent = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+            $('win-rooms').textContent = rooms.length;
+            $('win-sub').textContent = game.isNight
+                ? 'You braved the spooky dark house and cleaned every corner!'
+                : 'Every single room is sparkling clean!';
+            $('win-modal').classList.remove('hidden');
+            playCleanSparkle();
+        }
+
+        // ============================================================================
+        // HUD & FLOORPLAN MINIMAP
+        // ============================================================================
+        function updateHUD() {
+            const pct = game.totalMess > 0 ? Math.round((game.cleanedMess / game.totalMess) * 100) : 100;
+            $('hud-clean-pct').textContent = `${pct}%`;
+            $('hud-clean-bar').style.width = `${pct}%`;
+
+            let d = 0, t = 0, w = 0, b = 0;
+            for (let i = 0; i < messItems.length; i++) {
+                const m = messItems[i];
+                if (m.clean) continue;
+                if (m.kind === 'dirt') d++;
+                else if (m.kind === 'trash') t++;
+                else if (m.kind === 'window') w++;
+                else b++;
+            }
+            $('rem-dirt').textContent = d;
+            $('rem-trash').textContent = t;
+            $('rem-win').textContent = w;
+            $('rem-web').textContent = b;
+
+            const curRoom = getRoomAt(game.px, game.pz);
+            if (curRoom) $('hud-room-name').textContent = curRoom.name;
+
+            const mins = Math.floor(game.elapsed / 60);
+            const secs = Math.floor(game.elapsed % 60);
+            $('hud-timer').textContent = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+        }
+
+        function drawMinimap() {
+            if (!minimapCtx || rooms.length === 0) return;
+            const ctx = minimapCtx;
+            const W = ctx.canvas.width;
+            const H = ctx.canvas.height;
+            ctx.clearRect(0, 0, W, H);
+            ctx.fillStyle = '#070b14';
+            ctx.fillRect(0, 0, W, H);
+
+            // Compute grid bounds
+            let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+            rooms.forEach(r => {
+                minX = Math.min(minX, r.gx); maxX = Math.max(maxX, r.gx);
+                minZ = Math.min(minZ, r.gz); maxZ = Math.max(maxZ, r.gz);
+            });
+            const spanX = Math.max(1, maxX - minX + 1);
+            const spanZ = Math.max(1, maxZ - minZ + 1);
+            const cellPx = Math.min(28, Math.floor((W - 22) / Math.max(spanX, spanZ)));
+            const offX = (W - spanX * cellPx) * 0.5 - minX * cellPx;
+            const offZ = (H - spanZ * cellPx) * 0.5 - minZ * cellPx;
+
+            // Draw rooms
+            rooms.forEach(r => {
+                const rx = offX + r.gx * cellPx;
+                const rz = offZ + r.gz * cellPx;
+                const dirtyLeft = messItems.some(m => m.roomId === r.id && !m.clean);
+                ctx.fillStyle = dirtyLeft ? 'rgba(56, 189, 248, 0.22)' : 'rgba(52, 211, 153, 0.28)';
+                ctx.strokeStyle = dirtyLeft ? 'rgba(148, 163, 184, 0.7)' : 'rgba(52, 211, 153, 0.85)';
+                ctx.lineWidth = 1.5;
+                ctx.fillRect(rx + 1, rz + 1, cellPx - 2, cellPx - 2);
+                ctx.strokeRect(rx + 1, rz + 1, cellPx - 2, cellPx - 2);
+
+                if (dirtyLeft) {
+                    ctx.fillStyle = '#fbbf24';
+                    ctx.beginPath();
+                    ctx.arc(rx + cellPx * 0.5, rz + cellPx * 0.5, 2.5, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            });
+
+            // Draw player dot & facing tick
+            const pMapX = offX + (game.px / ROOM_SIZE + 0.5) * cellPx;
+            const pMapZ = offZ + (game.pz / ROOM_SIZE + 0.5) * cellPx;
+            ctx.fillStyle = '#ffffff';
+            ctx.beginPath(); ctx.arc(pMapX, pMapZ, 3.2, 0, Math.PI * 2); ctx.fill();
+            ctx.strokeStyle = '#38bdf8';
+            ctx.lineWidth = 1.8;
+            ctx.beginPath();
+            ctx.moveTo(pMapX, pMapZ);
+            ctx.lineTo(pMapX - Math.sin(game.yaw) * 8, pMapZ - Math.cos(game.yaw) * 8);
+            ctx.stroke();
+        }
+
+        // ============================================================================
+        // INPUT & UI WIRING
+        // ============================================================================
+        function requestLock() {
+            const c = $('canvas-container');
+            if (c.requestPointerLock) c.requestPointerLock();
+        }
+
+        function setupEvents() {
+            const container = $('canvas-container');
+
+            document.addEventListener('pointerlockchange', () => {
+                game.locked = (document.pointerLockElement === container);
+                $('crosshair').classList.toggle('hidden', !game.locked);
+                if (!game.locked && game.started && !game.won && $('start-modal').classList.contains('hidden')) {
+                    $('resume-overlay').classList.remove('hidden');
+                    setVacuumSound(false);
+                } else {
+                    $('resume-overlay').classList.add('hidden');
+                }
+            });
+
+            window.addEventListener('mousemove', (e) => {
+                if (!game.locked) return;
+                game.yaw -= e.movementX * 0.0022;
+                game.pitch = THREE.MathUtils.clamp(game.pitch - e.movementY * 0.0022, -1.35, 1.35);
+            });
+
+            container.addEventListener('mousedown', (e) => {
+                if (!game.started || game.won) return;
+                ensureAudio();
+                if (!game.locked) {
+                    requestLock();
+                    return;
+                }
+                if (e.button === 0) game.isActionDown = true;
+            });
+
+            window.addEventListener('mouseup', (e) => {
+                if (e.button === 0) game.isActionDown = false;
+            });
+
+            // Scroll wheel cycles tools 1 -> 2 -> 3 -> 4
+            const toolOrder = ['vacuum', 'hand', 'rag', 'broom'];
+            window.addEventListener('wheel', (e) => {
+                if (!game.locked) return;
+                const idx = toolOrder.indexOf(game.activeTool);
+                const next = (idx + (e.deltaY > 0 ? 1 : -1) + toolOrder.length) % toolOrder.length;
+                setActiveTool(toolOrder[next]);
+            }, { passive: true });
+
+            window.addEventListener('keydown', (e) => {
+                if (e.code === 'KeyW' || e.code === 'ArrowUp') keys.w = true;
+                if (e.code === 'KeyS' || e.code === 'ArrowDown') keys.s = true;
+                if (e.code === 'KeyA' || e.code === 'ArrowLeft') keys.a = true;
+                if (e.code === 'KeyD' || e.code === 'ArrowRight') keys.d = true;
+
+                if (!game.started || game.won) return;
+                if (e.code === 'Digit1') setActiveTool('vacuum');
+                else if (e.code === 'Digit2') setActiveTool('hand');
+                else if (e.code === 'Digit3') setActiveTool('rag');
+                else if (e.code === 'Digit4') setActiveTool('broom');
+                else if (e.code === 'KeyF' && !e.repeat) {
+                    game.flashlightOn = !game.flashlightOn;
+                    playFlashlightClick();
+                    syncFlashlight();
+                }
+            });
+
+            window.addEventListener('keyup', (e) => {
+                if (e.code === 'KeyW' || e.code === 'ArrowUp') keys.w = false;
+                if (e.code === 'KeyS' || e.code === 'ArrowDown') keys.s = false;
+                if (e.code === 'KeyA' || e.code === 'ArrowLeft') keys.a = false;
+                if (e.code === 'KeyD' || e.code === 'ArrowRight') keys.d = false;
+            });
+
+            // Start Modal Controls
+            $('sl-rooms').addEventListener('input', (e) => {
+                game.roomCount = parseInt(e.target.value, 10);
+                $('setup-rooms-val').textContent = `${game.roomCount} Rooms`;
+            });
+
+            document.querySelectorAll('.light-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    game.isNight = (btn.dataset.light === 'night');
+                    document.querySelectorAll('.light-btn').forEach(b => {
+                        const active = (b.dataset.light === (game.isNight ? 'night' : 'day'));
+                        if (active) {
+                            b.className = game.isNight
+                                ? 'light-btn p-3 rounded-2xl border-2 border-indigo-400 bg-indigo-500/20 transition cursor-pointer'
+                                : 'light-btn p-3 rounded-2xl border-2 border-amber-400 bg-amber-400/15 transition cursor-pointer';
+                        } else {
+                            b.className = 'light-btn p-3 rounded-2xl border-2 border-white/15 bg-white/5 hover:bg-white/10 transition cursor-pointer';
+                        }
+                    });
+                });
+            });
+
+            $('btn-generate').addEventListener('click', () => {
+                ensureAudio();
+                game.started = true;
+                $('start-modal').classList.add('hidden');
+                $('win-modal').classList.add('hidden');
+                $('hud-mode-sub').textContent = `${game.isNight ? 'Spooky Night' : 'Day Shift'} • ${game.roomCount} Rooms`;
+                applyLightingMode();
+                generateProceduralHouse(game.roomCount);
+                requestLock();
+            });
+
+            $('btn-resume-play').addEventListener('click', () => {
+                ensureAudio();
+                requestLock();
+            });
+            $('btn-resume-menu').addEventListener('click', () => {
+                $('resume-overlay').classList.add('hidden');
+                $('start-modal').classList.remove('hidden');
+            });
+            $('btn-new-house').addEventListener('click', () => {
+                if (document.pointerLockElement) document.exitPointerLock();
+                $('resume-overlay').classList.add('hidden');
+                $('start-modal').classList.remove('hidden');
+            });
+            $('btn-win-new').addEventListener('click', () => {
+                $('win-modal').classList.add('hidden');
+                $('start-modal').classList.remove('hidden');
+            });
+
+            document.querySelectorAll('.tool-btn').forEach(btn => {
+                btn.addEventListener('click', () => setActiveTool(btn.dataset.tool));
+            });
+
+            $('btn-flash').addEventListener('click', () => {
+                game.flashlightOn = !game.flashlightOn;
+                playFlashlightClick();
+                syncFlashlight();
+            });
+
+            $('btn-audio').addEventListener('click', () => {
+                game.audioEnabled = !game.audioEnabled;
+                $('audio-icon').textContent = game.audioEnabled ? '🔊' : '🔇';
+                if (!game.audioEnabled) setVacuumSound(false);
+            });
+        }
+
+        // ============================================================================
+        // INITIALIZATION & RENDER LOOP
+        // ============================================================================
+        function init() {
+            const container = $('canvas-container');
+            minimapCtx = $('minimap-canvas').getContext('2d');
+
+            scene = new THREE.Scene();
+
+            camera = new THREE.PerspectiveCamera(68, window.innerWidth / window.innerHeight, 0.08, 60);
+            camera.rotation.order = 'YXZ';
+            scene.add(camera);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer.toneMappingExposure = 1.05;
+            container.appendChild(renderer.domElement);
+
+            hemiLight = new THREE.HemisphereLight(0xfefce8, 0x4b3621, 0.85);
+            scene.add(hemiLight);
+
+            dirLight = new THREE.DirectionalLight(0xfff7dc, 0.95);
+            dirLight.position.set(10, 18, 12);
+            scene.add(dirLight);
+
+            clock = new THREE.Clock();
+
+            createTextures();
+            buildFirstPersonRig();
+            applyLightingMode();
+            generateProceduralHouse(game.roomCount);
+            setupEvents();
+
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            });
+
+            animate();
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const dt = Math.min(clock.getDelta(), 0.05);
+
+            if (game.started && !game.won && game.locked) {
+                game.elapsed += dt;
+
+                // First-person movement (WASD) with smooth axis-separated wall & furniture sliding
+                const fwd = (keys.w ? 1 : 0) - (keys.s ? 1 : 0);
+                const right = (keys.d ? 1 : 0) - (keys.a ? 1 : 0);
+                let moving = false;
+
+                if (fwd !== 0 || right !== 0) {
+                    moving = true;
+                    const sinY = Math.sin(game.yaw);
+                    const cosY = Math.cos(game.yaw);
+                    let dx = (-sinY * fwd + cosY * right);
+                    let dz = (-cosY * fwd - sinY * right);
+                    const len = Math.hypot(dx, dz) || 1;
+                    const speed = 3.85;
+                    dx = (dx / len) * speed * dt;
+                    dz = (dz / len) * speed * dt;
+
+                    if (canStandAt(game.px + dx, game.pz)) game.px += dx;
+                    if (canStandAt(game.px, game.pz + dz)) game.pz += dz;
+
+                    game.stepPhase += dt * 9.5;
+                    const s = Math.sin(game.stepPhase);
+                    if (Math.sign(s) !== game.lastStepSign) {
+                        game.lastStepSign = Math.sign(s);
+                        playFootstep();
+                    }
+                }
+
+                const headBob = moving ? Math.sin(game.stepPhase) * 0.04 : 0;
+                camera.position.set(game.px, EYE_Y + headBob, game.pz);
+                camera.rotation.y = game.yaw;
+                camera.rotation.x = game.pitch;
+
+                // Held tool animation (vibrating vacuum, circular rag polish, sweeping broom!)
+                if (game.isActionDown) {
+                    game.actionAnim += dt * 16;
+                    if (game.activeTool === 'vacuum') {
+                        toolRig.position.set(Math.sin(game.actionAnim * 2.5) * 0.008, Math.cos(game.actionAnim * 3) * 0.008, -0.05);
+                    } else if (game.activeTool === 'rag') {
+                        toolRig.position.set(Math.cos(game.actionAnim) * 0.07, Math.sin(game.actionAnim) * 0.06, -0.08);
+                    } else if (game.activeTool === 'broom') {
+                        toolRig.position.set(Math.sin(game.actionAnim * 0.85) * 0.14, 0, -0.06);
+                    } else {
+                        toolRig.position.set(0, 0, -0.14);
+                    }
+                } else {
+                    toolRig.position.lerp(new THREE.Vector3(0, moving ? Math.sin(game.stepPhase) * 0.018 : 0, 0), Math.min(1, dt * 12));
+                }
+
+                // Occasional eerie wooden creak in Spooky Night Mode!
+                if (game.isNight) {
+                    game.spookyTimer -= dt;
+                    if (game.spookyTimer <= 0) {
+                        game.spookyTimer = 7 + Math.random() * 10;
+                        playSpookyCreak();
+                    }
+                }
+
+                updateCleaningAndReticle(dt);
+                updateParticles(dt);
+                updateHUD();
+                drawMinimap();
+            } else {
+                // Idle preview camera inside the generated house
+                camera.position.set(game.px, EYE_Y, game.pz);
+                camera.rotation.y = game.yaw;
+                camera.rotation.x = game.pitch;
+                drawMinimap();
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        window.addEventListener('load', init);
+    </script>
+</body>
+</html>
