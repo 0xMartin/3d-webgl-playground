@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>3D WebGL Playground — HTML Animations &amp; Games</title>
     <script src="./lib/catalog_loader.js"></script>
+    <script src="./lib/category.js"></script>
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
     <!-- Google Fonts: Inter & JetBrains Mono -->
@@ -177,31 +178,43 @@
         </section>
 
         <!-- Filter & Search Toolbar -->
-        <section class="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 mb-8 bg-slate-900/60 backdrop-blur-md border border-white/10 p-2.5 rounded-2xl">
-            <!-- Category Pills -->
-            <div id="category-filters" class="flex flex-wrap items-center gap-1.5">
-                <button data-filter="All" class="filter-btn px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer bg-sky-400 text-slate-950 shadow">
-                    All
-                </button>
-                <button data-filter="Arcade Game" class="filter-btn px-4 py-2 rounded-xl text-xs font-semibold transition cursor-pointer text-slate-300 hover:bg-white/10">
-                    Arcade Games
-                </button>
-                <button data-filter="Simulation" class="filter-btn px-4 py-2 rounded-xl text-xs font-semibold transition cursor-pointer text-slate-300 hover:bg-white/10">
-                    Simulations
-                </button>
+        <section class="flex flex-col gap-3 mb-8 bg-slate-900/60 backdrop-blur-md border border-white/10 p-3 rounded-2xl">
+            <div class="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+                <!-- Základní filtr: All / Games / Simulations -->
+                <div id="base-type-filters" class="flex flex-wrap items-center gap-1.5">
+                    <button data-base="All" class="base-filter-btn px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer bg-sky-400 text-slate-950 shadow">
+                        All <span class="opacity-75 font-mono-code" id="count-all">(0)</span>
+                    </button>
+                    <button data-base="Game" class="base-filter-btn px-4 py-2 rounded-xl text-xs font-semibold transition cursor-pointer text-slate-300 hover:bg-white/10">
+                        🎮 Games <span class="opacity-75 font-mono-code" id="count-game">(0)</span>
+                    </button>
+                    <button data-base="Simulation" class="base-filter-btn px-4 py-2 rounded-xl text-xs font-semibold transition cursor-pointer text-slate-300 hover:bg-white/10">
+                        🧪 Simulations <span class="opacity-75 font-mono-code" id="count-sim">(0)</span>
+                    </button>
+                </div>
+
+                <!-- Search Input + Počítadlo výsledků -->
+                <div class="flex items-center gap-3">
+                    <span id="filtered-count-label" class="text-xs font-mono-code text-sky-300 whitespace-nowrap">
+                        0 available
+                    </span>
+                    <div class="relative sm:w-64 flex-1">
+                        <svg class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
+                        </svg>
+                        <input
+                            type="text"
+                            id="search-input"
+                            placeholder="Search animations, tags..."
+                            class="w-full pl-10 pr-4 py-2 rounded-xl bg-black/35 border border-white/10 focus:border-sky-400/60 focus:outline-none text-xs sm:text-sm text-white placeholder-slate-500 transition"
+                        >
+                    </div>
+                </div>
             </div>
 
-            <!-- Search Input -->
-            <div class="relative sm:w-72">
-                <svg class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
-                </svg>
-                <input
-                    type="text"
-                    id="search-input"
-                    placeholder="Search animations, tags..."
-                    class="w-full pl-10 pr-4 py-2 rounded-xl bg-black/35 border border-white/10 focus:border-sky-400/60 focus:outline-none text-xs sm:text-sm text-white placeholder-slate-500 transition"
-                >
+            <!-- Dynamické pilulky konkrétních kategorií (Strategy, Arcade, Horror, ...) -->
+            <div id="category-filters" class="flex flex-wrap items-center gap-1.5 pt-2.5 border-t border-white/10">
+                <!-- Vygeneruje JS přes renderCategoryFilters() -->
             </div>
         </section>
 
@@ -316,7 +329,8 @@
          */
 
         let catalogItems = [];
-        let activeCategory = 'All';
+        let activeBaseType = TYPE_ALL;   // 'All' | 'Game' | 'Simulation'
+        let activeCategory = TYPE_ALL;   // 'All' | 'Arcade' | 'Strategy' | ...
         let searchQuery = '';
 
         // Escape HTML helper for safe rendering
@@ -365,6 +379,50 @@
             document.body.style.overflow = '';
         }
 
+        function renderCategoryFilters() {
+            const { baseCounts, scopedTotal, genres } = getCategoryCounts(catalogItems, activeBaseType);
+
+            document.getElementById('count-all').textContent = `(${baseCounts[TYPE_ALL]})`;
+            document.getElementById('count-game').textContent = `(${baseCounts[TYPE_GAME]})`;
+            document.getElementById('count-sim').textContent = `(${baseCounts[TYPE_SIMULATION]})`;
+
+            // Pokud zvolená podkategorie v novém baseType neexistuje, reset na All
+            if (activeCategory !== TYPE_ALL && !genres.some(g => g.id === activeCategory)) {
+                activeCategory = TYPE_ALL;
+            }
+
+            const container = document.getElementById('category-filters');
+            const allBtnHtml = `
+                <button data-cat="${TYPE_ALL}" class="genre-btn px-3 py-1.5 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+                    activeCategory === TYPE_ALL
+                        ? 'bg-indigo-400 text-slate-950 shadow'
+                        : 'bg-white/5 text-slate-300 hover:bg-white/10'
+                }">
+                    All Genres <span class="font-mono-code opacity-75">(${scopedTotal})</span>
+                </button>
+            `;
+
+            const genreBtnsHtml = genres.map(g => `
+                <button data-cat="${escapeHtml(g.id)}" class="genre-btn px-3 py-1.5 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
+                    activeCategory === g.id
+                        ? 'bg-indigo-400 text-slate-950 font-bold shadow'
+                        : 'bg-white/5 text-slate-300 hover:bg-white/10'
+                }">
+                    ${g.emoji} ${escapeHtml(g.id)} <span class="font-mono-code opacity-75">(${g.count})</span>
+                </button>
+            `).join('');
+
+            container.innerHTML = allBtnHtml + genreBtnsHtml;
+
+            container.querySelectorAll('.genre-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    activeCategory = btn.dataset.cat;
+                    renderCategoryFilters();
+                    renderCards();
+                });
+            });
+        }
+
         // Load catalog via ./lib/catalog_loader.js (./index.json -> ./data/<id>/meta.json)
         async function loadCatalog() {
             let data = null;
@@ -410,6 +468,7 @@
             countLabel.textContent = `${catalogItems.length} Projects${loadedFromJson ? '' : ' (Preview)'}`;
 
             renderCards();
+            renderCategoryFilters();
         }
 
         // Render filtered cards into the grid
@@ -418,20 +477,22 @@
             const emptyState = document.getElementById('empty-state');
             const q = searchQuery.trim().toLowerCase();
 
-            const filtered = catalogItems.filter(item => {
-                const matchesCategory = activeCategory === 'All' || item.category === activeCategory;
-                if (!matchesCategory) return false;
-                if (!q) return true;
-
-                const haystack = [
-                    item.title,
-                    item.description,
-                    item.category,
-                    ...(item.tags || [])
-                ].join(' ').toLowerCase();
-
-                return haystack.includes(q);
+            const filtered = filterCatalogItems(catalogItems, {
+                baseType: activeBaseType,
+                category: activeCategory,
+                search: searchQuery
             });
+
+            // Výpis kolik položek odpovídá aktuálnímu filtru
+            const filteredLabel = document.getElementById('filtered-count-label');
+            if (filteredLabel) {
+                const noun = activeBaseType === TYPE_SIMULATION
+                    ? (filtered.length === 1 ? 'simulation' : 'simulations')
+                    : (activeBaseType === TYPE_GAME
+                        ? (filtered.length === 1 ? 'game' : 'games')
+                        : (filtered.length === 1 ? 'item' : 'items'));
+                filteredLabel.textContent = `${filtered.length} ${noun} available`;
+            }
 
             grid.innerHTML = '';
 
@@ -447,9 +508,7 @@
                 card.className = 'showcase-card animate-card rounded-2xl overflow-hidden flex flex-col group';
                 card.style.animationDelay = `${index * 60}ms`;
 
-                const badgeStyle = item.category === 'Arcade Game'
-                    ? 'bg-rose-500/20 text-rose-200 border-rose-400/35'
-                    : 'bg-emerald-500/20 text-emerald-200 border-emerald-400/35';
+                const badgeStyle = getCategoryBadgeClass(item);
 
                 const tagsHtml = (item.tags || [])
                     .map(t => `<span class="px-2 py-0.5 rounded-md bg-white/5 border border-white/10 text-[10px] font-medium text-slate-300">${escapeHtml(t)}</span>`)
@@ -562,16 +621,18 @@
         // Event Listeners
         function setupInteractions() {
             // Category filter pills
-            const filterBtns = document.querySelectorAll('.filter-btn');
-            filterBtns.forEach(btn => {
+            const baseBtns = document.querySelectorAll('.base-filter-btn');
+            baseBtns.forEach(btn => {
                 btn.addEventListener('click', () => {
-                    activeCategory = btn.dataset.filter;
-                    filterBtns.forEach(b => {
-                        const isActive = b.dataset.filter === activeCategory;
+                    activeBaseType = btn.dataset.base;
+                    activeCategory = TYPE_ALL;
+                    baseBtns.forEach(b => {
+                        const isActive = b.dataset.base === activeBaseType;
                         b.className = isActive
-                            ? 'filter-btn px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer bg-sky-400 text-slate-950 shadow'
-                            : 'filter-btn px-4 py-2 rounded-xl text-xs font-semibold transition cursor-pointer text-slate-300 hover:bg-white/10';
+                            ? 'base-filter-btn px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer bg-sky-400 text-slate-950 shadow'
+                            : 'base-filter-btn px-4 py-2 rounded-xl text-xs font-semibold transition cursor-pointer text-slate-300 hover:bg-white/10';
                     });
+                    renderCategoryFilters();
                     renderCards();
                 });
             });

@@ -6,6 +6,7 @@
     <title>3D WebGL Playground — Festival Park</title>
     <script src="./lib/fps_limiter.js"></script>
     <script src="./lib/catalog_loader.js"></script>
+    <script src="./lib/category.js"></script>
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
     <!-- Google Fonts: Inter & JetBrains Mono -->
@@ -630,39 +631,23 @@
         // PROCEDURAL BRANCHING PARK LAYOUT GENERATOR
         // ============================================================================
         function groupIntoDistricts(items) {
-            // Group by category first so branches feel themed & purposeful, then split into cozy 4-5 tent plazas
-            const catMap = new Map();
-            items.forEach(item => {
-                const key = (item.category || 'Experiences').trim();
-                if (!catMap.has(key)) catMap.set(key, []);
-                catMap.get(key).push(item);
-            });
-
-            const sortedCats = Array.from(catMap.entries()).sort((a, b) => b[1].length - a[1].length);
+            if (window.PlaygroundCategory && typeof window.PlaygroundCategory.groupItemsIntoPlazas === 'function') {
+                return window.PlaygroundCategory.groupItemsIntoPlazas(items, {
+                    maxPerPlaza: 4,
+                    minSameCategory: 2,
+                    shuffleItems: true
+                });
+            }
+            // Jednoduchý fallback, kdyby se category.js nenačetl
             const districts = [];
-            const suffixNames = ['Plaza', 'Alley', 'Court', 'Grove', 'Terrace', 'Circle', 'Garden', 'Square'];
-
-            sortedCats.forEach(([catName, catItems]) => {
-                const shuffled = shuffle(catItems);
-                const shortCat = catName.replace(/\s+Game$/i, '');
-                let partIdx = 0;
-                // Max 4 tents per district plaza so even 4-way intersections keep generous spacing!
-                for (let i = 0; i < shuffled.length; i += 4) {
-                    const chunk = shuffled.slice(i, i + 4);
-                    // Merge tiny trailing 1-item chunk into previous chunk if room
-                    if (chunk.length === 1 && districts.length > 0 && districts[districts.length - 1].items.length <= 4) {
-                        districts[districts.length - 1].items.push(chunk[0]);
-                        continue;
-                    }
-                    const suffix = suffixNames[(partIdx + districts.length) % suffixNames.length];
-                    districts.push({
-                        name: partIdx === 0 ? `${shortCat} ${suffix}` : `${shortCat} ${suffix} ${partIdx + 1}`,
-                        shortCat,
-                        items: chunk
-                    });
-                    partIdx++;
-                }
-            });
+            const shuffled = shuffle(items);
+            for (let i = 0; i < shuffled.length; i += 4) {
+                districts.push({
+                    name: `Games ${districts.length + 1}`,
+                    shortCat: 'Game',
+                    items: shuffled.slice(i, i + 4)
+                });
+            }
             return districts;
         }
 
@@ -2722,7 +2707,9 @@
             const listEl = $('map-list');
             const filtered = tents.filter(t => {
                 if (!q) return true;
-                const hay = [t.item.title, t.item.category, t.districtName, t.item.description, ...(t.item.tags || [])].join(' ').toLowerCase();
+                const baseType = window.PlaygroundCategory ? window.PlaygroundCategory.getBaseType(t.item) : '';
+                const normCat  = window.PlaygroundCategory ? window.PlaygroundCategory.getCategory(t.item) : '';
+                const hay = [t.item.title, t.item.category, normCat, baseType, t.districtName, t.item.description, ...(t.item.tags || [])].join(' ').toLowerCase();
                 return hay.includes(q);
             });
 
