@@ -1399,7 +1399,6 @@
                 } else if (this.isPlayer && this.pos.y > 1.25 && !this.isDoingTrick) {
                     this.isDoingTrick = true;
                     this.trickSpin = 0;
-                    this.boost = Math.min(100, this.boost + 25);
                     this.hoopScore += 300;
                     this.tricksLanded++;
                     game.score = this.hoopScore;
@@ -1583,7 +1582,6 @@
                 if (!this.inWater && this.pos.y > 1.8 && !this.isDoingTrick && Math.random() < (0.18 + diffCfg.aiBoostChance * 0.6) * dt) {
                     this.isDoingTrick = true;
                     this.trickSpin = 0;
-                    this.boost = Math.min(100, this.boost + 20);
                     this.hoopScore += 300;
                     this.tricksLanded++;
                 }
@@ -1643,7 +1641,6 @@
                     const pts = 150 + comboBonus;
                     this.hoopScore += pts;
                     this.speed = Math.min(40.0, this.speed + 9.5);
-                    this.boost = Math.min(100, this.boost + 25);
                     if (this.isPlayer) {
                         game.score = this.hoopScore;
                         playHoopChime(false, this.combo);
@@ -1653,7 +1650,6 @@
                 } else if (h.type === 'golden') {
                     const pts = 400 + comboBonus;
                     this.hoopScore += pts;
-                    this.boost = Math.min(100, this.boost + 60);
                     this.speed = Math.min(40.0, this.speed + 6.0);
                     if (this.isPlayer) {
                         game.score = this.hoopScore;
@@ -1664,7 +1660,6 @@
                 } else {
                     const pts = 250 + comboBonus;
                     this.hoopScore += pts;
-                    this.boost = Math.min(100, this.boost + 35);
                     if (this.isPlayer) {
                         game.score = this.hoopScore;
                         playHoopChime(false, this.combo);

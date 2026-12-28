@@ -1277,7 +1277,6 @@
                 if (this.isRolling || this.speed < 20) return;
                 this.isRolling = true;
                 this.rollSpin = 0;
-                this.stamina = Math.min(100, this.stamina + 25);
                 this.ringScore += 300;
                 this.rollsLanded++;
                 if (this.isPlayer) {
@@ -1538,7 +1537,6 @@
                     const pts = 300 + comboBonus;
                     this.ringScore += pts;
                     this.speed = Math.min(68.0, this.speed + 12.0);
-                    this.stamina = Math.min(100, this.stamina + 30);
                     if (this.isPlayer) {
                         game.score = this.ringScore;
                         playRingChime('dive', this.combo);
@@ -1547,7 +1545,6 @@
                 } else if (r.type === 'golden') {
                     const pts = 400 + comboBonus;
                     this.ringScore += pts;
-                    this.stamina = Math.min(100, this.stamina + 60);
                     this.speed = Math.min(68.0, this.speed + 8.0);
                     if (this.isPlayer) {
                         game.score = this.ringScore;
@@ -1558,7 +1555,6 @@
                 } else {
                     const pts = 250 + comboBonus;
                     this.ringScore += pts;
-                    this.stamina = Math.min(100, this.stamina + 35);
                     if (this.isPlayer) {
                         game.score = this.ringScore;
                         playRingChime('canyon', this.combo);
