@@ -775,6 +775,24 @@
                 "Web Audio"
             ],
             "featured": true
+        },
+        {
+            "id": "wind-tunnel",
+            "title": "Wind Tunnel & Aerodynamics",
+            "category": "Simulation",
+            "description": "Interactive 3D wind tunnel laboratory where you test a NACA 2412 airfoil, GT sports car, sphere, brick, or streamlined penguin. Adjust wind speed, angle of attack, and yaw in real time to observe smoke streamlines, wake vortices, surface pressure maps (Cp), 3D lift and drag vectors, and live aerodynamic polar curves.",
+            "htmlPath": "data/wind-tunnel.html",
+            "imagePath": "image/wind-tunnel.png",
+            "emoji": "🌬️",
+            "accentColor": "#38bdf8",
+            "tags": [
+                "Three.js",
+                "Simulation",
+                "Aerodynamics",
+                "Physics",
+                "Web Audio"
+            ],
+            "featured": true
         }
     ]
 }
