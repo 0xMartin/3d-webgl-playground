@@ -74,7 +74,7 @@ The goal of **3D WebGL Playground** is to deliver responsive, visually engaging,
 Clone the repository and start any static server in the project root:
 
 ```bash
-git clone [https://github.com/0xMartin/3d-webgl-playground.git](https://github.com/0xMartin/3d-webgl-playground.git)
+git clone https://github.com/0xMartin/3d-webgl-playground.git
 cd 3d-webgl-playground
 ```
 
