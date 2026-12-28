@@ -653,6 +653,61 @@
                 "Web Audio"
             ],
             "featured": true
+        },
+        {
+            "id": "lawn-defenders",
+            "title": "Lawn Defenders",
+            "category": "Arcade Game",
+            "description": "Classic tower defense arcade game where you defend your garden from waves of zombies using various plants with unique abilities.",
+            "htmlPath": "data/lawn-defenders.html",
+            "imagePath": "image/lawn-defenders.png",
+            "emoji": "🌱",
+            "accentColor": "#34d399",
+            "tags": [
+                "Three.js",
+                "Arcade Game",
+                "Plants",
+                "Zombies"
+            ],
+            "featured": true
+        },
+        {
+            "id": "pendulum-chaos-lab",
+            "title": "Pendulum Chaos Lab",
+            "category": "Simulation",
+            "description": "Physics-based simulation where you experiment with chaotic pendulum systems, magnets, harmonograph, wave or metronome interactions in a virtual lab environment.",
+            "htmlPath": "data/pendulum-chaos-lab.html",
+            "imagePath": "image/pendulum-chaos-lab.png",
+            "emoji": "🪝",
+            "accentColor": "#3b82f6",
+            "tags": [
+                "Three.js",
+                "Simulation",
+                "Physics",
+                "Pendulum",
+                "Magnets",
+                "Harmonograph",
+                "Wave",
+                "Metronome"
+            ],
+            "featured": true
+        },
+        {
+            "id": "chaos-nonlinear-dynamics-lab",
+            "title": "Chaos & Nonlinear Dynamics Lab",
+            "category": "Simulation",
+            "description": "Interactive lab for exploring chaos theory and nonlinear dynamics through various simulations and experiments.",
+            "htmlPath": "data/chaos-nonlinear-dynamics-lab.html",
+            "imagePath": "image/chaos-nonlinear-dynamics-lab.png",
+            "emoji": "🌀",
+            "accentColor": "#ef4444",
+            "tags": [
+                "Three.js",
+                "Simulation",
+                "Chaos",
+                "Nonlinear Dynamics"
+            ],
+            "featured": true
         }
     ]
 }
