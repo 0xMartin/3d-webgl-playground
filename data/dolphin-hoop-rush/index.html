@@ -255,7 +255,7 @@
                     <h2 id="fin-title" class="text-2xl sm:text-3xl font-black text-white tracking-tight">1st Place Overall!</h2>
                 </div>
                 <p id="fin-summary-line" class="text-xs sm:text-sm text-sky-100/90 font-medium mb-2">
-                    Finished 1st in Speed (+1500) + 1st in Hoops (+0) = 1,500 Total Pts
+                    Finished 1st in Speed (+1,800) + 1st in Hoops (+0) = 1,800 Total Pts
                 </p>
                 <div class="flex flex-wrap items-center justify-center gap-2 text-[11px]">
                     <span class="font-bold px-2.5 py-0.5 rounded-full bg-sky-500/20 text-sky-200 border border-sky-400/40" id="fin-diff-badge">
@@ -364,7 +364,12 @@
         const TRACK_HALF_W = 12.0;
         const POOL_FLOOR_Y = -9.0;
         const TOTAL_LAPS = 3;
-        const SPEED_POINTS = [1500, 1000, 600, 300];
+        const SPEED_POINTS = [1800, 1200, 700, 350];
+        const MAX_HOOP_POINTS = 1500;
+        const TRICK_POINTS = 40;
+        const HOOP_BASE_PTS = { standard: 550, golden: 850, turbo: 400 };
+        const HOOP_COMBO_STEP = 15;
+        const HOOP_COMBO_CAP = 60;
         const TRACK_PERIMETER = Math.PI * (3 * (RX + RZ) - Math.sqrt((3 * RX + RZ) * (RX + 3 * RZ)));
 
         // 3 Difficulty Presets
@@ -383,7 +388,7 @@
                 key: 'normal',
                 name: 'Normal',
                 subtitle: 'Pro',
-                aiSpeedMult: 0.98,
+                aiSpeedMult: 1.0,
                 aiBoostChance: 0.22,
                 hoopRadiusMult: 1.0,
                 boostRegen: 4.5,
@@ -393,7 +398,7 @@
                 key: 'hard',
                 name: 'Hard',
                 subtitle: 'Champion',
-                aiSpeedMult: 1.12,
+                aiSpeedMult: 1.25,
                 aiBoostChance: 0.45,
                 hoopRadiusMult: 0.9,
                 boostRegen: 3.0,
@@ -1399,12 +1404,14 @@
                 } else if (this.isPlayer && this.pos.y > 1.25 && !this.isDoingTrick) {
                     this.isDoingTrick = true;
                     this.trickSpin = 0;
-                    this.hoopScore += 300;
+                    const prev = this.hoopScore;
+                    this.hoopScore = Math.min(MAX_HOOP_POINTS, this.hoopScore + TRICK_POINTS);
+                    const gained = this.hoopScore - prev;
                     this.tricksLanded++;
                     game.score = this.hoopScore;
                     game.tricksLanded = this.tricksLanded;
                     playDolphinWhistle(0.2, 'happy');
-                    showCenterPopup('360° SPIN! +300', 'text-cyan-300 text-2xl sm:text-3xl');
+                    showCenterPopup(gained > 0 ? `360° SPIN! +${gained}` : '360° SPIN! (CAP)', 'text-cyan-300 text-2xl sm:text-3xl');
                 }
             }
 
@@ -1582,7 +1589,7 @@
                 if (!this.inWater && this.pos.y > 1.8 && !this.isDoingTrick && Math.random() < (0.18 + diffCfg.aiBoostChance * 0.6) * dt) {
                     this.isDoingTrick = true;
                     this.trickSpin = 0;
-                    this.hoopScore += 300;
+                    this.hoopScore = Math.min(MAX_HOOP_POINTS, this.hoopScore + TRICK_POINTS);
                     this.tricksLanded++;
                 }
 
@@ -1629,7 +1636,12 @@
                 this.combo++;
                 this.comboTimer = 5.5;
                 this.hoopsCleared++;
-                const comboBonus = 50 * Math.min(this.combo - 1, 4);
+                const comboBonus = Math.min(HOOP_COMBO_CAP, HOOP_COMBO_STEP * Math.max(0, this.combo - 1));
+                const addHoopPts = (rawPts) => {
+                    const prev = this.hoopScore;
+                    this.hoopScore = Math.min(MAX_HOOP_POINTS, this.hoopScore + rawPts);
+                    return this.hoopScore - prev;
+                };
 
                 if (this.isPlayer) {
                     game.combo = this.combo;
@@ -1638,33 +1650,30 @@
                 }
 
                 if (h.type === 'underwater') {
-                    const pts = 150 + comboBonus;
-                    this.hoopScore += pts;
+                    const pts = addHoopPts(HOOP_BASE_PTS.turbo + comboBonus);
                     this.speed = Math.min(40.0, this.speed + 9.5);
                     if (this.isPlayer) {
                         game.score = this.hoopScore;
                         playHoopChime(false, this.combo);
                         playEcholocationClicks(0.11);
-                        showCenterPopup(`TURBO RING +${pts}!`, 'text-cyan-300 text-2xl sm:text-3xl');
+                        showCenterPopup(pts > 0 ? `TURBO RING +${pts}!` : 'TURBO RING! (CAP)', 'text-cyan-300 text-2xl sm:text-3xl');
                     }
                 } else if (h.type === 'golden') {
-                    const pts = 400 + comboBonus;
-                    this.hoopScore += pts;
+                    const pts = addHoopPts(HOOP_BASE_PTS.golden + comboBonus);
                     this.speed = Math.min(40.0, this.speed + 6.0);
                     if (this.isPlayer) {
                         game.score = this.hoopScore;
                         playHoopChime(true, this.combo);
                         playDolphinWhistle(0.2, 'happy');
-                        showCenterPopup(`GOLDEN HOOP! +${pts}`, 'text-yellow-300 text-3xl sm:text-4xl');
+                        showCenterPopup(pts > 0 ? `GOLDEN HOOP! +${pts}` : 'GOLDEN HOOP! (CAP)', 'text-yellow-300 text-3xl sm:text-4xl');
                     }
                 } else {
-                    const pts = 250 + comboBonus;
-                    this.hoopScore += pts;
+                    const pts = addHoopPts(HOOP_BASE_PTS.standard + comboBonus);
                     if (this.isPlayer) {
                         game.score = this.hoopScore;
                         playHoopChime(false, this.combo);
                         playDolphinWhistle(0.17, 'happy');
-                        showCenterPopup(`+${pts}`, 'text-emerald-300 text-2xl sm:text-3xl');
+                        showCenterPopup(pts > 0 ? `+${pts}` : 'HOOP! (CAP)', 'text-emerald-300 text-2xl sm:text-3xl');
                     }
                 }
 
@@ -1920,7 +1929,7 @@
                         const rateHoops = progressFrac > 0.15 ? (d.hoopsCleared / progressFrac) : 12;
                         const estRemHoops = Math.max(0, Math.round(rateHoops * remFrac));
                         finalHoops = d.hoopsCleared + estRemHoops;
-                        finalHoopScore = d.hoopScore + estRemHoops * 250;
+                        finalHoopScore = Math.min(MAX_HOOP_POINTS, d.hoopScore + estRemHoops * HOOP_BASE_PTS.standard);
                     }
                 }
 
@@ -1945,7 +1954,7 @@
             const bySpeed = [...entries].sort((a, b) => a.finalTime - b.finalTime);
             bySpeed.forEach((e, idx) => {
                 e.speedRank = idx + 1;
-                e.speedPts = SPEED_POINTS[idx] || 300;
+                e.speedPts = SPEED_POINTS[idx] || 350;
             });
 
             // 2. Hoop & Trick Score Order
