@@ -708,6 +708,40 @@
                 "Nonlinear Dynamics"
             ],
             "featured": true
+        },
+        {
+            "id": "chicken-farm",
+            "title": "Chicken Farm",
+            "category": "Simulation",
+            "description": "Manage a chicken farm, taking care of chickens, collecting eggs, selling eggs, protection from predators and repairing your farm.",
+            "htmlPath": "data/chicken-farm.html",
+            "imagePath": "image/chicken-farm.png",
+            "emoji": "🐔",
+            "accentColor": "#fbbf24",
+            "tags": [
+                "Three.js",
+                "Simulation",
+                "Farming",
+                "Chickens"
+            ],
+            "featured": true
+        },
+        {
+            "id": "crow-chorus-simon-says",
+            "title": "Crow Chorus: Simon Says",
+            "category": "Game",
+            "description": "A Simon Says style game featuring crows, where you must follow the sequence of crow calls.",
+            "htmlPath": "data/crow-chorus-simon-says.html",
+            "imagePath": "image/crow-chorus-simon-says.png",
+            "emoji": "🐦",
+            "accentColor": "#8b5cf6",
+            "tags": [
+                "Three.js",
+                "Game",
+                "Simon Says",
+                "Crows"
+            ],
+            "featured": true
         }
     ]
 }
