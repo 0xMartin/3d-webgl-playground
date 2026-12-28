@@ -1,0 +1,1870 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pottery Wheel 3D — Artisan Ceramic Studio</title>
+    <script src="../lib/fps_limiter.js"></script>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet">
+
+    <!-- Three.js v0.160.0 ES Modules via CDN Importmap -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            font-family: 'Inter', sans-serif;
+            background-color: #1a120e;
+            color: #f8fafc;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: none;
+        }
+
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+            cursor: grab;
+        }
+        #canvas-container.sculpt-cursor {
+            cursor: crosshair;
+        }
+        #canvas-container.orbiting {
+            cursor: grabbing;
+        }
+
+        .font-mono-num {
+            font-family: 'JetBrains Mono', monospace;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .glass-panel {
+            background: rgba(24, 16, 12, 0.82);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid rgba(251, 191, 36, 0.22);
+            box-shadow: 0 12px 34px rgba(0, 0, 0, 0.52);
+        }
+
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            height: 6px;
+            border-radius: 9999px;
+            background: rgba(255, 255, 255, 0.14);
+            outline: none;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 14px;
+            height: 14px;
+            border-radius: 9999px;
+            background: #f59e0b;
+            border: 2px solid #1c120d;
+            cursor: pointer;
+            box-shadow: 0 0 10px rgba(245, 158, 11, 0.6);
+        }
+
+        .thin-scroll::-webkit-scrollbar { width: 4px; }
+        .thin-scroll::-webkit-scrollbar-track { background: transparent; }
+        .thin-scroll::-webkit-scrollbar-thumb {
+            background: rgba(251, 191, 36, 0.35);
+            border-radius: 9999px;
+        }
+
+        @keyframes kilnPulse {
+            0%, 100% { opacity: 0.45; }
+            50% { opacity: 0.88; }
+        }
+        .kiln-glow-fx {
+            animation: kilnPulse 0.7s infinite;
+        }
+
+        @keyframes popToast {
+            0% { opacity: 0; transform: translate(-50%, 12px) scale(0.84); }
+            15% { opacity: 1; transform: translate(-50%, 0) scale(1.04); }
+            84% { opacity: 1; transform: translate(-50%, -4px) scale(1); }
+            100% { opacity: 0; transform: translate(-50%, -22px) scale(0.96); }
+        }
+        .studio-toast {
+            position: fixed;
+            left: 50%;
+            top: 20%;
+            z-index: 45;
+            pointer-events: none;
+            animation: popToast 2.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- 3D WebGL Pottery Studio Viewport -->
+    <div id="canvas-container"></div>
+
+    <!-- Kiln Firing Ambient Screen Glow Overlay -->
+    <div id="kiln-overlay" class="hidden fixed inset-0 pointer-events-none z-25 kiln-glow-fx"
+         style="background: radial-gradient(circle at 50% 60%, rgba(251, 146, 60, 0.22) 0%, rgba(234, 88, 12, 0.52) 65%, rgba(124, 45, 18, 0.78) 100%);"></div>
+
+    <!-- Toast Notifications Layer -->
+    <div id="toast-layer" class="fixed inset-0 pointer-events-none z-45"></div>
+
+    <!-- ========================================================================
+         MAIN STUDIO HUD OVERLAY
+         ======================================================================== -->
+    <div class="fixed inset-0 pointer-events-none z-20 p-3 sm:p-4 flex flex-col justify-between gap-2.5">
+
+        <!-- TOP ROW -->
+        <div class="flex flex-col lg:flex-row justify-between items-start gap-2.5">
+
+            <!-- TOP-LEFT: Order Blueprint Card, Live Profile Match & Studio Earnings -->
+            <div class="pointer-events-auto glass-panel rounded-2xl p-3.5 w-full sm:w-80 border-l-4 border-l-amber-400">
+                <div class="flex items-center justify-between gap-2 mb-2">
+                    <div class="flex items-center gap-2 min-w-0">
+                        <span id="hud-order-emoji" class="text-xl leading-none">🏺</span>
+                        <div class="min-w-0">
+                            <div id="hud-order-name" class="text-xs font-black uppercase tracking-wider text-amber-300 truncate">Order #1 • Amphora Vase</div>
+                            <div id="hud-phase-badge" class="text-[10px] font-bold text-slate-300 uppercase tracking-wide">Phase 1: Shape Wet Clay</div>
+                        </div>
+                    </div>
+                    <div class="text-right shrink-0">
+                        <div class="text-[9px] uppercase tracking-widest text-slate-400 font-bold">Studio</div>
+                        <div id="hud-earnings" class="font-mono-num text-sm font-black text-emerald-300">$0</div>
+                    </div>
+                </div>
+
+                <!-- Live Silhouette Blueprint Canvas + Accuracy Metrics -->
+                <div id="blueprint-box" class="flex items-center gap-3 bg-black/45 rounded-xl p-2 border border-white/10 mb-2">
+                    <canvas id="profile-canvas" width="96" height="114" class="w-[84px] h-[100px] rounded-lg bg-stone-950 border border-white/10 shrink-0 block"></canvas>
+
+                    <div class="flex-1 min-w-0 space-y-2">
+                        <div>
+                            <div class="flex justify-between items-baseline text-[10px] uppercase tracking-wider font-bold">
+                                <span class="text-slate-400">Shape Match</span>
+                                <span id="hud-match-pct" class="font-mono-num text-base font-black text-amber-300">0%</span>
+                            </div>
+                            <div class="h-2.5 w-full bg-black/60 rounded-full overflow-hidden border border-white/10 mt-1">
+                                <div id="hud-match-bar" class="h-full rounded-full bg-gradient-to-r from-rose-500 via-amber-400 to-emerald-400 transition-all duration-100" style="width: 0%;"></div>
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-1.5 text-[10px]">
+                            <div class="rounded-lg bg-white/5 border border-white/10 px-1.5 py-1">
+                                <div class="text-[8px] uppercase text-slate-400 font-bold">Height</div>
+                                <div id="hud-height-match" class="font-mono-num font-bold text-sky-300">100%</div>
+                            </div>
+                            <div class="rounded-lg bg-white/5 border border-white/10 px-1.5 py-1">
+                                <div class="text-[8px] uppercase text-slate-400 font-bold">Smooth</div>
+                                <div id="hud-smooth-match" class="font-mono-num font-bold text-emerald-300">100%</div>
+                            </div>
+                        </div>
+
+                        <div id="hud-tip-hint" class="text-[9px] text-amber-200/90 leading-tight font-medium">
+                            Drag clay outward/inward to match the glowing gold outline!
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Completed Pots Gallery Shelf -->
+                <div class="flex items-center justify-between text-[9px] uppercase tracking-wider text-slate-400 font-bold mb-1">
+                    <span>Fired Collection</span>
+                    <span id="hud-pots-count" class="font-mono-num text-amber-300">0 Pots</span>
+                </div>
+                <div id="hud-gallery" class="flex items-center gap-1 flex-wrap min-h-[22px] max-h-[42px] overflow-y-auto thin-scroll text-sm">
+                    <span class="text-[10px] text-slate-500 italic">Fire &amp; glaze vessels to build your shelf...</span>
+                </div>
+            </div>
+
+            <!-- TOP-RIGHT: Phase-Aware Sculpt / Glaze Studio Workbench Controls -->
+            <div class="pointer-events-auto glass-panel rounded-2xl p-3.5 w-full sm:w-80 max-h-[84vh] flex flex-col">
+                <div class="flex items-center justify-between gap-2 pb-2 mb-2.5 border-b border-white/10 shrink-0">
+                    <div class="flex items-center gap-1.5">
+                        <span class="text-base">🏺</span>
+                        <h2 id="panel-title" class="text-xs font-extrabold uppercase tracking-wider text-white">Sculpting Tools</h2>
+                    </div>
+                    <div class="flex items-center gap-1">
+                        <button id="btn-audio" title="Toggle Studio Audio" class="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs cursor-pointer transition">
+                            <span id="audio-icon">🔊</span>
+                        </button>
+                        <button id="btn-order-picker" title="Choose Order / Free Mode" class="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-amber-200 text-[11px] font-bold cursor-pointer transition">
+                            📋 Orders
+                        </button>
+                    </div>
+                </div>
+
+                <!-- ==================== PHASE 1: SCULPTING CONTROLS ==================== -->
+                <div id="sculpt-controls" class="space-y-3 text-xs overflow-y-auto thin-scroll pr-0.5">
+                    <!-- Sculpt Tool Selector -->
+                    <div>
+                        <div class="text-[10px] uppercase tracking-wider text-slate-400 font-bold mb-1.5">Hand &amp; Rib Tool</div>
+                        <div class="grid grid-cols-5 gap-1 bg-black/40 p-1 rounded-xl border border-white/10">
+                            <button data-stool="hands" class="stool-btn py-1.5 rounded-lg flex flex-col items-center gap-0.5 text-[9px] font-bold transition cursor-pointer bg-amber-400 text-stone-950 shadow">
+                                <span class="text-sm leading-none">👐</span><span>Hands</span>
+                            </button>
+                            <button data-stool="in" class="stool-btn py-1.5 rounded-lg flex flex-col items-center gap-0.5 text-[9px] font-semibold transition cursor-pointer text-slate-300 hover:bg-white/10">
+                                <span class="text-sm leading-none">🤏</span><span>Pinch</span>
+                            </button>
+                            <button data-stool="out" class="stool-btn py-1.5 rounded-lg flex flex-col items-center gap-0.5 text-[9px] font-semibold transition cursor-pointer text-slate-300 hover:bg-white/10">
+                                <span class="text-sm leading-none">🫶</span><span>Belly</span>
+                            </button>
+                            <button data-stool="height" class="stool-btn py-1.5 rounded-lg flex flex-col items-center gap-0.5 text-[9px] font-semibold transition cursor-pointer text-slate-300 hover:bg-white/10">
+                                <span class="text-sm leading-none">↕️</span><span>Height</span>
+                            </button>
+                            <button data-stool="smooth" class="stool-btn py-1.5 rounded-lg flex flex-col items-center gap-0.5 text-[9px] font-semibold transition cursor-pointer text-slate-300 hover:bg-white/10">
+                                <span class="text-sm leading-none">🧽</span><span>Sponge</span>
+                            </button>
+                        </div>
+                        <div id="stool-desc" class="text-[10px] text-slate-400 mt-1">
+                            Drag outward/inward to widen or narrow; drag up/down near the rim to pull taller.
+                        </div>
+                    </div>
+
+                    <!-- Brush Radius & Wheel Speed -->
+                    <div class="space-y-2">
+                        <div>
+                            <div class="flex justify-between text-[11px] mb-1">
+                                <span class="text-slate-300 font-semibold">Touch Width</span>
+                                <span id="val-brush" class="font-mono-num font-bold text-amber-300">Medium</span>
+                            </div>
+                            <input id="sl-brush" type="range" min="0.14" max="0.46" step="0.02" value="0.28" class="w-full">
+                        </div>
+
+                        <div>
+                            <div class="flex justify-between text-[11px] mb-1">
+                                <span class="text-slate-300 font-semibold">Wheel RPM</span>
+                                <span id="val-rpm" class="font-mono-num font-bold text-sky-300">90 RPM</span>
+                            </div>
+                            <input id="sl-rpm" type="range" min="0" max="180" step="5" value="90" class="w-full">
+                        </div>
+                    </div>
+
+                    <!-- Helper Toggles -->
+                    <div class="grid grid-cols-2 gap-1.5 text-[11px]">
+                        <button id="btn-ghost" class="py-1.5 px-2 rounded-xl bg-amber-400/20 border border-amber-400/50 text-amber-200 font-bold transition cursor-pointer">
+                            ✓ Ghost Outline [G]
+                        </button>
+                        <button id="btn-reset-clay" class="py-1.5 px-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-slate-200 font-bold transition cursor-pointer">
+                            ↺ Fresh Clay [R]
+                        </button>
+                    </div>
+
+                    <!-- Primary Action: FIRE IN KILN -->
+                    <button id="btn-fire-kiln" class="w-full py-3 rounded-2xl bg-gradient-to-r from-orange-500 via-amber-500 to-rose-500 hover:from-orange-400 hover:to-rose-400 text-white font-black text-xs uppercase tracking-wider shadow-lg transition cursor-pointer flex items-center justify-center gap-2">
+                        <span>🔥</span><span>Fire Clay in Kiln</span>
+                    </button>
+                </div>
+
+                <!-- ==================== PHASE 3: GLAZING CONTROLS ==================== -->
+                <div id="glaze-controls" class="hidden space-y-3 text-xs overflow-y-auto thin-scroll pr-0.5">
+                    <div>
+                        <div class="text-[10px] uppercase tracking-wider text-slate-400 font-bold mb-1.5">Artisan Glaze Palette</div>
+                        <div id="glaze-swatches" class="grid grid-cols-5 gap-1.5"></div>
+                    </div>
+
+                    <div>
+                        <div class="text-[10px] uppercase tracking-wider text-slate-400 font-bold mb-1.5">Brush Style</div>
+                        <div class="grid grid-cols-4 gap-1 bg-black/40 p-1 rounded-xl border border-white/10 text-[10px]">
+                            <button data-gtool="band" class="gtool-btn py-1.5 rounded-lg font-bold cursor-pointer bg-amber-400 text-stone-950 shadow">Ring</button>
+                            <button data-gtool="brush" class="gtool-btn py-1.5 rounded-lg font-semibold cursor-pointer text-slate-300 hover:bg-white/10">Brush</button>
+                            <button data-gtool="dots" class="gtool-btn py-1.5 rounded-lg font-semibold cursor-pointer text-slate-300 hover:bg-white/10">Dots</button>
+                            <button data-gtool="wave" class="gtool-btn py-1.5 rounded-lg font-semibold cursor-pointer text-slate-300 hover:bg-white/10">Wave</button>
+                        </div>
+                    </div>
+
+                    <div>
+                        <div class="flex justify-between text-[11px] mb-1">
+                            <span class="text-slate-300 font-semibold">Glaze Brush Size</span>
+                            <span id="val-gsize" class="font-mono-num font-bold text-amber-300">24 px</span>
+                        </div>
+                        <input id="sl-gsize" type="range" min="8" max="64" step="2" value="24" class="w-full">
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-1.5 text-[11px]">
+                        <button id="btn-dip-glaze" class="py-1.5 px-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-amber-200 font-bold cursor-pointer transition">
+                            🪣 Dip Full Coat
+                        </button>
+                        <button id="btn-gold-rim" class="py-1.5 px-2 rounded-xl bg-amber-400/20 hover:bg-amber-400/35 border border-amber-400/45 text-amber-200 font-bold cursor-pointer transition">
+                            ✨ Gold Trim Rim
+                        </button>
+                    </div>
+
+                    <button id="btn-finish-pot" class="w-full py-3 rounded-2xl bg-gradient-to-r from-emerald-400 via-teal-400 to-amber-400 hover:from-emerald-300 hover:to-amber-300 text-stone-950 font-black text-xs uppercase tracking-wider shadow-lg transition cursor-pointer flex items-center justify-center gap-2">
+                        <span>✨</span><span>Glaze Fire &amp; Appraise</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- BOTTOM CONTROLS HINT PILL -->
+        <div class="flex justify-center w-full mt-auto">
+            <div class="glass-panel rounded-full px-4 py-1 text-[10px] sm:text-[11px] text-slate-300 text-center">
+                <strong class="text-amber-300">Drag Clay (LMB)</strong> Shape / Glaze •
+                <strong class="text-sky-300">Drag Background / RMB</strong> Orbit Studio •
+                <strong class="text-sky-300">Scroll</strong> Zoom •
+                <kbd class="px-1 rounded bg-white/15 text-white font-mono-num">1–5</kbd> Tools •
+                <kbd class="px-1 rounded bg-white/15 text-white font-mono-num">G</kbd> Ghost •
+                <kbd class="px-1 rounded bg-white/15 text-white font-mono-num">R</kbd> Fresh Clay
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================================
+         ORDER SELECTION / STUDIO MENU MODAL
+         ======================================================================== -->
+    <div id="orders-modal" class="fixed inset-0 z-40 bg-stone-950/82 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="glass-panel rounded-3xl p-6 max-w-2xl w-full border-2 border-amber-400/45 text-center shadow-2xl max-h-[90vh] flex flex-col">
+            <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-400/15 border border-amber-400/40 text-amber-300 text-[11px] font-extrabold uppercase tracking-wider mx-auto mb-2">
+                <span>🏺</span><span>Artisan Pottery Workshop</span>
+            </div>
+            <h1 class="text-2xl sm:text-3xl font-black text-white tracking-tight">Pottery Wheel 3D</h1>
+            <p class="text-xs sm:text-sm text-slate-300 mt-1 leading-relaxed max-w-lg mx-auto">
+                Throw spinning clay on the wheel to match a customer's silhouette, fire it glowing hot in the kiln, and hand-glaze your creation!
+            </p>
+
+            <div id="orders-grid" class="grid grid-cols-2 sm:grid-cols-3 gap-2.5 my-5 overflow-y-auto thin-scroll pr-1 text-left"></div>
+
+            <button id="btn-close-orders" class="hidden mx-auto px-6 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold text-slate-200 cursor-pointer transition">
+                Return to Wheel
+            </button>
+        </div>
+    </div>
+
+    <!-- ========================================================================
+         APPRAISAL & SCORE SUMMARY MODAL
+         ======================================================================== -->
+    <div id="result-modal" class="hidden fixed inset-0 z-50 bg-stone-950/82 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="glass-panel rounded-3xl p-6 max-w-md w-full border-2 border-amber-400/55 text-center shadow-2xl">
+            <div id="res-stars" class="text-3xl tracking-widest mb-1">⭐⭐⭐</div>
+            <h2 id="res-title" class="text-2xl sm:text-3xl font-black text-white uppercase tracking-tight">Masterpiece!</h2>
+            <p id="res-sub" class="text-xs sm:text-sm text-amber-300 font-semibold mt-1">Your Amphora Vase is gallery-ready!</p>
+
+            <div class="grid grid-cols-2 gap-2.5 my-5">
+                <div class="rounded-2xl bg-white/5 border border-white/10 p-3">
+                    <div class="text-[10px] uppercase tracking-wider text-slate-400 font-bold">Shape Accuracy</div>
+                    <div id="res-acc" class="font-mono-num text-2xl font-black text-emerald-300 mt-0.5">94%</div>
+                </div>
+                <div class="rounded-2xl bg-white/5 border border-white/10 p-3">
+                    <div class="text-[10px] uppercase tracking-wider text-slate-400 font-bold">Appraisal Value</div>
+                    <div id="res-value" class="font-mono-num text-2xl font-black text-amber-300 mt-0.5">+$185</div>
+                </div>
+                <div class="rounded-2xl bg-white/5 border border-white/10 p-3">
+                    <div class="text-[10px] uppercase tracking-wider text-slate-400 font-bold">Height Match</div>
+                    <div id="res-height" class="font-mono-num text-lg font-extrabold text-sky-300 mt-0.5">96%</div>
+                </div>
+                <div class="rounded-2xl bg-white/5 border border-white/10 p-3">
+                    <div class="text-[10px] uppercase tracking-wider text-slate-400 font-bold">Smoothness</div>
+                    <div id="res-smooth" class="font-mono-num text-lg font-extrabold text-pink-300 mt-0.5">98%</div>
+                </div>
+            </div>
+
+            <div class="flex gap-2">
+                <button id="btn-res-orders" class="flex-1 py-3 rounded-2xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs uppercase tracking-wider border border-white/15 transition cursor-pointer">
+                    All Orders
+                </button>
+                <button id="btn-res-next" class="flex-[2] py-3.5 rounded-2xl bg-gradient-to-r from-amber-400 to-emerald-400 hover:from-amber-300 hover:to-emerald-300 text-stone-950 font-black text-sm uppercase tracking-wider shadow-lg transition cursor-pointer">
+                    Next Commission →
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================================
+         MAIN 3D POTTERY WHEEL SIMULATION SCRIPT
+         ======================================================================== -->
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+        const $ = (id) => document.getElementById(id);
+
+        // ============================================================================
+        // CLAY LATHE RESOLUTION & COMMISSION CATALOG
+        // ============================================================================
+        const N_RINGS = 40;              // Vertical rings from base to rim
+        const SEG_RAD = 52;              // Circumferential lathe segments
+        const MIN_RADIUS = 0.20;
+        const MAX_RADIUS = 1.48;
+        const MIN_HEIGHT = 0.85;
+        const MAX_HEIGHT = 3.15;
+        const WALL_THICK = 0.11;
+        const WHEEL_TOP_Y = 0.14;
+
+        // Ceramic Orders with analytic target profiles r(t) for t in [0..1]
+        const ORDERS = [
+            {
+                id: 'vase',
+                name: 'Amphora Vase',
+                emoji: '🏺',
+                baseValue: 140,
+                targetHeight: 2.45,
+                desc: 'Classic narrow neck with a proud rounded belly and flared lip.',
+                profile: (t) => {
+                    if (t < 0.10) return 0.56 + t * 1.4;
+                    if (t < 0.62) return 0.70 + Math.sin(((t - 0.10) / 0.52) * Math.PI) * 0.44 - (t - 0.10) * 0.34;
+                    if (t < 0.86) return 0.52 - Math.sin(((t - 0.62) / 0.24) * Math.PI) * 0.14;
+                    return 0.52 + ((t - 0.86) / 0.14) * 0.24;
+                }
+            },
+            {
+                id: 'goblet',
+                name: 'Royal Goblet',
+                emoji: '🏆',
+                baseValue: 185,
+                targetHeight: 2.35,
+                desc: 'Wide foot, slender stem, and deep ceremonial chalice cup.',
+                profile: (t) => {
+                    if (t < 0.12) return 0.76 - (t / 0.12) * 0.48;
+                    if (t < 0.42) return 0.26 + Math.sin(((t - 0.12) / 0.30) * Math.PI) * 0.06;
+                    if (t < 0.56) return 0.28 + Math.pow((t - 0.42) / 0.14, 0.75) * 0.56;
+                    return 0.84 + Math.sin(((t - 0.56) / 0.44) * Math.PI * 0.65) * 0.14;
+                }
+            },
+            {
+                id: 'pitcher',
+                name: 'Rustic Pitcher',
+                emoji: '🫖',
+                baseValue: 170,
+                targetHeight: 2.25,
+                desc: 'Sturdy pear-shaped jug that tapers to a pouring collar.',
+                profile: (t) => {
+                    if (t < 0.45) return 0.72 + Math.sin((t / 0.45) * Math.PI * 0.85) * 0.44;
+                    if (t < 0.82) return 0.92 - ((t - 0.45) / 0.37) * 0.42;
+                    return 0.50 + Math.pow((t - 0.82) / 0.18, 1.2) * 0.22;
+                }
+            },
+            {
+                id: 'bowl',
+                name: 'Ramen Bowl',
+                emoji: '🍜',
+                baseValue: 120,
+                targetHeight: 1.32,
+                desc: 'Low compact foot flaring gracefully into a generous wide bowl.',
+                profile: (t) => {
+                    if (t < 0.16) return 0.54 + (t / 0.16) * 0.06;
+                    return 0.60 + Math.pow((t - 0.16) / 0.84, 0.72) * 0.68;
+                }
+            },
+            {
+                id: 'sake',
+                name: 'Tokkuri Bottle',
+                emoji: '🍶',
+                baseValue: 195,
+                targetHeight: 2.68,
+                desc: 'Tall slender teardrop flask with a delicate narrow neck.',
+                profile: (t) => {
+                    if (t < 0.52) return 0.52 + Math.sin((t / 0.52) * Math.PI * 0.9) * 0.42;
+                    if (t < 0.84) return 0.65 - ((t - 0.52) / 0.32) * 0.36;
+                    return 0.29 + ((t - 0.84) / 0.16) * 0.13;
+                }
+            },
+            {
+                id: 'free',
+                name: 'Free Studio',
+                emoji: '🎨',
+                baseValue: 150,
+                targetHeight: 2.10,
+                desc: 'No target outline! Sculpt, fire, and glaze any ceramic vessel you imagine.',
+                isFree: true,
+                profile: (t) => 0.72
+            }
+        ];
+
+        // Rich Artisan Ceramic Glaze Colors
+        const GLAZES = [
+            { name: 'Cobalt Blue',   hex: '#1d4ed8' },
+            { name: 'Celadon Jade',  hex: '#34d399' },
+            { name: 'Sakura Rose',   hex: '#f472b6' },
+            { name: 'Sunset Amber',  hex: '#f59e0b' },
+            { name: 'Crimson Glaze', hex: '#dc2626' },
+            { name: 'Turquoise',     hex: '#06b6d4' },
+            { name: 'Cream Ivory',   hex: '#fef3c7' },
+            { name: 'Tenmoku Ink',   hex: '#1e293b' },
+            { name: 'Lavender Ash',  hex: '#a78bfa' },
+            { name: '24K Gold',      hex: '#fbbf24' }
+        ];
+
+        // ============================================================================
+        // GLOBAL THREE.JS & STUDIO STATE
+        // ============================================================================
+        let scene, camera, renderer, controls, clock;
+        let wheelPivot, wheelHeadMesh, kilnLight;
+        let clayMesh, clayGeo, clayMat;
+        let ghostMesh = null, ghostMat = null;
+        let contactRingMesh = null, contactRingMat = null;
+        let shelfGroup = null;
+
+        // Glaze dynamic paint texture (512 x 512)
+        let paintCanvas, paintCtx, paintTex;
+        let rawClayTex = null;
+
+        // Slip / clay splash particles
+        let particles = [];
+
+        // Live clay profile data
+        const radii = new Float32Array(N_RINGS);
+        const targetRadii = new Float32Array(N_RINGS);
+        let clayHeight = 1.95;
+
+        // Profile 2D canvas
+        let profileCtx = null;
+
+        // Raycaster & Pointer drag tracking
+        const raycaster = new THREE.Raycaster();
+        const pointerNDC = new THREE.Vector2();
+        let isSculpting = false;
+        let isPainting = false;
+        let lastClientX = 0, lastClientY = 0;
+        let activeWorldY = 1.0;
+
+        const state = {
+            orderIdx: 0,
+            phase: 'SCULPT',         // 'SCULPT' | 'FIRING' | 'GLAZE' | 'DONE'
+            firingProgress: 0,
+            sculptTool: 'hands',     // 'hands' | 'in' | 'out' | 'height' | 'smooth'
+            brushWidth: 0.28,
+            wheelRpm: 90,
+            showGhost: true,
+
+            // Glaze settings
+            glazeHex: GLAZES[0].hex,
+            glazeTool: 'band',       // 'band' | 'brush' | 'dots' | 'wave'
+            glazeSize: 24,
+            glazeStrokes: 0,
+
+            // Scoring & Studio Progression
+            shapeMatch: 0,
+            heightMatch: 100,
+            smoothScore: 100,
+            lockedAccuracy: 0,
+            earnings: 0,
+            completedPots: [],
+
+            audioEnabled: true,
+            elapsed: 0
+        };
+
+        // ============================================================================
+        // PROCEDURAL WEB AUDIO API (Wheel Hum, Wet Clay Sculpting, Kiln Fire, Glaze)
+        // ============================================================================
+        let audioCtx = null;
+        let wheelOsc = null, wheelGain = null;
+        let clayNoiseGain = null, clayFilter = null;
+
+        function ensureAudio() {
+            if (!state.audioEnabled) return null;
+            try {
+                if (!audioCtx) {
+                    const AC = window.AudioContext || window.webkitAudioContext;
+                    if (AC) audioCtx = new AC();
+                }
+                if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+                if (audioCtx && !wheelOsc) {
+                    // Subtle spinning electric pottery wheel hum
+                    wheelOsc = audioCtx.createOscillator();
+                    wheelOsc.type = 'sine';
+                    wheelOsc.frequency.value = 62;
+                    wheelGain = audioCtx.createGain();
+                    wheelGain.gain.value = 0;
+                    wheelOsc.connect(wheelGain);
+                    wheelGain.connect(audioCtx.destination);
+                    wheelOsc.start();
+
+                    // Wet clay friction / glaze brush filtered noise
+                    const len = audioCtx.sampleRate * 2;
+                    const buf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+                    const d = buf.getChannelData(0);
+                    let last = 0;
+                    for (let i = 0; i < len; i++) {
+                        last = (last + 0.08 * (Math.random() * 2 - 1)) / 1.08;
+                        d[i] = last * 3.0;
+                    }
+                    const src = audioCtx.createBufferSource();
+                    src.buffer = buf;
+                    src.loop = true;
+
+                    clayFilter = audioCtx.createBiquadFilter();
+                    clayFilter.type = 'bandpass';
+                    clayFilter.frequency.value = 480;
+                    clayFilter.Q.value = 1.4;
+
+                    clayNoiseGain = audioCtx.createGain();
+                    clayNoiseGain.gain.value = 0;
+                    src.connect(clayFilter);
+                    clayFilter.connect(clayNoiseGain);
+                    clayNoiseGain.connect(audioCtx.destination);
+                    src.start();
+                }
+                return audioCtx;
+            } catch (_) { return null; }
+        }
+
+        function updateContinuousAudio() {
+            if (!audioCtx || !wheelGain || !clayNoiseGain) return;
+            const now = audioCtx.currentTime;
+            if (!state.audioEnabled) {
+                wheelGain.gain.setTargetAtTime(0, now, 0.06);
+                clayNoiseGain.gain.setTargetAtTime(0, now, 0.06);
+                return;
+            }
+            const rpmNorm = (state.phase === 'FIRING' ? 0 : state.wheelRpm) / 180;
+            wheelOsc.frequency.setTargetAtTime(48 + rpmNorm * 45, now, 0.08);
+            wheelGain.gain.setTargetAtTime(rpmNorm > 0.02 ? 0.016 + rpmNorm * 0.015 : 0, now, 0.08);
+
+            if (isSculpting) {
+                clayFilter.frequency.setTargetAtTime(420 + rpmNorm * 350, now, 0.05);
+                clayNoiseGain.gain.setTargetAtTime(0.085, now, 0.04);
+            } else if (isPainting) {
+                clayFilter.frequency.setTargetAtTime(1150, now, 0.05);
+                clayNoiseGain.gain.setTargetAtTime(0.045, now, 0.04);
+            } else {
+                clayNoiseGain.gain.setTargetAtTime(0, now, 0.05);
+            }
+        }
+
+        function playKilnRoar() {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            const dur = 2.2;
+            const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * dur), ctx.sampleRate);
+            const d = buf.getChannelData(0);
+            let b = 0;
+            for (let i = 0; i < d.length; i++) {
+                b = (b + 0.04 * (Math.random() * 2 - 1)) / 1.04;
+                const env = Math.sin((i / d.length) * Math.PI);
+                d[i] = b * 4.5 * env;
+            }
+            const src = ctx.createBufferSource();
+            src.buffer = buf;
+            const lp = ctx.createBiquadFilter();
+            lp.type = 'lowpass';
+            lp.frequency.setValueAtTime(160, now);
+            lp.frequency.linearRampToValueAtTime(520, now + 1.1);
+            lp.frequency.exponentialRampToValueAtTime(120, now + dur);
+            const g = ctx.createGain();
+            g.gain.value = 0.22;
+            src.connect(lp); lp.connect(g); g.connect(ctx.destination);
+            src.start(now);
+        }
+
+        function playChime(fanfare = false) {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            const notes = fanfare ? [523.25, 659.25, 783.99, 1046.5] : [659.25, 880];
+            notes.forEach((f, idx) => {
+                const osc = ctx.createOscillator();
+                const g = ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(f, now + idx * 0.085);
+                g.gain.setValueAtTime(0.09, now + idx * 0.085);
+                g.gain.exponentialRampToValueAtTime(0.0008, now + idx * 0.085 + 0.45);
+                osc.connect(g); g.connect(ctx.destination);
+                osc.start(now + idx * 0.085); osc.stop(now + idx * 0.085 + 0.48);
+            });
+        }
+
+        // ============================================================================
+        // DYNAMIC IN-PLACE 3D LATHE CLAY GEOMETRY (Outer Wall + Rounded Lip + Cavity)
+        // ============================================================================
+        // Profile rings count:
+        // 0: bottom center
+        // 1 .. N_RINGS: outer wall (i = 0 .. N_RINGS-1)
+        // N_RINGS + 1: lip outer-top
+        // N_RINGS + 2: lip inner-top
+        // N_RINGS + 3 .. 2*N_RINGS + 1: inner wall (i = N_RINGS-1 down to 1)
+        // 2*N_RINGS + 2: inner floor center
+        const PROFILE_PTS = 2 * N_RINGS + 3;
+        const COLS = SEG_RAD + 1;
+
+        function buildClayLatheMesh() {
+            const totalVerts = PROFILE_PTS * COLS;
+            const positions = new Float32Array(totalVerts * 3);
+            const uvs = new Float32Array(totalVerts * 2);
+            const indices = [];
+
+            // Static UVs
+            for (let p = 0; p < PROFILE_PTS; p++) {
+                let vCoord = 0;
+                if (p === 0) vCoord = 0.0;
+                else if (p <= N_RINGS) vCoord = ((p - 1) / (N_RINGS - 1)) * 0.84;
+                else if (p <= N_RINGS + 2) vCoord = 0.85 + ((p - N_RINGS) / 2) * 0.03;
+                else vCoord = 0.88 + ((p - (N_RINGS + 2)) / N_RINGS) * 0.12;
+
+                for (let j = 0; j < COLS; j++) {
+                    const idx = p * COLS + j;
+                    uvs[idx * 2] = j / SEG_RAD;
+                    uvs[idx * 2 + 1] = vCoord;
+                }
+            }
+
+            // Static outward-facing triangle indices (verified winding: (a, b, d) and (b, c, d))
+            for (let p = 0; p < PROFILE_PTS - 1; p++) {
+                for (let j = 0; j < SEG_RAD; j++) {
+                    const a = p * COLS + j;
+                    const b = (p + 1) * COLS + j;
+                    const c = (p + 1) * COLS + (j + 1);
+                    const d = p * COLS + (j + 1);
+                    indices.push(a, b, d);
+                    indices.push(b, c, d);
+                }
+            }
+
+            clayGeo = new THREE.BufferGeometry();
+            clayGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+            clayGeo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+            clayGeo.setIndex(indices);
+
+            // Create procedural wet clay & glaze paint canvas texture
+            paintCanvas = document.createElement('canvas');
+            paintCanvas.width = 512;
+            paintCanvas.height = 512;
+            paintCtx = paintCanvas.getContext('2d');
+            paintTex = new THREE.CanvasTexture(paintCanvas);
+            paintTex.wrapS = THREE.RepeatWrapping;
+            paintTex.wrapT = THREE.ClampToEdgeWrapping;
+            paintTex.colorSpace = THREE.SRGBColorSpace;
+            resetClayTexture(false);
+
+            clayMat = new THREE.MeshStandardMaterial({
+                map: paintTex,
+                roughness: 0.42,
+                metalness: 0.05
+            });
+
+            clayMesh = new THREE.Mesh(clayGeo, clayMat);
+            clayMesh.position.y = WHEEL_TOP_Y;
+            clayMesh.castShadow = true;
+            clayMesh.receiveShadow = true;
+            wheelPivot.add(clayMesh);
+        }
+
+        function resetClayTexture(isBisque = false) {
+            const ctx = paintCtx;
+            const W = 512, H = 512;
+            if (!isBisque) {
+                // Rich damp terracotta clay with subtle horizontal wheel-throwing grooves!
+                ctx.fillStyle = '#9a583c';
+                ctx.fillRect(0, 0, W, H);
+                for (let y = 0; y < H; y += 3) {
+                    const shade = Math.sin(y * 0.45) * 10 + (Math.random() - 0.5) * 10;
+                    ctx.fillStyle = `rgba(${154 + shade}, ${88 + shade * 0.6}, ${60 + shade * 0.5}, 0.45)`;
+                    ctx.fillRect(0, y, W, 2);
+                }
+            } else {
+                // Warm matte cream-bisque ceramic ready for hand glazing!
+                ctx.fillStyle = '#e7d5be';
+                ctx.fillRect(0, 0, W, H);
+                for (let i = 0; i < 1600; i++) {
+                    ctx.fillStyle = Math.random() < 0.5 ? 'rgba(160, 130, 100, 0.14)' : 'rgba(255, 248, 235, 0.18)';
+                    ctx.fillRect(Math.random() * W, Math.random() * H, 3, 3);
+                }
+            }
+            paintTex.needsUpdate = true;
+        }
+
+        // Update all LatheGeometry vertices in-place at 60 FPS with zero allocations!
+        const _profR = new Float32Array(PROFILE_PTS);
+        const _profY = new Float32Array(PROFILE_PTS);
+
+        function updateClayGeometry() {
+            const H = clayHeight;
+            let k = 0;
+
+            // 0: bottom center
+            _profR[k] = 0.0;
+            _profY[k++] = 0.0;
+
+            // 1 .. N_RINGS: outer profile from base to rim
+            for (let i = 0; i < N_RINGS; i++) {
+                _profR[k] = radii[i];
+                _profY[k++] = (i / (N_RINGS - 1)) * H;
+            }
+
+            // Rounded rim lip
+            const topR = radii[N_RINGS - 1];
+            const innerTopR = Math.max(0.08, topR - WALL_THICK);
+            _profR[k] = topR - WALL_THICK * 0.25;
+            _profY[k++] = H + 0.032;
+            _profR[k] = topR - WALL_THICK * 0.75;
+            _profY[k++] = H + 0.032;
+
+            // Inner wall going down into hollow vessel
+            const floorY = Math.min(0.16, H * 0.14);
+            for (let i = N_RINGS - 1; i >= 1; i--) {
+                const y = Math.max(floorY, (i / (N_RINGS - 1)) * H);
+                _profR[k] = Math.max(0.07, radii[i] - WALL_THICK);
+                _profY[k++] = y;
+            }
+
+            // Inner floor center
+            _profR[k] = 0.0;
+            _profY[k++] = floorY;
+
+            const posArr = clayGeo.attributes.position.array;
+            for (let p = 0; p < PROFILE_PTS; p++) {
+                const r = _profR[p];
+                const y = _profY[p];
+                const rowOff = p * COLS;
+                for (let j = 0; j < COLS; j++) {
+                    const a = (j / SEG_RAD) * Math.PI * 2;
+                    const idx = (rowOff + j) * 3;
+                    posArr[idx]     = Math.cos(a) * r;
+                    posArr[idx + 1] = y;
+                    posArr[idx + 2] = Math.sin(a) * r;
+                }
+            }
+            clayGeo.attributes.position.needsUpdate = true;
+            clayGeo.computeVertexNormals();
+            clayGeo.computeBoundingSphere();
+        }
+
+        function buildTargetGhostMesh(order) {
+            if (ghostMesh) {
+                scene.remove(ghostMesh);
+                ghostMesh.geometry.dispose();
+            }
+            if (order.isFree) {
+                ghostMesh = null;
+                return;
+            }
+
+            const pts = [];
+            const H = order.targetHeight;
+            for (let i = 0; i < N_RINGS; i++) {
+                const t = i / (N_RINGS - 1);
+                const r = order.profile(t);
+                targetRadii[i] = r;
+                pts.push(new THREE.Vector2(r, t * H));
+            }
+
+            const geo = new THREE.LatheGeometry(pts, 44);
+            ghostMat = new THREE.MeshBasicMaterial({
+                color: 0xfbbf24,
+                transparent: true,
+                opacity: 0.19,
+                side: THREE.DoubleSide,
+                depthWrite: false
+            });
+            ghostMesh = new THREE.Mesh(geo, ghostMat);
+
+            // Add crisp wireframe rings to the ghost outline so exact silhouette stands out!
+            const wire = new THREE.LineSegments(
+                new THREE.WireframeGeometry(new THREE.LatheGeometry(pts, 16)),
+                new THREE.LineBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.32 })
+            );
+            ghostMesh.add(wire);
+            ghostMesh.position.y = WHEEL_TOP_Y;
+            ghostMesh.visible = state.showGhost && state.phase === 'SCULPT';
+            scene.add(ghostMesh);
+        }
+
+        // ============================================================================
+        // COZY ARTISAN POTTERY STUDIO ENVIRONMENT
+        // ============================================================================
+        function createWoodTexture() {
+            const c = document.createElement('canvas');
+            c.width = 512; c.height = 512;
+            const ctx = c.getContext('2d');
+            ctx.fillStyle = '#5c3a21';
+            ctx.fillRect(0, 0, 512, 512);
+            for (let y = 0; y < 512; y += 3) {
+                const d = Math.sin(y * 0.08) * 12 + (Math.random() - 0.5) * 10;
+                ctx.fillStyle = `rgb(${92 + d}, ${58 + d * 0.7}, ${33 + d * 0.5})`;
+                ctx.fillRect(0, y, 512, 3);
+            }
+            const t = new THREE.CanvasTexture(c);
+            t.wrapS = t.wrapT = THREE.RepeatWrapping;
+            t.colorSpace = THREE.SRGBColorSpace;
+            return t;
+        }
+
+        function createWheelHeadTexture() {
+            const c = document.createElement('canvas');
+            c.width = 512; c.height = 512;
+            const ctx = c.getContext('2d');
+            ctx.fillStyle = '#94a3b8';
+            ctx.fillRect(0, 0, 512, 512);
+            // Concentric centering grooves on aluminum wheel head
+            ctx.strokeStyle = '#475569';
+            ctx.lineWidth = 4;
+            for (let r = 40; r < 250; r += 36) {
+                ctx.beginPath();
+                ctx.arc(256, 256, r, 0, Math.PI * 2);
+                ctx.stroke();
+            }
+            // Radial spinner marks so rotation speed is immediately readable!
+            ctx.strokeStyle = 'rgba(30, 41, 59, 0.38)';
+            ctx.lineWidth = 5;
+            for (let i = 0; i < 6; i++) {
+                const a = (i / 6) * Math.PI * 2;
+                ctx.beginPath();
+                ctx.moveTo(256 + Math.cos(a) * 55, 256 + Math.sin(a) * 55);
+                ctx.lineTo(256 + Math.cos(a) * 238, 256 + Math.sin(a) * 238);
+                ctx.stroke();
+            }
+            const t = new THREE.CanvasTexture(c);
+            t.colorSpace = THREE.SRGBColorSpace;
+            return t;
+        }
+
+        function buildStudioEnvironment() {
+            scene.background = new THREE.Color(0x1b120d);
+            scene.fog = new THREE.FogExp2(0x1b120d, 0.036);
+
+            // Warm cozy studio lighting
+            scene.add(new THREE.HemisphereLight(0xfff1d6, 0x3b2418, 0.78));
+
+            const keyLight = new THREE.DirectionalLight(0xfff4df, 1.45);
+            keyLight.position.set(5.5, 9.5, 6.5);
+            keyLight.castShadow = true;
+            keyLight.shadow.mapSize.width = 2048;
+            keyLight.shadow.mapSize.height = 2048;
+            keyLight.shadow.camera.near = 1;
+            keyLight.shadow.camera.far = 26;
+            const d = 6.5;
+            keyLight.shadow.camera.left = -d;
+            keyLight.shadow.camera.right = d;
+            keyLight.shadow.camera.top = d;
+            keyLight.shadow.camera.bottom = -d;
+            keyLight.shadow.bias = -0.0005;
+            scene.add(keyLight);
+
+            const rimLight = new THREE.DirectionalLight(0x93c5fd, 0.42);
+            rimLight.position.set(-6, 5, -5);
+            scene.add(rimLight);
+
+            // Kiln fire light (dramatically lights up during firing phase!)
+            kilnLight = new THREE.PointLight(0xff5500, 0, 14, 1.4);
+            kilnLight.position.set(0, 1.8, 2.2);
+            scene.add(kilnLight);
+
+            const woodTex = createWoodTexture();
+            const woodMat = new THREE.MeshStandardMaterial({ map: woodTex, roughness: 0.72 });
+            const darkMetal = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.42, metalness: 0.65 });
+            const panMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.55, metalness: 0.25 });
+
+            // Heavy Wooden Workshop Table below the wheel
+            const table = new THREE.Mesh(new THREE.BoxGeometry(11.5, 0.45, 7.5), woodMat);
+            table.position.set(0, -0.58, -0.6);
+            table.receiveShadow = true;
+            scene.add(table);
+
+            // Warm Plaster Studio Back Wall & Display Shelf
+            const wallMat = new THREE.MeshStandardMaterial({ color: 0x2d1e17, roughness: 0.92 });
+            const backWall = new THREE.Mesh(new THREE.PlaneGeometry(24, 14), wallMat);
+            backWall.position.set(0, 4.0, -4.4);
+            scene.add(backWall);
+
+            // Floating Wooden Shelf for displaying your fired creations!
+            const shelfPlank = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.16, 1.15), woodMat);
+            shelfPlank.position.set(0, 2.45, -3.75);
+            shelfPlank.receiveShadow = true;
+            scene.add(shelfPlank);
+            shelfGroup = new THREE.Group();
+            shelfGroup.position.set(0, 2.53, -3.75);
+            scene.add(shelfGroup);
+
+            // --- POTTERY WHEEL ASSEMBLY ---
+            // Splash Pan surrounding the spinning head
+            const panOuter = new THREE.Mesh(new THREE.CylinderGeometry(2.22, 2.08, 0.48, 36, 1, true), panMat);
+            panOuter.position.y = -0.10;
+            panOuter.material.side = THREE.DoubleSide;
+            const panBase = new THREE.Mesh(new THREE.CylinderGeometry(2.08, 2.08, 0.10, 36), panMat);
+            panBase.position.y = -0.32;
+            panBase.receiveShadow = true;
+            const panLip = new THREE.Mesh(new THREE.TorusGeometry(2.22, 0.055, 8, 36), darkMetal);
+            panLip.rotation.x = Math.PI / 2;
+            panLip.position.y = 0.14;
+            scene.add(panOuter, panBase, panLip);
+
+            // Spinning Wheel Pivot (holds wheel head + clay!)
+            wheelPivot = new THREE.Group();
+            const wheelHeadMat = new THREE.MeshStandardMaterial({
+                map: createWheelHeadTexture(),
+                roughness: 0.3,
+                metalness: 0.72
+            });
+            wheelHeadMesh = new THREE.Mesh(
+                new THREE.CylinderGeometry(1.72, 1.72, 0.16, 42),
+                [darkMetal, wheelHeadMat, darkMetal]
+            );
+            wheelHeadMesh.position.y = WHEEL_TOP_Y - 0.08;
+            wheelHeadMesh.receiveShadow = true;
+            wheelHeadMesh.castShadow = true;
+            wheelPivot.add(wheelHeadMesh);
+            scene.add(wheelPivot);
+
+            // Decorative Studio Props on Workbench (Water Bowl, Yellow Sponge, Wood Rib Tool)
+            const bowlMesh = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.46, 0.32, 0.28, 18),
+                new THREE.MeshStandardMaterial({ color: 0x0f766e, roughness: 0.28 })
+            );
+            bowlMesh.position.set(-3.1, -0.22, 0.7);
+            bowlMesh.castShadow = true;
+            const waterDisc = new THREE.Mesh(
+                new THREE.CircleGeometry(0.41, 16),
+                new THREE.MeshStandardMaterial({ color: 0x7dd3fc, roughness: 0.1, metalness: 0.2 })
+            );
+            waterDisc.rotation.x = -Math.PI / 2;
+            waterDisc.position.set(-3.1, -0.10, 0.7);
+
+            const sponge = new THREE.Mesh(
+                new THREE.SphereGeometry(0.24, 12, 10),
+                new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.95 })
+            );
+            sponge.scale.set(1.2, 0.65, 0.95);
+            sponge.position.set(-2.5, -0.24, 1.45);
+            sponge.castShadow = true;
+
+            const rib = new THREE.Mesh(
+                new THREE.BoxGeometry(0.65, 0.04, 0.28),
+                new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.6 })
+            );
+            rib.position.set(2.9, -0.33, 1.0);
+            rib.rotation.y = 0.45;
+            scene.add(bowlMesh, waterDisc, sponge, rib);
+
+            // Live 3D Contact Halo Ring showing exactly where your hands are shaping the clay!
+            contactRingMat = new THREE.MeshBasicMaterial({
+                color: 0xfbbf24,
+                transparent: true,
+                opacity: 0.0,
+                depthWrite: false
+            });
+            contactRingMesh = new THREE.Mesh(new THREE.TorusGeometry(1.0, 0.022, 8, 42), contactRingMat);
+            contactRingMesh.rotation.x = Math.PI / 2;
+            scene.add(contactRingMesh);
+        }
+
+        // ============================================================================
+        // CLAY SCULPTING, ACCURACY SCORING & GLAZE PAINTING
+        // ============================================================================
+        function resetClayToFreshLump() {
+            clayHeight = 1.90;
+            for (let i = 0; i < N_RINGS; i++) {
+                const t = i / (N_RINGS - 1);
+                // Fresh centered lump of wet clay on the wheel
+                radii[i] = 0.74 + Math.sin(t * Math.PI) * 0.05;
+            }
+            updateClayGeometry();
+            resetClayTexture(false);
+            clayMat.roughness = 0.40;
+            clayMat.metalness = 0.05;
+            clayMat.emissive.setHex(0x000000);
+            clayMat.emissiveIntensity = 0;
+            evaluateShapeAccuracy();
+        }
+
+        const slipGeo = new THREE.SphereGeometry(0.032, 5, 5);
+        function spawnSlipDroplets(yWorld, rAtY, colorHex = 0x9a583c, count = 2) {
+            for (let i = 0; i < count; i++) {
+                const mat = new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.85 });
+                const m = new THREE.Mesh(slipGeo, mat);
+                const a = Math.random() * Math.PI * 2;
+                m.position.set(Math.cos(a) * rAtY, yWorld, Math.sin(a) * rAtY);
+                scene.add(m);
+                const tang = (state.wheelRpm / 90) * 2.2;
+                particles.push({
+                    mesh: m,
+                    vel: new THREE.Vector3(
+                        Math.cos(a) * (0.8 + Math.random() * 1.4) - Math.sin(a) * tang,
+                        0.6 + Math.random() * 1.4,
+                        Math.sin(a) * (0.8 + Math.random() * 1.4) + Math.cos(a) * tang
+                    ),
+                    life: 0.45 + Math.random() * 0.25
+                });
+            }
+        }
+
+        function updateParticles(dt) {
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.life -= dt;
+                p.vel.y -= 11.5 * dt;
+                p.mesh.position.addScaledVector(p.vel, dt);
+                p.mesh.material.opacity = Math.max(0, p.life / 0.65);
+                if (p.life <= 0 || p.mesh.position.y < -0.35) {
+                    scene.remove(p.mesh);
+                    p.mesh.material.dispose();
+                    particles.splice(i, 1);
+                }
+            }
+        }
+
+        // Intersect pointer ray with a vertical camera-facing plane through the wheel axis (0, y, 0)
+        function raycastWheelPlane(clientX, clientY) {
+            pointerNDC.x = (clientX / window.innerWidth) * 2 - 1;
+            pointerNDC.y = -(clientY / window.innerHeight) * 2 + 1;
+            raycaster.setFromCamera(pointerNDC, camera);
+
+            const camDir = new THREE.Vector3();
+            camera.getWorldDirection(camDir);
+            camDir.y = 0;
+            if (camDir.lengthSq() < 1e-4) camDir.set(0, 0, -1);
+            camDir.normalize();
+
+            const plane = new THREE.Plane(camDir, 0); // Passes through (0, 0, 0)
+            const pt = new THREE.Vector3();
+            if (!raycaster.ray.intersectPlane(plane, pt)) return null;
+
+            // Signed horizontal coordinate along screen-right axis
+            const right = new THREE.Vector3().crossVectors(camDir, new THREE.Vector3(0, 1, 0)).normalize();
+            const sideX = pt.dot(right);
+            return { y: pt.y - WHEEL_TOP_Y, sideX, worldPt: pt };
+        }
+
+        function applySculptDrag(dxPx, dyPx, clientX, clientY) {
+            if (state.phase !== 'SCULPT') return;
+            const hit = raycastWheelPlane(clientX, clientY);
+            if (!hit) return;
+
+            const tCenter = THREE.MathUtils.clamp(hit.y / Math.max(0.2, clayHeight), 0, 1);
+            activeWorldY = WHEEL_TOP_Y + tCenter * clayHeight;
+
+            // Side sign: +1 if dragging on right side of clay, -1 if on left side
+            const sideSign = hit.sideX >= 0 ? 1 : -1;
+            const outwardDelta = (dxPx * sideSign) * 0.0052; // Positive when moving AWAY from center axis!
+            const upDelta = (-dyPx) * 0.0046;                 // Positive when dragging UP!
+
+            const tool = state.sculptTool;
+            const sigma = state.brushWidth;
+            const rpmFactor = 0.45 + (state.wheelRpm / 180) * 0.85;
+
+            if (tool === 'height') {
+                clayHeight = THREE.MathUtils.clamp(clayHeight + upDelta * 1.15 * rpmFactor, MIN_HEIGHT, MAX_HEIGHT);
+            } else if (tool === 'smooth') {
+                const temp = new Float32Array(radii);
+                for (let i = 1; i < N_RINGS - 1; i++) {
+                    const t = i / (N_RINGS - 1);
+                    const w = Math.exp(-Math.pow((t - tCenter) / (sigma * 1.15), 2));
+                    const avg = (temp[i - 1] + temp[i] * 2 + temp[i + 1]) * 0.25;
+                    radii[i] = THREE.MathUtils.lerp(temp[i], avg, Math.min(0.65, w * 0.42));
+                }
+            } else {
+                let radDelta = 0;
+                if (tool === 'hands') {
+                    radDelta = outwardDelta * rpmFactor;
+                    // Vertical drag also gently pulls/pushes height if clearly dragging vertically!
+                    if (Math.abs(dyPx) > Math.abs(dxPx) * 1.35) {
+                        clayHeight = THREE.MathUtils.clamp(clayHeight + upDelta * 0.72 * rpmFactor, MIN_HEIGHT, MAX_HEIGHT);
+                        radDelta *= 0.25;
+                    }
+                } else if (tool === 'in') {
+                    radDelta = -Math.max(0.008, (Math.abs(dxPx) + Math.abs(dyPx)) * 0.0022) * rpmFactor;
+                } else if (tool === 'out') {
+                    radDelta =  Math.max(0.008, (Math.abs(dxPx) + Math.abs(dyPx)) * 0.0022) * rpmFactor;
+                }
+
+                for (let i = 0; i < N_RINGS; i++) {
+                    const t = i / (N_RINGS - 1);
+                    const w = Math.exp(-Math.pow((t - tCenter) / sigma, 2));
+                    if (w > 0.01) {
+                        radii[i] = THREE.MathUtils.clamp(radii[i] + radDelta * w, MIN_RADIUS, MAX_RADIUS);
+                    }
+                }
+
+                // Very subtle natural laplacian smoothing so clay stays organic instead of jagged spikes
+                const copy = new Float32Array(radii);
+                for (let i = 1; i < N_RINGS - 1; i++) {
+                    radii[i] = copy[i] * 0.94 + (copy[i - 1] + copy[i + 1]) * 0.03;
+                }
+            }
+
+            // Update glowing 3D contact halo around current sculpting ring
+            const rIdx = Math.min(N_RINGS - 1, Math.max(0, Math.round(tCenter * (N_RINGS - 1))));
+            const rCur = radii[rIdx];
+            contactRingMesh.position.y = activeWorldY;
+            contactRingMesh.scale.setScalar(rCur + 0.035);
+            contactRingMat.opacity = 0.72;
+
+            if (Math.random() < 0.35 && state.wheelRpm > 10) {
+                spawnSlipDroplets(activeWorldY, rCur, 0x9a583c, 1);
+            }
+
+            updateClayGeometry();
+            evaluateShapeAccuracy();
+        }
+
+        function paintGlazeAtPointer(clientX, clientY) {
+            if (state.phase !== 'GLAZE') return;
+            pointerNDC.x = (clientX / window.innerWidth) * 2 - 1;
+            pointerNDC.y = -(clientY / window.innerHeight) * 2 + 1;
+            raycaster.setFromCamera(pointerNDC, camera);
+            const hits = raycaster.intersectObject(clayMesh, false);
+            if (hits.length === 0 || !hits[0].uv) return;
+
+            const uv = hits[0].uv;
+            const px = uv.x * 512;
+            const py = (1.0 - uv.y) * 512; // Canvas Y=0 is top (uv.y = 1)
+            const ctx = paintCtx;
+            const sz = state.glazeSize;
+
+            ctx.fillStyle = state.glazeHex;
+            ctx.strokeStyle = state.glazeHex;
+
+            if (state.glazeTool === 'band') {
+                // Full horizontal artisan glazed stripe wrapping cleanly 360° around the vessel!
+                ctx.fillRect(0, py - sz * 0.5, 512, sz);
+            } else if (state.glazeTool === 'brush') {
+                // Organic painted dab (wrapped across seam at x=0/512!)
+                [-512, 0, 512].forEach(off => {
+                    ctx.beginPath();
+                    ctx.arc(px + off, py, sz * 0.65, 0, Math.PI * 2);
+                    ctx.fill();
+                });
+            } else if (state.glazeTool === 'dots') {
+                // Decorative radial ring of glazed ceramic pearls
+                const nDots = 16;
+                for (let k = 0; k < nDots; k++) {
+                    const dx = (k / nDots) * 512 + (px % (512 / nDots));
+                    ctx.beginPath();
+                    ctx.arc(dx % 512, py, Math.max(4, sz * 0.32), 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            } else if (state.glazeTool === 'wave') {
+                // Continuous sinusoidal folk pottery wave band!
+                ctx.lineWidth = Math.max(4, sz * 0.38);
+                ctx.beginPath();
+                for (let x = 0; x <= 512; x += 6) {
+                    const wy = py + Math.sin((x / 512) * Math.PI * 2 * 6) * (sz * 0.55);
+                    if (x === 0) ctx.moveTo(x, wy);
+                    else ctx.lineTo(x, wy);
+                }
+                ctx.stroke();
+            }
+
+            // If painting near the rim, gently glaze the rim lip too!
+            if (uv.y > 0.78 && uv.y < 0.88 && state.glazeTool === 'band') {
+                ctx.fillRect(0, (1 - 0.89) * 512, 512, 22);
+            }
+
+            paintTex.needsUpdate = true;
+            state.glazeStrokes++;
+            // Increase glossy sheen progressively as glaze coats the bisque!
+            clayMat.roughness = Math.max(0.14, 0.78 - Math.min(0.64, state.glazeStrokes * 0.008));
+        }
+
+        function dipFullGlaze(hex) {
+            paintCtx.fillStyle = hex;
+            paintCtx.fillRect(0, 0, 512, 512);
+            paintTex.needsUpdate = true;
+            clayMat.roughness = 0.14;
+            clayMat.metalness = hex === '#fbbf24' ? 0.55 : 0.12;
+            state.glazeStrokes += 40;
+            playChime(false);
+        }
+
+        function applyGoldRim() {
+            paintCtx.fillStyle = '#fbbf24';
+            // Covers top outer lip + rim + inner rim edge
+            paintCtx.fillRect(0, (1 - 0.90) * 512, 512, 42);
+            paintTex.needsUpdate = true;
+            clayMat.roughness = Math.min(clayMat.roughness, 0.22);
+            state.glazeStrokes += 15;
+            playChime(false);
+        }
+
+        // ============================================================================
+        // SHAPE ACCURACY EVALUATION & 2D BLUEPRINT PROFILE CANVAS
+        // ============================================================================
+        function evaluateShapeAccuracy() {
+            const order = ORDERS[state.orderIdx];
+
+            // Smoothness metric (penalize sharp kinks between adjacent rings)
+            let kinkSum = 0;
+            for (let i = 1; i < N_RINGS - 1; i++) {
+                const secondDiff = Math.abs(radii[i - 1] - 2 * radii[i] + radii[i + 1]);
+                kinkSum += secondDiff;
+            }
+            state.smoothScore = Math.round(THREE.MathUtils.clamp(100 - kinkSum * 115, 35, 100));
+
+            if (order.isFree) {
+                state.heightMatch = 100;
+                state.shapeMatch = state.smoothScore;
+            } else {
+                // Compare clay profile against order silhouette across normalized height + absolute height
+                const hErr = Math.abs(clayHeight - order.targetHeight) / order.targetHeight;
+                state.heightMatch = Math.round(THREE.MathUtils.clamp(100 - hErr * 165, 0, 100));
+
+                let radErrSum = 0;
+                for (let i = 0; i < N_RINGS; i++) {
+                    radErrSum += Math.abs(radii[i] - targetRadii[i]);
+                }
+                const avgRadErr = radErrSum / N_RINGS;
+                const radialScore = THREE.MathUtils.clamp(100 - avgRadErr * 235, 0, 100);
+                state.shapeMatch = Math.round(radialScore * 0.72 + state.heightMatch * 0.22 + state.smoothScore * 0.06);
+            }
+
+            $('hud-match-pct').textContent = order.isFree ? 'FREE' : `${state.shapeMatch}%`;
+            $('hud-match-bar').style.width = `${order.isFree ? state.smoothScore : state.shapeMatch}%`;
+            $('hud-height-match').textContent = order.isFree ? `${clayHeight.toFixed(1)}u` : `${state.heightMatch}%`;
+            $('hud-smooth-match').textContent = `${state.smoothScore}%`;
+
+            // Dynamic helpful coaching hint
+            if (!order.isFree && state.phase === 'SCULPT') {
+                if (clayHeight < order.targetHeight - 0.22) {
+                    $('hud-tip-hint').textContent = 'Tip: Pull clay TALLER (use Height tool or drag up)!';
+                } else if (clayHeight > order.targetHeight + 0.22) {
+                    $('hud-tip-hint').textContent = 'Tip: Press clay SHORTER to match the gold rim!';
+                } else if (state.shapeMatch >= 90) {
+                    $('hud-tip-hint').textContent = '✨ Stunning silhouette! Ready to Fire in Kiln!';
+                } else {
+                    $('hud-tip-hint').textContent = 'Sculpt the belly & neck closer to the gold outline.';
+                }
+            }
+
+            drawBlueprintProfile();
+        }
+
+        function drawBlueprintProfile() {
+            if (!profileCtx) return;
+            const ctx = profileCtx;
+            const W = ctx.canvas.width;
+            const H = ctx.canvas.height;
+            const cx = W * 0.5;
+            const baseY = H - 8;
+            const scaleY = (H - 18) / MAX_HEIGHT;
+            const scaleX = (W * 0.44) / MAX_RADIUS;
+
+            ctx.clearRect(0, 0, W, H);
+            ctx.fillStyle = '#0c0806';
+            ctx.fillRect(0, 0, W, H);
+
+            // Center axis & wheel deck baseline
+            ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(cx, 6); ctx.lineTo(cx, baseY);
+            ctx.moveTo(8, baseY); ctx.lineTo(W - 8, baseY);
+            ctx.stroke();
+
+            // Filled current clay silhouette
+            ctx.fillStyle = state.phase === 'GLAZE' || state.phase === 'DONE'
+                ? 'rgba(231, 213, 190, 0.45)'
+                : 'rgba(180, 100, 68, 0.52)';
+            ctx.strokeStyle = '#f8fafc';
+            ctx.lineWidth = 1.6;
+            ctx.beginPath();
+            for (let i = 0; i < N_RINGS; i++) {
+                const x = cx + radii[i] * scaleX;
+                const y = baseY - (i / (N_RINGS - 1)) * clayHeight * scaleY;
+                if (i === 0) ctx.moveTo(x, y);
+                else ctx.lineTo(x, y);
+            }
+            for (let i = N_RINGS - 1; i >= 0; i--) {
+                const x = cx - radii[i] * scaleX;
+                const y = baseY - (i / (N_RINGS - 1)) * clayHeight * scaleY;
+                ctx.lineTo(x, y);
+            }
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+
+            // Target order gold dashed outline
+            const order = ORDERS[state.orderIdx];
+            if (!order.isFree) {
+                ctx.strokeStyle = '#fbbf24';
+                ctx.lineWidth = 1.8;
+                ctx.setLineDash([4, 3]);
+                ctx.beginPath();
+                for (let i = 0; i < N_RINGS; i++) {
+                    const x = cx + targetRadii[i] * scaleX;
+                    const y = baseY - (i / (N_RINGS - 1)) * order.targetHeight * scaleY;
+                    if (i === 0) ctx.moveTo(x, y);
+                    else ctx.lineTo(x, y);
+                }
+                for (let i = N_RINGS - 1; i >= 0; i--) {
+                    const x = cx - targetRadii[i] * scaleX;
+                    const y = baseY - (i / (N_RINGS - 1)) * order.targetHeight * scaleY;
+                    ctx.lineTo(x, y);
+                }
+                ctx.closePath();
+                ctx.stroke();
+                ctx.setLineDash([]);
+            }
+        }
+
+        // ============================================================================
+        // KILN FIRING SEQUENCE & FINAL GALLERY APPRAISAL
+        // ============================================================================
+        function startKilnFiring() {
+            if (state.phase !== 'SCULPT') return;
+            ensureAudio();
+            evaluateShapeAccuracy();
+            state.lockedAccuracy = state.shapeMatch;
+            state.phase = 'FIRING';
+            state.firingProgress = 0;
+            isSculpting = false;
+            contactRingMat.opacity = 0;
+            if (ghostMesh) ghostMesh.visible = false;
+
+            $('kiln-overlay').classList.remove('hidden');
+            $('hud-phase-badge').textContent = 'Phase 2: Firing in Kiln (1,050°C)...';
+            $('btn-fire-kiln').disabled = true;
+            playKilnRoar();
+            showToast('🔥 FIRING IN KILN...', 'Hardening wet clay into bisqueware at 1,050°C', 'border-orange-400/80 text-orange-300');
+        }
+
+        function updateKilnFiring(dt) {
+            if (state.phase !== 'FIRING') return;
+            state.firingProgress += dt / 2.25;
+            const p = Math.min(1, state.firingProgress);
+
+            // Glow bright molten orange at midpoint, then cool to warm bisqueware!
+            const heat = Math.sin(p * Math.PI);
+            kilnLight.intensity = heat * 26;
+            clayMat.emissive.setHex(0xff4500);
+            clayMat.emissiveIntensity = heat * 1.15;
+
+            if (p >= 0.5 && clayMat.roughness < 0.7) {
+                resetClayTexture(true);
+                clayMat.roughness = 0.78;
+            }
+
+            if (p >= 1.0) {
+                kilnLight.intensity = 0;
+                clayMat.emissive.setHex(0x000000);
+                clayMat.emissiveIntensity = 0;
+                $('kiln-overlay').classList.add('hidden');
+                $('btn-fire-kiln').disabled = false;
+
+                // Enter Phase 3: Hand Glazing!
+                state.phase = 'GLAZE';
+                state.wheelRpm = 35;
+                state.glazeStrokes = 0;
+                $('sl-rpm').value = 35;
+                $('val-rpm').textContent = '35 RPM';
+                $('sculpt-controls').classList.add('hidden');
+                $('glaze-controls').classList.remove('hidden');
+                $('panel-title').textContent = 'Glaze & Decorate';
+                $('hud-phase-badge').textContent = 'Phase 3: Hand-Glaze Vessel';
+                $('hud-tip-hint').textContent = 'Drag across the pot to paint glossy glaze bands & patterns!';
+                playChime(false);
+                showToast('✨ BISQUE READY FOR GLAZE!', 'Paint bands, dots, or dip in rich ceramic glaze!', 'border-amber-400/80 text-amber-300');
+            }
+        }
+
+        function finishAndAppraisePot() {
+            if (state.phase !== 'GLAZE') return;
+            ensureAudio();
+            state.phase = 'DONE';
+            state.wheelRpm = 45;
+            // Final kiln glaze polish sheen!
+            clayMat.roughness = 0.13;
+            clayMat.metalness = 0.16;
+
+            const order = ORDERS[state.orderIdx];
+            const acc = order.isFree ? Math.max(85, state.smoothScore) : state.lockedAccuracy;
+            const glazeBonus = Math.min(35, Math.round(state.glazeStrokes * 1.2));
+            const earned = Math.round(order.baseValue * (0.45 + (acc / 100) * 0.85) + glazeBonus);
+
+            state.earnings += earned;
+            state.completedPots.push({
+                name: order.name,
+                emoji: order.emoji,
+                acc,
+                earned
+            });
+
+            // Place a miniature 3D replica of YOUR exact sculpted & glazed pot on the studio wall shelf!
+            addMiniatureToStudioShelf();
+
+            const stars = acc >= 90 ? '⭐⭐⭐' : (acc >= 72 ? '⭐⭐' : '⭐');
+            const title = order.isFree
+                ? 'Artisan Original!'
+                : (acc >= 92 ? 'Masterpiece!' : (acc >= 78 ? 'Fine Craftsmanship!' : 'Rustic Charm!'));
+
+            $('res-stars').textContent = stars;
+            $('res-title').textContent = title;
+            $('res-sub').textContent = `${order.name} glazed & sold to a happy collector!`;
+            $('res-acc').textContent = order.isFree ? 'FREE' : `${acc}%`;
+            $('res-value').textContent = `+$${earned}`;
+            $('res-height').textContent = order.isFree ? `${clayHeight.toFixed(1)}u` : `${state.heightMatch}%`;
+            $('res-smooth').textContent = `${state.smoothScore}%`;
+            $('result-modal').classList.remove('hidden');
+
+            updateGalleryHUD();
+            playChime(true);
+        }
+
+        function addMiniatureToStudioShelf() {
+            const count = shelfGroup.children.length;
+            if (count >= 7) {
+                const old = shelfGroup.children[0];
+                shelfGroup.remove(old);
+                // Re-space remaining
+                shelfGroup.children.forEach((ch, idx) => {
+                    ch.position.x = -2.6 + idx * 0.88;
+                });
+            }
+            const miniGeo = clayGeo.clone();
+            // Snapshot current glaze texture onto its own static canvas
+            const snapC = document.createElement('canvas');
+            snapC.width = 128; snapC.height = 128;
+            snapC.getContext('2d').drawImage(paintCanvas, 0, 0, 128, 128);
+            const snapTex = new THREE.CanvasTexture(snapC);
+            snapTex.colorSpace = THREE.SRGBColorSpace;
+
+            const miniMat = new THREE.MeshStandardMaterial({
+                map: snapTex,
+                roughness: 0.16,
+                metalness: 0.14
+            });
+            const mini = new THREE.Mesh(miniGeo, miniMat);
+            mini.scale.setScalar(0.32);
+            mini.position.set(-2.6 + shelfGroup.children.length * 0.88, 0, 0);
+            shelfGroup.add(mini);
+        }
+
+        function updateGalleryHUD() {
+            $('hud-earnings').textContent = `$${state.earnings.toLocaleString()}`;
+            $('hud-pots-count').textContent = `${state.completedPots.length} Pot${state.completedPots.length === 1 ? '' : 's'}`;
+            const el = $('hud-gallery');
+            if (state.completedPots.length === 0) {
+                el.innerHTML = `<span class="text-[10px] text-slate-500 italic">Fire &amp; glaze vessels to build your shelf...</span>`;
+            } else {
+                el.innerHTML = state.completedPots.map(p => `<span title="${p.name} (${p.acc}% • $${p.earned})">${p.emoji}</span>`).join('');
+            }
+        }
+
+        function showToast(title, subtitle, borderCls) {
+            const el = document.createElement('div');
+            el.className = `studio-toast glass-panel rounded-2xl px-6 py-3 text-center border-2 shadow-2xl ${borderCls}`;
+            el.innerHTML = `
+                <div class="text-base sm:text-xl font-black uppercase tracking-tight">${title}</div>
+                <div class="text-xs font-semibold text-white/90 mt-0.5">${subtitle}</div>
+            `;
+            $('toast-layer').appendChild(el);
+            setTimeout(() => el.remove(), 2250);
+        }
+
+        // ============================================================================
+        // LOAD COMMISSION & UI WIRING
+        // ============================================================================
+        function loadOrder(idx) {
+            state.orderIdx = idx % ORDERS.length;
+            const order = ORDERS[state.orderIdx];
+            state.phase = 'SCULPT';
+            state.wheelRpm = 90;
+            $('sl-rpm').value = 90;
+            $('val-rpm').textContent = '90 RPM';
+
+            $('hud-order-emoji').textContent = order.emoji;
+            $('hud-order-name').textContent = order.isFree
+                ? 'Free Studio Mode'
+                : `Order #${state.completedPots.length + 1} • ${order.name}`;
+            $('hud-phase-badge').textContent = 'Phase 1: Shape Wet Clay';
+            $('panel-title').textContent = 'Sculpting Tools';
+
+            $('sculpt-controls').classList.remove('hidden');
+            $('glaze-controls').classList.add('hidden');
+            $('orders-modal').classList.add('hidden');
+            $('result-modal').classList.add('hidden');
+            $('btn-close-orders').classList.remove('hidden');
+
+            buildTargetGhostMesh(order);
+            resetClayToFreshLump();
+        }
+
+        const TOOL_DESCS = {
+            hands:  'Drag outward/inward to widen or narrow; drag up/down to pull taller.',
+            in:     'Hold & drag on the clay to pinch and narrow the waist or neck cleanly.',
+            out:    'Hold & drag on the clay to expand a wide rounded belly or flared rim.',
+            height: 'Drag straight up or down to stretch taller or compress shorter.',
+            smooth: 'Soft wet sponge that gently evens out ridges and bumps.'
+        };
+
+        function setSculptTool(tool) {
+            state.sculptTool = tool;
+            $('stool-desc').textContent = TOOL_DESCS[tool];
+            document.querySelectorAll('.stool-btn').forEach(btn => {
+                const active = btn.dataset.stool === tool;
+                btn.className = active
+                    ? 'stool-btn py-1.5 rounded-lg flex flex-col items-center gap-0.5 text-[9px] font-bold transition cursor-pointer bg-amber-400 text-stone-950 shadow'
+                    : 'stool-btn py-1.5 rounded-lg flex flex-col items-center gap-0.5 text-[9px] font-semibold transition cursor-pointer text-slate-300 hover:bg-white/10';
+            });
+        }
+
+        function buildOrdersGrid() {
+            const grid = $('orders-grid');
+            grid.innerHTML = ORDERS.map((ord, idx) => `
+                <button data-order="${idx}" class="order-card rounded-2xl bg-white/5 hover:bg-amber-400/15 border border-white/15 hover:border-amber-400/60 p-3 text-left transition cursor-pointer flex flex-col justify-between gap-1.5">
+                    <div class="flex items-center justify-between">
+                        <span class="text-2xl leading-none">${ord.emoji}</span>
+                        <span class="font-mono-num text-[10px] font-extrabold px-2 py-0.5 rounded-full ${ord.isFree ? 'bg-sky-500/20 text-sky-300' : 'bg-emerald-500/20 text-emerald-300'}">
+                            ${ord.isFree ? 'SANDBOX' : `$${ord.baseValue}+`}
+                        </span>
+                    </div>
+                    <div>
+                        <div class="text-xs font-black text-white">${ord.name}</div>
+                        <div class="text-[10px] text-slate-400 leading-snug mt-0.5">${ord.desc}</div>
+                    </div>
+                </button>
+            `).join('');
+
+            grid.querySelectorAll('.order-card').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    ensureAudio();
+                    loadOrder(parseInt(btn.dataset.order, 10));
+                });
+            });
+        }
+
+        function buildGlazeSwatches() {
+            const wrap = $('glaze-swatches');
+            wrap.innerHTML = GLAZES.map((g, idx) => `
+                <button data-hex="${g.hex}" title="${g.name}"
+                    class="swatch-btn h-8 rounded-xl border-2 transition cursor-pointer ${idx === 0 ? 'border-white scale-105 shadow-lg' : 'border-white/20 hover:scale-105'}"
+                    style="background-color: ${g.hex};"></button>
+            `).join('');
+
+            wrap.querySelectorAll('.swatch-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    state.glazeHex = btn.dataset.hex;
+                    wrap.querySelectorAll('.swatch-btn').forEach(b => {
+                        const active = b.dataset.hex === state.glazeHex;
+                        b.className = active
+                            ? 'swatch-btn h-8 rounded-xl border-2 border-white scale-105 shadow-lg transition cursor-pointer'
+                            : 'swatch-btn h-8 rounded-xl border-2 border-white/20 hover:scale-105 transition cursor-pointer';
+                    });
+                });
+            });
+        }
+
+        function setupEvents() {
+            const container = $('canvas-container');
+
+            // Hover feedback cursor over clay
+            container.addEventListener('pointermove', (e) => {
+                if (isSculpting) {
+                    const dx = e.clientX - lastClientX;
+                    const dy = e.clientY - lastClientY;
+                    lastClientX = e.clientX;
+                    lastClientY = e.clientY;
+                    applySculptDrag(dx, dy, e.clientX, e.clientY);
+                    return;
+                }
+                if (isPainting) {
+                    paintGlazeAtPointer(e.clientX, e.clientY);
+                    return;
+                }
+
+                // Check if hovering clay to switch cursor cleanly
+                pointerNDC.x = (e.clientX / window.innerWidth) * 2 - 1;
+                pointerNDC.y = -(e.clientY / window.innerHeight) * 2 + 1;
+                raycaster.setFromCamera(pointerNDC, camera);
+                const onClay = (state.phase === 'SCULPT' || state.phase === 'GLAZE')
+                    && raycaster.intersectObject(clayMesh, false).length > 0;
+                container.classList.toggle('sculpt-cursor', onClay);
+            });
+
+            container.addEventListener('pointerdown', (e) => {
+                if (e.button !== 0) return; // Right-click always orbits freely
+                ensureAudio();
+
+                pointerNDC.x = (e.clientX / window.innerWidth) * 2 - 1;
+                pointerNDC.y = -(e.clientY / window.innerHeight) * 2 + 1;
+                raycaster.setFromCamera(pointerNDC, camera);
+
+                const hitClay = raycaster.intersectObject(clayMesh, false).length > 0;
+                // Also allow starting a sculpt drag just outside the clay silhouette (within 1.55m of wheel axis)
+                const planeHit = raycastWheelPlane(e.clientX, e.clientY);
+                const nearClay = planeHit && Math.abs(planeHit.sideX) < 1.65 && planeHit.y > -0.15 && planeHit.y < clayHeight + 0.45;
+
+                if (state.phase === 'SCULPT' && (hitClay || nearClay)) {
+                    isSculpting = true;
+                    controls.enabled = false;
+                    lastClientX = e.clientX;
+                    lastClientY = e.clientY;
+                    applySculptDrag(0, 0, e.clientX, e.clientY);
+                } else if (state.phase === 'GLAZE' && hitClay) {
+                    isPainting = true;
+                    controls.enabled = false;
+                    paintGlazeAtPointer(e.clientX, e.clientY);
+                } else {
+                    container.classList.add('orbiting');
+                }
+            });
+
+            window.addEventListener('pointerup', () => {
+                isSculpting = false;
+                isPainting = false;
+                controls.enabled = true;
+                container.classList.remove('orbiting');
+            });
+
+            // Sculpt tools & sliders
+            document.querySelectorAll('.stool-btn').forEach(btn => {
+                btn.addEventListener('click', () => setSculptTool(btn.dataset.stool));
+            });
+
+            $('sl-brush').addEventListener('input', (e) => {
+                state.brushWidth = parseFloat(e.target.value);
+                $('val-brush').textContent = state.brushWidth < 0.22 ? 'Fine' : (state.brushWidth > 0.36 ? 'Wide' : 'Medium');
+            });
+
+            $('sl-rpm').addEventListener('input', (e) => {
+                state.wheelRpm = parseInt(e.target.value, 10);
+                $('val-rpm').textContent = `${state.wheelRpm} RPM`;
+            });
+
+            const toggleGhost = () => {
+                state.showGhost = !state.showGhost;
+                if (ghostMesh) ghostMesh.visible = state.showGhost && state.phase === 'SCULPT';
+                const btn = $('btn-ghost');
+                btn.textContent = state.showGhost ? '✓ Ghost Outline [G]' : '○ Ghost Outline [G]';
+                btn.className = state.showGhost
+                    ? 'py-1.5 px-2 rounded-xl bg-amber-400/20 border border-amber-400/50 text-amber-200 font-bold transition cursor-pointer'
+                    : 'py-1.5 px-2 rounded-xl bg-white/10 border border-white/15 text-slate-400 font-semibold transition cursor-pointer';
+            };
+            $('btn-ghost').addEventListener('click', toggleGhost);
+            $('btn-reset-clay').addEventListener('click', () => {
+                if (state.phase === 'SCULPT') resetClayToFreshLump();
+            });
+            $('btn-fire-kiln').addEventListener('click', startKilnFiring);
+
+            // Glaze buttons
+            document.querySelectorAll('.gtool-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    state.glazeTool = btn.dataset.gtool;
+                    document.querySelectorAll('.gtool-btn').forEach(b => {
+                        const active = b.dataset.gtool === state.glazeTool;
+                        b.className = active
+                            ? 'gtool-btn py-1.5 rounded-lg font-bold cursor-pointer bg-amber-400 text-stone-950 shadow'
+                            : 'gtool-btn py-1.5 rounded-lg font-semibold cursor-pointer text-slate-300 hover:bg-white/10';
+                    });
+                });
+            });
+
+            $('sl-gsize').addEventListener('input', (e) => {
+                state.glazeSize = parseInt(e.target.value, 10);
+                $('val-gsize').textContent = `${state.glazeSize} px`;
+            });
+            $('btn-dip-glaze').addEventListener('click', () => dipFullGlaze(state.glazeHex));
+            $('btn-gold-rim').addEventListener('click', applyGoldRim);
+            $('btn-finish-pot').addEventListener('click', finishAndAppraisePot);
+
+            // Modals & Toolbar
+            $('btn-order-picker').addEventListener('click', () => $('orders-modal').classList.remove('hidden'));
+            $('btn-close-orders').addEventListener('click', () => $('orders-modal').classList.add('hidden'));
+            $('btn-res-orders').addEventListener('click', () => {
+                $('result-modal').classList.add('hidden');
+                $('orders-modal').classList.remove('hidden');
+            });
+            $('btn-res-next').addEventListener('click', () => {
+                const nextIdx = (state.orderIdx + 1) % (ORDERS.length - 1); // Cycle commissions cleanly
+                loadOrder(nextIdx);
+            });
+            $('btn-audio').addEventListener('click', () => {
+                state.audioEnabled = !state.audioEnabled;
+                $('audio-icon').textContent = state.audioEnabled ? '🔊' : '🔇';
+            });
+
+            // Keyboard shortcuts (layout-independent e.code for macOS & Czech keyboards)
+            const stoolKeys = { Digit1: 'hands', Digit2: 'in', Digit3: 'out', Digit4: 'height', Digit5: 'smooth' };
+            window.addEventListener('keydown', (e) => {
+                if (state.phase === 'SCULPT' && stoolKeys[e.code]) {
+                    setSculptTool(stoolKeys[e.code]);
+                } else if (e.code === 'KeyG' && !e.repeat) {
+                    toggleGhost();
+                } else if (e.code === 'KeyR' && !e.repeat && state.phase === 'SCULPT') {
+                    resetClayToFreshLump();
+                }
+            });
+        }
+
+        // ============================================================================
+        // INITIALIZATION & MAIN ANIMATION LOOP
+        // ============================================================================
+        function init() {
+            const container = $('canvas-container');
+            profileCtx = $('profile-canvas').getContext('2d');
+
+            scene = new THREE.Scene();
+            camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 80);
+            camera.position.set(0, 2.35, 6.2);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer.toneMappingExposure = 1.08;
+            container.appendChild(renderer.domElement);
+
+            controls = new OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.06;
+            controls.target.set(0, 1.32, 0);
+            controls.minDistance = 3.4;
+            controls.maxDistance = 10.5;
+            controls.maxPolarAngle = Math.PI * 0.56;
+            controls.minPolarAngle = 0.28;
+
+            clock = new THREE.Clock();
+
+            buildStudioEnvironment();
+            buildClayLatheMesh();
+            buildOrdersGrid();
+            buildGlazeSwatches();
+            setupEvents();
+
+            // Pre-load first order behind the Order Picker modal so the wheel spins vividly!
+            buildTargetGhostMesh(ORDERS[0]);
+            resetClayToFreshLump();
+
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            });
+
+            animate();
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const dt = Math.min(clock.getDelta(), 0.05);
+            state.elapsed += dt;
+
+            // Rotate pottery wheel head & clay smoothly according to RPM
+            if (state.phase !== 'FIRING') {
+                const radPerSec = (state.wheelRpm / 60) * Math.PI * 2;
+                wheelPivot.rotation.y += radPerSec * dt;
+            }
+
+            // Fade out contact halo smoothly when not sculpting
+            if (!isSculpting && contactRingMat && contactRingMat.opacity > 0) {
+                contactRingMat.opacity = Math.max(0, contactRingMat.opacity - dt * 3.5);
+            }
+
+            updateKilnFiring(dt);
+            updateParticles(dt);
+            updateContinuousAudio();
+            controls.update();
+
+            renderer.render(scene, camera);
+        }
+
+        window.addEventListener('load', init);
+    </script>
+</body>
+</html>

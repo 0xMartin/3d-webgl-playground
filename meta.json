@@ -812,7 +812,7 @@
             ],
             "featured": true
         },
-         {
+        {
             "id": "waiter-tray",
             "title": "Don't Drop the Waiter Tray",
             "category": "Arcade Game",
@@ -843,6 +843,41 @@
                 "Arcade",
                 "Shooter",
                 "Shaders",
+                "Web Audio"
+            ],
+            "featured": true
+        },
+        {
+            "id": "stormy-lighthouse",
+            "title": "Stormy Lighthouse",
+            "category": "Arcade Game",
+            "description": "Atmospheric nocturnal 3D maritime rescue game set in a stormy, rain-swept rocky bay. Sweep your volumetric lighthouse beam across dark rolling waves to reveal incoming vessels, focus the searchlight to guide captains toward the warm-lit harbor, and blast the booming foghorn to warn ships away from jagged reefs.",
+            "htmlPath": "data/stormy-lighthouse.html",
+            "imagePath": "image/stormy-lighthouse.png",
+            "emoji": "🗼",
+            "accentColor": "#f59e0b",
+            "tags": [
+                "Three.js",
+                "Arcade",
+                "Shaders",
+                "Web Audio"
+            ],
+            "featured": true
+        },
+        {
+            "id": "pottery-wheel",
+            "title": "Pottery Wheel 3D",
+            "category": "Arcade Game",
+            "description": "Artisan 3D ceramic studio where you throw spinning wet clay on a real-time lathe wheel to match customer silhouettes—from amphora vases and royal goblets to pitchers, bowls, and sake bottles. Fire your sculpted vessel glowing hot in the kiln, hand-paint glossy glazes and gold rims, and display miniatures of your work on the studio shelf.",
+            "htmlPath": "data/pottery-wheel.html",
+            "imagePath": "image/pottery-wheel.png",
+            "emoji": "🏺",
+            "accentColor": "#f59e0b",
+            "tags": [
+                "Three.js",
+                "Arcade",
+                "Creative",
+                "LatheGeometry",
                 "Web Audio"
             ],
             "featured": true

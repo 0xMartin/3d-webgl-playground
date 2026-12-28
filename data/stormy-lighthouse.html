@@ -1,0 +1,2255 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Stormy Lighthouse 3D — Coastal Rescue</title>
+    <script src="../lib/fps_limiter.js"></script>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet">
+
+    <!-- Three.js v0.160.0 ES Modules via CDN Importmap -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
+            }
+        }
+    </script>
+
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            font-family: 'Inter', sans-serif;
+            background-color: #030712;
+            color: #f8fafc;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: none;
+        }
+
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+            cursor: crosshair;
+        }
+
+        .font-mono-num {
+            font-family: 'JetBrains Mono', monospace;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .glass-panel {
+            background: rgba(6, 12, 24, 0.80);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(148, 163, 184, 0.20);
+            box-shadow: 0 12px 34px rgba(0, 0, 0, 0.58);
+        }
+
+        @keyframes popFloat {
+            0% { opacity: 0; transform: translate(-50%, 0) scale(0.75); }
+            18% { opacity: 1; transform: translate(-50%, -14px) scale(1.08); }
+            100% { opacity: 0; transform: translate(-50%, -72px) scale(0.95); }
+        }
+        .float-callout {
+            position: fixed;
+            pointer-events: none;
+            z-index: 30;
+            font-weight: 900;
+            text-shadow: 0 2px 10px rgba(0, 0, 0, 0.92);
+            white-space: nowrap;
+            animation: popFloat 1.35s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+
+        @keyframes pulseAlert {
+            0%, 100% { opacity: 1; transform: scale(1); }
+            50% { opacity: 0.62; transform: scale(1.04); }
+        }
+        .alert-pulse {
+            animation: pulseAlert 0.45s infinite;
+        }
+
+        @keyframes wreckFlash {
+            0% { opacity: 0.65; }
+            100% { opacity: 0; }
+        }
+        .wreck-vignette {
+            animation: wreckFlash 0.6s ease-out forwards;
+        }
+
+        @keyframes lightningScreen {
+            0% { opacity: 0.34; }
+            100% { opacity: 0; }
+        }
+        .lightning-flash {
+            animation: lightningScreen 0.32s ease-out forwards;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- 3D WebGL Stormy Cove Viewport -->
+    <div id="canvas-container"></div>
+
+    <!-- Subtle Lightning Screen Flash -->
+    <div id="lightning-overlay" class="hidden fixed inset-0 pointer-events-none z-15 bg-sky-100"></div>
+
+    <!-- Red Vignette Flash on Shipwreck -->
+    <div id="wreck-overlay" class="hidden fixed inset-0 pointer-events-none z-25"
+         style="background: radial-gradient(circle, transparent 42%, rgba(220, 38, 38, 0.72) 100%);"></div>
+
+    <!-- Dynamic 3D-Projected Ship Warning Badges & Floating Callouts -->
+    <div id="ship-markers-layer" class="fixed inset-0 pointer-events-none z-20 overflow-hidden"></div>
+    <div id="callouts-layer" class="fixed inset-0 pointer-events-none z-30 overflow-hidden"></div>
+
+    <!-- ========================================================================
+         MAIN IN-GAME HUD
+         ======================================================================== -->
+    <div class="fixed inset-0 pointer-events-none z-20 p-3 sm:p-4 flex flex-col justify-between gap-2">
+
+        <!-- TOP ROW -->
+        <div class="flex flex-wrap items-start justify-between gap-2.5">
+
+            <!-- TOP-LEFT: Lighthouse Status, Storm Intensity & Harbor Safety -->
+            <div class="pointer-events-auto glass-panel rounded-2xl p-3 sm:w-72 border-l-4 border-l-amber-400">
+                <div class="flex items-center justify-between gap-2 mb-2">
+                    <div class="flex items-center gap-2 min-w-0">
+                        <span class="text-xl leading-none">🗼</span>
+                        <div class="min-w-0">
+                            <h1 class="text-xs font-black uppercase tracking-wider text-white truncate">Stormy Lighthouse</h1>
+                            <div id="hud-watch-label" class="text-[10px] font-bold text-amber-300 uppercase tracking-wide">Night Watch • Gale 1</div>
+                        </div>
+                    </div>
+                    <span id="hud-sea-badge" class="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300 border border-sky-400/35 shrink-0">
+                        0 AT SEA
+                    </span>
+                </div>
+
+                <!-- Harbor Safety Hearts -->
+                <div class="flex items-center justify-between text-xs mb-2">
+                    <span class="text-[10px] uppercase tracking-wider text-slate-400 font-bold">Fleet Safety</span>
+                    <span id="hud-hearts" class="text-sm tracking-widest">⚓⚓⚓</span>
+                </div>
+
+                <!-- Wave / Shift Progress Bar -->
+                <div>
+                    <div class="flex justify-between items-center text-[10px] font-bold uppercase tracking-wider mb-1">
+                        <span id="hud-goal-label" class="text-slate-400">Next Gale</span>
+                        <span id="hud-goal-text" class="font-mono-num text-emerald-300">0 / 4 SAVED</span>
+                    </div>
+                    <div class="h-2 w-full bg-black/55 rounded-full overflow-hidden border border-white/10">
+                        <div id="hud-goal-bar" class="h-full bg-gradient-to-r from-amber-400 to-emerald-400 rounded-full transition-all duration-200" style="width: 0%;"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- TOP-CENTER: Score, Saved Ships & Best -->
+            <div class="pointer-events-auto glass-panel rounded-2xl px-4 py-2.5 flex items-center gap-4">
+                <div class="text-center">
+                    <div class="text-[9px] uppercase tracking-widest text-slate-400 font-bold">Score</div>
+                    <div id="hud-score" class="font-mono-num text-2xl font-black text-amber-300 leading-tight">0</div>
+                </div>
+                <div class="h-8 w-px bg-white/15"></div>
+                <div class="text-center">
+                    <div class="text-[9px] uppercase tracking-widest text-slate-400 font-bold">Saved</div>
+                    <div id="hud-saved" class="font-mono-num text-lg font-extrabold text-emerald-300 leading-tight">0</div>
+                </div>
+                <div class="h-8 w-px bg-white/15 hidden sm:block"></div>
+                <div class="text-center hidden sm:block">
+                    <div class="text-[9px] uppercase tracking-widest text-slate-400 font-bold">Streak</div>
+                    <div id="hud-streak" class="font-mono-num text-lg font-extrabold text-sky-300 leading-tight">x1</div>
+                </div>
+                <div class="h-8 w-px bg-white/15 hidden md:block"></div>
+                <div class="text-center hidden md:block">
+                    <div class="text-[9px] uppercase tracking-widest text-slate-400 font-bold">Best</div>
+                    <div id="hud-best" class="font-mono-num text-lg font-extrabold text-white leading-tight">0</div>
+                </div>
+            </div>
+
+            <!-- TOP-RIGHT: Camera, Audio, Pause & Restart -->
+            <div class="pointer-events-auto glass-panel rounded-2xl p-1.5 flex items-center gap-1.5 text-xs">
+                <button id="btn-cam" title="Toggle Camera View (C)" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-sky-200 border border-white/10 font-bold transition cursor-pointer">
+                    <span id="cam-label">🎥 Bay View</span>
+                </button>
+                <button id="btn-audio" title="Toggle Storm & Foghorn Audio" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/10 font-bold transition cursor-pointer">
+                    <span id="audio-icon">🔊</span>
+                </button>
+                <button id="btn-pause" title="Pause (P)" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 border border-white/10 font-bold transition cursor-pointer">
+                    <span id="pause-icon">⏸</span>
+                </button>
+                <button id="btn-menu" title="Restart / Modes (R)" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-amber-200 border border-white/10 font-bold transition cursor-pointer">
+                    ↺
+                </button>
+            </div>
+        </div>
+
+        <!-- BOTTOM ROW: Coastal Radar + Foghorn Pressure & Beam Focus Controls -->
+        <div class="flex flex-col sm:flex-row items-center sm:items-end justify-between gap-2.5 mt-auto">
+
+            <!-- Bottom-Left: Subtle Coastal Chart (Shows reefs + ships once spotted or flaring!) -->
+            <div class="pointer-events-auto glass-panel rounded-2xl p-2 hidden sm:flex flex-col items-center">
+                <div class="text-[9px] uppercase tracking-widest text-slate-400 font-bold mb-1 w-full flex justify-between px-1">
+                    <span>Cove Chart</span>
+                    <span id="hud-bearing" class="font-mono-num text-amber-300">000°</span>
+                </div>
+                <canvas id="radar-canvas" width="136" height="106" class="w-[136px] h-[106px] rounded-xl bg-slate-950 border border-white/10 block"></canvas>
+            </div>
+
+            <!-- Bottom-Center: Foghorn & High-Beam Deck + Hint Pill -->
+            <div class="flex flex-col items-center gap-2 mx-auto">
+                <div class="pointer-events-auto glass-panel rounded-2xl px-3.5 py-2 flex items-center gap-3">
+                    <!-- Foghorn Blast Button + Pressure Meter -->
+                    <button id="btn-horn" class="px-4 py-2 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 hover:from-amber-300 hover:to-orange-400 text-slate-950 font-black text-xs uppercase tracking-wider shadow-lg transition cursor-pointer flex items-center gap-2 min-w-[162px] justify-center">
+                        <span>📯</span><span id="horn-btn-txt">Foghorn [Space]</span>
+                    </button>
+
+                    <!-- Beam Focus Indicator -->
+                    <div class="w-32 sm:w-36">
+                        <div class="flex justify-between text-[9px] uppercase tracking-wider font-bold mb-1">
+                            <span class="text-slate-300">Lamp Beam</span>
+                            <span id="hud-beam-mode" class="text-amber-300">WIDE SWEEP</span>
+                        </div>
+                        <div class="h-2 w-full bg-black/55 rounded-full overflow-hidden border border-white/10">
+                            <div id="hud-horn-bar" class="h-full rounded-full bg-amber-400 transition-all duration-75" style="width: 100%;"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="glass-panel rounded-full px-4 py-1 text-[10px] sm:text-[11px] text-slate-300 text-center">
+                    <strong class="text-amber-300">Move Mouse</strong> or <kbd class="px-1 rounded bg-white/15 text-white font-mono-num">A</kbd>/<kbd class="px-1 rounded bg-white/15 text-white font-mono-num">D</kbd> Rotate Beam •
+                    <strong class="text-orange-300">Click</strong> / <kbd class="px-1 rounded bg-white/15 text-white font-mono-num">Space</kbd> Foghorn (Avoid Reefs) •
+                    Hold <kbd class="px-1 rounded bg-white/15 text-white font-mono-num">Shift</kbd> / <strong class="text-sky-300">RMB</strong> Focus Beam •
+                    <kbd class="px-1 rounded bg-white/15 text-white font-mono-num">C</kbd> Camera
+                </div>
+            </div>
+
+            <!-- Spacer on right for balanced center alignment -->
+            <div class="hidden sm:block w-[154px]"></div>
+        </div>
+    </div>
+
+    <!-- ========================================================================
+         START SCREEN MODAL
+         ======================================================================== -->
+    <div id="start-modal" class="fixed inset-0 z-40 bg-slate-950/82 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="glass-panel rounded-3xl p-6 max-w-lg w-full border-2 border-amber-400/45 text-center shadow-2xl">
+            <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-400/15 border border-amber-400/40 text-amber-300 text-[11px] font-extrabold uppercase tracking-wider mb-3">
+                <span>⛈️</span><span>Nocturnal Maritime Rescue</span>
+            </div>
+            <h1 class="text-3xl sm:text-4xl font-black text-white tracking-tight">Stormy Lighthouse 3D</h1>
+            <p class="text-xs sm:text-sm text-slate-300 mt-2 leading-relaxed">
+                A fierce gale has swallowed the coast in fog and rain. Sweep your lighthouse beam across the dark waves to spot lost vessels, blast the <strong class="text-amber-300">foghorn</strong> to warn them off jagged reefs, and guide them safely into the lit harbor!
+            </p>
+
+            <div class="grid grid-cols-3 gap-2 my-5 text-left text-[11px]">
+                <div class="rounded-xl bg-white/5 border border-white/10 p-2.5">
+                    <div class="text-lg mb-1">🔦</div>
+                    <div class="font-extrabold text-amber-300">Sweep &amp; Guide</div>
+                    <div class="text-slate-400 text-[10px] mt-0.5">Shine the beam on dark ships to reveal them and steer them toward harbor.</div>
+                </div>
+                <div class="rounded-xl bg-white/5 border border-white/10 p-2.5">
+                    <div class="text-lg mb-1">📯</div>
+                    <div class="font-extrabold text-orange-300">Blast Foghorn</div>
+                    <div class="text-slate-400 text-[10px] mt-0.5">Press <strong>Space / Click</strong> when a lit ship nears a reef to force an evasive turn!</div>
+                </div>
+                <div class="rounded-xl bg-white/5 border border-white/10 p-2.5">
+                    <div class="text-lg mb-1">⚓</div>
+                    <div class="font-extrabold text-emerald-300">Safe Harbor</div>
+                    <div class="text-slate-400 text-[10px] mt-0.5">Guide vessels past the green &amp; red buoys into the warm glowing pier.</div>
+                </div>
+            </div>
+
+            <!-- Mode Selector -->
+            <div class="grid grid-cols-3 gap-1.5 bg-black/45 p-1.5 rounded-2xl border border-white/10 mb-5 text-xs">
+                <button data-mode="storm" class="mode-btn py-2 rounded-xl bg-amber-400 text-slate-950 font-black transition cursor-pointer shadow">
+                    ⛈️ Storm Shift
+                </button>
+                <button data-mode="endless" class="mode-btn py-2 rounded-xl text-slate-300 hover:bg-white/10 font-bold transition cursor-pointer">
+                    🌊 Endless Gale
+                </button>
+                <button data-mode="calm" class="mode-btn py-2 rounded-xl text-slate-300 hover:bg-white/10 font-bold transition cursor-pointer">
+                    🕯️ Calm Watch
+                </button>
+            </div>
+
+            <button id="btn-start" class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-amber-400 via-orange-400 to-amber-500 hover:from-amber-300 hover:to-orange-300 text-slate-950 font-black text-sm uppercase tracking-wider shadow-lg transition cursor-pointer">
+                Light the Beacon &amp; Begin Watch
+            </button>
+        </div>
+    </div>
+
+    <!-- ========================================================================
+         GAME OVER / WATCH COMPLETE MODAL
+         ======================================================================== -->
+    <div id="gameover-modal" class="hidden fixed inset-0 z-50 bg-slate-950/86 backdrop-blur-sm flex items-center justify-center p-4">
+        <div id="go-card" class="glass-panel rounded-3xl p-6 max-w-md w-full border-2 border-rose-500/50 text-center shadow-2xl">
+            <div id="go-icon" class="text-5xl mb-2">⚓</div>
+            <h2 id="go-title" class="text-2xl sm:text-3xl font-black text-white uppercase tracking-tight">Watch Ended</h2>
+            <p id="go-reason" class="text-xs sm:text-sm text-rose-300 font-semibold mt-1">Too many vessels lost on the jagged reefs.</p>
+
+            <div class="grid grid-cols-2 gap-2.5 my-5">
+                <div class="rounded-2xl bg-white/5 border border-white/10 p-3">
+                    <div class="text-[10px] uppercase tracking-wider text-slate-400 font-bold">Final Score</div>
+                    <div id="go-score" class="font-mono-num text-2xl font-black text-amber-300 mt-0.5">0</div>
+                </div>
+                <div class="rounded-2xl bg-white/5 border border-white/10 p-3">
+                    <div class="text-[10px] uppercase tracking-wider text-slate-400 font-bold">Ships Saved</div>
+                    <div id="go-saved" class="font-mono-num text-2xl font-black text-emerald-300 mt-0.5">0</div>
+                </div>
+                <div class="rounded-2xl bg-white/5 border border-white/10 p-3">
+                    <div class="text-[10px] uppercase tracking-wider text-slate-400 font-bold">Reef Warnings</div>
+                    <div id="go-warnings" class="font-mono-num text-xl font-extrabold text-sky-300 mt-0.5">0</div>
+                </div>
+                <div class="rounded-2xl bg-white/5 border border-white/10 p-3">
+                    <div class="text-[10px] uppercase tracking-wider text-slate-400 font-bold">Gale Survived</div>
+                    <div id="go-gale" class="font-mono-num text-xl font-extrabold text-white mt-0.5">Gale 1</div>
+                </div>
+            </div>
+
+            <div class="flex gap-2">
+                <button id="btn-go-menu" class="flex-1 py-3 rounded-2xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs uppercase tracking-wider border border-white/15 transition cursor-pointer">
+                    Modes
+                </button>
+                <button id="btn-play-again" class="flex-[2] py-3.5 rounded-2xl bg-gradient-to-r from-amber-400 to-orange-400 hover:from-amber-300 hover:to-orange-300 text-slate-950 font-black text-sm uppercase tracking-wider shadow-lg transition cursor-pointer">
+                    ↺ New Watch [R]
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================================
+         MAIN 3D STORMY LIGHTHOUSE SIMULATION SCRIPT
+         ======================================================================== -->
+    <script type="module">
+        import * as THREE from 'three';
+
+        const $ = (id) => document.getElementById(id);
+
+        // ============================================================================
+        // WORLD GEOMETRY & GAMEPLAY CONSTANTS
+        // ============================================================================
+        const LIGHTHOUSE_POS = new THREE.Vector3(-10.5, 0, 12.2);
+        const LANTERN_Y = 9.4;
+
+        // Safe Lit Harbor Bay on the right headland
+        const HARBOR_POS = new THREE.Vector3(11.8, 0, 11.2);
+        const HARBOR_APPROACH = new THREE.Vector3(10.2, 0, 7.6); // Buoy channel mouth
+        const HARBOR_CAPTURE_R = 4.2;
+
+        // Jagged Reefs scattered across the stormy sea lanes (x, z, collisionRadius, visualHeight)
+        const REEF_LAYOUT = [
+            { x: -12.5, z: -14.5, r: 2.7, h: 2.3 },
+            { x: -2.2,  z: -16.8, r: 2.9, h: 2.6 },
+            { x:  9.5,  z: -15.0, r: 2.6, h: 2.2 },
+            { x: -16.5, z: -4.2,  r: 2.8, h: 2.4 },
+            { x: -4.8,  z: -6.0,  r: 3.1, h: 2.9 },
+            { x:  6.0,  z: -5.2,  r: 2.9, h: 2.5 },
+            { x:  16.8, z: -3.2,  r: 2.7, h: 2.3 },
+            { x:  0.8,  z:  3.6,  r: 2.7, h: 2.4 }
+        ];
+
+        // Vessel Archetypes
+        const SHIP_TYPES = {
+            trawler: {
+                id: 'trawler',
+                name: 'Fishing Trawler',
+                emoji: '🚤',
+                speed: 2.35,
+                turnRate: 0.92,
+                radius: 1.15,
+                points: 100,
+                hullColor: 0x1d4ed8,
+                cabinColor: 0xe2e8f0
+            },
+            freighter: {
+                id: 'freighter',
+                name: 'Cargo Freighter',
+                emoji: '🚢',
+                speed: 1.85,
+                turnRate: 0.62,
+                radius: 1.55,
+                points: 180,
+                hullColor: 0x7f1d1d,
+                cabinColor: 0xf1f5f9
+            },
+            cutter: {
+                id: 'cutter',
+                name: 'Coast Cutter',
+                emoji: '⛵',
+                speed: 2.95,
+                turnRate: 1.25,
+                radius: 1.05,
+                points: 150,
+                hullColor: 0x0f766e,
+                cabinColor: 0xf8fafc
+            },
+            mailship: {
+                id: 'mailship',
+                name: 'Golden Mail Liner',
+                emoji: '🛳️',
+                speed: 2.25,
+                turnRate: 0.85,
+                radius: 1.35,
+                points: 300,
+                hullColor: 0x1e293b,
+                cabinColor: 0xfef3c7,
+                golden: true
+            }
+        };
+
+        // ============================================================================
+        // GLOBAL THREE.JS & SIMULATION STATE
+        // ============================================================================
+        let scene, camera, renderer, clock;
+        let oceanMat, oceanMesh, hemiLight, moonLight, lightningLight;
+        let lanternRotor, beamSpot, beamCoreMesh, beamOuterMesh;
+        let beamCoreMat, beamOuterMat;
+        let rainLines, rainPositions;
+        let buoyMeshes = [];
+        let surfRings = [];
+
+        // Dynamic lists
+        let ships = [];
+        let hornWaves = [];
+        let flares = [];
+        let splashParticles = [];
+
+        // Raycasting & Radar
+        const raycaster = new THREE.Raycaster();
+        const mouseNDC = new THREE.Vector2(0, 0);
+        const seaPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+        const seaAimPt = new THREE.Vector3(0, 0, -6);
+        let radarCtx = null;
+
+        const keys = { left: false, right: false, focus: false };
+
+        const game = {
+            started: false,
+            paused: false,
+            gameOver: false,
+            mode: 'storm',          // 'storm' | 'endless' | 'calm'
+            camMode: 'bay',         // 'bay' | 'tower'
+            audioEnabled: true,
+
+            // Lighthouse beam orientation (world XZ angle: 0 = -Z straight out to sea, + = right/+X, - = left/-X)
+            beamAngle: 0.25,
+            targetBeamAngle: 0.25,
+            useMouseAim: true,
+            focusRatio: 0,          // 0 = Wide sweep, 1 = Focused High-Beam
+            beamRange: 44,
+            beamHalfCone: 0.28,     // Radians
+
+            // Foghorn cooldown
+            hornCooldown: 0,
+            hornMaxCD: 1.35,
+
+            // Progression & Score
+            galeLevel: 1,
+            maxGales: 5,
+            savedInGale: 0,
+            galeTarget: 4,
+            totalSaved: 0,
+            totalWarnings: 0,
+            score: 0,
+            bestScore: Number(localStorage.getItem('stormy_lighthouse_best') || 0),
+            streak: 1,
+            hearts: 3,
+            maxHearts: 3,
+
+            // Storm FX
+            lightningTimer: 5.5,
+            lightningFlash: 0,
+            thunderDelay: -1,
+            camShake: 0,
+            spawnTimer: 1.0,
+            elapsed: 0
+        };
+
+        // ============================================================================
+        // PROCEDURAL WEB AUDIO API (Storm Rain/Surf, Deep Foghorn, Thunder, Bells)
+        // ============================================================================
+        let audioCtx = null;
+        let stormGain = null;
+
+        function ensureAudio() {
+            if (!game.audioEnabled) return null;
+            try {
+                if (!audioCtx) {
+                    const AC = window.AudioContext || window.webkitAudioContext;
+                    if (AC) audioCtx = new AC();
+                }
+                if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+                if (audioCtx && !stormGain) {
+                    // Continuous dark ocean surf + rain noise bed
+                    const len = audioCtx.sampleRate * 3;
+                    const buf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+                    const d = buf.getChannelData(0);
+                    let last = 0;
+                    for (let i = 0; i < len; i++) {
+                        const w = Math.random() * 2 - 1;
+                        last = (last + 0.045 * w) / 1.045;
+                        d[i] = last * 2.2 + w * 0.14;
+                    }
+                    const src = audioCtx.createBufferSource();
+                    src.buffer = buf;
+                    src.loop = true;
+
+                    const lp = audioCtx.createBiquadFilter();
+                    lp.type = 'lowpass';
+                    lp.frequency.value = 680;
+
+                    stormGain = audioCtx.createGain();
+                    stormGain.gain.value = 0.0;
+                    src.connect(lp);
+                    lp.connect(stormGain);
+                    stormGain.connect(audioCtx.destination);
+                    src.start();
+                }
+                return audioCtx;
+            } catch (_) { return null; }
+        }
+
+        function updateStormAudio() {
+            if (!audioCtx || !stormGain) return;
+            const now = audioCtx.currentTime;
+            if (!game.audioEnabled || game.paused) {
+                stormGain.gain.setTargetAtTime(0, now, 0.1);
+            } else {
+                const intensity = 0.045 + Math.min(0.05, (game.galeLevel - 1) * 0.01);
+                stormGain.gain.setTargetAtTime(intensity, now, 0.2);
+            }
+        }
+
+        function playFoghornBlast() {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            // Iconic rich dual-reed maritime diaphone foghorn (low B1 + slightly detuned fifth)
+            const freqs = [65.4, 98.0, 130.8];
+            freqs.forEach((f, idx) => {
+                const osc = ctx.createOscillator();
+                const g = ctx.createGain();
+                const flt = ctx.createBiquadFilter();
+                osc.type = idx === 0 ? 'sawtooth' : 'triangle';
+                osc.frequency.setValueAtTime(f * 1.02, now);
+                osc.frequency.exponentialRampToValueAtTime(f * 0.96, now + 1.15);
+
+                flt.type = 'lowpass';
+                flt.frequency.setValueAtTime(420, now);
+                flt.frequency.linearRampToValueAtTime(260, now + 1.15);
+
+                const peak = idx === 0 ? 0.14 : (idx === 1 ? 0.08 : 0.045);
+                g.gain.setValueAtTime(0.001, now);
+                g.gain.linearRampToValueAtTime(peak, now + 0.09);
+                g.gain.setValueAtTime(peak * 0.9, now + 0.72);
+                g.gain.exponentialRampToValueAtTime(0.0005, now + 1.28);
+
+                osc.connect(flt); flt.connect(g); g.connect(ctx.destination);
+                osc.start(now); osc.stop(now + 1.32);
+            });
+        }
+
+        function playThunderRoll() {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            const dur = 2.4;
+            const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * dur), ctx.sampleRate);
+            const d = buf.getChannelData(0);
+            let b = 0;
+            for (let i = 0; i < d.length; i++) {
+                b = (b + 0.06 * (Math.random() * 2 - 1)) / 1.06;
+                const env = Math.pow(1 - i / d.length, 1.5);
+                d[i] = b * 4.5 * env;
+            }
+            const src = ctx.createBufferSource();
+            src.buffer = buf;
+            const lp = ctx.createBiquadFilter();
+            lp.type = 'lowpass';
+            lp.frequency.setValueAtTime(190, now);
+            lp.frequency.exponentialRampToValueAtTime(65, now + dur);
+            const g = ctx.createGain();
+            g.gain.value = 0.22;
+            src.connect(lp); lp.connect(g); g.connect(ctx.destination);
+            src.start(now);
+        }
+
+        function playHarborBell(golden = false) {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            const notes = golden ? [587.33, 739.99, 880, 1174.66] : [523.25, 659.25, 783.99];
+            notes.forEach((f, i) => {
+                const osc = ctx.createOscillator();
+                const g = ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(f, now + i * 0.09);
+                g.gain.setValueAtTime(0.09, now + i * 0.09);
+                g.gain.exponentialRampToValueAtTime(0.0008, now + i * 0.09 + 0.52);
+                osc.connect(g); g.connect(ctx.destination);
+                osc.start(now + i * 0.09); osc.stop(now + i * 0.09 + 0.55);
+            });
+        }
+
+        function playShipAckBell() {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            [0, 0.12].forEach(off => {
+                const osc = ctx.createOscillator();
+                const g = ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(1180, now + off);
+                g.gain.setValueAtTime(0.06, now + off);
+                g.gain.exponentialRampToValueAtTime(0.0008, now + off + 0.22);
+                osc.connect(g); g.connect(ctx.destination);
+                osc.start(now + off); osc.stop(now + off + 0.24);
+            });
+        }
+
+        function playShipWreck() {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            // Heavy hull crunch + sinking alarm
+            const len = Math.floor(ctx.sampleRate * 0.55);
+            const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+            const d = buf.getChannelData(0);
+            for (let i = 0; i < len; i++) {
+                d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (len * 0.25));
+            }
+            const src = ctx.createBufferSource();
+            src.buffer = buf;
+            const lp = ctx.createBiquadFilter();
+            lp.type = 'lowpass';
+            lp.frequency.value = 540;
+            const g = ctx.createGain();
+            g.gain.value = 0.25;
+            src.connect(lp); lp.connect(g); g.connect(ctx.destination);
+            src.start(now);
+
+            const osc = ctx.createOscillator();
+            const og = ctx.createGain();
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(220, now);
+            osc.frequency.exponentialRampToValueAtTime(68, now + 0.55);
+            og.gain.setValueAtTime(0.11, now);
+            og.gain.exponentialRampToValueAtTime(0.001, now + 0.58);
+            osc.connect(og); og.connect(ctx.destination);
+            osc.start(now); osc.stop(now + 0.6);
+        }
+
+        // ============================================================================
+        // WAVE HEIGHT FUNCTION (Shared between Ocean Shader & Floating Ships/Buoys)
+        // ============================================================================
+        function getWaveHeight(x, z, t) {
+            return Math.sin(x * 0.22 + t * 2.1) * 0.32
+                 + Math.cos(z * 0.26 - t * 1.85) * 0.28
+                 + Math.sin((x - z) * 0.16 + t * 2.7) * 0.18;
+        }
+
+        // ============================================================================
+        // BUILD STORMY OCEAN, LIGHTHOUSE ISLAND, REEFS, HARBOR & RAIN
+        // ============================================================================
+        function buildStormyCove() {
+            scene.background = new THREE.Color(0x040914);
+            scene.fog = new THREE.FogExp2(0x050b18, 0.020);
+
+            // Dim brooding stormy moonlight + lightning directional flash
+            hemiLight = new THREE.HemisphereLight(0x1e3a5f, 0x050b14, 0.42);
+            scene.add(hemiLight);
+
+            moonLight = new THREE.DirectionalLight(0x60a5fa, 0.35);
+            moonLight.position.set(-22, 28, -24);
+            scene.add(moonLight);
+
+            lightningLight = new THREE.DirectionalLight(0xe0f2fe, 0.0);
+            lightningLight.position.set(14, 34, -18);
+            scene.add(lightningLight);
+
+            // 1. Custom GLSL Stormy Ocean with Real-Time Lighthouse Beam Illumination!
+            const oceanGeo = new THREE.PlaneGeometry(120, 110, 88, 80);
+            oceanGeo.rotateX(-Math.PI / 2);
+            oceanMat = new THREE.ShaderMaterial({
+                uniforms: {
+                    uTime: { value: 0 },
+                    uBeamOrigin: { value: new THREE.Vector2(LIGHTHOUSE_POS.x, LIGHTHOUSE_POS.z) },
+                    uBeamDir: { value: new THREE.Vector2(0, -1) },
+                    uBeamCos: { value: Math.cos(0.28) },
+                    uBeamRange: { value: 44.0 },
+                    uBeamBoost: { value: 1.0 },
+                    uHarborPos: { value: new THREE.Vector2(HARBOR_POS.x, HARBOR_POS.z) },
+                    uLightning: { value: 0.0 }
+                },
+                vertexShader: `
+                    uniform float uTime;
+                    varying vec3 vWorldPos;
+                    varying float vCrest;
+                    void main() {
+                        vec3 p = position;
+                        float h = sin(p.x * 0.22 + uTime * 2.1) * 0.32
+                                + cos(p.z * 0.26 - uTime * 1.85) * 0.28
+                                + sin((p.x - p.z) * 0.16 + uTime * 2.7) * 0.18;
+                        p.y += h;
+                        vCrest = smoothstep(0.28, 0.72, h);
+                        vec4 wp = modelMatrix * vec4(p, 1.0);
+                        vWorldPos = wp.xyz;
+                        gl_Position = projectionMatrix * viewMatrix * wp;
+                    }
+                `,
+                fragmentShader: `
+                    uniform float uTime;
+                    uniform vec2 uBeamOrigin;
+                    uniform vec2 uBeamDir;
+                    uniform float uBeamCos;
+                    uniform float uBeamRange;
+                    uniform float uBeamBoost;
+                    uniform vec2 uHarborPos;
+                    uniform float uLightning;
+                    varying vec3 vWorldPos;
+                    varying float vCrest;
+
+                    void main() {
+                        vec3 deepCol = vec3(0.018, 0.042, 0.088);
+                        vec3 waveCol = vec3(0.035, 0.095, 0.165);
+                        vec3 col = mix(deepCol, waveCol, vCrest);
+
+                        // Subtle stormy seafoam on highest crests
+                        float foamNoise = sin(vWorldPos.x * 1.6 + uTime * 2.5) * cos(vWorldPos.z * 1.5 - uTime * 2.2);
+                        float foam = vCrest * smoothstep(0.2, 0.85, foamNoise * 0.5 + 0.5);
+                        col += vec3(0.16, 0.24, 0.32) * foam;
+
+                        // Real-time Lighthouse Searchlight Beam illumination on stormy waves!
+                        vec2 toPt = vWorldPos.xz - uBeamOrigin;
+                        float dist = length(toPt);
+                        vec2 dirN = toPt / max(0.001, dist);
+                        float align = dot(dirN, uBeamDir);
+                        float cone = smoothstep(uBeamCos - 0.05, uBeamCos + 0.06, align);
+                        float atten = (1.0 - smoothstep(4.0, uBeamRange, dist)) * smoothstep(1.2, 3.5, dist);
+                        float beamHit = cone * atten * uBeamBoost;
+
+                        // Sparkling golden-white reflections on lit waves
+                        float sparkle = pow(max(0.0, sin(vWorldPos.x * 2.4 + uTime * 3.8) * cos(vWorldPos.z * 2.3 - uTime * 3.2)), 2.0);
+                        col += vec3(0.95, 0.86, 0.52) * beamHit * (0.42 + vCrest * 0.55 + sparkle * 0.45);
+
+                        // Warm amber glow spilling out from the Safe Harbor!
+                        float hDist = length(vWorldPos.xz - uHarborPos);
+                        float hGlow = exp(-hDist * 0.14);
+                        col += vec3(0.98, 0.62, 0.18) * hGlow * (0.34 + sparkle * 0.25);
+
+                        // Lightning storm flash illumination
+                        col += vec3(0.45, 0.62, 0.82) * uLightning * (0.35 + vCrest * 0.55);
+
+                        // Distance fog blend
+                        float camDist = length(cameraPosition - vWorldPos);
+                        float fogF = 1.0 - exp(-pow(camDist * 0.0175, 2.0));
+                        vec3 fogCol = vec3(0.02, 0.043, 0.095) + vec3(0.18, 0.26, 0.38) * uLightning;
+                        col = mix(col, fogCol, clamp(fogF, 0.0, 0.94));
+
+                        gl_FragColor = vec4(col, 1.0);
+                    }
+                `
+            });
+            oceanMesh = new THREE.Mesh(oceanGeo, oceanMat);
+            scene.add(oceanMesh);
+
+            // 2. LIGHTHOUSE ROCKY HEADLAND & ICONIC STRIPED LIGHTHOUSE TOWER
+            const rockMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.92, flatShading: true });
+            const lhGroup = new THREE.Group();
+            lhGroup.position.copy(LIGHTHOUSE_POS);
+
+            // Craggy rocky islet base
+            const island = new THREE.Mesh(new THREE.DodecahedronGeometry(4.2, 1), rockMat);
+            island.scale.set(1.25, 0.55, 1.15);
+            island.position.y = 0.5;
+            lhGroup.add(island);
+
+            // Red & White Striped Cylindrical Lighthouse Tower
+            const stripeCanvas = document.createElement('canvas');
+            stripeCanvas.width = 64; stripeCanvas.height = 256;
+            const sctx = stripeCanvas.getContext('2d');
+            for (let i = 0; i < 6; i++) {
+                sctx.fillStyle = i % 2 === 0 ? '#dc2626' : '#f1f5f9';
+                sctx.fillRect(0, i * (256 / 6), 64, 256 / 6 + 1);
+            }
+            const stripeTex = new THREE.CanvasTexture(stripeCanvas);
+            stripeTex.colorSpace = THREE.SRGBColorSpace;
+
+            const tower = new THREE.Mesh(
+                new THREE.CylinderGeometry(1.18, 1.85, 7.6, 18),
+                new THREE.MeshStandardMaterial({ map: stripeTex, roughness: 0.65 })
+            );
+            tower.position.y = 5.0;
+            lhGroup.add(tower);
+
+            // Keeper's Cottage with warm glowing window beside tower
+            const cottage = new THREE.Mesh(
+                new THREE.BoxGeometry(2.6, 1.5, 2.0),
+                new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.8 })
+            );
+            cottage.position.set(-2.3, 2.1, 0.8);
+            const cRoof = new THREE.Mesh(
+                new THREE.ConeGeometry(1.95, 1.1, 4),
+                new THREE.MeshStandardMaterial({ color: 0x7f1d1d, roughness: 0.7 })
+            );
+            cRoof.rotation.y = Math.PI / 4;
+            cRoof.position.set(-2.3, 3.4, 0.8);
+            const cWin = new THREE.Mesh(
+                new THREE.PlaneGeometry(0.65, 0.55),
+                new THREE.MeshBasicMaterial({ color: 0xfde047 })
+            );
+            cWin.position.set(-2.3, 2.2, -0.22);
+            cWin.rotation.y = Math.PI;
+            lhGroup.add(cottage, cRoof, cWin);
+
+            // Observation Gallery Deck & Red Cupola Dome
+            const deck = new THREE.Mesh(
+                new THREE.CylinderGeometry(1.55, 1.32, 0.36, 18),
+                new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.5, metalness: 0.5 })
+            );
+            deck.position.y = 8.8;
+            const lanternGlass = new THREE.Mesh(
+                new THREE.CylinderGeometry(1.12, 1.12, 1.3, 16),
+                new THREE.MeshBasicMaterial({ color: 0xfef3c7, transparent: true, opacity: 0.36 })
+            );
+            lanternGlass.position.y = 9.55;
+            const dome = new THREE.Mesh(
+                new THREE.SphereGeometry(1.22, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.52),
+                new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.4, metalness: 0.35 })
+            );
+            dome.position.y = 10.18;
+            const spire = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.9, 8), new THREE.MeshStandardMaterial({ color: 0xfbbf24, metalness: 0.8 }));
+            spire.position.y = 11.75;
+            lhGroup.add(deck, lanternGlass, dome, spire);
+
+            // --- ROTATING FRESNEL LANTERN & VOLUMETRIC LIGHT CONE ---
+            lanternRotor = new THREE.Group();
+            lanternRotor.position.set(0, LANTERN_Y, 0);
+
+            // Glowing Fresnel Lens Bulb Core
+            const bulb = new THREE.Mesh(
+                new THREE.SphereGeometry(0.52, 14, 12),
+                new THREE.MeshBasicMaterial({ color: 0xfffbeb })
+            );
+            lanternRotor.add(bulb);
+
+            const lanternPoint = new THREE.PointLight(0xfef08a, 14, 16, 1.5);
+            lanternRotor.add(lanternPoint);
+
+            // Real Three.js SpotLight illuminating reefs & ships along the beam!
+            beamSpot = new THREE.SpotLight(0xfff4c2, 190, 56, 0.32, 0.52, 1.1);
+            beamSpot.position.set(0, 0, 0);
+            const spotTarget = new THREE.Object3D();
+            spotTarget.position.set(0, -LANTERN_Y * 0.88, -28);
+            lanternRotor.add(spotTarget);
+            beamSpot.target = spotTarget;
+            lanternRotor.add(beamSpot);
+
+            // Custom Volumetric Light Cone Shader (soft foggy searchlight beam!)
+            const makeBeamMat = (opacityVal) => new THREE.ShaderMaterial({
+                transparent: true,
+                depthWrite: false,
+                blending: THREE.AdditiveBlending,
+                side: THREE.DoubleSide,
+                uniforms: {
+                    uColor: { value: new THREE.Color(0xfff0b3) },
+                    uOpacity: { value: opacityVal }
+                },
+                vertexShader: `
+                    varying float vAlong;
+                    varying vec3 vNorm;
+                    varying vec3 vView;
+                    void main() {
+                        vAlong = clamp(-position.z / 44.0, 0.0, 1.0);
+                        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+                        vNorm = normalize(normalMatrix * normal);
+                        vView = normalize(-mv.xyz);
+                        gl_Position = projectionMatrix * mv;
+                    }
+                `,
+                fragmentShader: `
+                    uniform vec3 uColor;
+                    uniform float uOpacity;
+                    varying float vAlong;
+                    varying vec3 vNorm;
+                    varying vec3 vView;
+                    void main() {
+                        float edge = pow(abs(dot(vNorm, vView)), 1.35);
+                        float fade = (1.0 - vAlong) * (1.0 - vAlong) * smoothstep(0.0, 0.06, vAlong);
+                        float alpha = edge * fade * uOpacity;
+                        gl_FragColor = vec4(uColor, alpha);
+                    }
+                `
+            });
+
+            // Cone extending from origin along -Z (tilted slightly down toward sea surface)
+            const coreGeo = new THREE.ConeGeometry(7.2, 44, 24, 1, true);
+            coreGeo.translate(0, -22, 0);
+            coreGeo.rotateX(Math.PI / 2);
+            beamCoreMat = makeBeamMat(0.24);
+            beamCoreMesh = new THREE.Mesh(coreGeo, beamCoreMat);
+            beamCoreMesh.rotation.x = -0.18;
+
+            const outerGeo = new THREE.ConeGeometry(12.2, 44, 24, 1, true);
+            outerGeo.translate(0, -22, 0);
+            outerGeo.rotateX(Math.PI / 2);
+            beamOuterMat = makeBeamMat(0.11);
+            beamOuterMesh = new THREE.Mesh(outerGeo, beamOuterMat);
+            beamOuterMesh.rotation.x = -0.18;
+
+            lanternRotor.add(beamCoreMesh, beamOuterMesh);
+            lhGroup.add(lanternRotor);
+            scene.add(lhGroup);
+
+            // 3. WARM-LIT SAFE HARBOR PIER & BREAKWATER (Right Headland)
+            const harbGrp = new THREE.Group();
+            harbGrp.position.copy(HARBOR_POS);
+
+            const harborRock = new THREE.Mesh(new THREE.DodecahedronGeometry(4.8, 1), rockMat);
+            harborRock.scale.set(1.55, 0.42, 1.1);
+            harborRock.position.set(2.4, 0.25, 2.2);
+            harbGrp.add(harborRock);
+
+            // Wooden Harbor Pier & Stone Quays
+            const pierMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.85 });
+            const stoneMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.88 });
+            const quayBack = new THREE.Mesh(new THREE.BoxGeometry(8.5, 1.3, 2.8), stoneMat);
+            quayBack.position.set(0.6, 0.55, 2.8);
+            const pierRight = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.1, 6.2), pierMat);
+            pierRight.position.set(4.1, 0.5, -0.4);
+            const pierLeft = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.1, 4.4), stoneMat);
+            pierLeft.position.set(-3.6, 0.5, 0.5);
+            harbGrp.add(quayBack, pierRight, pierLeft);
+
+            // Cozy Harbor Master House & Warehouse with Warm Amber Windows
+            const winGlowMat = new THREE.MeshBasicMaterial({ color: 0xfde047 });
+            const house1 = new THREE.Mesh(new THREE.BoxGeometry(3.2, 2.2, 2.4), new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.8 }));
+            house1.position.set(0.5, 2.2, 3.0);
+            const roof1 = new THREE.Mesh(new THREE.ConeGeometry(2.6, 1.3, 4), new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.7 }));
+            roof1.rotation.y = Math.PI / 4;
+            roof1.position.set(0.5, 3.9, 3.0);
+            [-0.7, 0.5, 1.7].forEach(wx => {
+                const w = new THREE.Mesh(new THREE.PlaneGeometry(0.55, 0.65), winGlowMat);
+                w.position.set(wx, 2.2, 1.78);
+                w.rotation.y = Math.PI;
+                harbGrp.add(w);
+            });
+            harbGrp.add(house1, roof1);
+
+            // Warm Harbor Pier Lanterns & Glowing Safe-Zone Ring on Water
+            const lampPos = [[-3.5, 2.2, -1.3], [4.0, 2.2, -3.1], [0.5, 2.4, 1.5]];
+            lampPos.forEach(([lx, ly, lz]) => {
+                const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 1.5, 6), stoneMat);
+                post.position.set(lx, ly - 0.75, lz);
+                const orb = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8), winGlowMat);
+                orb.position.set(lx, ly, lz);
+                harbGrp.add(post, orb);
+            });
+
+            const harborLight = new THREE.PointLight(0xf59e0b, 38, 22, 1.35);
+            harborLight.position.set(0, 4.2, -0.5);
+            harbGrp.add(harborLight);
+
+            // Welcoming Safe Harbor Water Entry Marker
+            const entryRing = new THREE.Mesh(
+                new THREE.RingGeometry(2.4, 2.85, 28),
+                new THREE.MeshBasicMaterial({ color: 0x34d399, transparent: true, opacity: 0.45, side: THREE.DoubleSide })
+            );
+            entryRing.rotation.x = -Math.PI / 2;
+            entryRing.position.set(-0.2, 0.25, -0.6);
+            harbGrp.add(entryRing);
+
+            scene.add(harbGrp);
+
+            // Harbor Channel Entrance Buoys (Green Starboard & Red Port blinking markers)
+            const buoySpecs = [
+                { x: HARBOR_APPROACH.x - 3.4, z: HARBOR_APPROACH.z - 0.6, col: 0xef4444 },
+                { x: HARBOR_APPROACH.x + 3.4, z: HARBOR_APPROACH.z - 1.4, col: 0x22c55e }
+            ];
+            buoySpecs.forEach((bs, idx) => {
+                const bg = new THREE.Group();
+                bg.position.set(bs.x, 0, bs.z);
+                const hull = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.32, 0.48, 0.9, 10),
+                    new THREE.MeshStandardMaterial({ color: bs.col, roughness: 0.4 })
+                );
+                hull.position.y = 0.25;
+                const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.08, 1.1, 6), stoneMat);
+                mast.position.y = 1.05;
+                const bMat = new THREE.MeshBasicMaterial({ color: bs.col });
+                const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 8), bMat);
+                beacon.position.y = 1.65;
+                const bLight = new THREE.PointLight(bs.col, 8, 9, 1.6);
+                bLight.position.y = 1.75;
+                bg.add(hull, mast, beacon, bLight);
+                scene.add(bg);
+                buoyMeshes.push({ group: bg, light: bLight, mat: bMat, baseCol: bs.col, phase: idx * Math.PI, x: bs.x, z: bs.z });
+            });
+
+            // 4. JAGGED HAZARDOUS REEFS & BREAKING WHITE SURF RINGS
+            const reefMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.95, flatShading: true });
+            const reefTipMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.9, flatShading: true });
+
+            REEF_LAYOUT.forEach((rf, idx) => {
+                const rg = new THREE.Group();
+                rg.position.set(rf.x, 0, rf.z);
+
+                // Main jagged rock spire
+                const mainRock = new THREE.Mesh(new THREE.ConeGeometry(rf.r * 0.85, rf.h * 1.45, 6), reefMat);
+                mainRock.position.y = rf.h * 0.42;
+                mainRock.rotation.y = idx * 1.3;
+                rg.add(mainRock);
+
+                // Secondary crags around base
+                for (let k = 0; k < 3; k++) {
+                    const a = (k / 3) * Math.PI * 2 + idx;
+                    const crag = new THREE.Mesh(new THREE.DodecahedronGeometry(rf.r * 0.46, 0), reefTipMat);
+                    crag.position.set(Math.cos(a) * rf.r * 0.48, rf.h * 0.14, Math.sin(a) * rf.r * 0.48);
+                    crag.scale.set(1.0, 0.8 + (k % 2) * 0.5, 0.9);
+                    crag.rotation.set(k, a, k * 0.5);
+                    rg.add(crag);
+                }
+
+                // Animated white breaking foam collar around reef base
+                const surfMat = new THREE.MeshBasicMaterial({
+                    color: 0xbae6fd,
+                    transparent: true,
+                    opacity: 0.34,
+                    side: THREE.DoubleSide,
+                    depthWrite: false
+                });
+                const surf = new THREE.Mesh(new THREE.RingGeometry(rf.r * 0.82, rf.r * 1.06, 22), surfMat);
+                surf.rotation.x = -Math.PI / 2;
+                surf.position.y = 0.28;
+                rg.add(surf);
+                surfRings.push({ mesh: surf, mat: surfMat, phase: idx * 0.9 });
+
+                scene.add(rg);
+            });
+
+            // 5. SLANTED DRIVING STORM RAIN (GPU-friendly LineSegments)
+            const rainCount = 950;
+            rainPositions = new Float32Array(rainCount * 6);
+            for (let i = 0; i < rainCount; i++) {
+                const rx = (Math.random() - 0.5) * 70;
+                const ry = Math.random() * 28;
+                const rz = (Math.random() - 0.5) * 68;
+                rainPositions[i * 6]     = rx;
+                rainPositions[i * 6 + 1] = ry;
+                rainPositions[i * 6 + 2] = rz;
+                rainPositions[i * 6 + 3] = rx + 0.35;
+                rainPositions[i * 6 + 4] = ry - 1.35;
+                rainPositions[i * 6 + 5] = rz + 0.15;
+            }
+            const rainGeo = new THREE.BufferGeometry();
+            rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPositions, 3));
+            const rainMat = new THREE.LineBasicMaterial({ color: 0x93c5fd, transparent: true, opacity: 0.32 });
+            rainLines = new THREE.LineSegments(rainGeo, rainMat);
+            scene.add(rainLines);
+        }
+
+        // ============================================================================
+        // PROCEDURAL 3D SHIPS (Trawler, Freighter, Cutter, Golden Mail Liner)
+        // ============================================================================
+        function createShipMesh(spec) {
+            const grp = new THREE.Group();
+            const hullMat = new THREE.MeshStandardMaterial({ color: spec.hullColor, roughness: 0.6, metalness: 0.2 });
+            const cabinMat = new THREE.MeshStandardMaterial({ color: spec.cabinColor, roughness: 0.5 });
+            const darkMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.7 });
+            const warmWinMat = new THREE.MeshBasicMaterial({ color: spec.golden ? 0xfde047 : 0xfed7aa });
+
+            if (spec.id === 'freighter') {
+                const hull = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.72, 3.1), hullMat);
+                hull.position.y = 0.36;
+                const bow = new THREE.Mesh(new THREE.ConeGeometry(0.68, 1.0, 4), hullMat);
+                bow.rotation.x = Math.PI / 2;
+                bow.rotation.z = Math.PI / 4;
+                bow.position.set(0, 0.4, 2.0);
+                // Cargo containers on deck
+                const contCols = [0xea580c, 0x0284c7, 0x16a34a, 0xd97706];
+                [[-0.28, 0.8], [0.28, 0.8], [-0.28, -0.1], [0.28, -0.1]].forEach(([cx, cz], k) => {
+                    const c = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.45, 0.75), new THREE.MeshStandardMaterial({ color: contCols[k], roughness: 0.55 }));
+                    c.position.set(cx, 0.92, cz);
+                    grp.add(c);
+                });
+                const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.95, 0.85), cabinMat);
+                bridge.position.set(0, 1.15, -1.05);
+                const win = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.22, 0.88), warmWinMat);
+                win.position.set(0, 1.38, -1.05);
+                const stack = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 0.75, 8), darkMat);
+                stack.position.set(0, 1.85, -1.15);
+                grp.add(hull, bow, bridge, win, stack);
+            } else if (spec.id === 'cutter') {
+                const hull = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.52, 2.15), hullMat);
+                hull.position.y = 0.28;
+                const bow = new THREE.Mesh(new THREE.ConeGeometry(0.5, 0.85, 4), hullMat);
+                bow.rotation.x = Math.PI / 2;
+                bow.rotation.z = Math.PI / 4;
+                bow.position.set(0, 0.32, 1.45);
+                const cabin = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.55, 0.9), cabinMat);
+                cabin.position.set(0, 0.78, -0.2);
+                const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 2.1, 6), cabinMat);
+                mast.position.set(0, 1.45, 0.2);
+                const sail = new THREE.Mesh(
+                    new THREE.PlaneGeometry(0.1, 1.5),
+                    new THREE.MeshStandardMaterial({ color: 0xfef9c3, side: THREE.DoubleSide, roughness: 0.7 })
+                );
+                sail.scale.x = 12;
+                sail.rotation.y = Math.PI / 2 + 0.18;
+                sail.position.set(0.06, 1.5, -0.25);
+                grp.add(hull, bow, cabin, mast, sail);
+            } else if (spec.id === 'mailship') {
+                const hull = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.68, 2.8), hullMat);
+                hull.position.y = 0.35;
+                const bow = new THREE.Mesh(new THREE.ConeGeometry(0.62, 0.95, 4), hullMat);
+                bow.rotation.x = Math.PI / 2;
+                bow.rotation.z = Math.PI / 4;
+                bow.position.set(0, 0.38, 1.85);
+                const deck = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.72, 1.95), cabinMat);
+                deck.position.set(0, 1.0, -0.15);
+                const strip = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.22, 1.75), warmWinMat);
+                strip.position.set(0, 1.05, -0.15);
+                // Twin golden smokestacks
+                [-0.45, 0.35].forEach(sz => {
+                    const st = new THREE.Mesh(
+                        new THREE.CylinderGeometry(0.16, 0.18, 0.85, 8),
+                        new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.35, metalness: 0.4 })
+                    );
+                    st.position.set(0, 1.72, sz);
+                    grp.add(st);
+                });
+                grp.add(hull, bow, deck, strip);
+            } else {
+                // Fishing Trawler
+                const hull = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.60, 2.2), hullMat);
+                hull.position.y = 0.30;
+                const bow = new THREE.Mesh(new THREE.ConeGeometry(0.55, 0.8, 4), hullMat);
+                bow.rotation.x = Math.PI / 2;
+                bow.rotation.z = Math.PI / 4;
+                bow.position.set(0, 0.34, 1.48);
+                const wheelhouse = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.75, 0.85), cabinMat);
+                wheelhouse.position.set(0, 0.92, 0.1);
+                const win = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.22, 0.55), warmWinMat);
+                win.position.set(0, 1.06, 0.22);
+                const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 1.4, 6), darkMat);
+                mast.position.set(0, 1.35, -0.55);
+                grp.add(hull, bow, wheelhouse, win, mast);
+            }
+
+            // Faint red/green port & starboard running lanterns (barely glinting in the dark fog!)
+            const portLamp = new THREE.Mesh(new THREE.SphereGeometry(0.11, 6, 6), new THREE.MeshBasicMaterial({ color: 0xef4444 }));
+            portLamp.position.set(-0.52, 0.82, 0.45);
+            const stbdLamp = new THREE.Mesh(new THREE.SphereGeometry(0.11, 6, 6), new THREE.MeshBasicMaterial({ color: 0x22c55e }));
+            stbdLamp.position.set(0.52, 0.82, 0.45);
+            grp.add(portLamp, stbdLamp);
+
+            // Subtle white bow wake cone
+            const wake = new THREE.Mesh(
+                new THREE.RingGeometry(0.2, 0.85, 10, 1, -0.6, 1.2),
+                new THREE.MeshBasicMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.22, side: THREE.DoubleSide })
+            );
+            wake.rotation.x = -Math.PI / 2;
+            wake.position.set(0, 0.12, -1.6);
+            grp.add(wake);
+
+            // Forward Projected Course Line (visible when illuminated by lighthouse beam!)
+            const lineGeo = new THREE.BufferGeometry().setFromPoints([
+                new THREE.Vector3(0, 0.35, 1.5),
+                new THREE.Vector3(0, 0.35, 8.8)
+            ]);
+            const lineMat = new THREE.LineBasicMaterial({ color: 0x34d399, transparent: true, opacity: 0.0 });
+            const courseLine = new THREE.Line(lineGeo, lineMat);
+            grp.add(courseLine);
+
+            // Spotlight-reactive glow light attached to ship when lit
+            const shipLitLight = new THREE.PointLight(0xfff4c2, 0, 8, 1.5);
+            shipLitLight.position.set(0, 2.4, 0);
+            grp.add(shipLitLight);
+
+            return { mesh: grp, courseLine, lineMat, shipLitLight };
+        }
+
+        function spawnShip() {
+            const r = Math.random();
+            let typeKey = 'trawler';
+            if (r < 0.12) typeKey = 'mailship';
+            else if (r < 0.40) typeKey = 'freighter';
+            else if (r < 0.66) typeKey = 'cutter';
+
+            const spec = SHIP_TYPES[typeKey];
+            const { mesh, courseLine, lineMat, shipLitLight } = createShipMesh(spec);
+
+            // Pick a dramatic open-sea spawn position around the north/west/east horizon
+            let sx = 0, sz = -27.5;
+            const zone = Math.random();
+            if (zone < 0.68) {
+                sx = (Math.random() * 2 - 1) * 21.0;
+                sz = -26.5 - Math.random() * 3.5;
+            } else if (zone < 0.86) {
+                sx = -25.5;
+                sz = -20.0 + Math.random() * 14.0;
+            } else {
+                sx = 25.5;
+                sz = -20.0 + Math.random() * 12.0;
+            }
+
+            // Ensure separation from existing ships
+            for (let i = 0; i < ships.length; i++) {
+                if (Math.hypot(ships[i].x - sx, ships[i].z - sz) < 5.5) return;
+            }
+
+            // Initial heading points generally into the bay (sometimes straight toward a reef — making the lighthouse essential!)
+            let aimX = HARBOR_APPROACH.x + (Math.random() - 0.5) * 16.0;
+            let aimZ = HARBOR_APPROACH.z + (Math.random() - 0.5) * 6.0;
+            if (Math.random() < 0.62) {
+                // Intentionally bias initial blind course toward one of the bay reefs so keeper must intervene!
+                const rf = REEF_LAYOUT[Math.floor(Math.random() * REEF_LAYOUT.length)];
+                aimX = rf.x + (Math.random() - 0.5) * 2.4;
+                aimZ = rf.z + (Math.random() - 0.5) * 2.4;
+            }
+
+            const heading = Math.atan2(aimX - sx, aimZ - sz);
+            const galeBoost = 1 + (game.galeLevel - 1) * 0.08;
+
+            mesh.position.set(sx, 0, sz);
+            mesh.rotation.y = heading;
+            scene.add(mesh);
+
+            // Create DOM warning marker element for this ship
+            const markerEl = document.createElement('div');
+            markerEl.className = 'hidden fixed -translate-x-1/2 -translate-y-full px-2 py-0.5 rounded-lg text-[10px] font-black uppercase tracking-wider shadow-lg border whitespace-nowrap';
+            $('ship-markers-layer').appendChild(markerEl);
+
+            ships.push({
+                id: Math.random().toString(36).slice(2, 8),
+                spec,
+                mesh,
+                courseLine,
+                lineMat,
+                shipLitLight,
+                markerEl,
+                x: sx,
+                z: sz,
+                heading,
+                speed: spec.speed * galeBoost,
+                inBeam: false,
+                spottedTimer: 0,
+                guidedLevel: 0,      // Builds while illuminated -> steers gently toward harbor!
+                evadeTimer: 0,
+                evadeTurnDir: 0,     // -1 or +1 emergency rudder turn triggered by Foghorn!
+                dangerReef: null,
+                dangerDist: Infinity,
+                flareCooldown: 1.0,
+                sinking: false,
+                sinkTimer: 0,
+                dead: false,
+                phase: Math.random() * 6.28
+            });
+        }
+
+        // ============================================================================
+        // VISUAL FX: FOGHORN SHOCKWAVE, DISTRESS FLARES, SPARKS & CALLOUTS
+        // ============================================================================
+        function spawnHornWave() {
+            const geo = new THREE.RingGeometry(0.85, 1.15, 44);
+            geo.rotateX(-Math.PI / 2);
+            const mat = new THREE.MeshBasicMaterial({
+                color: 0xfde047,
+                transparent: true,
+                opacity: 0.72,
+                side: THREE.DoubleSide,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false
+            });
+            const m = new THREE.Mesh(geo, mat);
+            m.position.set(LIGHTHOUSE_POS.x, 1.2, LIGHTHOUSE_POS.z);
+            scene.add(m);
+            hornWaves.push({ mesh: m, mat, age: 0, maxAge: 1.35, maxRadius: 34 });
+        }
+
+        function spawnDistressFlare(x, z) {
+            const grp = new THREE.Group();
+            const orb = new THREE.Mesh(
+                new THREE.SphereGeometry(0.22, 8, 8),
+                new THREE.MeshBasicMaterial({ color: 0xff3b3b })
+            );
+            const l = new THREE.PointLight(0xff2e2e, 18, 15, 1.4);
+            grp.add(orb, l);
+            grp.position.set(x, 1.5, z);
+            scene.add(grp);
+            flares.push({ group: grp, light: l, vy: 6.2, life: 1.85 });
+        }
+
+        const pGeo = new THREE.SphereGeometry(0.11, 6, 6);
+        function spawnParticles(pos, count, colors, speed = 4.5) {
+            for (let i = 0; i < count; i++) {
+                const mat = new THREE.MeshBasicMaterial({
+                    color: colors[Math.floor(Math.random() * colors.length)],
+                    transparent: true,
+                    opacity: 1
+                });
+                const m = new THREE.Mesh(pGeo, mat);
+                m.position.copy(pos);
+                scene.add(m);
+                const a = Math.random() * Math.PI * 2;
+                const s = (0.35 + Math.random() * 0.85) * speed;
+                splashParticles.push({
+                    mesh: m,
+                    vel: new THREE.Vector3(Math.cos(a) * s, 1.5 + Math.random() * speed, Math.sin(a) * s),
+                    life: 0.65 + Math.random() * 0.45,
+                    maxLife: 1.1
+                });
+            }
+        }
+
+        function showFloatingCallout(worldPos, text, colorClass = 'text-emerald-300') {
+            const v = worldPos.clone().project(camera);
+            const sx = (v.x * 0.5 + 0.5) * window.innerWidth;
+            const sy = (-v.y * 0.5 + 0.5) * window.innerHeight;
+            const el = document.createElement('div');
+            el.className = `float-callout text-xs sm:text-sm ${colorClass}`;
+            el.textContent = text;
+            el.style.left = `${THREE.MathUtils.clamp(sx, 95, window.innerWidth - 95)}px`;
+            el.style.top = `${THREE.MathUtils.clamp(sy, 72, window.innerHeight - 90)}px`;
+            $('callouts-layer').appendChild(el);
+            setTimeout(() => el.remove(), 1380);
+        }
+
+        function triggerWreckFlash() {
+            const ov = $('wreck-overlay');
+            ov.classList.remove('hidden', 'wreck-vignette');
+            void ov.offsetWidth;
+            ov.classList.add('wreck-vignette');
+            setTimeout(() => ov.classList.add('hidden'), 620);
+        }
+
+        // ============================================================================
+        // FOGHORN BLAST ACTION (Warns Ships Away From Reefs!)
+        // ============================================================================
+        function blastFoghorn() {
+            if (!game.started || game.paused || game.gameOver) return;
+            if (game.hornCooldown > 0) return;
+
+            ensureAudio();
+            game.hornCooldown = game.hornMaxCD;
+            game.camShake = Math.max(game.camShake, 0.16);
+            spawnHornWave();
+            playFoghornBlast();
+
+            // Check every active ship: warn illuminated ships OR any ship dangerously near a reef!
+            let warnedAny = false;
+            const beamDx = Math.sin(game.beamAngle);
+            const beamDz = -Math.cos(game.beamAngle);
+
+            for (let i = 0; i < ships.length; i++) {
+                const s = ships[i];
+                if (s.dead || s.sinking) continue;
+
+                const toX = s.x - LIGHTHOUSE_POS.x;
+                const toZ = s.z - LIGHTHOUSE_POS.z;
+                const dist = Math.hypot(toX, toZ) || 1;
+                const align = (toX / dist) * beamDx + (toZ / dist) * beamDz;
+                const nearBeam = align > Math.cos(game.beamHalfCone * 1.45);
+
+                if (s.inBeam || nearBeam || s.dangerReef) {
+                    // Decide optimal evasive turn direction away from threatening reef (or toward Harbor!)
+                    let turnDir = 0;
+                    const fwdX = Math.sin(s.heading);
+                    const fwdZ = Math.cos(s.heading);
+
+                    if (s.dangerReef) {
+                        // Cross product tells us if reef is to left or right of ship's nose
+                        const rx = s.dangerReef.x - s.x;
+                        const rz = s.dangerReef.z - s.z;
+                        // In XZ with heading = atan2(dx, dz): left-of-bow has fwdZ*rx - fwdX*rz > 0?
+                        // Check: heading=0 -> fwd=(0,1). Reef at rx=+1 (to ship's left when facing +Z): fwdZ*rx = +1.
+                        // Turning RIGHT decreases heading (clockwise in XZ looking down? Wait: heading += +1 rotates +Z toward +X!).
+                        // Let's test directly which side (+0.55 rad vs -0.55 rad) increases distance from the reef!
+                        const pPlusX = s.x + Math.sin(s.heading + 0.65) * 4.0;
+                        const pPlusZ = s.z + Math.cos(s.heading + 0.65) * 4.0;
+                        const pMinX  = s.x + Math.sin(s.heading - 0.65) * 4.0;
+                        const pMinZ  = s.z + Math.cos(s.heading - 0.65) * 4.0;
+                        const dPlus = Math.hypot(pPlusX - s.dangerReef.x, pPlusZ - s.dangerReef.z);
+                        const dMin  = Math.hypot(pMinX - s.dangerReef.x, pMinZ - s.dangerReef.z);
+                        // Also add slight tie-breaker toward harbor
+                        const hPlus = Math.hypot(pPlusX - HARBOR_APPROACH.x, pPlusZ - HARBOR_APPROACH.z);
+                        const hMin  = Math.hypot(pMinX - HARBOR_APPROACH.x, pMinZ - HARBOR_APPROACH.z);
+                        turnDir = (dPlus - hPlus * 0.18 >= dMin - hMin * 0.18) ? 1 : -1;
+                    } else {
+                        // No immediate reef: nudge smoothly toward Harbor Approach!
+                        const desired = Math.atan2(HARBOR_APPROACH.x - s.x, HARBOR_APPROACH.z - s.z);
+                        let diff = desired - s.heading;
+                        while (diff > Math.PI) diff -= Math.PI * 2;
+                        while (diff < -Math.PI) diff += Math.PI * 2;
+                        turnDir = diff >= 0 ? 1 : -1;
+                    }
+
+                    s.evadeTurnDir = turnDir;
+                    s.evadeTimer = s.dangerReef ? 1.85 : 1.05;
+                    s.spottedTimer = Math.max(s.spottedTimer, 4.5);
+                    warnedAny = true;
+
+                    if (s.dangerReef) {
+                        game.totalWarnings++;
+                        game.score += 35;
+                        showFloatingCallout(
+                            new THREE.Vector3(s.x, 2.8, s.z),
+                            '📯 HARD A-PORT / AVOIDING REEF! +35',
+                            'text-amber-300'
+                        );
+                    } else {
+                        showFloatingCallout(
+                            new THREE.Vector3(s.x, 2.5, s.z),
+                            '🔔 COURSE CORRECTED!',
+                            'text-sky-300'
+                        );
+                    }
+                }
+            }
+
+            if (warnedAny) {
+                setTimeout(playShipAckBell, 180);
+            }
+            updateHUD();
+        }
+
+        // ============================================================================
+        // SIMULATION STEP: LIGHTHOUSE BEAM, SHIPS, REEF DETECTION, RAIN & LIGHTNING
+        // ============================================================================
+        function checkReefAhead(ship, lookDist = 9.5) {
+            const fx = Math.sin(ship.heading);
+            const fz = Math.cos(ship.heading);
+            let worstReef = null;
+            let worstDist = Infinity;
+
+            for (let i = 0; i < REEF_LAYOUT.length; i++) {
+                const rf = REEF_LAYOUT[i];
+                const dx = rf.x - ship.x;
+                const dz = rf.z - ship.z;
+                const proj = dx * fx + dz * fz; // Forward distance along bow
+                if (proj > 0 && proj < lookDist) {
+                    const perp = Math.abs(dx * fz - dz * fx);
+                    if (perp < rf.r + ship.spec.radius + 0.55) {
+                        if (proj < worstDist) {
+                            worstDist = proj;
+                            worstReef = rf;
+                        }
+                    }
+                }
+            }
+            // Also check lighthouse rocky island itself!
+            {
+                const dx = LIGHTHOUSE_POS.x - ship.x;
+                const dz = LIGHTHOUSE_POS.z - ship.z;
+                const proj = dx * fx + dz * fz;
+                if (proj > 0 && proj < lookDist) {
+                    const perp = Math.abs(dx * fz - dz * fx);
+                    if (perp < 4.4 + ship.spec.radius) {
+                        if (proj < worstDist) {
+                            worstDist = proj;
+                            worstReef = { x: LIGHTHOUSE_POS.x, z: LIGHTHOUSE_POS.z, r: 4.4 };
+                        }
+                    }
+                }
+            }
+            return { reef: worstReef, dist: worstDist };
+        }
+
+        function updateSimulation(dt) {
+            game.elapsed += dt;
+            if (game.hornCooldown > 0) game.hornCooldown = Math.max(0, game.hornCooldown - dt);
+            if (game.camShake > 0) game.camShake = Math.max(0, game.camShake - dt * 1.1);
+
+            // 1. Rotate Lighthouse Beam (Mouse Aim or A/D Keys)
+            const keyDir = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
+            if (keyDir !== 0) {
+                game.useMouseAim = false;
+                game.targetBeamAngle += keyDir * 1.85 * dt;
+            } else if (game.useMouseAim) {
+                raycaster.setFromCamera(mouseNDC, camera);
+                if (raycaster.ray.intersectPlane(seaPlane, seaAimPt)) {
+                    const dx = seaAimPt.x - LIGHTHOUSE_POS.x;
+                    const dz = seaAimPt.z - LIGHTHOUSE_POS.z;
+                    // Angle 0 points along -Z, +angle turns clockwise toward +X
+                    game.targetBeamAngle = Math.atan2(dx, -dz);
+                }
+            }
+
+            // Smooth shortest-arc angular interpolation
+            let angDiff = game.targetBeamAngle - game.beamAngle;
+            while (angDiff > Math.PI) angDiff -= Math.PI * 2;
+            while (angDiff < -Math.PI) angDiff += Math.PI * 2;
+            game.beamAngle += angDiff * Math.min(1, dt * 10.5);
+
+            // Focused High-Beam transition (Shift / Right-Click)
+            const focusGoal = keys.focus ? 1.0 : 0.0;
+            game.focusRatio = THREE.MathUtils.lerp(game.focusRatio, focusGoal, Math.min(1, dt * 8));
+            game.beamHalfCone = THREE.MathUtils.lerp(0.28, 0.16, game.focusRatio);
+            game.beamRange = THREE.MathUtils.lerp(42.0, 54.0, game.focusRatio);
+
+            // Sync 3D Lantern Rotor, SpotLight & Ocean Shader Uniforms
+            lanternRotor.rotation.y = -game.beamAngle;
+            beamSpot.angle = game.beamHalfCone * 1.15;
+            beamSpot.intensity = THREE.MathUtils.lerp(185, 290, game.focusRatio);
+            beamCoreMesh.scale.set(THREE.MathUtils.lerp(1.0, 0.62, game.focusRatio), THREE.MathUtils.lerp(1.0, 0.62, game.focusRatio), THREE.MathUtils.lerp(0.95, 1.22, game.focusRatio));
+            beamOuterMesh.scale.set(THREE.MathUtils.lerp(1.0, 0.58, game.focusRatio), THREE.MathUtils.lerp(1.0, 0.58, game.focusRatio), THREE.MathUtils.lerp(0.95, 1.22, game.focusRatio));
+            beamCoreMat.uniforms.uOpacity.value = THREE.MathUtils.lerp(0.22, 0.36, game.focusRatio);
+
+            const beamDirX = Math.sin(game.beamAngle);
+            const beamDirZ = -Math.cos(game.beamAngle);
+
+            oceanMat.uniforms.uTime.value = game.elapsed;
+            oceanMat.uniforms.uBeamDir.value.set(beamDirX, beamDirZ);
+            oceanMat.uniforms.uBeamCos.value = Math.cos(game.beamHalfCone);
+            oceanMat.uniforms.uBeamRange.value = game.beamRange;
+            oceanMat.uniforms.uBeamBoost.value = THREE.MathUtils.lerp(1.0, 1.55, game.focusRatio);
+
+            // 2. Storm Lightning & Rolling Thunder
+            game.lightningTimer -= dt;
+            if (game.lightningTimer <= 0) {
+                game.lightningTimer = Math.max(4.5, 11.5 - game.galeLevel * 1.2) + Math.random() * 7.0;
+                game.lightningFlash = 1.0;
+                game.thunderDelay = 0.45 + Math.random() * 0.45;
+                const ov = $('lightning-overlay');
+                ov.classList.remove('hidden', 'lightning-flash');
+                void ov.offsetWidth;
+                ov.classList.add('lightning-flash');
+                setTimeout(() => ov.classList.add('hidden'), 330);
+            }
+            if (game.lightningFlash > 0) {
+                game.lightningFlash = Math.max(0, game.lightningFlash - dt * 3.8);
+            }
+            if (game.thunderDelay > 0) {
+                game.thunderDelay -= dt;
+                if (game.thunderDelay <= 0) {
+                    game.thunderDelay = -1;
+                    playThunderRoll();
+                }
+            }
+            lightningLight.intensity = game.lightningFlash * 3.8;
+            oceanMat.uniforms.uLightning.value = game.lightningFlash;
+
+            // 3. Animate Driving Rain, Bobbing Buoys & Reef Surf
+            const rArr = rainPositions;
+            const windX = 5.5 + game.galeLevel * 1.2;
+            const fallY = 26.0;
+            for (let i = 0; i < rArr.length; i += 6) {
+                rArr[i]     += windX * dt;
+                rArr[i + 1] -= fallY * dt;
+                rArr[i + 2] += 1.8 * dt;
+                if (rArr[i + 1] < 0) {
+                    rArr[i] = (Math.random() - 0.5) * 70 - 6;
+                    rArr[i + 1] = 24 + Math.random() * 6;
+                    rArr[i + 2] = (Math.random() - 0.5) * 68;
+                }
+                rArr[i + 3] = rArr[i] + 0.35;
+                rArr[i + 4] = rArr[i + 1] - 1.35;
+                rArr[i + 5] = rArr[i + 2] + 0.15;
+            }
+            rainLines.geometry.attributes.position.needsUpdate = true;
+
+            buoyMeshes.forEach(b => {
+                const wy = getWaveHeight(b.x, b.z, game.elapsed);
+                b.group.position.y = wy;
+                b.group.rotation.z = Math.sin(game.elapsed * 2.4 + b.phase) * 0.18;
+                const blink = Math.sin(game.elapsed * 3.2 + b.phase) > 0.25 ? 1 : 0.15;
+                b.light.intensity = blink * 9;
+            });
+
+            surfRings.forEach(s => {
+                const pulse = 0.94 + Math.sin(game.elapsed * 2.8 + s.phase) * 0.08;
+                s.mesh.scale.setScalar(pulse);
+                s.mat.opacity = 0.24 + Math.sin(game.elapsed * 2.8 + s.phase) * 0.12 + game.lightningFlash * 0.3;
+            });
+
+            // 4. Spawn Incoming Vessels
+            const maxConcurrent = game.mode === 'calm' ? 2 : Math.min(5, 2 + Math.floor((game.galeLevel + 1) / 2));
+            const activeShips = ships.filter(s => !s.dead && !s.sinking).length;
+            game.spawnTimer -= dt;
+            if (game.spawnTimer <= 0 && activeShips < maxConcurrent) {
+                spawnShip();
+                game.spawnTimer = game.mode === 'calm' ? 6.5 : Math.max(2.6, 5.2 - game.galeLevel * 0.45);
+            }
+
+            // 5. Update Every Ship's Visibility, Navigation, Reef Collisions & Harbor Rescue
+            for (let i = ships.length - 1; i >= 0; i--) {
+                const s = ships[i];
+                if (s.dead) {
+                    s.markerEl.remove();
+                    ships.splice(i, 1);
+                    continue;
+                }
+
+                if (s.sinking) {
+                    s.sinkTimer += dt;
+                    s.mesh.position.y -= dt * 0.75;
+                    s.mesh.rotation.z += dt * 0.55;
+                    s.mesh.rotation.x += dt * 0.25;
+                    s.markerEl.classList.add('hidden');
+                    if (s.sinkTimer > 2.2) {
+                        scene.remove(s.mesh);
+                        s.dead = true;
+                    }
+                    continue;
+                }
+
+                // Check if ship is inside the lighthouse light cone!
+                const toX = s.x - LIGHTHOUSE_POS.x;
+                const toZ = s.z - LIGHTHOUSE_POS.z;
+                const distLH = Math.hypot(toX, toZ) || 1;
+                const align = (toX / distLH) * beamDirX + (toZ / distLH) * beamDirZ;
+                s.inBeam = (distLH < game.beamRange && align > Math.cos(game.beamHalfCone * 1.12));
+
+                if (s.inBeam) {
+                    s.spottedTimer = 4.2;
+                    s.guidedLevel = Math.min(1, s.guidedLevel + dt * (1.2 + game.focusRatio * 1.1));
+                } else {
+                    s.spottedTimer = Math.max(0, s.spottedTimer - dt);
+                    s.guidedLevel = Math.max(0, s.guidedLevel - dt * 0.45);
+                }
+
+                // Check reef ahead along current bow heading
+                const danger = checkReefAhead(s, 10.5);
+                s.dangerReef = danger.reef;
+                s.dangerDist = danger.dist;
+
+                // Fire a red distress flare if blindly approaching a reef closely!
+                s.flareCooldown -= dt;
+                if (s.dangerReef && s.dangerDist < 7.2 && s.flareCooldown <= 0 && s.evadeTimer <= 0) {
+                    s.flareCooldown = 3.2;
+                    s.spottedTimer = Math.max(s.spottedTimer, 2.2);
+                    spawnDistressFlare(s.x, s.z);
+                }
+
+                // Steering Logic:
+                // Priority A: Foghorn emergency evasive turn around reef!
+                if (s.evadeTimer > 0) {
+                    s.evadeTimer -= dt;
+                    s.heading += s.evadeTurnDir * s.spec.turnRate * 1.55 * dt;
+                }
+                // Priority B: Guided smoothly toward Harbor while illuminated by lighthouse beam!
+                else if (s.inBeam || s.guidedLevel > 0.2) {
+                    const targetPt = (Math.hypot(s.x - HARBOR_POS.x, s.z - HARBOR_POS.z) < 9.5)
+                        ? HARBOR_POS
+                        : HARBOR_APPROACH;
+                    const desired = Math.atan2(targetPt.x - s.x, targetPt.z - s.z);
+                    let diff = desired - s.heading;
+                    while (diff > Math.PI) diff -= Math.PI * 2;
+                    while (diff < -Math.PI) diff += Math.PI * 2;
+
+                    const steerAuth = s.spec.turnRate * (s.inBeam ? (0.85 + game.focusRatio * 0.55) : 0.35);
+                    // Only gently turn if it doesn't steer straight into an immediate reef
+                    const stepTurn = THREE.MathUtils.clamp(diff, -steerAuth * dt, steerAuth * dt);
+                    s.heading += stepTurn;
+                }
+
+                // Move vessel forward through rolling swells
+                s.x += Math.sin(s.heading) * s.speed * dt;
+                s.z += Math.cos(s.heading) * s.speed * dt;
+
+                // Buoyancy bob & stormy rolling pitch
+                const wy = getWaveHeight(s.x, s.z, game.elapsed);
+                s.mesh.position.set(s.x, wy, s.z);
+                s.mesh.rotation.y = s.heading;
+                s.mesh.rotation.z = Math.sin(game.elapsed * 2.5 + s.phase) * 0.14;
+                s.mesh.rotation.x = Math.cos(game.elapsed * 1.9 + s.phase) * 0.08;
+
+                // Visual illumination & projected path line
+                const litStrength = s.inBeam ? (1.0 + game.focusRatio * 0.5) : (game.lightningFlash * 0.9);
+                s.shipLitLight.intensity = THREE.MathUtils.lerp(s.shipLitLight.intensity, litStrength * 14, Math.min(1, dt * 12));
+
+                if (s.inBeam || s.spottedTimer > 0.5) {
+                    s.lineMat.opacity = s.inBeam ? 0.85 : 0.25;
+                    s.lineMat.color.setHex(s.dangerReef ? 0xf43f5e : (s.evadeTimer > 0 ? 0xfbbf24 : 0x34d399));
+                } else {
+                    s.lineMat.opacity = 0.0;
+                }
+
+                // Update 3D-projected DOM status tag over vessel
+                updateShipMarker(s);
+
+                // Check Reef Collision (Shipwreck!)
+                let hitReef = false;
+                for (let r = 0; r < REEF_LAYOUT.length; r++) {
+                    const rf = REEF_LAYOUT[r];
+                    if (Math.hypot(s.x - rf.x, s.z - rf.z) < rf.r + s.spec.radius * 0.65) {
+                        hitReef = true;
+                        break;
+                    }
+                }
+                if (Math.hypot(s.x - LIGHTHOUSE_POS.x, s.z - LIGHTHOUSE_POS.z) < 4.1 + s.spec.radius * 0.5) {
+                    hitReef = true;
+                }
+
+                if (hitReef) {
+                    onShipWrecked(s);
+                    continue;
+                }
+
+                // Check Safe Arrival in Lit Harbor!
+                if (Math.hypot(s.x - HARBOR_POS.x, s.z - HARBOR_POS.z) < HARBOR_CAPTURE_R) {
+                    onShipSaved(s);
+                    continue;
+                }
+
+                // Despawn if wandered far off open sea edges (counts as lost ship in storm!)
+                if (Math.abs(s.x) > 34 || s.z > 22 || s.z < -36) {
+                    scene.remove(s.mesh);
+                    s.markerEl.remove();
+                    s.dead = true;
+                }
+            }
+
+            // 6. Update Acoustic Horn Waves, Flares & Splash Particles
+            for (let i = hornWaves.length - 1; i >= 0; i--) {
+                const w = hornWaves[i];
+                w.age += dt;
+                const t = w.age / w.maxAge;
+                if (t >= 1) {
+                    scene.remove(w.mesh);
+                    w.mesh.geometry.dispose();
+                    w.mat.dispose();
+                    hornWaves.splice(i, 1);
+                    continue;
+                }
+                const sc = 1.0 + w.maxRadius * t;
+                w.mesh.scale.set(sc, sc, 1);
+                w.mat.opacity = (1 - t) * 0.65;
+            }
+
+            for (let i = flares.length - 1; i >= 0; i--) {
+                const fl = flares[i];
+                fl.life -= dt;
+                fl.vy -= 3.5 * dt;
+                fl.group.position.y += fl.vy * dt;
+                fl.light.intensity = Math.max(0, (fl.life / 1.85) * 20);
+                if (fl.life <= 0) {
+                    scene.remove(fl.group);
+                    flares.splice(i, 1);
+                }
+            }
+
+            for (let i = splashParticles.length - 1; i >= 0; i--) {
+                const p = splashParticles[i];
+                p.life -= dt;
+                p.vel.y -= 12 * dt;
+                p.mesh.position.addScaledVector(p.vel, dt);
+                p.mesh.material.opacity = Math.max(0, p.life / p.maxLife);
+                if (p.life <= 0) {
+                    scene.remove(p.mesh);
+                    p.mesh.material.dispose();
+                    splashParticles.splice(i, 1);
+                }
+            }
+
+            updateHUD();
+            drawCoastalRadar();
+        }
+
+        const _projPos = new THREE.Vector3();
+        function updateShipMarker(s) {
+            const el = s.markerEl;
+            const visible = (s.inBeam || s.dangerReef && s.spottedTimer > 0.2 || s.evadeTimer > 0);
+            if (!visible) {
+                el.classList.add('hidden');
+                return;
+            }
+            _projPos.set(s.x, 2.5, s.z).project(camera);
+            if (_projPos.z > 1) {
+                el.classList.add('hidden');
+                return;
+            }
+            const sx = (_projPos.x * 0.5 + 0.5) * window.innerWidth;
+            const sy = (-_projPos.y * 0.5 + 0.5) * window.innerHeight;
+            el.style.left = `${sx}px`;
+            el.style.top = `${sy}px`;
+            el.classList.remove('hidden');
+
+            if (s.dangerReef && s.evadeTimer <= 0) {
+                el.textContent = `⚠️ REEF AHEAD — HORN!`;
+                el.className = 'fixed -translate-x-1/2 -translate-y-full px-2 py-0.5 rounded-lg text-[10px] font-black uppercase tracking-wider shadow-lg border whitespace-nowrap bg-rose-950/90 text-rose-200 border-rose-400 alert-pulse';
+            } else if (s.evadeTimer > 0) {
+                el.textContent = `↪️ EVADING REEF`;
+                el.className = 'fixed -translate-x-1/2 -translate-y-full px-2 py-0.5 rounded-lg text-[10px] font-black uppercase tracking-wider shadow-lg border whitespace-nowrap bg-amber-950/90 text-amber-200 border-amber-400';
+            } else if (s.inBeam) {
+                el.textContent = `${s.spec.emoji} GUIDING TO HARBOR`;
+                el.className = 'fixed -translate-x-1/2 -translate-y-full px-2 py-0.5 rounded-lg text-[10px] font-black uppercase tracking-wider shadow-lg border whitespace-nowrap bg-emerald-950/85 text-emerald-200 border-emerald-400/75';
+            } else {
+                el.classList.add('hidden');
+            }
+        }
+
+        function onShipSaved(s) {
+            scene.remove(s.mesh);
+            s.markerEl.remove();
+            s.dead = true;
+
+            const earned = Math.round(s.spec.points * game.streak);
+            game.score += earned;
+            game.totalSaved++;
+            game.savedInGale++;
+            game.streak = Math.min(5, +(game.streak + 0.5).toFixed(1));
+            if (game.score > game.bestScore && game.mode !== 'calm') {
+                game.bestScore = game.score;
+                localStorage.setItem('stormy_lighthouse_best', String(game.bestScore));
+            }
+
+            let extra = '';
+            if (s.spec.golden && game.hearts < game.maxHearts) {
+                game.hearts++;
+                extra = ' • +1 ⚓';
+            }
+
+            playHarborBell(!!s.spec.golden);
+            spawnParticles(new THREE.Vector3(HARBOR_POS.x, 1.5, HARBOR_POS.z), 18, [0x34d399, 0xfde047, 0xffffff], 4.2);
+            showFloatingCallout(
+                new THREE.Vector3(HARBOR_POS.x, 3.0, HARBOR_POS.z),
+                `${s.spec.emoji} SAFE HARBOR! +${earned}${extra}`,
+                s.spec.golden ? 'text-amber-300' : 'text-emerald-300'
+            );
+
+            // Advance Gale Level in Storm Shift / Endless modes
+            if (game.savedInGale >= game.galeTarget) {
+                if (game.mode === 'storm' && game.galeLevel >= game.maxGales) {
+                    triggerGameOver(true, 'Dawn Breaks Over the Cove!', 'You survived all 5 storm gales and brought the fleet home!');
+                    return;
+                }
+                game.galeLevel++;
+                game.savedInGale = 0;
+                game.galeTarget = 4 + game.galeLevel;
+                showFloatingCallout(
+                    new THREE.Vector3(0, 3.5, 0),
+                    `⛈️ GALE ${game.galeLevel} RISING!`,
+                    'text-sky-300'
+                );
+            }
+            updateHUD();
+        }
+
+        function onShipWrecked(s) {
+            s.sinking = true;
+            s.sinkTimer = 0;
+            s.markerEl.classList.add('hidden');
+
+            game.streak = 1;
+            game.camShake = 0.42;
+            playShipWreck();
+            triggerWreckFlash();
+            spawnParticles(new THREE.Vector3(s.x, 1.0, s.z), 26, [0xf97316, 0xef4444, 0xfde047, 0x94a3b8], 5.6);
+            showFloatingCallout(
+                new THREE.Vector3(s.x, 2.8, s.z),
+                `💥 ${s.spec.name.toUpperCase()} STRUCK REEF!`,
+                'text-rose-400'
+            );
+
+            if (game.mode !== 'calm') {
+                game.hearts = Math.max(0, game.hearts - 1);
+                if (game.hearts <= 0 && !game.gameOver) {
+                    triggerGameOver(false, 'Fleet Lost on the Reefs', 'Three vessels ran aground during the gale.');
+                }
+            }
+            updateHUD();
+        }
+
+        // ============================================================================
+        // HUD & MINI COASTAL RADAR CHART
+        // ============================================================================
+        function drawCoastalRadar() {
+            if (!radarCtx) return;
+            const ctx = radarCtx;
+            const W = ctx.canvas.width;
+            const H = ctx.canvas.height;
+
+            ctx.clearRect(0, 0, W, H);
+            ctx.fillStyle = '#030816';
+            ctx.fillRect(0, 0, W, H);
+
+            // Map world X in [-28, 28], Z in [-30, 18] to canvas
+            const mx = (wx) => ((wx + 28) / 56) * W;
+            const mz = (wz) => ((wz + 30) / 48) * H;
+
+            // Grid lines
+            ctx.strokeStyle = 'rgba(56, 189, 248, 0.12)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(W * 0.5, 0); ctx.lineTo(W * 0.5, H);
+            ctx.moveTo(0, H * 0.5); ctx.lineTo(W, H * 0.5);
+            ctx.stroke();
+
+            // Lighthouse Searchlight Wedge
+            const lhx = mx(LIGHTHOUSE_POS.x);
+            const lhz = mz(LIGHTHOUSE_POS.z);
+            const rLen = (game.beamRange / 56) * W;
+            // Canvas angle: 0 is +X, -PI/2 is -Z (up). Our beamAngle 0 is -Z, + is +X => canvasAng = beamAngle - PI/2
+            const cAng = game.beamAngle - Math.PI * 0.5;
+            ctx.fillStyle = 'rgba(253, 224, 71, 0.22)';
+            ctx.beginPath();
+            ctx.moveTo(lhx, lhz);
+            ctx.arc(lhx, lhz, rLen, cAng - game.beamHalfCone, cAng + game.beamHalfCone);
+            ctx.closePath();
+            ctx.fill();
+
+            // Reefs (dark grey triangles / rocks)
+            ctx.fillStyle = 'rgba(148, 163, 184, 0.55)';
+            REEF_LAYOUT.forEach(rf => {
+                ctx.beginPath();
+                ctx.arc(mx(rf.x), mz(rf.z), 3.0, 0, Math.PI * 2);
+                ctx.fill();
+            });
+
+            // Safe Harbor green beacon
+            ctx.fillStyle = '#34d399';
+            ctx.beginPath();
+            ctx.arc(mx(HARBOR_POS.x), mz(HARBOR_POS.z), 4.5, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Lighthouse gold dot
+            ctx.fillStyle = '#fbbf24';
+            ctx.beginPath();
+            ctx.arc(lhx, lhz, 3.8, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Ships (only revealed on chart while lit, recently spotted, or firing a distress flare!)
+            ships.forEach(s => {
+                if (s.dead || s.sinking) return;
+                if (!s.inBeam && s.spottedTimer <= 0.1) return;
+                const sx = mx(s.x), sz = mz(s.z);
+                ctx.fillStyle = s.dangerReef ? '#f43f5e' : (s.spec.golden ? '#fde047' : '#38bdf8');
+                ctx.beginPath();
+                ctx.arc(sx, sz, 3.2, 0, Math.PI * 2);
+                ctx.fill();
+                // Tiny heading tick
+                ctx.strokeStyle = ctx.fillStyle;
+                ctx.lineWidth = 1.4;
+                ctx.beginPath();
+                ctx.moveTo(sx, sz);
+                ctx.lineTo(sx + Math.sin(s.heading) * 6, sz + Math.cos(s.heading) * 6);
+                ctx.stroke();
+            });
+        }
+
+        function updateHUD() {
+            $('hud-score').textContent = game.score.toLocaleString();
+            $('hud-saved').textContent = game.totalSaved;
+            $('hud-streak').textContent = `x${game.streak.toFixed(1).replace(/\.0$/, '')}`;
+            $('hud-best').textContent = game.bestScore.toLocaleString();
+
+            const active = ships.filter(s => !s.dead && !s.sinking).length;
+            const dangerCount = ships.filter(s => !s.dead && !s.sinking && s.dangerReef && s.evadeTimer <= 0).length;
+            const seaBadge = $('hud-sea-badge');
+            if (dangerCount > 0) {
+                seaBadge.textContent = `⚠️ ${dangerCount} IN DANGER`;
+                seaBadge.className = 'text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-rose-500/25 text-rose-300 border border-rose-400/55 alert-pulse shrink-0';
+            } else {
+                seaBadge.textContent = `${active} AT SEA`;
+                seaBadge.className = 'text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300 border border-sky-400/35 shrink-0';
+            }
+
+            if (game.mode === 'calm') {
+                $('hud-hearts').textContent = '🕯️🕯️🕯️';
+                $('hud-watch-label').textContent = `Calm Watch • Gale ${game.galeLevel}`;
+            } else {
+                $('hud-hearts').textContent = '⚓'.repeat(game.hearts) + '✖️'.repeat(game.maxHearts - game.hearts);
+                $('hud-watch-label').textContent = game.mode === 'storm'
+                    ? `Storm Shift • Gale ${game.galeLevel}/${game.maxGales}`
+                    : `Endless Gale • Level ${game.galeLevel}`;
+            }
+
+            const pct = Math.min(100, Math.round((game.savedInGale / Math.max(1, game.galeTarget)) * 100));
+            $('hud-goal-bar').style.width = `${pct}%`;
+            $('hud-goal-text').textContent = `${game.savedInGale} / ${game.galeTarget} SAVED`;
+
+            // Compass bearing in degrees (0..359)
+            let deg = Math.round(((THREE.MathUtils.radToDeg(game.beamAngle) % 360) + 360) % 360);
+            $('hud-bearing').textContent = `${String(deg).padStart(3, '0')}°`;
+
+            // Foghorn recharge meter & Beam focus label
+            const readyPct = Math.round((1 - game.hornCooldown / game.hornMaxCD) * 100);
+            $('hud-horn-bar').style.width = `${readyPct}%`;
+            $('hud-horn-bar').className = readyPct >= 100
+                ? 'h-full rounded-full bg-amber-400 transition-all duration-75'
+                : 'h-full rounded-full bg-slate-500 transition-all duration-75';
+
+            $('horn-btn-txt').textContent = game.hornCooldown > 0 ? 'Recharging...' : 'Foghorn [Space]';
+            $('hud-beam-mode').textContent = keys.focus ? 'HIGH-BEAM FOCUS' : 'WIDE SWEEP';
+            $('hud-beam-mode').className = keys.focus ? 'text-sky-300 font-black' : 'text-amber-300';
+        }
+
+        function triggerGameOver(victory, title, reason) {
+            game.gameOver = true;
+            const card = $('go-card');
+            card.className = victory
+                ? 'glass-panel rounded-3xl p-6 max-w-md w-full border-2 border-emerald-400/60 text-center shadow-2xl'
+                : 'glass-panel rounded-3xl p-6 max-w-md w-full border-2 border-rose-500/55 text-center shadow-2xl';
+            $('go-icon').textContent = victory ? '🌅' : '💥';
+            $('go-title').textContent = title;
+            $('go-reason').textContent = reason;
+            $('go-reason').className = victory
+                ? 'text-xs sm:text-sm text-emerald-300 font-semibold mt-1'
+                : 'text-xs sm:text-sm text-rose-300 font-semibold mt-1';
+            $('go-score').textContent = game.score.toLocaleString();
+            $('go-saved').textContent = game.totalSaved;
+            $('go-warnings').textContent = game.totalWarnings;
+            $('go-gale').textContent = `Gale ${game.galeLevel}`;
+            $('gameover-modal').classList.remove('hidden');
+            if (victory) playHarborBell(true);
+        }
+
+        function startWatch() {
+            ships.forEach(s => {
+                scene.remove(s.mesh);
+                s.markerEl.remove();
+            });
+            ships = [];
+
+            game.started = true;
+            game.paused = false;
+            game.gameOver = false;
+            game.galeLevel = 1;
+            game.savedInGale = 0;
+            game.galeTarget = 4;
+            game.totalSaved = 0;
+            game.totalWarnings = 0;
+            game.score = 0;
+            game.streak = 1;
+            game.hearts = game.maxHearts;
+            game.hornCooldown = 0;
+            game.spawnTimer = 0.8;
+
+            $('start-modal').classList.add('hidden');
+            $('gameover-modal').classList.add('hidden');
+            $('pause-icon').textContent = '⏸';
+
+            // Spawn 2 ships right away so action begins immediately
+            spawnShip();
+            setTimeout(() => { if (game.started && !game.gameOver) spawnShip(); }, 1800);
+
+            playFoghornBlast();
+            spawnHornWave();
+            updateHUD();
+        }
+
+        // ============================================================================
+        // CAMERA, INPUT & UI WIRING
+        // ============================================================================
+        const camPosGoal = new THREE.Vector3();
+        const camLookGoal = new THREE.Vector3();
+
+        function updateCamera(dt) {
+            if (game.camMode === 'tower') {
+                // Dramatic over-the-lantern keeper's balcony angle!
+                const bx = Math.sin(game.beamAngle);
+                const bz = -Math.cos(game.beamAngle);
+                camPosGoal.set(
+                    LIGHTHOUSE_POS.x - bx * 4.5,
+                    LANTERN_Y + 4.8,
+                    LIGHTHOUSE_POS.z - bz * 4.5 + 3.0
+                );
+                camLookGoal.set(
+                    LIGHTHOUSE_POS.x + bx * 14.0,
+                    0.8,
+                    LIGHTHOUSE_POS.z + bz * 14.0
+                );
+            } else {
+                // Tactical Elevated Stormy Bay Overview (full view of Lighthouse, Reefs & Harbor!)
+                camPosGoal.set(0.5, 22.5, 28.5);
+                camLookGoal.set(0.5, 0.5, -3.5);
+            }
+
+            if (game.camShake > 0) {
+                camPosGoal.x += (Math.random() - 0.5) * game.camShake;
+                camPosGoal.y += (Math.random() - 0.5) * game.camShake;
+            }
+
+            camera.position.lerp(camPosGoal, Math.min(1, dt * 4.5));
+            camera.lookAt(camLookGoal);
+        }
+
+        function setupEvents() {
+            const container = $('canvas-container');
+
+            window.addEventListener('pointermove', (e) => {
+                mouseNDC.x = (e.clientX / window.innerWidth) * 2 - 1;
+                mouseNDC.y = -(e.clientY / window.innerHeight) * 2 + 1;
+                game.useMouseAim = true;
+            });
+
+            container.addEventListener('contextmenu', (e) => e.preventDefault());
+
+            container.addEventListener('pointerdown', (e) => {
+                if (!game.started || game.paused || game.gameOver) return;
+                ensureAudio();
+                if (e.button === 0) {
+                    blastFoghorn();
+                } else if (e.button === 2) {
+                    keys.focus = true;
+                }
+            });
+
+            window.addEventListener('pointerup', (e) => {
+                if (e.button === 2) keys.focus = false;
+            });
+
+            window.addEventListener('keydown', (e) => {
+                if (e.code === 'KeyA' || e.code === 'ArrowLeft') keys.left = true;
+                if (e.code === 'KeyD' || e.code === 'ArrowRight') keys.right = true;
+                if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') keys.focus = true;
+
+                if (!game.started) return;
+                if (e.code === 'Space' && !e.repeat) {
+                    e.preventDefault();
+                    blastFoghorn();
+                } else if (e.code === 'KeyC' && !e.repeat) {
+                    toggleCamera();
+                } else if (e.code === 'KeyP' && !e.repeat && !game.gameOver) {
+                    togglePause();
+                } else if (e.code === 'KeyR' && !e.repeat) {
+                    startWatch();
+                }
+            });
+
+            window.addEventListener('keyup', (e) => {
+                if (e.code === 'KeyA' || e.code === 'ArrowLeft') keys.left = false;
+                if (e.code === 'KeyD' || e.code === 'ArrowRight') keys.right = false;
+                if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') keys.focus = false;
+            });
+
+            document.querySelectorAll('.mode-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    game.mode = btn.dataset.mode;
+                    document.querySelectorAll('.mode-btn').forEach(b => {
+                        const active = b.dataset.mode === game.mode;
+                        b.className = active
+                            ? 'mode-btn py-2 rounded-xl bg-amber-400 text-slate-950 font-black transition cursor-pointer shadow'
+                            : 'mode-btn py-2 rounded-xl text-slate-300 hover:bg-white/10 font-bold transition cursor-pointer';
+                    });
+                });
+            });
+
+            $('btn-start').addEventListener('click', () => {
+                ensureAudio();
+                startWatch();
+            });
+            $('btn-play-again').addEventListener('click', startWatch);
+            $('btn-horn').addEventListener('click', blastFoghorn);
+
+            const openMenu = () => {
+                game.started = false;
+                game.paused = false;
+                $('gameover-modal').classList.add('hidden');
+                $('start-modal').classList.remove('hidden');
+            };
+            $('btn-go-menu').addEventListener('click', openMenu);
+            $('btn-menu').addEventListener('click', () => {
+                if (game.started && !game.gameOver) startWatch();
+                else openMenu();
+            });
+
+            const toggleCamera = () => {
+                game.camMode = game.camMode === 'bay' ? 'tower' : 'bay';
+                $('cam-label').textContent = game.camMode === 'bay' ? '🎥 Bay View' : '🎥 Tower View';
+            };
+            $('btn-cam').addEventListener('click', toggleCamera);
+
+            $('btn-audio').addEventListener('click', () => {
+                game.audioEnabled = !game.audioEnabled;
+                $('audio-icon').textContent = game.audioEnabled ? '🔊' : '🔇';
+                updateStormAudio();
+            });
+
+            const togglePause = () => {
+                if (!game.started || game.gameOver) return;
+                game.paused = !game.paused;
+                $('pause-icon').textContent = game.paused ? '▶' : '⏸';
+                updateStormAudio();
+                if (!game.paused) clock.getDelta();
+            };
+            $('btn-pause').addEventListener('click', togglePause);
+        }
+
+        // ============================================================================
+        // INITIALIZATION & RENDER LOOP
+        // ============================================================================
+        function init() {
+            const container = $('canvas-container');
+            radarCtx = $('radar-canvas').getContext('2d');
+
+            scene = new THREE.Scene();
+
+            camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.2, 220);
+            camera.position.set(0.5, 22.5, 28.5);
+            camera.lookAt(0.5, 0.5, -3.5);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer.toneMappingExposure = 1.08;
+            container.appendChild(renderer.domElement);
+
+            clock = new THREE.Clock();
+
+            buildStormyCove();
+            setupEvents();
+
+            $('hud-best').textContent = game.bestScore.toLocaleString();
+
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            });
+
+            animate();
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const dt = Math.min(clock.getDelta(), 0.05);
+
+            if (!game.paused) {
+                if (game.started && !game.gameOver) {
+                    updateSimulation(dt);
+                    updateCamera(dt);
+                } else {
+                    // Atmospheric rotating lighthouse preview behind Start / Game Over modals
+                    game.elapsed += dt;
+                    game.beamAngle += dt * 0.55;
+                    lanternRotor.rotation.y = -game.beamAngle;
+                    oceanMat.uniforms.uTime.value = game.elapsed;
+                    oceanMat.uniforms.uBeamDir.value.set(Math.sin(game.beamAngle), -Math.cos(game.beamAngle));
+
+                    // Keep rain & buoys alive on title screen
+                    const rArr = rainPositions;
+                    for (let i = 0; i < rArr.length; i += 6) {
+                        rArr[i] += 5.5 * dt;
+                        rArr[i + 1] -= 25 * dt;
+                        if (rArr[i + 1] < 0) {
+                            rArr[i] = (Math.random() - 0.5) * 70 - 6;
+                            rArr[i + 1] = 25;
+                        }
+                        rArr[i + 3] = rArr[i] + 0.35;
+                        rArr[i + 4] = rArr[i + 1] - 1.35;
+                    }
+                    rainLines.geometry.attributes.position.needsUpdate = true;
+                    drawCoastalRadar();
+                }
+            }
+
+            updateStormAudio();
+            renderer.render(scene, camera);
+        }
+
+        window.addEventListener('load', init);
+    </script>
+</body>
+</html>
