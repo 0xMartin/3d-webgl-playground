@@ -297,7 +297,7 @@
          PARK MAP & FAST-TELEPORT DIRECTORY MODAL (Key M)
          ======================================================================== -->
     <div id="map-modal" class="hidden fixed inset-0 z-40 bg-slate-950/86 flex items-center justify-center p-3 sm:p-4">
-        <div class="hud-panel rounded-3xl p-4 sm:p-6 max-w-5xl w-full max-h-[90vh] flex flex-col border-2 border-sky-400/35 overflow-hidden">
+        <div class="hud-panel rounded-3xl p-4 sm:p-6 max-w-5xl w-full h-[84vh] min-h-[500px] max-h-[90vh] flex flex-col border-2 border-sky-400/35 overflow-hidden">
             <div class="flex flex-wrap items-center justify-between gap-2 pb-3 mb-3 border-b border-white/10 shrink-0">
                 <div class="flex items-center gap-2.5">
                     <span class="text-2xl">🗺️</span>
@@ -314,15 +314,15 @@
 
             <div class="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-3 min-h-0 overflow-hidden">
                 <!-- Interactive Top-Down Branching World Map -->
-                <div class="lg:col-span-5 bg-slate-950/75 rounded-2xl border border-white/10 p-2.5 flex flex-col min-h-[220px]">
-                    <div class="flex items-center justify-between text-[10px] font-bold text-slate-400 uppercase tracking-wider px-1 mb-1.5">
+                <div class="lg:col-span-5 bg-slate-950/75 rounded-2xl border border-white/10 p-2.5 flex flex-col min-h-[280px] lg:min-h-[360px]">
+                    <div class="flex items-center justify-between text-[10px] font-bold text-slate-400 uppercase tracking-wider px-1 mb-1.5 shrink-0">
                         <span>Live Park Layout</span>
                         <span id="map-hovered-name" class="text-amber-300 truncate max-w-[180px]">Hover / Click a dot</span>
                     </div>
-                    <div class="relative flex-1 min-h-[180px]">
+                    <div class="relative flex-1 min-h-[240px]">
                         <canvas id="full-map-canvas" class="absolute inset-0 w-full h-full block rounded-xl bg-emerald-950/35 cursor-pointer"></canvas>
                     </div>
-                    <div class="flex items-center justify-between text-[10px] text-slate-400 mt-1.5 px-1">
+                    <div class="flex items-center justify-between text-[10px] text-slate-400 mt-1.5 px-1 shrink-0">
                         <span>▲ You</span>
                         <span id="map-culled-stats" class="font-mono-code text-sky-300">Rendered: --</span>
                     </div>
@@ -1865,6 +1865,9 @@
             nightGlowPools = [];
             chunkBuckets.clear();
 
+            // Generate branching plazas, roads, and non-overlapping tent placements
+            const placements = generateParkLayout(items);
+
             // Shared Materials
             sharedPathMat = new THREE.MeshLambertMaterial({ map: createCobblePathTexture() });
             sharedCurbMat = new THREE.MeshLambertMaterial({ color: 0x94a3b8 });
@@ -1872,15 +1875,12 @@
             sharedDarkWoodMat = new THREE.MeshLambertMaterial({ color: 0x4b2e19 });
             sharedIronMat = new THREE.MeshLambertMaterial({ color: 0x1e293b });
             sharedBulbMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
-
-            // 1. Procedurally Generate Branching Districts, Plazas & Winding Roads
-            const placements = generateParkLayout(items);
-
-            // 2. Gradient Sky Dome (always centered on player, zero seams or black voids!)
-            const skyGeo = new THREE.SphereGeometry(320, 24, 16);
+            // 2. Gradient Sky Dome (always rendered at far depth with zero clipping regardless of camera.far!)
+            const skyGeo = new THREE.SphereGeometry(1, 24, 16);
             skyMat = new THREE.ShaderMaterial({
                 side: THREE.BackSide,
                 depthWrite: false,
+                depthTest: false,
                 fog: false,
                 uniforms: {
                     topColor: { value: new THREE.Color(0x2563eb) },
@@ -1891,7 +1891,9 @@
                     varying vec3 vLocalPos;
                     void main() {
                         vLocalPos = position;
-                        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+                        vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+                        vec4 clipPos = projectionMatrix * mvPos;
+                        gl_Position = clipPos.xyww;
                     }
                 `,
                 fragmentShader: `
@@ -1909,6 +1911,7 @@
             });
             skyMesh = new THREE.Mesh(skyGeo, skyMat);
             skyMesh.frustumCulled = false;
+            skyMesh.renderOrder = -1000;
             scene.add(skyMesh);
 
             scene.background = new THREE.Color(0xcbe8f6);
@@ -3056,7 +3059,10 @@
             // HUD Buttons
             $('btn-open-map').addEventListener('click', openMapModal);
             $('btn-close-map').addEventListener('click', closeMapModal);
-            $('map-search').addEventListener('input', (e) => renderMapList(e.target.value));
+            $('map-search').addEventListener('input', (e) => {
+                renderMapList(e.target.value);
+                resizeFullMapCanvas();
+            });
             $('btn-enter-prompt').addEventListener('click', () => {
                 if (app.nearbyTent) beginEnterTentVortex(app.nearbyTent);
             });
