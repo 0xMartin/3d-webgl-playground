@@ -13,7 +13,7 @@
 
 [**Play Live Demo →**](https://0xMartin.github.io/3d-webgl-playground/) · [**Classic List View**](https://0xMartin.github.io/3d-webgl-playground/list.html) · [**Contributing**](CONTRIBUTING.md)
 
-Watch video for a quick overview of the world experience. [Watch Trailer](https://youtu.be/tervn-VtmI0)
+Watch video for a quick overview of the world experience. [Watch Trailer](https://youtu.be/jWOHc4Y7IJw)
 
 </div>
 
