@@ -14,7 +14,7 @@ Thank you for your interest in contributing to **3D WebGL Playground**. Whether 
    - `meta.json` — project metadata (`id`, `title`, `category`, `description`, `emoji`, `accentColor`, `tags`, `featured`).
    - `main.png` — 16:9 preview thumbnail.
 2. **Follow clean engineering practices:**
-   - Include `<script src="../../lib/fps_limiter.js"></script>` in `<head>` (always use `../../lib/...`, never `../lib/...`).
+   - Include `<script src="../../lib/game_base.js"></script>` in `<head>` (always use `../../lib/...`, never `../lib/...`).
    - Aim for smooth 60 FPS performance, dispose of removed geometries/materials when appropriate, and keep initialization and animation loops safe against runtime errors.
    - Use procedural textures/Web Audio instead of external asset files and keep all player-facing UI in English.
    - Use a valid category supported by `lib/category.js` (e.g. `Arcade`, `Strategy`, `Puzzle`, `Sports`, `Horror`, `Shooter`, `Racing`, `Casual`, `Stealth`, `Board`, `Simulation`, `Physics`, `Sandbox`).

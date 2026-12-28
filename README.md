@@ -56,7 +56,7 @@ The goal of **3D WebGL Playground** is to deliver responsive, visually engaging,
 ├── index.html          # Interactive 3D Festival Park hub (procedural plazas & tents)
 ├── list.html           # Classic HTML catalog view with type, genre & search filters
 ├── index.json          # Root catalog index listing active data/<id> project folders
-├── lib/                # Shared utilities (catalog_loader.js, category.js, fps_limiter.js)
+├── lib/                # Shared utilities (catalog_loader.js, category.js, game_base.js)
 ├── data/               # Per-project folders: data/<id>/{index.html, meta.json, main.png}
 ├── docs/                # README banner & preview screenshots
 └── CONTRIBUTING.md     # Guidelines for adding new scenes or submitting fixes

@@ -10,13 +10,13 @@
 
 ## Creating & Modifying Games
 - Build each game or simulation as a self-contained single-file `data/<id>/index.html` (ES module imports from CDN if needed, procedural canvas textures, and procedural Web Audio API sound effects instead of external audio/asset files).
-- Include `../../lib/fps_limiter.js` at the top of `<head>` (or match the existing frame-pacing pattern in the file) and never use `../lib/...` inside `data/<id>/index.html`.
+- Include `../../lib/game_base.js` at the top of `<head>` (or match the existing frame-pacing pattern in the file) and never use `../lib/...` inside `data/<id>/index.html`.
 - Keep all player-facing UI, controls, and HUD text in English with clear keyboard (`WASD`/arrows, `Space`, `R`, `P`) and mouse/pointer support plus instant retry/restart.
 - When adding a new game, create `data/<id>/index.html`, `data/<id>/meta.json`, and `data/<id>/main.png`, and add `"data/<id>"` to `games` in `index.json`.
 - Use a canonical `category` value recognized by `lib/category.js` (e.g. `Arcade`, `Strategy`, `Puzzle`, `Sports`, `Horror`, `Shooter`, `Racing`, `Casual`, `Stealth`, `Board`, `Simulation`, `Physics`, `Sandbox`).
 
 ## Paths & Conventions
-- Inside `data/<id>/index.html`, reference shared scripts in `lib/` using `../../lib/...` (e.g. `../../lib/fps_limiter.js`), never `../lib/...`.
+- Inside `data/<id>/index.html`, reference shared scripts in `lib/` using `../../lib/...` (e.g. `../../lib/game_base.js`), never `../lib/...`.
 - Avoid Z-fighting on overlapping planes/surfaces (keep distinct Y offsets or `polygonOffset` / clean non-overlapping geometry) and ensure smooth, predictable physics and input handling.
 
 ## Checks Before Finishing
