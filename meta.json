@@ -917,6 +917,24 @@
                 "Web Audio"
             ],
             "featured": true
+        },
+        {
+            "id": "pub-dice",
+            "title": "Tavern Dice 3D",
+            "category": "Arcade Game",
+            "description": "Cozy 3D pub dice game (classic Farkle / Kostky) set in a warm wooden tavern surrounded by beer-drinking regulars. Roll six ivory dice into a felt tray, click scoring combinations, sip your foaming pint, and play Player vs. AI against a sly pub regular or local Player vs. Player with smooth 180-degree seat switching.",
+            "htmlPath": "data/pub-dice.html",
+            "imagePath": "image/pub-dice.png",
+            "emoji": "🍺",
+            "accentColor": "#f59e0b",
+            "tags": [
+                "Three.js",
+                "Board Game",
+                "Dice",
+                "AI",
+                "Web Audio"
+            ],
+            "featured": true
         }
     ]
 }
