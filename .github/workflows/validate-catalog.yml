@@ -21,7 +21,7 @@ jobs:
       - name: Validate index.json and game directories
         run: |
           python3 - << 'EOF'
-          import json, sys
+          import json, re, sys
           from pathlib import Path
 
           root = Path(".")
@@ -51,8 +51,14 @@ jobs:
                   errors.append(f"Missing {rel_dir}/index.html")
               else:
                   html_txt = idx_html.read_text(encoding="utf-8")
-                  if "../lib/fps_limiter.js" in html_txt:
-                      errors.append(f"Stale '../lib/fps_limiter.js' path in {rel_dir}/index.html (expected '../../lib/fps_limiter.js')")
+                  bad_lib_refs = [
+                      m for m in re.findall(r"(?:\.\./)+lib/fps_limiter\.js", html_txt)
+                      if m != "../../lib/fps_limiter.js"
+                  ]
+                  if bad_lib_refs:
+                      errors.append(
+                          f"Unexpected lib path {bad_lib_refs} in {rel_dir}/index.html (expected '../../lib/fps_limiter.js')"
+                      )
 
               meta_file = gdir / "meta.json"
               if not meta_file.is_file():
