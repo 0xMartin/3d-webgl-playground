@@ -758,6 +758,23 @@
                 "Darts"
             ],
             "featured": true
+        },
+        {
+            "id": "baggage-toss",
+            "title": "Baggage Toss",
+            "category": "Arcade Game",
+            "description": "Toss suitcases, heavy trunks, VIP cases, and fragile crates from a moving airport conveyor belt into an airliner's cargo hold before takeoff. Aim with a live ballistic landing preview, stack luggage neatly without smashing fragile cargo, and clear escalating flight quotas.",
+            "htmlPath": "data/baggage-toss.html",
+            "imagePath": "image/baggage-toss.png",
+            "emoji": "🧳",
+            "accentColor": "#f59e0b",
+            "tags": [
+                "Three.js",
+                "Arcade",
+                "Physics",
+                "Web Audio"
+            ],
+            "featured": true
         }
     ]
 }
