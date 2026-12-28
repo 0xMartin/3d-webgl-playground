@@ -233,7 +233,7 @@
                 </div>
                 <div class="bg-white/5 rounded-xl p-2 border border-white/10">
                     <div class="text-cyan-300 font-bold">🌀 Barrel Roll</div>
-                    <div class="text-amber-100/75 mt-0.5">Press E (+300 pts)</div>
+                    <div class="text-amber-100/75 mt-0.5">Press E (+40 pts)</div>
                 </div>
             </div>
 
@@ -272,7 +272,7 @@
                     <h2 id="fin-title" class="text-2xl sm:text-3xl font-black text-white tracking-tight">1st Place Overall!</h2>
                 </div>
                 <p id="fin-summary-line" class="text-xs sm:text-sm text-amber-100/90 font-medium mb-2">
-                    Finished 1st in Speed (+1,500) + 1st in Rings (+0) = 1,500 Total Pts
+                    Finished 1st in Speed (+1,800) + 1st in Rings (+0) = 1,800 Total Pts
                 </p>
                 <div class="flex flex-wrap items-center justify-center gap-2 text-[11px]">
                     <span class="font-bold px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-200 border border-amber-400/40" id="fin-diff-badge">
@@ -380,7 +380,12 @@
         const RIVER_Y = 0.0;
         const MAX_ALTITUDE = 42.0;
         const TOTAL_LAPS = 3;
-        const SPEED_POINTS = [1500, 1000, 600, 300];
+        const SPEED_POINTS = [1800, 1200, 700, 350];
+        const MAX_RING_POINTS = 3500;
+        const ROLL_POINTS = 40;
+        const RING_BASE_PTS = { canyon: 550, golden: 850, dive: 650 };
+        const RING_COMBO_STEP = 15;
+        const RING_COMBO_CAP = 60;
         const TRACK_PERIMETER = Math.PI * (3 * (RX + RZ) - Math.sqrt((3 * RX + RZ) * (RX + 3 * RZ)));
 
         // 3 Difficulty Presets
@@ -400,7 +405,7 @@
                 key: 'normal',
                 name: 'Normal',
                 subtitle: 'Hunter',
-                aiSpeedMult: 0.99,
+                aiSpeedMult: 1.0,
                 aiBoostChance: 0.25,
                 ringRadiusMult: 1.0,
                 staminaRegen: 5.5,
@@ -411,7 +416,7 @@
                 key: 'hard',
                 name: 'Hard',
                 subtitle: 'Apex',
-                aiSpeedMult: 1.13,
+                aiSpeedMult: 1.25,
                 aiBoostChance: 0.48,
                 ringRadiusMult: 0.88,
                 staminaRegen: 3.8,
@@ -1277,13 +1282,15 @@
                 if (this.isRolling || this.speed < 20) return;
                 this.isRolling = true;
                 this.rollSpin = 0;
-                this.ringScore += 300;
+                const prev = this.ringScore;
+                this.ringScore = Math.min(MAX_RING_POINTS, this.ringScore + ROLL_POINTS);
+                const gained = this.ringScore - prev;
                 this.rollsLanded++;
                 if (this.isPlayer) {
                     game.score = this.ringScore;
                     game.rollsLanded = this.rollsLanded;
                     playEagleCry(0.18, 1.12);
-                    showCenterPopup('BARREL ROLL! +300', 'text-cyan-300 text-2xl sm:text-3xl');
+                    showCenterPopup(gained > 0 ? `BARREL ROLL! +${gained}` : 'BARREL ROLL! (CAP)', 'text-cyan-300 text-2xl sm:text-3xl');
                 }
             }
 
@@ -1525,7 +1532,12 @@
                 this.combo++;
                 this.comboTimer = 5.5;
                 this.ringsCleared++;
-                const comboBonus = 50 * Math.min(this.combo - 1, 4);
+                const comboBonus = Math.min(RING_COMBO_CAP, RING_COMBO_STEP * Math.max(0, this.combo - 1));
+                const addRingPts = (rawPts) => {
+                    const prev = this.ringScore;
+                    this.ringScore = Math.min(MAX_RING_POINTS, this.ringScore + rawPts);
+                    return this.ringScore - prev;
+                };
 
                 if (this.isPlayer) {
                     game.combo = this.combo;
@@ -1534,31 +1546,28 @@
                 }
 
                 if (r.type === 'dive') {
-                    const pts = 300 + comboBonus;
-                    this.ringScore += pts;
+                    const pts = addRingPts(RING_BASE_PTS.dive + comboBonus);
                     this.speed = Math.min(68.0, this.speed + 12.0);
                     if (this.isPlayer) {
                         game.score = this.ringScore;
                         playRingChime('dive', this.combo);
-                        showCenterPopup(`DIVE RING! +${pts}`, 'text-orange-300 text-2xl sm:text-3xl');
+                        showCenterPopup(pts > 0 ? `DIVE RING! +${pts}` : 'DIVE RING! (CAP)', 'text-orange-300 text-2xl sm:text-3xl');
                     }
                 } else if (r.type === 'golden') {
-                    const pts = 400 + comboBonus;
-                    this.ringScore += pts;
+                    const pts = addRingPts(RING_BASE_PTS.golden + comboBonus);
                     this.speed = Math.min(68.0, this.speed + 8.0);
                     if (this.isPlayer) {
                         game.score = this.ringScore;
                         playRingChime('golden', this.combo);
                         playEagleCry(0.18, 1.08);
-                        showCenterPopup(`GOLDEN SPIRE! +${pts}`, 'text-yellow-300 text-3xl sm:text-4xl');
+                        showCenterPopup(pts > 0 ? `GOLDEN SPIRE! +${pts}` : 'GOLDEN SPIRE! (CAP)', 'text-yellow-300 text-3xl sm:text-4xl');
                     }
                 } else {
-                    const pts = 250 + comboBonus;
-                    this.ringScore += pts;
+                    const pts = addRingPts(RING_BASE_PTS.canyon + comboBonus);
                     if (this.isPlayer) {
                         game.score = this.ringScore;
                         playRingChime('canyon', this.combo);
-                        showCenterPopup(`+${pts}`, 'text-emerald-300 text-2xl sm:text-3xl');
+                        showCenterPopup(pts > 0 ? `+${pts}` : 'RING! (CAP)', 'text-emerald-300 text-2xl sm:text-3xl');
                     }
                 }
 
@@ -1778,7 +1787,7 @@
                         const rateRings = progressFrac > 0.15 ? (b.ringsCleared / progressFrac) : 12;
                         const estRemRings = Math.max(0, Math.round(rateRings * remFrac));
                         finalRings = b.ringsCleared + estRemRings;
-                        finalRingScore = b.ringScore + estRemRings * 250;
+                        finalRingScore = Math.min(MAX_RING_POINTS, b.ringScore + estRemRings * RING_BASE_PTS.canyon);
                     }
                 }
 
@@ -1800,7 +1809,7 @@
             });
 
             const bySpeed = [...entries].sort((a, b) => a.finalTime - b.finalTime);
-            bySpeed.forEach((e, idx) => { e.speedRank = idx + 1; e.speedPts = SPEED_POINTS[idx] || 300; });
+            bySpeed.forEach((e, idx) => { e.speedRank = idx + 1; e.speedPts = SPEED_POINTS[idx] || 350; });
 
             const byRing = [...entries].sort((a, b) => (b.ringScore - a.ringScore) || (a.finalTime - b.finalTime));
             byRing.forEach((e, idx) => { e.ringRank = idx + 1; });
