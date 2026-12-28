@@ -1,0 +1,15 @@
+{
+    "id": "factory",
+    "title": "Factory Conveyor & Parcel Sorter",
+    "category": "Arcade Game",
+    "description": "Operate an accelerating 3D factory conveyor line with color-coded parcels of four distinct shapes. Toggle three movable diverter gates and animated robotic pusher arms to route every package into its matching storage bin before mis-sorts jam the line.",
+    "emoji": "🏭",
+    "accentColor": "#f59e0b",
+    "tags": [
+        "Three.js",
+        "Conveyor",
+        "Robotics",
+        "Web Audio"
+    ],
+    "featured": true
+}

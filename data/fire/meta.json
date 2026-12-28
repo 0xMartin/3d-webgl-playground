@@ -1,0 +1,15 @@
+{
+    "id": "fire",
+    "title": "Night Forest Fire",
+    "category": "Simulation",
+    "description": "A nocturnal 3D forest fire simulation with optimized pooled dynamic lighting and particle effects. Click trees to ignite the woods and shift the wind while adjustable firefighters with headlamp cones battle the blaze and sprint to the moonlit lake to refill their water tanks.",
+    "emoji": "🔥",
+    "accentColor": "#f97316",
+    "tags": [
+        "Three.js",
+        "Dynamic Lighting",
+        "AI",
+        "Particles"
+    ],
+    "featured": true
+}

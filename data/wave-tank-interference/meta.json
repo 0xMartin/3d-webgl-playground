@@ -1,0 +1,14 @@
+{
+    "id": "wave-tank-interference",
+    "title": "Wave Tank Interference",
+    "category": "Simulation",
+    "description": "Simulate wave interference patterns in a 3D wave tank environment.",
+    "emoji": "🌊",
+    "accentColor": "#3b82f6",
+    "tags": [
+        "Three.js",
+        "Simulation",
+        "Wave Interference"
+    ],
+    "featured": true
+}

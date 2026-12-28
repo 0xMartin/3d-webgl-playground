@@ -1,0 +1,14 @@
+{
+    "id": "inverse-kinematics-robotic-arm",
+    "title": "Inverse Kinematics Robotic Arm",
+    "category": "Simulation",
+    "description": "Control a robotic arm using inverse kinematics in a 3D environment.",
+    "emoji": "🤖",
+    "accentColor": "#f87171",
+    "tags": [
+        "Three.js",
+        "Simulation",
+        "Robotics"
+    ],
+    "featured": true
+}

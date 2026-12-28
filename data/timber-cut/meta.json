@@ -1,0 +1,15 @@
+{
+    "id": "timber-cut",
+    "title": "Timber Cut",
+    "category": "Arcade Game",
+    "description": "First-person 3D chainsaw arcade game set in a sunlit outdoor forest sawmill. Drag free-angle straight cuts through timber slabs to match blueprint shapes as fast and accurately as possible across 90s Shift, 5 Orders, and Free Cut modes.",
+    "emoji": "🪓",
+    "accentColor": "#f87171",
+    "tags": [
+        "Three.js",
+        "Arcade Game",
+        "Timber",
+        "Chainsaw"
+    ],
+    "featured": true
+}

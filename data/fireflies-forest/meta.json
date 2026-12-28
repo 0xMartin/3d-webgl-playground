@@ -1,0 +1,16 @@
+{
+    "id": "fireflies-forest",
+    "title": "Fireflies Forest",
+    "category": "Simulation",
+    "description": "A moonlit 3D forest clearing filled with thousands of bioluminescent fireflies governed by the spatial Kuramoto synchronization model. Watch chaotic flashes organically lock into unison or traveling phase waves, monitor the live phase dial and order parameter r(t), and click the meadow to disrupt synchronization, drop glowing lure lanterns, or entrain swarms with a sync flash.",
+    "emoji": "✨",
+    "accentColor": "#a3e635",
+    "tags": [
+        "Three.js",
+        "Simulation",
+        "Kuramoto",
+        "Shaders",
+        "Web Audio"
+    ],
+    "featured": true
+}

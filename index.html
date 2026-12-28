@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>3D WebGL Playground — Festival Park</title>
     <script src="./lib/fps_limiter.js"></script>
+    <script src="./lib/catalog_loader.js"></script>
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
     <!-- Google Fonts: Inter & JetBrains Mono -->
@@ -420,37 +421,6 @@
             { name: 'Indigo',    main: '#4f46e5', stripe: '#eef2ff', dark: '#312e81', glow: 0x818cf8 },
             { name: 'Rosewood',  main: '#e11d48', stripe: '#fff1f2', dark: '#881337', glow: 0xfb7185 }
         ];
-
-        // Fallback catalog snapshot used only if ./meta.json is unavailable (e.g., local preview)
-        const FALLBACK_META = {
-            siteTitle: '3D WebGL Playground',
-            items: [
-                { id: 'racing', title: 'Slot Car Racing', category: 'Arcade Game', description: 'High-speed tabletop slot car racing with centrifugal physics and braking.', htmlPath: 'data/racing.html', emoji: '🏎️' },
-                { id: 'penguin', title: 'Glacier Penguin Dodge', category: 'Arcade Game', description: 'Slide across an Arctic glacier dodging belly-sliding penguins.', htmlPath: 'data/penguin.html', emoji: '🐧' },
-                { id: 'carnival', title: 'Carnival Rail Shooter', category: 'Arcade Game', description: 'First-person shooting gallery with brass cork repeater physics.', htmlPath: 'data/carnival-rail-shooter.html', emoji: '🎯' },
-                { id: 'hunter', title: 'Forest Hunter 3D', category: 'Arcade Game', description: 'Hunt wildlife from an elevated blind with 2.5x optical scope.', htmlPath: 'data/forest-hunter.html', emoji: '🏹' },
-                { id: 'dolphin', title: 'Dolphin Hoop Rush', category: 'Arcade Game', description: 'Race dolphins through tropical underwater rings and aerial hoops.', htmlPath: 'data/dolphin-hoop-rush.html', emoji: '🐬' },
-                { id: 'eagle', title: 'Eagle Canyon Rush', category: 'Arcade Game', description: 'Soar through a red-rock canyon catching thermal updrafts.', htmlPath: 'data/eagle-canyon-rush.html', emoji: '🦅' },
-                { id: 'timber', title: 'Timber Cut 3D', category: 'Arcade Game', description: 'First-person chainsaw sawmill slicing slabs to blueprint.', htmlPath: 'data/timber-cut.html', emoji: '🪓' },
-                { id: 'mole', title: 'Mole Mayhem 3D', category: 'Arcade Game', description: 'Tunnel under a suburban lawn wrecking veggies and dodging traps.', htmlPath: 'data/mole-mayhem.html', emoji: '🐹' },
-                { id: 'pinball', title: 'Neon Pinball', category: 'Arcade Game', description: 'Classic tilted 3D pinball machine with bumpers and multiball.', htmlPath: 'data/pinball.html', emoji: '🎱' },
-                { id: 'chess', title: 'Classic 3D Chess', category: 'Strategy Game', description: 'Full interactive 3D chess with dynamic camera angles.', htmlPath: 'data/chess.html', emoji: '♟️' },
-                { id: 'tower-defense', title: 'Citadel Defense', category: 'Strategy Game', description: 'Defend your keep with laser, cannon, frost, tesla & railgun towers.', htmlPath: 'data/tower-defense.html', emoji: '🏰' },
-                { id: 'lawn', title: 'Lawn Defenders', category: 'Strategy Game', description: 'Defend your backyard porch across 5 endless lanes.', htmlPath: 'data/lawn-defenders.html', emoji: '🌻' },
-                { id: 'ant', title: 'Ant Colony Foraging', category: 'Simulation', description: 'Emergent swarm intelligence laying pheromone trails on a forest floor.', htmlPath: 'data/ant.html', emoji: '🐜' },
-                { id: 'bee', title: 'Bee Pollination Meadow', category: 'Simulation', description: 'Sunlit meadow illustrating bee pollination and pollen baskets.', htmlPath: 'data/bee.html', emoji: '🐝' },
-                { id: 'bird', title: 'Bird Ecosystem', category: 'Simulation', description: 'Interactive meadow with trees, foraging birds and worms.', htmlPath: 'data/bird.html', emoji: '🐦' },
-                { id: 'fish', title: 'Coral Reef Boids', category: 'Simulation', description: 'Explore a sunlit reef with swaying kelp and 320 schooling fish.', htmlPath: 'data/fish.html', emoji: '🐠' },
-                { id: 'train', title: 'Model Railway', category: 'Simulation', description: 'Manage a miniature double-track railway with tunnel and bridge.', htmlPath: 'data/train.html', emoji: '🚂' },
-                { id: 'traffic', title: 'City Intersection', category: 'Simulation', description: 'Control cars, tram, crosswalks, and rescue vehicles.', htmlPath: 'data/city-traffic-lights.html', emoji: '🚦' },
-                { id: 'midi', title: 'MIDI Orchestra', category: 'Simulation', description: '3D concert hall playing MIDI files with animated musicians.', htmlPath: 'data/midi-orchestra.html', emoji: '🎻' },
-                { id: 'living-world', title: 'Living World', category: 'Simulation', description: 'Forest ecosystem with roots X-ray, seasons and climate shifts.', htmlPath: 'data/living-world.html', emoji: '🌿' },
-                { id: 'orbit', title: 'Orbit Sandbox', category: 'Physics Lab', description: 'Space gravity playground with orbiting planets and trails.', htmlPath: 'data/orbit-sandbox.html', emoji: '🪐' },
-                { id: 'pendulum', title: 'Pendulum Chaos Lab', category: 'Physics Lab', description: 'Double/triple pendulums, magnetic fractals & harmonograph.', htmlPath: 'data/pendulum-chaos-lab.html', emoji: '🪝' },
-                { id: 'attractors', title: 'Strange Attractors', category: 'Physics Lab', description: '3D Lorenz, Rossler, Aizawa, 3-body gravity & Gray-Scott PDE.', htmlPath: 'data/chaos-nonlinear-dynamics-lab.html', emoji: '🌀' },
-                { id: 'reactor', title: 'Nuclear Reactor', category: 'Physics Lab', description: 'Interactive control rods and cooling loops in 3D.', htmlPath: 'data/nuclear-reactor.html', emoji: '⚛️' }
-            ]
-        };
 
         // Core Three.js Globals
         let scene, camera, renderer, clock;
@@ -3034,7 +3004,7 @@
                 if (!app.started || vortex.active) return;
 
                 if (k === 'f' && !e.repeat && !app.inGameContainer && !app.mapOpen) {
-                    window.location.href = './list.html';
+                    window.location.href = './list/index.html';
                     return;
                 }
                 if (k === 'm' && !e.repeat && !app.inGameContainer) {
@@ -3121,20 +3091,23 @@
         }
 
         // ============================================================================
-        // LOAD META.JSON, INITIALIZE 3D SCENE & 60 FPS RENDER LOOP
+        // LOAD CATALOG VIA ./lib/catalog_loader.js, INITIALIZE 3D SCENE & 60 FPS LOOP
         // ============================================================================
         async function loadMetaCatalog() {
             try {
-                const res = await fetch('./meta.json', { cache: 'no-cache' });
-                if (!res.ok) throw new Error(`HTTP ${res.status}`);
-                const data = await res.json();
-                if (data && Array.isArray(data.items) && data.items.length > 0) {
-                    return data;
+                if (window.PlaygroundCatalog && typeof window.PlaygroundCatalog.loadPlaygroundCatalog === 'function') {
+                    const data = await window.PlaygroundCatalog.loadPlaygroundCatalog({
+                        indexUrl: './index.json',
+                        fallbackData: null
+                    });
+                    if (data && Array.isArray(data.items) && data.items.length > 0) {
+                        return data;
+                    }
                 }
             } catch (_) {
-                // Seamless fallback when previewed standalone without ./meta.json
+                // Seamless fallback when previewed standalone without ./index.json
             }
-            return FALLBACK_META;
+            return null;
         }
 
         async function init() {

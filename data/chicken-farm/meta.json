@@ -1,0 +1,15 @@
+{
+    "id": "chicken-farm",
+    "title": "Chicken Farm",
+    "category": "Simulation",
+    "description": "Manage a chicken farm, taking care of chickens, collecting eggs, selling eggs, protection from predators and repairing your farm.",
+    "emoji": "🐔",
+    "accentColor": "#fbbf24",
+    "tags": [
+        "Three.js",
+        "Simulation",
+        "Farming",
+        "Chickens"
+    ],
+    "featured": true
+}

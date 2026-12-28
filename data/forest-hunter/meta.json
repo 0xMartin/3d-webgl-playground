@@ -1,0 +1,15 @@
+{
+    "id": "forest-hunter",
+    "title": "Forest Hunter",
+    "category": "Arcade Game",
+    "description": "First-person 3D hunting arcade game set in an elevated wooden forest blind. Track deer, wild boar, foxes, and hares across a clearing using a bolt-action .308 rifle with realistic bullet ballistics and a 2.5x optical scope across Sunny, Rainstorm, Snowy, and flashlight-lit Night modes—while carefully avoiding wandering hikers and mushroom pickers.",
+    "emoji": "🏹",
+    "accentColor": "#10b981",
+    "tags": [
+        "Three.js",
+        "Arcade Game",
+        "Hunting",
+        "Forest"
+    ],
+    "featured": true
+}

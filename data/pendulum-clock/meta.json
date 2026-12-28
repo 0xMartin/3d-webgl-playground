@@ -1,0 +1,15 @@
+{
+    "id": "pendulum-clock",
+    "title": "Pendulum Clock",
+    "category": "Simulation",
+    "description": "Experience a mechanical pendulum clock in 3D, complete with an hourly strike and real-time display. Observe the intricate movement of gears and the swinging pendulum as it keeps accurate time.",
+    "emoji": "🕰️",
+    "accentColor": "#f59e0b",
+    "tags": [
+        "Three.js",
+        "Clock",
+        "Simulation",
+        "Web Audio"
+    ],
+    "featured": true
+}

@@ -1,0 +1,2000 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Pendulum &amp; Chaos Lab — 5 Interactive Physics Simulations</title>
+    <!-- Optional external FPS limiter (built-in 60 FPS cap & DPR <= 1.5 also active) -->
+    <script src="../../lib/fps_limiter.js"></script>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet">
+
+    <style>
+        * {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            font-family: 'Inter', sans-serif;
+            background-color: #070b14;
+            color: #f1f5f9;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: none;
+        }
+
+        .font-mono-num {
+            font-family: 'JetBrains Mono', monospace;
+            font-variant-numeric: tabular-nums;
+        }
+
+        #sim-canvas {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            display: block;
+            z-index: 1;
+        }
+
+        /* GPU-friendly dark translucent panels (zero backdrop-filter blur readbacks) */
+        .hud-panel {
+            background: rgba(11, 16, 28, 0.91);
+            border: 1px solid rgba(148, 163, 184, 0.22);
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
+        }
+
+        .tab-active {
+            background: linear-gradient(135deg, #38bdf8, #818cf8);
+            color: #060a14;
+            font-weight: 800;
+            box-shadow: 0 4px 14px rgba(56, 189, 248, 0.35);
+        }
+
+        /* Custom sleek sliders */
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            background: rgba(255, 255, 255, 0.16);
+            height: 5px;
+            border-radius: 9999px;
+            outline: none;
+            cursor: pointer;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 14px;
+            height: 14px;
+            border-radius: 50%;
+            background: #38bdf8;
+            border: 2px solid #070b14;
+            box-shadow: 0 0 8px rgba(56, 189, 248, 0.7);
+            transition: transform 0.12s ease;
+        }
+        input[type="range"]::-webkit-slider-thumb:hover {
+            transform: scale(1.18);
+        }
+
+        .thin-scroll::-webkit-scrollbar { width: 5px; height: 5px; }
+        .thin-scroll::-webkit-scrollbar-track { background: transparent; }
+        .thin-scroll::-webkit-scrollbar-thumb {
+            background: rgba(148, 163, 184, 0.32);
+            border-radius: 9999px;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Full-Viewport Interactive Simulation Canvas -->
+    <canvas id="sim-canvas"></canvas>
+
+    <!-- ========================================================================
+         TOP NAVIGATION BAR: 5 SIMULATION MODES + GLOBAL CONTROLS
+         ======================================================================== -->
+    <div class="fixed inset-x-0 top-0 z-20 pointer-events-none p-2.5 sm:p-3.5 flex flex-col lg:flex-row justify-between items-start gap-2">
+
+        <!-- Mode Selector Tabs -->
+        <div class="pointer-events-auto hud-panel rounded-2xl p-1.5 flex flex-wrap items-center gap-1 max-w-full">
+            <div class="hidden sm:flex items-center gap-2 pl-2 pr-2.5 mr-1 border-r border-white/10">
+                <span class="text-lg">🌀</span>
+                <div>
+                    <div class="text-xs font-black text-white leading-none tracking-tight">Chaos Lab</div>
+                    <div class="text-[9px] text-sky-300 font-semibold mt-0.5">5 Pendulum Sims</div>
+                </div>
+            </div>
+
+            <button data-sim="butterfly" class="sim-tab tab-active px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs transition cursor-pointer flex items-center gap-1.5">
+                <span>🦋</span><span>Butterfly</span>
+            </button>
+            <button data-sim="magnetic" class="sim-tab px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold text-slate-300 hover:bg-white/10 transition cursor-pointer flex items-center gap-1.5">
+                <span>🧲</span><span>Magnetic</span>
+            </button>
+            <button data-sim="harmonograph" class="sim-tab px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold text-slate-300 hover:bg-white/10 transition cursor-pointer flex items-center gap-1.5">
+                <span>🎨</span><span>Harmonograph</span>
+            </button>
+            <button data-sim="wave" class="sim-tab px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold text-slate-300 hover:bg-white/10 transition cursor-pointer flex items-center gap-1.5">
+                <span>🌊</span><span>Wave</span>
+            </button>
+            <button data-sim="metronomes" class="sim-tab px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold text-slate-300 hover:bg-white/10 transition cursor-pointer flex items-center gap-1.5">
+                <span>⏱️</span><span>Metronomes</span>
+            </button>
+        </div>
+
+        <!-- Global Playback & Drawer Controls -->
+        <div class="pointer-events-auto hud-panel rounded-2xl p-1.5 flex items-center gap-1.5 ml-auto text-xs">
+            <button id="btn-pause" title="Pause / Resume (Space)" class="px-3 py-1.5 rounded-xl bg-sky-400 hover:bg-sky-300 text-slate-950 font-extrabold transition cursor-pointer flex items-center gap-1">
+                <span id="pause-icon">⏸</span><span id="pause-label">Pause</span>
+            </button>
+            <button id="btn-reset" title="Reset Current Simulation (R)" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold border border-white/10 transition cursor-pointer">
+                ↺ Reset
+            </button>
+            <button id="btn-audio" title="Toggle Procedural Sound" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-amber-300 font-bold border border-white/10 transition cursor-pointer">
+                🔊
+            </button>
+            <button id="btn-toggle-drawer" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 font-semibold border border-white/10 transition cursor-pointer">
+                Controls
+            </button>
+        </div>
+    </div>
+
+    <!-- ========================================================================
+         RIGHT COLLAPSIBLE CONTROLS & TELEMETRY DRAWER
+         ======================================================================== -->
+    <div id="controls-drawer" class="fixed right-3 sm:right-4 top-20 sm:top-20 z-20 w-[calc(100vw-24px)] sm:w-80 max-h-[calc(100vh-140px)] flex flex-col hud-panel rounded-2xl p-3.5 overflow-y-auto thin-scroll text-xs">
+
+        <!-- Active Simulation Header & Live Telemetry -->
+        <div class="pb-2.5 mb-2.5 border-b border-white/10">
+            <div class="flex items-center justify-between gap-2">
+                <h2 id="sim-title" class="text-sm font-black text-white tracking-tight">Double &amp; Triple Pendulum</h2>
+                <span id="sim-badge" class="font-mono-num text-[10px] font-bold px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300 border border-sky-400/35">RK4</span>
+            </div>
+            <p id="sim-desc" class="text-[11px] text-slate-400 mt-1 leading-snug">
+                40 identical pendulums launched with a 0.001° initial difference diverge from perfect unison into full chaos.
+            </p>
+            <div id="sim-telemetry" class="grid grid-cols-2 gap-1.5 mt-2.5">
+                <div class="bg-white/5 rounded-xl px-2.5 py-1.5 border border-white/10">
+                    <div id="tel-lbl-1" class="text-[9px] uppercase tracking-wider text-slate-400 font-bold">Time</div>
+                    <div id="tel-val-1" class="font-mono-num text-sm font-black text-white">0.0s</div>
+                </div>
+                <div class="bg-white/5 rounded-xl px-2.5 py-1.5 border border-white/10">
+                    <div id="tel-lbl-2" class="text-[9px] uppercase tracking-wider text-slate-400 font-bold">Spread</div>
+                    <div id="tel-val-2" class="font-mono-num text-sm font-black text-amber-300">0.001°</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 1. BUTTERFLY PENDULUM CONTROLS -->
+        <div id="panel-butterfly" class="sim-panel space-y-2.5">
+            <div class="grid grid-cols-2 gap-1 bg-black/40 p-1 rounded-xl border border-white/10">
+                <button data-links="2" class="bf-links-btn py-1.5 rounded-lg font-bold bg-sky-400 text-slate-950 cursor-pointer">Double (2)</button>
+                <button data-links="3" class="bf-links-btn py-1.5 rounded-lg font-semibold text-slate-300 hover:bg-white/10 cursor-pointer">Triple (3)</button>
+            </div>
+
+            <div>
+                <div class="flex justify-between mb-1">
+                    <span class="text-slate-300">Pendulum Count</span>
+                    <span id="bf-count-val" class="font-mono-num font-bold text-sky-300">45</span>
+                </div>
+                <input type="range" id="bf-count" min="1" max="60" step="1" value="45" class="w-full">
+            </div>
+
+            <div>
+                <div class="flex justify-between mb-1">
+                    <span class="text-slate-300">Initial Angle Spread (Δθ)</span>
+                    <span id="bf-eps-val" class="font-mono-num font-bold text-amber-300">0.001°</span>
+                </div>
+                <select id="bf-eps" class="w-full bg-slate-900 border border-white/15 rounded-xl px-2.5 py-1.5 text-xs text-white font-mono-num outline-none cursor-pointer">
+                    <option value="0.0001">0.0001° (Extreme Butterfly)</option>
+                    <option value="0.001" selected>0.001° (Classic Butterfly)</option>
+                    <option value="0.01">0.01° (Fast Divergence)</option>
+                    <option value="0.1">0.1° (Instant Fan)</option>
+                </select>
+            </div>
+
+            <div>
+                <div class="flex justify-between mb-1">
+                    <span class="text-slate-300">Trail Persistence</span>
+                    <span id="bf-trail-val" class="font-mono-num font-bold text-emerald-300">Long</span>
+                </div>
+                <input type="range" id="bf-trail" min="0" max="100" step="5" value="80" class="w-full">
+            </div>
+
+            <div class="grid grid-cols-2 gap-1.5 pt-1">
+                <button id="bf-preset-high" class="py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-amber-200 font-bold cursor-pointer">High Chaos</button>
+                <button id="bf-preset-flip" class="py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-sky-200 font-bold cursor-pointer">Upright Drop</button>
+            </div>
+        </div>
+
+        <!-- 2. MAGNETIC PENDULUM CONTROLS -->
+        <div id="panel-magnetic" class="sim-panel hidden space-y-2.5">
+            <div class="grid grid-cols-2 gap-1 bg-black/40 p-1 rounded-xl border border-white/10">
+                <button data-mags="3" class="mag-cnt-btn py-1.5 rounded-lg font-bold bg-sky-400 text-slate-950 cursor-pointer">3 Magnets</button>
+                <button data-mags="4" class="mag-cnt-btn py-1.5 rounded-lg font-semibold text-slate-300 hover:bg-white/10 cursor-pointer">4 Magnets</button>
+            </div>
+
+            <div>
+                <div class="flex justify-between mb-1">
+                    <span class="text-slate-300">Friction / Damping (γ)</span>
+                    <span id="mag-damp-val" class="font-mono-num font-bold text-sky-300">0.18</span>
+                </div>
+                <input type="range" id="mag-damp" min="0.08" max="0.40" step="0.02" value="0.18" class="w-full">
+            </div>
+
+            <div>
+                <div class="flex justify-between mb-1">
+                    <span class="text-slate-300">Suspension Height (h)</span>
+                    <span id="mag-height-val" class="font-mono-num font-bold text-amber-300">0.28</span>
+                </div>
+                <input type="range" id="mag-height" min="0.16" max="0.48" step="0.02" value="0.28" class="w-full">
+            </div>
+
+            <label class="flex items-center justify-between px-2.5 py-1.5 rounded-xl bg-white/5 border border-white/10 cursor-pointer">
+                <span class="font-semibold text-slate-200">Show Fractal Basin Map</span>
+                <input type="checkbox" id="mag-show-fractal" class="accent-sky-400 w-3.5 h-3.5 cursor-pointer" checked>
+            </label>
+
+            <div class="grid grid-cols-2 gap-1.5">
+                <button id="mag-drop-random" class="py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/40 text-emerald-200 font-bold cursor-pointer">Drop Bob</button>
+                <button id="mag-drop-twins" class="py-1.5 rounded-xl bg-fuchsia-500/20 hover:bg-fuchsia-500/35 border border-fuchsia-400/40 text-fuchsia-200 font-bold cursor-pointer">Twin Test</button>
+            </div>
+
+            <div class="text-[10px] text-slate-400 leading-snug bg-black/30 rounded-xl p-2 border border-white/5">
+                Click anywhere on the fractal plate to release the metal bob from that point and see which magnet captures it!
+            </div>
+        </div>
+
+        <!-- 3. HARMONOGRAPH CONTROLS -->
+        <div id="panel-harmonograph" class="sim-panel hidden space-y-2.5">
+            <div>
+                <label class="block text-[10px] uppercase tracking-wider text-slate-400 font-bold mb-1">Harmonic Ratio Preset</label>
+                <select id="harm-preset" class="w-full bg-slate-900 border border-white/15 rounded-xl px-2.5 py-1.5 text-xs text-white font-semibold outline-none cursor-pointer">
+                    <option value="fifth">3 : 2 Musical Fifth (Detuned)</option>
+                    <option value="fourth">4 : 3 Musical Fourth</option>
+                    <option value="third">5 : 4 Major Third</option>
+                    <option value="rotary">3-Pendulum Rotary Flower</option>
+                    <option value="unison">2 : 2 Near-Unison Vortex</option>
+                    <option value="golden">Irrational Spiral (Φ)</option>
+                </select>
+            </div>
+
+            <div>
+                <div class="flex justify-between mb-1">
+                    <span class="text-slate-300">Pendulum X Freq (f₁)</span>
+                    <span id="harm-f1-val" class="font-mono-num font-bold text-sky-300">3.00</span>
+                </div>
+                <input type="range" id="harm-f1" min="1" max="6" step="0.01" value="3.00" class="w-full">
+            </div>
+
+            <div>
+                <div class="flex justify-between mb-1">
+                    <span class="text-slate-300">Pendulum Y Freq (f₂)</span>
+                    <span id="harm-f2-val" class="font-mono-num font-bold text-emerald-300">2.01</span>
+                </div>
+                <input type="range" id="harm-f2" min="1" max="6" step="0.01" value="2.01" class="w-full">
+            </div>
+
+            <div>
+                <div class="flex justify-between mb-1">
+                    <span class="text-slate-300">Rotary 3rd Freq (f₃)</span>
+                    <span id="harm-f3-val" class="font-mono-num font-bold text-fuchsia-300">1.00</span>
+                </div>
+                <input type="range" id="harm-f3" min="0" max="5" step="0.01" value="1.00" class="w-full">
+            </div>
+
+            <div>
+                <div class="flex justify-between mb-1">
+                    <span class="text-slate-300">Damping Decay</span>
+                    <span id="harm-damp-val" class="font-mono-num font-bold text-amber-300">0.018</span>
+                </div>
+                <input type="range" id="harm-damp" min="0.004" max="0.05" step="0.002" value="0.018" class="w-full">
+            </div>
+
+            <div>
+                <div class="flex justify-between mb-1">
+                    <span class="text-slate-300">Draw Speed</span>
+                    <span id="harm-spd-val" class="font-mono-num font-bold text-white">2.5x</span>
+                </div>
+                <input type="range" id="harm-spd" min="0.5" max="8" step="0.5" value="2.5" class="w-full">
+            </div>
+
+            <div class="grid grid-cols-2 gap-1.5 pt-0.5">
+                <button id="harm-theme-btn" class="py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/40 text-amber-200 font-bold cursor-pointer">Mode: Neon Ink</button>
+                <button id="harm-clear-btn" class="py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold cursor-pointer">✨ Clear Paper</button>
+            </div>
+        </div>
+
+        <!-- 4. PENDULUM WAVE CONTROLS -->
+        <div id="panel-wave" class="sim-panel hidden space-y-2.5">
+            <div>
+                <div class="flex justify-between mb-1">
+                    <span class="text-slate-300">Number of Pendulums</span>
+                    <span id="wave-cnt-val" class="font-mono-num font-bold text-sky-300">15</span>
+                </div>
+                <input type="range" id="wave-cnt" min="10" max="24" step="1" value="15" class="w-full">
+            </div>
+
+            <div>
+                <div class="flex justify-between mb-1">
+                    <span class="text-slate-300">Realignment Cycle</span>
+                    <span id="wave-cycle-val" class="font-mono-num font-bold text-amber-300">60s</span>
+                </div>
+                <div class="grid grid-cols-2 gap-1 bg-black/40 p-1 rounded-xl border border-white/10">
+                    <button data-cycle="30" class="wave-cyc-btn py-1 rounded-lg font-semibold text-slate-300 hover:bg-white/10 cursor-pointer">30s Fast</button>
+                    <button data-cycle="60" class="wave-cyc-btn py-1 rounded-lg font-bold bg-sky-400 text-slate-950 cursor-pointer">60s Classic</button>
+                </div>
+            </div>
+
+            <div>
+                <div class="flex justify-between mb-1">
+                    <span class="text-slate-300">Camera Angle</span>
+                    <span id="wave-cam-val" class="font-mono-num font-bold text-emerald-300">3D Row</span>
+                </div>
+                <div class="grid grid-cols-3 gap-1 bg-black/40 p-1 rounded-xl border border-white/10 text-[10px]">
+                    <button data-view="3d" class="wave-view-btn py-1 rounded-lg font-bold bg-sky-400 text-slate-950 cursor-pointer">3D Row</button>
+                    <button data-view="top" class="wave-view-btn py-1 rounded-lg font-semibold text-slate-300 hover:bg-white/10 cursor-pointer">Top Snake</button>
+                    <button data-view="front" class="wave-view-btn py-1 rounded-lg font-semibold text-slate-300 hover:bg-white/10 cursor-pointer">Aligned</button>
+                </div>
+            </div>
+
+            <label class="flex items-center justify-between px-2.5 py-1.5 rounded-xl bg-white/5 border border-white/10 cursor-pointer">
+                <span class="font-semibold text-slate-200">Harmonic Center Chimes</span>
+                <input type="checkbox" id="wave-chimes" class="accent-amber-400 w-3.5 h-3.5 cursor-pointer" checked>
+            </label>
+        </div>
+
+        <!-- 5. METRONOMES SYNCHRONIZATION CONTROLS -->
+        <div id="panel-metronomes" class="sim-panel hidden space-y-2.5">
+            <div>
+                <div class="flex justify-between mb-1">
+                    <span class="text-slate-300">Metronome Count</span>
+                    <span id="met-cnt-val" class="font-mono-num font-bold text-sky-300">12</span>
+                </div>
+                <input type="range" id="met-cnt" min="6" max="20" step="1" value="12" class="w-full">
+            </div>
+
+            <div>
+                <div class="flex justify-between mb-1">
+                    <span class="text-slate-300">Board Coupling (Lightness)</span>
+                    <span id="met-coup-val" class="font-mono-num font-bold text-emerald-300">Medium</span>
+                </div>
+                <input type="range" id="met-coup" min="0.5" max="2.2" step="0.1" value="1.2" class="w-full">
+            </div>
+
+            <div class="grid grid-cols-2 gap-1 bg-black/40 p-1 rounded-xl border border-white/10">
+                <button data-board="free" class="met-board-btn py-1.5 rounded-lg font-bold bg-emerald-400 text-slate-950 cursor-pointer">Rolling Board</button>
+                <button data-board="locked" class="met-board-btn py-1.5 rounded-lg font-semibold text-slate-300 hover:bg-white/10 cursor-pointer">Locked Table</button>
+            </div>
+
+            <!-- Live Kuramoto Synchronization Meter -->
+            <div class="bg-black/40 rounded-xl p-2.5 border border-white/10 space-y-1.5">
+                <div class="flex justify-between text-[10px] font-bold">
+                    <span class="text-amber-300 uppercase tracking-wider">Sync Coherence (r)</span>
+                    <span id="met-sync-pct" class="font-mono-num text-white">0%</span>
+                </div>
+                <div class="w-full h-2.5 bg-black/60 rounded-full overflow-hidden border border-white/10">
+                    <div id="met-sync-bar" class="h-full bg-gradient-to-r from-rose-500 via-amber-400 to-emerald-400 rounded-full transition-all duration-100" style="width: 10%"></div>
+                </div>
+            </div>
+
+            <button id="met-scramble" class="w-full py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/45 text-amber-200 font-extrabold cursor-pointer">
+                🎲 Scramble All Phases
+            </button>
+        </div>
+    </div>
+
+    <!-- Bottom Contextual Interaction Tip -->
+    <div class="fixed bottom-3 inset-x-0 z-20 pointer-events-none flex justify-center px-3">
+        <div id="bottom-tip" class="hud-panel rounded-full px-4 py-1.5 text-[10px] sm:text-[11px] text-slate-300 text-center">
+            Click &amp; drag on the canvas to set a custom release angle • <kbd class="px-1 rounded bg-white/15 text-white font-mono-num">Space</kbd> Pause • <kbd class="px-1 rounded bg-white/15 text-white font-mono-num">R</kbd> Reset
+        </div>
+    </div>
+
+    <script>
+        /**
+         * ============================================================================
+         * PENDULUM & CHAOS LAB — 5 INTERACTIVE PHYSICS SIMULATIONS
+         * ============================================================================
+         * 1. Butterfly Effect: 1–60 Double or Triple Pendulums (exact RK4 Lagrangian)
+         * 2. Magnetic Pendulum: Progressive Fractal Basins of Attraction + Live Bob
+         * 3. Harmonograph: 3-Pendulum Damped Drawing Machine with Animated Linkages
+         * 4. Pendulum Wave: 10–24 Tuned Pendulums Realigning Every 30s / 60s
+         * 5. Metronomes: Pantaleone / Kuramoto Coupled Synchronization on Rolling Board
+         */
+        const $ = (id) => document.getElementById(id);
+
+        const TARGET_FPS = 60;
+        const FRAME_INTERVAL = (1000 / TARGET_FPS) - 1.4;
+        const MAX_DPR = 1.5;
+
+        const canvas = $('sim-canvas');
+        const ctx = canvas.getContext('2d', { alpha: false });
+
+        // Offscreen persistent layer for glowing trails (Butterfly) & ink strokes (Harmonograph)
+        const trailCanvas = document.createElement('canvas');
+        const trailCtx = trailCanvas.getContext('2d');
+
+        let viewW = window.innerWidth;
+        let viewH = window.innerHeight;
+        let dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
+
+        function resizeCanvases() {
+            viewW = window.innerWidth;
+            viewH = window.innerHeight;
+            dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
+            canvas.width = Math.floor(viewW * dpr);
+            canvas.height = Math.floor(viewH * dpr);
+            trailCanvas.width = Math.floor(viewW * dpr);
+            trailCanvas.height = Math.floor(viewH * dpr);
+            trailCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            clearTrailLayer();
+            if (app.activeSim === 'harmonograph') harmState.needsPaperInit = true;
+        }
+
+        function clearTrailLayer(fillStyle = null) {
+            trailCtx.save();
+            trailCtx.setTransform(1, 0, 0, 1, 0, 0);
+            if (fillStyle) {
+                trailCtx.fillStyle = fillStyle;
+                trailCtx.fillRect(0, 0, trailCanvas.width, trailCanvas.height);
+            } else {
+                trailCtx.clearRect(0, 0, trailCanvas.width, trailCanvas.height);
+            }
+            trailCtx.restore();
+        }
+
+        // ============================================================================
+        // PROCEDURAL WEB AUDIO (Harmonic Chimes & Crisp Wooden Metronome Ticks)
+        // ============================================================================
+        let audioCtx = null;
+        let audioEnabled = true;
+
+        function ensureAudio() {
+            if (!audioEnabled) return null;
+            try {
+                if (!audioCtx) {
+                    const AC = window.AudioContext || window.webkitAudioContext;
+                    if (AC) audioCtx = new AC();
+                }
+                if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+                return audioCtx;
+            } catch (_) { return null; }
+        }
+
+        function playWaveChime(index, total) {
+            if (!audioEnabled || !waveState.chimes) return;
+            const ctxA = ensureAudio();
+            if (!ctxA) return;
+            try {
+                // C Major Pentatonic across 3 octaves
+                const scale = [0, 2, 4, 7, 9];
+                const oct = Math.floor(index / scale.length);
+                const semi = scale[index % scale.length] + oct * 12;
+                const freq = 261.63 * Math.pow(2, semi / 12);
+
+                const now = ctxA.currentTime;
+                const osc = ctxA.createOscillator();
+                const g = ctxA.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(freq, now);
+                g.gain.setValueAtTime(0.001, now);
+                g.gain.linearRampToValueAtTime(0.032, now + 0.008);
+                g.gain.exponentialRampToValueAtTime(0.0005, now + 0.32);
+                osc.connect(g); g.connect(ctxA.destination);
+                osc.start(now); osc.stop(now + 0.34);
+            } catch (_) {}
+        }
+
+        let lastTickAudioMs = 0;
+        function playMetronomeTick(synced) {
+            if (!audioEnabled) return;
+            const nowMs = performance.now();
+            // Rate-limit overlapping clicks when 15 metronomes are synchronized
+            if (nowMs - lastTickAudioMs < 18) return;
+            lastTickAudioMs = nowMs;
+
+            const ctxA = ensureAudio();
+            if (!ctxA) return;
+            try {
+                const now = ctxA.currentTime;
+                const osc = ctxA.createOscillator();
+                const g = ctxA.createGain();
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(synced ? 1320 : (960 + Math.random() * 240), now);
+                osc.frequency.exponentialRampToValueAtTime(280, now + 0.028);
+                g.gain.setValueAtTime(synced ? 0.10 : 0.045, now);
+                g.gain.exponentialRampToValueAtTime(0.0008, now + 0.032);
+                osc.connect(g); g.connect(ctxA.destination);
+                osc.start(now); osc.stop(now + 0.035);
+            } catch (_) {}
+        }
+
+        // ============================================================================
+        // GLOBAL APP STATE
+        // ============================================================================
+        const app = {
+            activeSim: 'butterfly', // 'butterfly' | 'magnetic' | 'harmonograph' | 'wave' | 'metronomes'
+            paused: false,
+            drawerOpen: window.innerWidth >= 768,
+            uiAccum: 0
+        };
+
+        const SIM_META = {
+            butterfly: {
+                title: 'Double & Triple Pendulum',
+                badge: 'RK4 Chaos',
+                desc: 'Launch dozens of identical pendulums differing by just 0.001°. Watch them swing as one, then explode into rainbow chaos.',
+                tip: 'Click & drag anywhere to pick a custom release angle • Space: Pause • R: Reset',
+                tel1: 'Elapsed', tel2: 'Angle Spread'
+            },
+            magnetic: {
+                title: 'Magnetic Pendulum Fractal',
+                badge: 'Basins',
+                desc: 'A steel bob swings over 3 or 4 magnets. Every pixel is colored by which magnet eventually captures a pendulum released there.',
+                tip: 'Click anywhere on the fractal board to drop the pendulum bob • Try Twin Test near a boundary!',
+                tel1: 'Fractal Map', tel2: 'Captured By'
+            },
+            harmonograph: {
+                title: '3-Pendulum Harmonograph',
+                badge: 'Geometry',
+                desc: 'Independent damped pendulums guide a stylus across the table, tracing hypnotic Lissajous & musical harmonic figures.',
+                tip: 'Experiment with near-integer ratios (like 3.00 : 2.01) for shimmering slow-precessing patterns',
+                tel1: 'Draw Time', tel2: 'Amplitude'
+            },
+            wave: {
+                title: 'Pendulum Wave',
+                badge: 'Harmonics',
+                desc: 'Mathematically graded lengths cycle through snakes, double helices, and chaos—then perfectly realign at 60.0s.',
+                tip: 'Switch between 3D Row, Top Snake & Aligned views • Enable sound for pentatonic center chimes',
+                tel1: 'Cycle Time', tel2: 'Current Pattern'
+            },
+            metronomes: {
+                title: 'Coupled Metronomes',
+                badge: 'Kuramoto',
+                desc: 'Randomly started metronomes on a rolling board subtly sway the platform until every pendulum locks into one shared beat!',
+                tip: 'Toggle Rolling Board vs. Locked Table to prove synchronization requires the moving platform',
+                tel1: 'Time', tel2: 'Sync Order r'
+            }
+        };
+
+        // ============================================================================
+        // 1. DOUBLE & TRIPLE PENDULUM + BUTTERFLY EFFECT (Exact RK4 Lagrangian)
+        // ============================================================================
+        const bfState = {
+            links: 2,              // 2 = double, 3 = triple
+            count: 45,
+            epsDeg: 0.001,
+            trailPersist: 80,      // 0..100
+            initAngles: [2.35, 2.55, 2.2],
+            pendulums: [],         // { th: [..], om: [..], color, prevTip: {x, y} }
+            time: 0,
+            spreadDeg: 0.001,
+            dragging: false
+        };
+
+        function solve3x3(m, b) {
+            // Exact Cramer's rule for symmetric positive-definite 3x3 mass matrix
+            const a00 = m[0], a01 = m[1], a02 = m[2];
+            const a10 = m[3], a11 = m[4], a12 = m[5];
+            const a20 = m[6], a21 = m[7], a22 = m[8];
+
+            const det = a00 * (a11 * a22 - a12 * a21)
+                      - a01 * (a10 * a22 - a12 * a20)
+                      + a02 * (a10 * a21 - a11 * a20);
+            if (Math.abs(det) < 1e-9) return [0, 0, 0];
+            const inv = 1 / det;
+
+            const x0 = (b[0] * (a11 * a22 - a12 * a21) - a01 * (b[1] * a22 - a12 * b[2]) + a02 * (b[1] * a21 - a11 * b[2])) * inv;
+            const x1 = (a00 * (b[1] * a22 - a12 * b[2]) - b[0] * (a10 * a22 - a12 * a20) + a02 * (a10 * b[2] - b[1] * a20)) * inv;
+            const x2 = (a00 * (a11 * b[2] - b[1] * a21) - a01 * (a10 * b[2] - b[1] * a20) + b[0] * (a10 * a21 - a11 * a20)) * inv;
+            return [x0, x1, x2];
+        }
+
+        function doubleDeriv(t1, t2, w1, w2) {
+            const g = 9.81;
+            const d = t1 - t2;
+            const sinD = Math.sin(d);
+            const cosD = Math.cos(d);
+            const denom = 3 - Math.cos(2 * d); // m1 = m2 = 1 -> 2m1 + m2 = 3
+            const a1 = (-g * 3 * Math.sin(t1) - g * Math.sin(t1 - 2 * t2) - 2 * sinD * (w2 * w2 + w1 * w1 * cosD)) / denom;
+            const a2 = (2 * sinD * (2 * w1 * w1 + 2 * g * Math.cos(t1) + w2 * w2 * cosD)) / denom;
+            return [w1, w2, a1, a2];
+        }
+
+        function tripleDeriv(t1, t2, t3, w1, w2, w3) {
+            const g = 9.81;
+            // mu = [3, 2, 1], L = [1, 1, 1]
+            const c12 = Math.cos(t1 - t2), s12 = Math.sin(t1 - t2);
+            const c13 = Math.cos(t1 - t3), s13 = Math.sin(t1 - t3);
+            const c23 = Math.cos(t2 - t3), s23 = Math.sin(t2 - t3);
+
+            const M = [
+                3,       2 * c12, c13,
+                2 * c12, 2,       c23,
+                c13,     c23,     1
+            ];
+            const b = [
+                -(2 * s12 * w2 * w2 + s13 * w3 * w3) - 3 * g * Math.sin(t1),
+                -(-2 * s12 * w1 * w1 + s23 * w3 * w3) - 2 * g * Math.sin(t2),
+                -(-s13 * w1 * w1 - s23 * w2 * w2) - g * Math.sin(t3)
+            ];
+            const acc = solve3x3(M, b);
+            return [w1, w2, w3, acc[0], acc[1], acc[2]];
+        }
+
+        function stepPendulumRK4(p, dt) {
+            if (bfState.links === 2) {
+                const [t1, t2] = p.th;
+                const [w1, w2] = p.om;
+                const k1 = doubleDeriv(t1, t2, w1, w2);
+                const k2 = doubleDeriv(t1 + k1[0]*dt*0.5, t2 + k1[1]*dt*0.5, w1 + k1[2]*dt*0.5, w2 + k1[3]*dt*0.5);
+                const k3 = doubleDeriv(t1 + k2[0]*dt*0.5, t2 + k2[1]*dt*0.5, w1 + k2[2]*dt*0.5, w2 + k2[3]*dt*0.5);
+                const k4 = doubleDeriv(t1 + k3[0]*dt, t2 + k3[1]*dt, w1 + k3[2]*dt, w2 + k3[3]*dt);
+
+                p.th[0] += (dt / 6) * (k1[0] + 2*k2[0] + 2*k3[0] + k4[0]);
+                p.th[1] += (dt / 6) * (k1[1] + 2*k2[1] + 2*k3[1] + k4[1]);
+                p.om[0] += (dt / 6) * (k1[2] + 2*k2[2] + 2*k3[2] + k4[2]);
+                p.om[1] += (dt / 6) * (k1[3] + 2*k2[3] + 2*k3[3] + k4[3]);
+            } else {
+                const [t1, t2, t3] = p.th;
+                const [w1, w2, w3] = p.om;
+                const k1 = tripleDeriv(t1, t2, t3, w1, w2, w3);
+                const k2 = tripleDeriv(t1 + k1[0]*dt*0.5, t2 + k1[1]*dt*0.5, t3 + k1[2]*dt*0.5, w1 + k1[3]*dt*0.5, w2 + k1[4]*dt*0.5, w3 + k1[5]*dt*0.5);
+                const k3 = tripleDeriv(t1 + k2[0]*dt*0.5, t2 + k2[1]*dt*0.5, t3 + k2[2]*dt*0.5, w1 + k2[3]*dt*0.5, w2 + k2[4]*dt*0.5, w3 + k2[5]*dt*0.5);
+                const k4 = tripleDeriv(t1 + k3[0]*dt, t2 + k3[1]*dt, t3 + k3[2]*dt, w1 + k3[3]*dt, w2 + k3[4]*dt, w3 + k3[5]*dt);
+
+                for (let i = 0; i < 3; i++) {
+                    p.th[i] += (dt / 6) * (k1[i] + 2*k2[i] + 2*k3[i] + k4[i]);
+                    p.om[i] += (dt / 6) * (k1[i+3] + 2*k2[i+3] + 2*k3[i+3] + k4[i+3]);
+                }
+            }
+        }
+
+        function resetButterfly() {
+            bfState.pendulums = [];
+            bfState.time = 0;
+            bfState.spreadDeg = bfState.epsDeg;
+            clearTrailLayer('#070b14');
+
+            const epsRad = (bfState.epsDeg * Math.PI) / 180;
+            const n = bfState.count;
+            for (let i = 0; i < n; i++) {
+                const frac = n === 1 ? 0.5 : i / (n - 1);
+                const offset = (frac - 0.5) * epsRad * Math.max(1, n * 0.25);
+                const hue = Math.round(185 + frac * 175) % 360;
+                bfState.pendulums.push({
+                    th: [bfState.initAngles[0] + offset, bfState.initAngles[1] + offset * 0.5, bfState.initAngles[2]],
+                    om: [0, 0, 0],
+                    color: `hsl(${hue}, 94%, 62%)`,
+                    prevTip: null
+                });
+            }
+        }
+
+        function getButterflyOriginAndLen() {
+            const ox = viewW * (app.drawerOpen && viewW >= 1024 ? 0.43 : 0.5);
+            const oy = viewH * 0.44;
+            const maxR = Math.min(viewW * 0.36, viewH * 0.40);
+            const len = maxR / bfState.links;
+            return { ox, oy, len };
+        }
+
+        function updateAndDrawButterfly(dt) {
+            const { ox, oy, len } = getButterflyOriginAndLen();
+
+            if (!app.paused && !bfState.dragging) {
+                bfState.time += dt;
+                const substeps = bfState.links === 3 ? 6 : 4;
+                const subDt = dt / substeps;
+                for (let s = 0; s < substeps; s++) {
+                    for (let i = 0; i < bfState.pendulums.length; i++) {
+                        stepPendulumRK4(bfState.pendulums[i], subDt);
+                    }
+                }
+
+                // Fade persistent glowing trail canvas softly
+                const fadeAlpha = bfState.trailPersist >= 98 ? 0.008 : (0.18 - (bfState.trailPersist / 100) * 0.165);
+                trailCtx.fillStyle = `rgba(7, 11, 20, ${fadeAlpha.toFixed(3)})`;
+                trailCtx.fillRect(0, 0, viewW, viewH);
+
+                // Draw luminous tip trails onto offscreen canvas
+                trailCtx.save();
+                trailCtx.globalCompositeOperation = 'lighter';
+                trailCtx.lineWidth = bfState.count > 20 ? 1.5 : 2.4;
+                trailCtx.lineCap = 'round';
+
+                let minTipA = Infinity, maxTipA = -Infinity;
+                for (let i = 0; i < bfState.pendulums.length; i++) {
+                    const p = bfState.pendulums[i];
+                    let x = ox, y = oy;
+                    for (let k = 0; k < bfState.links; k++) {
+                        x += Math.sin(p.th[k]) * len;
+                        y += Math.cos(p.th[k]) * len;
+                    }
+                    if (p.prevTip) {
+                        trailCtx.strokeStyle = p.color;
+                        trailCtx.globalAlpha = bfState.count > 25 ? 0.48 : 0.85;
+                        trailCtx.beginPath();
+                        trailCtx.moveTo(p.prevTip.x, p.prevTip.y);
+                        trailCtx.lineTo(x, y);
+                        trailCtx.stroke();
+                    }
+                    p.prevTip = { x, y };
+
+                    const lastA = p.th[bfState.links - 1];
+                    if (lastA < minTipA) minTipA = lastA;
+                    if (lastA > maxTipA) maxTipA = lastA;
+                }
+                trailCtx.restore();
+                bfState.spreadDeg = Math.min(360, ((maxTipA - minTipA) * 180) / Math.PI);
+            }
+
+            // Blit persistent trails to main canvas
+            ctx.fillStyle = '#070b14';
+            ctx.fillRect(0, 0, viewW, viewH);
+            ctx.drawImage(trailCanvas, 0, 0, viewW, viewH);
+
+            // Subtle concentric reference rings
+            ctx.strokeStyle = 'rgba(148, 163, 184, 0.08)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.arc(ox, oy, len * bfState.links, 0, Math.PI * 2);
+            ctx.stroke();
+
+            // Draw Pendulum Arms & Glowing Bobs
+            const armAlpha = bfState.count > 20 ? 0.34 : 0.85;
+            for (let i = 0; i < bfState.pendulums.length; i++) {
+                const p = bfState.pendulums[i];
+                let x0 = ox, y0 = oy;
+                ctx.strokeStyle = p.color;
+                ctx.globalAlpha = armAlpha;
+                ctx.lineWidth = bfState.count > 25 ? 1.5 : 2.6;
+                ctx.beginPath();
+                ctx.moveTo(x0, y0);
+                for (let k = 0; k < bfState.links; k++) {
+                    x0 += Math.sin(p.th[k]) * len;
+                    y0 += Math.cos(p.th[k]) * len;
+                    ctx.lineTo(x0, y0);
+                }
+                ctx.stroke();
+
+                // Bright tip bob
+                ctx.globalAlpha = 0.95;
+                ctx.fillStyle = p.color;
+                ctx.beginPath();
+                ctx.arc(x0, y0, bfState.count > 25 ? 4.2 : 7.0, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            ctx.globalAlpha = 1;
+
+            // Central Pivot Hub
+            ctx.fillStyle = '#f8fafc';
+            ctx.beginPath();
+            ctx.arc(ox, oy, 5.5, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        // ============================================================================
+        // 2. MAGNETIC PENDULUM — PROGRESSIVE FRACTAL BASINS OF ATTRACTION
+        // ============================================================================
+        const MAG_COLORS = [
+            { name: 'Cyan Pole',    hex: '#22d3ee', rgb: [34, 211, 238] },
+            { name: 'Rose Pole',    hex: '#fb7185', rgb: [251, 113, 133] },
+            { name: 'Amber Pole',   hex: '#fbbf24', rgb: [251, 191, 36] },
+            { name: 'Violet Pole',  hex: '#a78bfa', rgb: [167, 139, 250] }
+        ];
+
+        const fracRes = 220;
+        const fracCanvas = document.createElement('canvas');
+        fracCanvas.width = fracRes;
+        fracCanvas.height = fracRes;
+        const fracCtx = fracCanvas.getContext('2d');
+        const fracImgData = fracCtx.createImageData(fracRes, fracRes);
+
+        const magState = {
+            numMagnets: 3,
+            damping: 0.18,
+            height: 0.28,
+            omegaSq: 0.52,
+            showFractal: true,
+            magnets: [],
+            scanPixel: 0,
+            totalPixels: fracRes * fracRes,
+            bobs: [],              // Live dropped bob(s) { x, y, vx, vy, trail: [], settledIdx, color }
+            capturedLabel: 'Swinging...'
+        };
+
+        function magAccel(x, y, vx, vy) {
+            let ax = -magState.omegaSq * x - magState.damping * vx;
+            let ay = -magState.omegaSq * y - magState.damping * vy;
+            const h2 = magState.height * magState.height;
+            const mags = magState.magnets;
+
+            for (let i = 0; i < mags.length; i++) {
+                const dx = mags[i].x - x;
+                const dy = mags[i].y - y;
+                const d2 = dx * dx + dy * dy + h2;
+                const invD3 = 1.0 / (d2 * Math.sqrt(d2));
+                ax += dx * invD3;
+                ay += dy * invD3;
+            }
+            return [ax, ay];
+        }
+
+        function stepMagRK4(stateObj, dt) {
+            const { x, y, vx, vy } = stateObj;
+            const [ax1, ay1] = magAccel(x, y, vx, vy);
+            const [ax2, ay2] = magAccel(x + vx*dt*0.5, y + vy*dt*0.5, vx + ax1*dt*0.5, vy + ay1*dt*0.5);
+            const [ax3, ay3] = magAccel(x + (vx + ax1*dt*0.5)*dt*0.5, y + (vy + ay1*dt*0.5)*dt*0.5, vx + ax2*dt*0.5, vy + ay2*dt*0.5);
+            const [ax4, ay4] = magAccel(x + (vx + ax2*dt*0.5)*dt, y + (vy + ay2*dt*0.5)*dt, vx + ax3*dt, vy + ay3*dt);
+
+            stateObj.x += (dt / 6) * (vx + 2*(vx + ax1*dt*0.5) + 2*(vx + ax2*dt*0.5) + (vx + ax3*dt));
+            stateObj.y += (dt / 6) * (vy + 2*(vy + ay1*dt*0.5) + 2*(vy + ay2*dt*0.5) + (vy + ay3*dt));
+            stateObj.vx += (dt / 6) * (ax1 + 2*ax2 + 2*ax3 + ax4);
+            stateObj.vy += (dt / 6) * (ay1 + 2*ay2 + 2*ay3 + ay4);
+        }
+
+        // Fast Velocity-Verlet solver specifically for building the fractal pixel map smoothly
+        function classifyMagneticBasin(x0, y0) {
+            let x = x0, y = y0, vx = 0, vy = 0;
+            const dt = 0.085;
+            const h2 = magState.height * magState.height;
+            const mags = magState.magnets;
+            const n = mags.length;
+            const damp = magState.damping;
+            const w2 = magState.omegaSq;
+
+            let ax = -w2 * x, ay = -w2 * y;
+            for (let k = 0; k < n; k++) {
+                const dx = mags[k].x - x, dy = mags[k].y - y;
+                const d2 = dx * dx + dy * dy + h2;
+                const inv = 1 / (d2 * Math.sqrt(d2));
+                ax += dx * inv; ay += dy * inv;
+            }
+
+            let step = 0;
+            for (; step < 230; step++) {
+                vx += ax * dt * 0.5;
+                vy += ay * dt * 0.5;
+                x += vx * dt;
+                y += vy * dt;
+
+                ax = -w2 * x - damp * vx;
+                ay = -w2 * y - damp * vy;
+                let nearIdx = -1;
+                for (let k = 0; k < n; k++) {
+                    const dx = mags[k].x - x, dy = mags[k].y - y;
+                    const distSq = dx * dx + dy * dy;
+                    if (distSq < 0.032 && vx * vx + vy * vy < 0.04) nearIdx = k;
+                    const d2 = distSq + h2;
+                    const inv = 1 / (d2 * Math.sqrt(d2));
+                    ax += dx * inv; ay += dy * inv;
+                }
+                vx += ax * dt * 0.5;
+                vy += ay * dt * 0.5;
+                if (nearIdx !== -1) return { idx: nearIdx, steps: step };
+            }
+
+            // Nearest magnet fallback
+            let best = 0, bestD = Infinity;
+            for (let k = 0; k < n; k++) {
+                const d2 = (mags[k].x - x) ** 2 + (mags[k].y - y) ** 2;
+                if (d2 < bestD) { bestD = d2; best = k; }
+            }
+            return { idx: best, steps: step };
+        }
+
+        function resetMagnetic(rebuildFractal = true) {
+            magState.magnets = [];
+            for (let i = 0; i < magState.numMagnets; i++) {
+                const a = -Math.PI * 0.5 + (i / magState.numMagnets) * Math.PI * 2;
+                magState.magnets.push({
+                    x: Math.cos(a) * 1.0,
+                    y: Math.sin(a) * 1.0,
+                    meta: MAG_COLORS[i % MAG_COLORS.length]
+                });
+            }
+
+            if (rebuildFractal) {
+                magState.scanPixel = 0;
+                fracCtx.fillStyle = '#09101e';
+                fracCtx.fillRect(0, 0, fracRes, fracRes);
+                fracImgData.data.fill(18);
+                for (let i = 3; i < fracImgData.data.length; i += 4) fracImgData.data[i] = 255;
+            }
+
+            dropMagneticBob(-1.35, -0.92, false);
+        }
+
+        function dropMagneticBob(wx, wy, twinMode = false) {
+            magState.capturedLabel = 'Swinging...';
+            magState.bobs = [{
+                x: wx, y: wy, vx: 0, vy: 0,
+                trail: [{ x: wx, y: wy }],
+                settledIdx: -1,
+                color: '#ffffff'
+            }];
+            if (twinMode) {
+                magState.bobs.push({
+                    x: wx + 0.015, y: wy - 0.012, vx: 0, vy: 0,
+                    trail: [{ x: wx + 0.015, y: wy - 0.012 }],
+                    settledIdx: -1,
+                    color: '#fde047'
+                });
+            }
+        }
+
+        function getMagneticLayout() {
+            const cx = viewW * (app.drawerOpen && viewW >= 1024 ? 0.43 : 0.5);
+            const cy = viewH * 0.51;
+            const boardPx = Math.min(viewW * 0.72, viewH * 0.76);
+            const worldRange = 2.25; // maps [-2.25, +2.25] -> boardPx
+            const scale = boardPx / (worldRange * 2);
+            return { cx, cy, boardPx, worldRange, scale };
+        }
+
+        function updateAndDrawMagnetic(dt) {
+            const { cx, cy, boardPx, worldRange, scale } = getMagneticLayout();
+
+            // 1. Progressive Fractal Computation (~260 pixels per frame -> 60 FPS buttery smooth!)
+            if (magState.showFractal && magState.scanPixel < magState.totalPixels) {
+                const batch = 260;
+                const data = fracImgData.data;
+                for (let b = 0; b < batch && magState.scanPixel < magState.totalPixels; b++) {
+                    const idx = magState.scanPixel++;
+                    const px = idx % fracRes;
+                    const py = Math.floor(idx / fracRes);
+                    const wx = ((px / (fracRes - 1)) * 2 - 1) * worldRange;
+                    const wy = ((py / (fracRes - 1)) * 2 - 1) * worldRange;
+                    const res = classifyMagneticBasin(wx, wy);
+                    const rgb = MAG_COLORS[res.idx].rgb;
+                    // Shade subtly by convergence time so chaotic boundaries shimmer!
+                    const shade = 0.42 + 0.58 * Math.exp(-res.steps / 130);
+                    const p4 = idx * 4;
+                    data[p4]     = Math.round(rgb[0] * shade);
+                    data[p4 + 1] = Math.round(rgb[1] * shade);
+                    data[p4 + 2] = Math.round(rgb[2] * shade);
+                    data[p4 + 3] = 255;
+                }
+                fracCtx.putImageData(fracImgData, 0, 0);
+            }
+
+            // 2. Step live bob(s)
+            if (!app.paused) {
+                const substeps = 4;
+                const subDt = (dt * 2.2) / substeps;
+                for (let b = 0; b < magState.bobs.length; b++) {
+                    const bob = magState.bobs[b];
+                    if (bob.settledIdx !== -1) continue;
+                    for (let s = 0; s < substeps; s++) {
+                        stepMagRK4(bob, subDt);
+                    }
+                    bob.trail.push({ x: bob.x, y: bob.y });
+                    if (bob.trail.length > 420) bob.trail.shift();
+
+                    // Check capture
+                    const spd2 = bob.vx * bob.vx + bob.vy * bob.vy;
+                    if (spd2 < 0.008) {
+                        for (let k = 0; k < magState.magnets.length; k++) {
+                            const m = magState.magnets[k];
+                            if (Math.hypot(m.x - bob.x, m.y - bob.y) < 0.14) {
+                                bob.settledIdx = k;
+                                if (b === 0) magState.capturedLabel = m.meta.name;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 3. Render Board, Fractal Basin, Magnets & Swinging Steel Bob
+            ctx.fillStyle = '#070b14';
+            ctx.fillRect(0, 0, viewW, viewH);
+
+            const left = cx - boardPx * 0.5;
+            const top = cy - boardPx * 0.5;
+
+            ctx.save();
+            ctx.beginPath();
+            ctx.roundRect(left, top, boardPx, boardPx, 20);
+            ctx.clip();
+
+            if (magState.showFractal) {
+                ctx.imageSmoothingEnabled = true;
+                ctx.drawImage(fracCanvas, left, top, boardPx, boardPx);
+            } else {
+                ctx.fillStyle = '#0f172a';
+                ctx.fillRect(left, top, boardPx, boardPx);
+            }
+            ctx.restore();
+
+            // Crisp frame border
+            ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.roundRect(left, top, boardPx, boardPx, 20);
+            ctx.stroke();
+
+            // Draw Magnets
+            for (let i = 0; i < magState.magnets.length; i++) {
+                const m = magState.magnets[i];
+                const mx = cx + m.x * scale;
+                const my = cy + m.y * scale;
+
+                ctx.fillStyle = 'rgba(0,0,0,0.45)';
+                ctx.beginPath(); ctx.arc(mx + 3, my + 4, 15, 0, Math.PI * 2); ctx.fill();
+
+                ctx.fillStyle = m.meta.hex;
+                ctx.beginPath(); ctx.arc(mx, my, 13, 0, Math.PI * 2); ctx.fill();
+                ctx.lineWidth = 2.5;
+                ctx.strokeStyle = '#ffffff';
+                ctx.stroke();
+
+                ctx.fillStyle = '#060a14';
+                ctx.font = '900 10px Inter, sans-serif';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText('N', mx, my + 0.5);
+            }
+
+            // Draw Live Bob Trails & 3D-shaded Steel Pendulum Bob(s)
+            for (let b = 0; b < magState.bobs.length; b++) {
+                const bob = magState.bobs[b];
+                if (bob.trail.length > 1) {
+                    ctx.strokeStyle = bob.color;
+                    ctx.lineWidth = b === 0 ? 2.4 : 1.8;
+                    ctx.globalAlpha = 0.88;
+                    ctx.beginPath();
+                    for (let i = 0; i < bob.trail.length; i++) {
+                        const tx = cx + bob.trail[i].x * scale;
+                        const ty = cy + bob.trail[i].y * scale;
+                        if (i === 0) ctx.moveTo(tx, ty);
+                        else ctx.lineTo(tx, ty);
+                    }
+                    ctx.stroke();
+                    ctx.globalAlpha = 1;
+                }
+
+                const bx = cx + bob.x * scale;
+                const by = cy + bob.y * scale;
+
+                // Suspension String from overhead center
+                ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
+                ctx.lineWidth = 1.4;
+                ctx.beginPath();
+                ctx.moveTo(cx, cy);
+                ctx.lineTo(bx, by);
+                ctx.stroke();
+
+                // Metallic chrome sphere
+                const g = ctx.createRadialGradient(bx - 4, by - 4, 2, bx, by, 12);
+                g.addColorStop(0, '#ffffff');
+                g.addColorStop(0.45, b === 0 ? '#cbd5e1' : '#fde047');
+                g.addColorStop(1, '#1e293b');
+                ctx.fillStyle = g;
+                ctx.beginPath();
+                ctx.arc(bx, by, 11, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.strokeStyle = '#0f172a';
+                ctx.lineWidth = 1.5;
+                ctx.stroke();
+            }
+        }
+
+        // ============================================================================
+        // 3. HARMONOGRAPH — 3-PENDULUM MECHANICAL DRAWING MACHINE
+        // ============================================================================
+        const HARM_PRESETS = {
+            fifth:  { f1: 3.00, f2: 2.01, f3: 1.00, a3: 0.22, p1: 1.57, p2: 0.0, damp: 0.016 },
+            fourth: { f1: 4.00, f2: 3.01, f3: 1.00, a3: 0.18, p1: 1.57, p2: 0.4, damp: 0.015 },
+            third:  { f1: 5.00, f2: 4.01, f3: 0.00, a3: 0.00, p1: 1.57, p2: 0.2, damp: 0.014 },
+            rotary: { f1: 2.00, f2: 2.00, f3: 3.01, a3: 0.45, p1: 1.57, p2: 0.0, damp: 0.012 },
+            unison: { f1: 2.00, f2: 2.015, f3: 0.00, a3: 0.00, p1: 1.57, p2: 0.0, damp: 0.011 },
+            golden: { f1: 3.14, f2: 1.94, f3: 1.41, a3: 0.30, p1: 1.1,  p2: 0.5, damp: 0.014 }
+        };
+
+        const harmState = {
+            f1: 3.00, f2: 2.01, f3: 1.00,
+            a3: 0.22, p1: 1.57, p2: 0.0,
+            damping: 0.016,
+            drawSpeed: 2.5,
+            neonMode: true,
+            t: 0,
+            lastPt: null,
+            needsPaperInit: true
+        };
+
+        function resetHarmonograph() {
+            harmState.t = 0;
+            harmState.lastPt = null;
+            harmState.needsPaperInit = true;
+        }
+
+        function evalHarmonograph(t, cx, cy, R) {
+            const e1 = Math.exp(-harmState.damping * t);
+            const e2 = Math.exp(-harmState.damping * 1.05 * t);
+            const e3 = Math.exp(-harmState.damping * 0.85 * t);
+
+            const aMain = harmState.a3 > 0 ? (1 - harmState.a3) : 1.0;
+            const x = cx + R * (
+                aMain * Math.sin(harmState.f1 * t + harmState.p1) * e1 +
+                harmState.a3 * Math.sin(harmState.f3 * t) * e3
+            );
+            const y = cy + R * (
+                aMain * Math.sin(harmState.f2 * t + harmState.p2) * e2 +
+                harmState.a3 * Math.cos(harmState.f3 * t) * e3
+            );
+            return { x, y, amp: e1 };
+        }
+
+        function updateAndDrawHarmonograph(dt) {
+            const cx = viewW * (app.drawerOpen && viewW >= 1024 ? 0.43 : 0.5);
+            const cy = viewH * 0.52;
+            const R = Math.min(viewW * 0.34, viewH * 0.36);
+
+            if (harmState.needsPaperInit) {
+                harmState.needsPaperInit = false;
+                clearTrailLayer(harmState.neonMode ? '#080c17' : '#f4ecd8');
+                harmState.lastPt = evalHarmonograph(harmState.t, cx, cy, R);
+            }
+
+            if (!app.paused && Math.exp(-harmState.damping * harmState.t) > 0.025) {
+                const steps = Math.max(8, Math.round(18 * harmState.drawSpeed));
+                const stepDt = (dt * harmState.drawSpeed * 2.2) / steps;
+
+                trailCtx.save();
+                trailCtx.lineWidth = harmState.neonMode ? 1.25 : 1.1;
+                trailCtx.lineCap = 'round';
+                if (harmState.neonMode) trailCtx.globalCompositeOperation = 'lighter';
+
+                for (let s = 0; s < steps; s++) {
+                    harmState.t += stepDt;
+                    const pt = evalHarmonograph(harmState.t, cx, cy, R);
+                    if (harmState.lastPt) {
+                        if (harmState.neonMode) {
+                            const hue = (195 + harmState.t * 4.2) % 360;
+                            trailCtx.strokeStyle = `hsla(${hue}, 92%, 64%, 0.52)`;
+                        } else {
+                            trailCtx.strokeStyle = 'rgba(30, 41, 59, 0.55)';
+                        }
+                        trailCtx.beginPath();
+                        trailCtx.moveTo(harmState.lastPt.x, harmState.lastPt.y);
+                        trailCtx.lineTo(pt.x, pt.y);
+                        trailCtx.stroke();
+                    }
+                    harmState.lastPt = pt;
+                }
+                trailCtx.restore();
+            }
+
+            // Draw Paper/Velvet Canvas
+            ctx.drawImage(trailCanvas, 0, 0, viewW, viewH);
+
+            // Draw Subtle Table Ring & Animated Brass Mechanical Linkage Arms
+            const cur = harmState.lastPt || evalHarmonograph(harmState.t, cx, cy, R);
+            ctx.strokeStyle = harmState.neonMode ? 'rgba(251, 191, 36, 0.16)' : 'rgba(120, 53, 15, 0.22)';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(cx, cy, R * 1.08, 0, Math.PI * 2);
+            ctx.stroke();
+
+            // Two physical wooden/brass pendulum pivots (Left & Bottom) driving the pen stylus!
+            const pivL = { x: cx - R * 1.32, y: cy };
+            const pivB = { x: cx, y: cy + R * 1.32 };
+
+            ctx.strokeStyle = harmState.neonMode ? 'rgba(251, 191, 36, 0.55)' : 'rgba(146, 64, 14, 0.65)';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.moveTo(pivL.x, pivL.y); ctx.lineTo(cur.x, cur.y);
+            ctx.moveTo(pivB.x, pivB.y); ctx.lineTo(cur.x, cur.y);
+            ctx.stroke();
+
+            // Pivots & Stylus Nib
+            [pivL, pivB].forEach(p => {
+                ctx.fillStyle = '#d97706';
+                ctx.beginPath(); ctx.arc(p.x, p.y, 7, 0, Math.PI * 2); ctx.fill();
+                ctx.strokeStyle = '#fef3c7'; ctx.lineWidth = 1.5; ctx.stroke();
+            });
+
+            ctx.fillStyle = harmState.neonMode ? '#38bdf8' : '#0f172a';
+            ctx.beginPath(); ctx.arc(cur.x, cur.y, 5.5, 0, Math.PI * 2); ctx.fill();
+            ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.5; ctx.stroke();
+        }
+
+        // ============================================================================
+        // 4. PENDULUM WAVE (15+ Tuned Lengths Cycling from Snake -> Chaos -> Alignment)
+        // ============================================================================
+        const waveState = {
+            count: 15,
+            cyclePeriod: 60.0,     // Exact full realignment time in seconds
+            baseOsc: 24,           // Longest pendulum makes 24 full swings per cycle
+            view: '3d',            // '3d' | 'top' | 'front'
+            chimes: true,
+            time: 0,
+            maxAngle: 0.62,
+            prevSigns: []
+        };
+
+        function resetWave() {
+            waveState.time = 0;
+            waveState.prevSigns = new Array(waveState.count).fill(1);
+        }
+
+        function getWavePatternName(frac) {
+            if (frac < 0.04 || frac > 0.96) return 'Perfect Unison';
+            if (Math.abs(frac - 0.5) < 0.035) return '2-Row Opposition';
+            if (Math.abs(frac - 0.333) < 0.035 || Math.abs(frac - 0.667) < 0.035) return '3-Strand Braid';
+            if (Math.abs(frac - 0.25) < 0.035 || Math.abs(frac - 0.75) < 0.035) return '4-Strand Helix';
+            if (frac < 0.16 || frac > 0.84) return 'Traveling Snake';
+            return 'Phase Interference';
+        }
+
+        function updateAndDrawWave(dt) {
+            if (!app.paused) {
+                waveState.time = (waveState.time + dt) % waveState.cyclePeriod;
+            }
+
+            ctx.fillStyle = '#070b14';
+            ctx.fillRect(0, 0, viewW, viewH);
+
+            const cx = viewW * (app.drawerOpen && viewW >= 1024 ? 0.43 : 0.5);
+            const cy = viewH * 0.52;
+            const n = waveState.count;
+            const T = waveState.cyclePeriod;
+            const baseCycles = T === 30 ? 14 : 24;
+
+            // Compute all pendulum angles & positions
+            const bobs = [];
+            for (let i = 0; i < n; i++) {
+                const freq = (baseCycles + i) / T;
+                const omega = Math.PI * 2 * freq;
+                const theta = waveState.maxAngle * Math.cos(omega * waveState.time);
+
+                // Trigger soft pentatonic chime when crossing center
+                const sgn = theta >= 0 ? 1 : -1;
+                if (!app.paused && waveState.prevSigns[i] !== undefined && sgn !== waveState.prevSigns[i]) {
+                    playWaveChime(i, n);
+                }
+                waveState.prevSigns[i] = sgn;
+
+                // Physical length L ~ 1 / freq^2
+                const lenNorm = Math.pow(baseCycles / (baseCycles + i), 1.65);
+                const hue = Math.round(180 + (i / Math.max(1, n - 1)) * 165);
+                bobs.push({ i, theta, lenNorm, color: `hsl(${hue}, 92%, 62%)` });
+            }
+
+            if (waveState.view === 'top') {
+                // Crisp Top-Down Snake / Helix View
+                const spanY = Math.min(viewH * 0.72, 520);
+                const swingX = Math.min(viewW * 0.30, 260);
+                const topY = cy - spanY * 0.5;
+
+                // Center rail spine
+                ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
+                ctx.lineWidth = 3;
+                ctx.beginPath();
+                ctx.moveTo(cx, topY - 14);
+                ctx.lineTo(cx, topY + spanY + 14);
+                ctx.stroke();
+
+                // Connective faint sine guide
+                ctx.strokeStyle = 'rgba(56, 189, 248, 0.25)';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                bobs.forEach((b, idx) => {
+                    const bx = cx + Math.sin(b.theta) * swingX * b.lenNorm;
+                    const by = topY + (idx / Math.max(1, n - 1)) * spanY;
+                    b.sx = bx; b.sy = by;
+                    if (idx === 0) ctx.moveTo(bx, by);
+                    else ctx.lineTo(bx, by);
+                });
+                ctx.stroke();
+
+                bobs.forEach(b => {
+                    ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+                    ctx.lineWidth = 1.2;
+                    ctx.beginPath(); ctx.moveTo(cx, b.sy); ctx.lineTo(b.sx, b.sy); ctx.stroke();
+
+                    ctx.fillStyle = b.color;
+                    ctx.beginPath(); ctx.arc(b.sx, b.sy, 10, 0, Math.PI * 2); ctx.fill();
+                    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.5; ctx.stroke();
+                });
+            } else {
+                // 3D Perspective Rack View ('3d' angled depth or 'front' straight down the corridor)
+                const isFront = waveState.view === 'front';
+                const topAnchorY = viewH * 0.16;
+                const maxLenPx = viewH * 0.58;
+
+                // Draw back-to-front so nearer bobs overlap farther ones cleanly
+                const projected = [];
+                for (let i = n - 1; i >= 0; i--) {
+                    const b = bobs[i];
+                    const depthFrac = i / Math.max(1, n - 1); // 0 = nearest, 1 = farthest
+                    const persp = 1.0 - depthFrac * 0.42;
+                    const pivotX = cx + (isFront ? 0 : (depthFrac - 0.5) * Math.min(viewW * 0.42, 340));
+                    const pivotY = topAnchorY + depthFrac * (isFront ? 22 : 68);
+                    const L = maxLenPx * b.lenNorm * persp;
+                    const bx = pivotX + Math.sin(b.theta) * L;
+                    const by = pivotY + Math.cos(b.theta) * L;
+                    projected.push({ ...b, pivotX, pivotY, bx, by, persp });
+                }
+
+                // Overhead Wooden Rack Beam
+                const firstP = projected[projected.length - 1];
+                const lastP = projected[0];
+                ctx.strokeStyle = '#b47b44';
+                ctx.lineWidth = 8;
+                ctx.lineCap = 'round';
+                ctx.beginPath();
+                ctx.moveTo(lastP.pivotX, lastP.pivotY);
+                ctx.lineTo(firstP.pivotX, firstP.pivotY);
+                ctx.stroke();
+
+                // Connective glowing ribbon linking the bobs in depth
+                ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                projected.forEach((p, idx) => {
+                    if (idx === 0) ctx.moveTo(p.bx, p.by);
+                    else ctx.lineTo(p.bx, p.by);
+                });
+                ctx.stroke();
+
+                // Draw strings & gleaming bobs
+                projected.forEach(p => {
+                    ctx.strokeStyle = 'rgba(226, 232, 240, 0.34)';
+                    ctx.lineWidth = Math.max(1, 1.8 * p.persp);
+                    ctx.beginPath();
+                    ctx.moveTo(p.pivotX, p.pivotY);
+                    ctx.lineTo(p.bx, p.by);
+                    ctx.stroke();
+
+                    const r = 13.5 * p.persp;
+                    const g = ctx.createRadialGradient(p.bx - r*0.3, p.by - r*0.3, r*0.1, p.bx, p.by, r);
+                    g.addColorStop(0, '#ffffff');
+                    g.addColorStop(0.45, p.color);
+                    g.addColorStop(1, '#0f172a');
+                    ctx.fillStyle = g;
+                    ctx.beginPath();
+                    ctx.arc(p.bx, p.by, r, 0, Math.PI * 2);
+                    ctx.fill();
+                });
+            }
+
+            // Cycle Progress Bar at Bottom-Center above tip
+            const frac = waveState.time / waveState.cyclePeriod;
+            const barW = Math.min(380, viewW * 0.6);
+            const barX = cx - barW * 0.5;
+            const barY = viewH - 64;
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
+            ctx.beginPath(); ctx.roundRect(barX, barY, barW, 6, 3); ctx.fill();
+            ctx.fillStyle = '#38bdf8';
+            ctx.beginPath(); ctx.roundRect(barX, barY, barW * frac, 6, 3); ctx.fill();
+        }
+
+        // ============================================================================
+        // 5. METRONOMES — SPONTANEOUS SYNCHRONIZATION ON ROLLING BOARD (Pantaleone / Kuramoto)
+        // ============================================================================
+        const metState = {
+            count: 12,
+            coupling: 1.2,
+            boardFree: true,
+            boardX: 0,
+            boardV: 0,
+            time: 0,
+            orderR: 0,
+            metronomes: [] // { theta, omega, w0, prevSign, hue }
+        };
+
+        function resetMetronomes() {
+            metState.metronomes = [];
+            metState.boardX = 0;
+            metState.boardV = 0;
+            metState.time = 0;
+
+            const baseW = 6.2; // ~1.0 Hz tick-tock rhythm
+            const amp0 = 0.62;
+            for (let i = 0; i < metState.count; i++) {
+                const phase = Math.random() * Math.PI * 2;
+                // Tiny natural frequency spread (~1%) like real mechanical metronomes
+                const w0 = baseW * (1 + (Math.random() - 0.5) * 0.018);
+                const th = amp0 * Math.cos(phase);
+                const om = -amp0 * w0 * Math.sin(phase);
+                const hue = Math.round(185 + (i / Math.max(1, metState.count - 1)) * 165);
+                metState.metronomes.push({
+                    theta: th,
+                    omega: om,
+                    w0,
+                    prevSign: th >= 0 ? 1 : -1,
+                    color: `hsl(${hue}, 90%, 60%)`
+                });
+            }
+            computeKuramotoOrder();
+        }
+
+        function computeKuramotoOrder() {
+            let sumCos = 0, sumSin = 0;
+            const n = metState.metronomes.length;
+            for (let i = 0; i < n; i++) {
+                const m = metState.metronomes[i];
+                const phi = Math.atan2(m.omega / m.w0, m.theta);
+                sumCos += Math.cos(phi);
+                sumSin += Math.sin(phi);
+            }
+            metState.orderR = n > 0 ? Math.hypot(sumCos, sumSin) / n : 0;
+        }
+
+        function stepMetronomesPhysics(dt) {
+            const mets = metState.metronomes;
+            const N = mets.length;
+            const amp0Sq = 0.62 * 0.62;
+            const mu = 2.6; // Escapement spring drive maintaining self-sustained limit cycle
+
+            // Effective mass ratio per metronome: larger coupling = lighter floating platform
+            const mBob = 0.024 * metState.coupling;
+            const MBoard = 1.0;
+
+            // Compute uncoupled angular accelerations
+            const freeAcc = new Float64Array(N);
+            let sumCos2 = 0;
+            let forceFromBobs = 0;
+
+            for (let i = 0; i < N; i++) {
+                const m = mets[i];
+                const sinT = Math.sin(m.theta);
+                const cosT = Math.cos(m.theta);
+                const aFree = -m.w0 * m.w0 * sinT + mu * (amp0Sq - m.theta * m.theta) * m.omega;
+                freeAcc[i] = aFree;
+                sumCos2 += cosT * cosT;
+                forceFromBobs += -mBob * (aFree * cosT - m.omega * m.omega * sinT);
+            }
+
+            // Explicit closed-form platform acceleration (0 when locked on solid table!)
+            let boardAcc = 0;
+            if (metState.boardFree) {
+                const denom = MBoard + mBob * (N - sumCos2);
+                const boardRestoring = -0.35 * metState.boardV - 0.18 * metState.boardX;
+                boardAcc = (forceFromBobs + boardRestoring) / Math.max(0.25, denom);
+                metState.boardV += boardAcc * dt;
+                metState.boardX += metState.boardV * dt;
+                // Keep board comfortably centered in frame
+                metState.boardX = Math.max(-0.55, Math.min(0.55, metState.boardX));
+            } else {
+                metState.boardV *= 0.85;
+                metState.boardX *= 0.9;
+            }
+
+            // Integrate each metronome pendulum
+            for (let i = 0; i < N; i++) {
+                const m = mets[i];
+                const acc = freeAcc[i] - boardAcc * Math.cos(m.theta);
+                m.omega += acc * dt;
+                m.theta += m.omega * dt;
+
+                const sgn = m.theta >= 0 ? 1 : -1;
+                if (sgn !== m.prevSign) {
+                    m.prevSign = sgn;
+                    playMetronomeTick(metState.orderR > 0.88);
+                }
+            }
+        }
+
+        function updateAndDrawMetronomes(dt) {
+            if (!app.paused) {
+                metState.time += dt;
+                const substeps = 6;
+                const subDt = dt / substeps;
+                for (let s = 0; s < substeps; s++) stepMetronomesPhysics(subDt);
+                computeKuramotoOrder();
+            }
+
+            ctx.fillStyle = '#070b14';
+            ctx.fillRect(0, 0, viewW, viewH);
+
+            const cx = viewW * (app.drawerOpen && viewW >= 1024 ? 0.43 : 0.5);
+            const tableY = viewH * 0.72;
+            const boardW = Math.min(viewW * (app.drawerOpen && viewW >= 1024 ? 0.64 : 0.86), 760);
+            const boardShiftPx = metState.boardX * 165;
+            const canR = 26;
+            const boardY = tableY - canR * 2 - 14;
+
+            // Fixed Tabletop Surface
+            ctx.fillStyle = '#111827';
+            ctx.fillRect(0, tableY, viewW, viewH - tableY);
+            ctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
+            ctx.lineWidth = 2;
+            ctx.beginPath(); ctx.moveTo(0, tableY); ctx.lineTo(viewW, tableY); ctx.stroke();
+
+            // Two Rolling Aluminum Cans (or Locked Wooden Blocks) under the Board
+            [-0.34, 0.34].forEach(frac => {
+                const canX = cx + frac * boardW + boardShiftPx * 0.5;
+                const canY = tableY - canR;
+
+                if (metState.boardFree) {
+                    const rot = (boardShiftPx * 0.5) / canR;
+                    ctx.save();
+                    ctx.translate(canX, canY);
+                    ctx.rotate(rot);
+                    const g = ctx.createRadialGradient(-6, -6, 3, 0, 0, canR);
+                    g.addColorStop(0, '#f8fafc');
+                    g.addColorStop(0.6, '#94a3b8');
+                    g.addColorStop(1, '#334155');
+                    ctx.fillStyle = g;
+                    ctx.beginPath(); ctx.arc(0, 0, canR, 0, Math.PI * 2); ctx.fill();
+                    // Rotation spoke so rolling motion is unmistakable!
+                    ctx.strokeStyle = '#0ea5e9';
+                    ctx.lineWidth = 3;
+                    ctx.beginPath(); ctx.moveTo(-canR * 0.7, 0); ctx.lineTo(canR * 0.7, 0); ctx.stroke();
+                    ctx.restore();
+                } else {
+                    ctx.fillStyle = '#334155';
+                    ctx.strokeStyle = '#64748b';
+                    ctx.lineWidth = 2;
+                    ctx.fillRect(canX - 24, tableY - canR * 2, 48, canR * 2);
+                    ctx.strokeRect(canX - 24, tableY - canR * 2, 48, canR * 2);
+                }
+            });
+
+            // Lightweight Wooden Floating Platform
+            const bLeft = cx - boardW * 0.5 + boardShiftPx;
+            const woodGrad = ctx.createLinearGradient(0, boardY, 0, boardY + 16);
+            woodGrad.addColorStop(0, '#d97706');
+            woodGrad.addColorStop(1, '#78350f');
+            ctx.fillStyle = woodGrad;
+            ctx.beginPath();
+            ctx.roundRect(bLeft, boardY, boardW, 16, 6);
+            ctx.fill();
+            ctx.strokeStyle = '#fde68a';
+            ctx.lineWidth = 1.2;
+            ctx.stroke();
+
+            // Draw Metronomes along the Floating Board
+            const N = metState.metronomes.length;
+            const slotW = (boardW - 44) / N;
+            const bodyW = Math.min(44, slotW * 0.82);
+            const bodyH = Math.min(115, bodyW * 2.55);
+            const rodLen = bodyH * 1.18;
+
+            for (let i = 0; i < N; i++) {
+                const m = metState.metronomes[i];
+                const mx = bLeft + 22 + (i + 0.5) * slotW;
+                const my = boardY;
+
+                // Classic Pyramid Metronome Case
+                ctx.fillStyle = '#1e293b';
+                ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+                ctx.lineWidth = 1.4;
+                ctx.beginPath();
+                ctx.moveTo(mx - bodyW * 0.5, my);
+                ctx.lineTo(mx - bodyW * 0.24, my - bodyH);
+                ctx.lineTo(mx + bodyW * 0.24, my - bodyH);
+                ctx.lineTo(mx + bodyW * 0.5, my);
+                ctx.closePath();
+                ctx.fill();
+                ctx.stroke();
+
+                // Center scale plate
+                ctx.fillStyle = 'rgba(254, 243, 199, 0.14)';
+                ctx.fillRect(mx - bodyW * 0.12, my - bodyH * 0.88, bodyW * 0.24, bodyH * 0.68);
+
+                // Swinging Inverted Pendulum Arm & Colored Weight
+                const pivY = my - bodyH * 0.14;
+                const tipX = mx + Math.sin(m.theta) * rodLen;
+                const tipY = pivY - Math.cos(m.theta) * rodLen;
+
+                ctx.strokeStyle = '#e2e8f0';
+                ctx.lineWidth = 2.4;
+                ctx.beginPath();
+                ctx.moveTo(mx, pivY);
+                ctx.lineTo(tipX, tipY);
+                ctx.stroke();
+
+                const wX = mx + Math.sin(m.theta) * rodLen * 0.78;
+                const wY = pivY - Math.cos(m.theta) * rodLen * 0.78;
+                ctx.fillStyle = m.color;
+                ctx.beginPath();
+                ctx.arc(wX, wY, Math.max(4.5, bodyW * 0.16), 0, Math.PI * 2);
+                ctx.fill();
+                ctx.strokeStyle = '#ffffff';
+                ctx.lineWidth = 1;
+                ctx.stroke();
+            }
+
+            // Mini Kuramoto Phase-Coherence Circle Diagram (Top-Left below Tabs)
+            const pcX = Math.max(76, bLeft + 54);
+            const pcY = Math.max(138, boardY - rodLen - 72);
+            const pcR = 40;
+            ctx.fillStyle = 'rgba(11, 16, 28, 0.84)';
+            ctx.strokeStyle = 'rgba(148, 163, 184, 0.28)';
+            ctx.lineWidth = 1.5;
+            ctx.beginPath(); ctx.arc(pcX, pcY, pcR, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+
+            let avgX = 0, avgY = 0;
+            for (let i = 0; i < N; i++) {
+                const m = metState.metronomes[i];
+                const phi = Math.atan2(m.omega / m.w0, m.theta);
+                const px = pcX + Math.cos(phi) * (pcR - 6);
+                const py = pcY + Math.sin(phi) * (pcR - 6);
+                avgX += Math.cos(phi);
+                avgY += Math.sin(phi);
+                ctx.fillStyle = m.color;
+                ctx.beginPath(); ctx.arc(px, py, 3.6, 0, Math.PI * 2); ctx.fill();
+            }
+            // Mean phase vector (length = order parameter r!)
+            ctx.strokeStyle = metState.orderR > 0.88 ? '#34d399' : '#fbbf24';
+            ctx.lineWidth = 2.6;
+            ctx.beginPath();
+            ctx.moveTo(pcX, pcY);
+            ctx.lineTo(pcX + (avgX / N) * (pcR - 6), pcY + (avgY / N) * (pcR - 6));
+            ctx.stroke();
+
+            ctx.fillStyle = '#94a3b8';
+            ctx.font = '700 9px Inter, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText('PHASE CIRCLE', pcX, pcY + pcR + 13);
+        }
+
+        // ============================================================================
+        // MODE SWITCHING, RESET & TELEMETRY HUD
+        // ============================================================================
+        function switchSim(simKey) {
+            app.activeSim = simKey;
+            const meta = SIM_META[simKey];
+
+            $('sim-title').textContent = meta.title;
+            $('sim-badge').textContent = meta.badge;
+            $('sim-desc').textContent = meta.desc;
+            $('bottom-tip').textContent = meta.tip;
+            $('tel-lbl-1').textContent = meta.tel1;
+            $('tel-lbl-2').textContent = meta.tel2;
+
+            document.querySelectorAll('.sim-tab').forEach(btn => {
+                const active = btn.dataset.sim === simKey;
+                btn.className = active
+                    ? 'sim-tab tab-active px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs transition cursor-pointer flex items-center gap-1.5'
+                    : 'sim-tab px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold text-slate-300 hover:bg-white/10 transition cursor-pointer flex items-center gap-1.5';
+            });
+
+            document.querySelectorAll('.sim-panel').forEach(p => p.classList.add('hidden'));
+            $(`panel-${simKey}`).classList.remove('hidden');
+
+            resetActiveSim();
+        }
+
+        function resetActiveSim() {
+            if (app.activeSim === 'butterfly') resetButterfly();
+            else if (app.activeSim === 'magnetic') resetMagnetic(false);
+            else if (app.activeSim === 'harmonograph') resetHarmonograph();
+            else if (app.activeSim === 'wave') resetWave();
+            else if (app.activeSim === 'metronomes') resetMetronomes();
+            updateTelemetryUI();
+        }
+
+        function updateTelemetryUI() {
+            if (app.activeSim === 'butterfly') {
+                $('tel-val-1').textContent = `${bfState.time.toFixed(1)}s`;
+                const sp = bfState.spreadDeg;
+                $('tel-val-2').textContent = sp < 1 ? `${sp.toFixed(3)}°` : `${sp.toFixed(1)}°`;
+                $('tel-val-2').className = sp > 35
+                    ? 'font-mono-num text-sm font-black text-rose-400'
+                    : 'font-mono-num text-sm font-black text-amber-300';
+            } else if (app.activeSim === 'magnetic') {
+                const pct = Math.min(100, Math.round((magState.scanPixel / magState.totalPixels) * 100));
+                $('tel-val-1').textContent = pct >= 100 ? '100% Done' : `${pct}%`;
+                $('tel-val-2').textContent = magState.capturedLabel;
+                $('tel-val-2').className = 'font-mono-num text-xs font-black text-cyan-300 truncate';
+            } else if (app.activeSim === 'harmonograph') {
+                $('tel-val-1').textContent = `${harmState.t.toFixed(1)}s`;
+                const ampPct = Math.round(Math.exp(-harmState.damping * harmState.t) * 100);
+                $('tel-val-2').textContent = `${ampPct}%`;
+                $('tel-val-2').className = 'font-mono-num text-sm font-black text-emerald-300';
+            } else if (app.activeSim === 'wave') {
+                $('tel-val-1').textContent = `${waveState.time.toFixed(1)}s / ${waveState.cyclePeriod}s`;
+                $('tel-val-2').textContent = getWavePatternName(waveState.time / waveState.cyclePeriod);
+                $('tel-val-2').className = 'font-mono-num text-xs font-black text-sky-300 truncate';
+            } else if (app.activeSim === 'metronomes') {
+                $('tel-val-1').textContent = `${metState.time.toFixed(1)}s`;
+                const pct = Math.round(metState.orderR * 100);
+                $('tel-val-2').textContent = `${pct}%`;
+                $('tel-val-2').className = pct >= 90
+                    ? 'font-mono-num text-sm font-black text-emerald-400'
+                    : 'font-mono-num text-sm font-black text-amber-300';
+                $('met-sync-pct').textContent = `${pct}%`;
+                $('met-sync-bar').style.width = `${pct}%`;
+            }
+        }
+
+        // ============================================================================
+        // UI & CANVAS INTERACTION WIRING
+        // ============================================================================
+        function setupUI() {
+            // Mode Tabs
+            document.querySelectorAll('.sim-tab').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    ensureAudio();
+                    switchSim(btn.dataset.sim);
+                });
+            });
+
+            // Global Buttons
+            const syncPauseBtn = () => {
+                $('pause-icon').textContent = app.paused ? '▶' : '⏸';
+                $('pause-label').textContent = app.paused ? 'Play' : 'Pause';
+            };
+            $('btn-pause').addEventListener('click', () => {
+                app.paused = !app.paused;
+                syncPauseBtn();
+            });
+            $('btn-reset').addEventListener('click', resetActiveSim);
+            $('btn-audio').addEventListener('click', () => {
+                audioEnabled = !audioEnabled;
+                $('btn-audio').textContent = audioEnabled ? '🔊' : '🔇';
+            });
+
+            const syncDrawer = () => {
+                $('controls-drawer').classList.toggle('hidden', !app.drawerOpen);
+            };
+            syncDrawer();
+            $('btn-toggle-drawer').addEventListener('click', () => {
+                app.drawerOpen = !app.drawerOpen;
+                syncDrawer();
+            });
+
+            // --- 1. Butterfly Controls ---
+            document.querySelectorAll('.bf-links-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    bfState.links = parseInt(btn.dataset.links, 10);
+                    document.querySelectorAll('.bf-links-btn').forEach(b => {
+                        const a = parseInt(b.dataset.links, 10) === bfState.links;
+                        b.className = a
+                            ? 'bf-links-btn py-1.5 rounded-lg font-bold bg-sky-400 text-slate-950 cursor-pointer'
+                            : 'bf-links-btn py-1.5 rounded-lg font-semibold text-slate-300 hover:bg-white/10 cursor-pointer';
+                    });
+                    resetButterfly();
+                });
+            });
+            $('bf-count').addEventListener('input', (e) => {
+                bfState.count = parseInt(e.target.value, 10);
+                $('bf-count-val').textContent = bfState.count;
+                resetButterfly();
+            });
+            $('bf-eps').addEventListener('change', (e) => {
+                bfState.epsDeg = parseFloat(e.target.value);
+                $('bf-eps-val').textContent = `${bfState.epsDeg}°`;
+                resetButterfly();
+            });
+            $('bf-trail').addEventListener('input', (e) => {
+                bfState.trailPersist = parseInt(e.target.value, 10);
+                $('bf-trail-val').textContent = bfState.trailPersist >= 90 ? 'Permanent' : (bfState.trailPersist >= 50 ? 'Long' : 'Short');
+            });
+            $('bf-preset-high').addEventListener('click', () => {
+                bfState.initAngles = [2.35, 2.55, 2.2];
+                resetButterfly();
+            });
+            $('bf-preset-flip').addEventListener('click', () => {
+                bfState.initAngles = [3.05, 3.08, 3.02];
+                resetButterfly();
+            });
+
+            // --- 2. Magnetic Pendulum Controls ---
+            document.querySelectorAll('.mag-cnt-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    magState.numMagnets = parseInt(btn.dataset.mags, 10);
+                    document.querySelectorAll('.mag-cnt-btn').forEach(b => {
+                        const a = parseInt(b.dataset.mags, 10) === magState.numMagnets;
+                        b.className = a
+                            ? 'mag-cnt-btn py-1.5 rounded-lg font-bold bg-sky-400 text-slate-950 cursor-pointer'
+                            : 'mag-cnt-btn py-1.5 rounded-lg font-semibold text-slate-300 hover:bg-white/10 cursor-pointer';
+                    });
+                    resetMagnetic(true);
+                });
+            });
+            $('mag-damp').addEventListener('input', (e) => {
+                magState.damping = parseFloat(e.target.value);
+                $('mag-damp-val').textContent = magState.damping.toFixed(2);
+                resetMagnetic(true);
+            });
+            $('mag-height').addEventListener('input', (e) => {
+                magState.height = parseFloat(e.target.value);
+                $('mag-height-val').textContent = magState.height.toFixed(2);
+                resetMagnetic(true);
+            });
+            $('mag-show-fractal').addEventListener('change', (e) => {
+                magState.showFractal = e.target.checked;
+            });
+            $('mag-drop-random').addEventListener('click', () => {
+                dropMagneticBob((Math.random() - 0.5) * 3.4, (Math.random() - 0.5) * 3.4, false);
+            });
+            $('mag-drop-twins').addEventListener('click', () => {
+                dropMagneticBob((Math.random() - 0.5) * 2.8, (Math.random() - 0.5) * 2.8, true);
+            });
+
+            // --- 3. Harmonograph Controls ---
+            const syncHarmSliders = () => {
+                $('harm-f1').value = harmState.f1; $('harm-f1-val').textContent = harmState.f1.toFixed(2);
+                $('harm-f2').value = harmState.f2; $('harm-f2-val').textContent = harmState.f2.toFixed(2);
+                $('harm-f3').value = harmState.f3; $('harm-f3-val').textContent = harmState.f3.toFixed(2);
+                $('harm-damp').value = harmState.damping; $('harm-damp-val').textContent = harmState.damping.toFixed(3);
+            };
+            $('harm-preset').addEventListener('change', (e) => {
+                const p = HARM_PRESETS[e.target.value];
+                if (!p) return;
+                Object.assign(harmState, p);
+                syncHarmSliders();
+                resetHarmonograph();
+            });
+            $('harm-f1').addEventListener('input', (e) => { harmState.f1 = parseFloat(e.target.value); $('harm-f1-val').textContent = harmState.f1.toFixed(2); resetHarmonograph(); });
+            $('harm-f2').addEventListener('input', (e) => { harmState.f2 = parseFloat(e.target.value); $('harm-f2-val').textContent = harmState.f2.toFixed(2); resetHarmonograph(); });
+            $('harm-f3').addEventListener('input', (e) => {
+                harmState.f3 = parseFloat(e.target.value);
+                harmState.a3 = harmState.f3 > 0 ? 0.26 : 0;
+                $('harm-f3-val').textContent = harmState.f3.toFixed(2);
+                resetHarmonograph();
+            });
+            $('harm-damp').addEventListener('input', (e) => { harmState.damping = parseFloat(e.target.value); $('harm-damp-val').textContent = harmState.damping.toFixed(3); resetHarmonograph(); });
+            $('harm-spd').addEventListener('input', (e) => { harmState.drawSpeed = parseFloat(e.target.value); $('harm-spd-val').textContent = `${harmState.drawSpeed.toFixed(1)}x`; });
+            $('harm-theme-btn').addEventListener('click', () => {
+                harmState.neonMode = !harmState.neonMode;
+                $('harm-theme-btn').textContent = harmState.neonMode ? 'Mode: Neon Ink' : 'Mode: Parchment';
+                resetHarmonograph();
+            });
+            $('harm-clear-btn').addEventListener('click', resetHarmonograph);
+
+            // --- 4. Pendulum Wave Controls ---
+            $('wave-cnt').addEventListener('input', (e) => {
+                waveState.count = parseInt(e.target.value, 10);
+                $('wave-cnt-val').textContent = waveState.count;
+                resetWave();
+            });
+            document.querySelectorAll('.wave-cyc-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    waveState.cyclePeriod = parseInt(btn.dataset.cycle, 10);
+                    $('wave-cycle-val').textContent = `${waveState.cyclePeriod}s`;
+                    document.querySelectorAll('.wave-cyc-btn').forEach(b => {
+                        const a = parseInt(b.dataset.cycle, 10) === waveState.cyclePeriod;
+                        b.className = a
+                            ? 'wave-cyc-btn py-1 rounded-lg font-bold bg-sky-400 text-slate-950 cursor-pointer'
+                            : 'wave-cyc-btn py-1 rounded-lg font-semibold text-slate-300 hover:bg-white/10 cursor-pointer';
+                    });
+                    resetWave();
+                });
+            });
+            document.querySelectorAll('.wave-view-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    waveState.view = btn.dataset.view;
+                    $('wave-cam-val').textContent = btn.textContent;
+                    document.querySelectorAll('.wave-view-btn').forEach(b => {
+                        const a = b.dataset.view === waveState.view;
+                        b.className = a
+                            ? 'wave-view-btn py-1 rounded-lg font-bold bg-sky-400 text-slate-950 cursor-pointer'
+                            : 'wave-view-btn py-1 rounded-lg font-semibold text-slate-300 hover:bg-white/10 cursor-pointer';
+                    });
+                });
+            });
+            $('wave-chimes').addEventListener('change', (e) => { waveState.chimes = e.target.checked; });
+
+            // --- 5. Metronomes Controls ---
+            $('met-cnt').addEventListener('input', (e) => {
+                metState.count = parseInt(e.target.value, 10);
+                $('met-cnt-val').textContent = metState.count;
+                resetMetronomes();
+            });
+            $('met-coup').addEventListener('input', (e) => {
+                metState.coupling = parseFloat(e.target.value);
+                $('met-coup-val').textContent = metState.coupling >= 1.6 ? 'Strong' : (metState.coupling <= 0.8 ? 'Weak' : 'Medium');
+            });
+            document.querySelectorAll('.met-board-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    metState.boardFree = btn.dataset.board === 'free';
+                    document.querySelectorAll('.met-board-btn').forEach(b => {
+                        const a = (b.dataset.board === 'free') === metState.boardFree;
+                        b.className = a
+                            ? 'met-board-btn py-1.5 rounded-lg font-bold bg-emerald-400 text-slate-950 cursor-pointer'
+                            : 'met-board-btn py-1.5 rounded-lg font-semibold text-slate-300 hover:bg-white/10 cursor-pointer';
+                    });
+                });
+            });
+            $('met-scramble').addEventListener('click', resetMetronomes);
+
+            // Canvas Direct Interactions (Butterfly custom drag-release & Magnetic click-to-drop)
+            canvas.addEventListener('pointerdown', (e) => {
+                if (e.button !== 0) return;
+                ensureAudio();
+
+                if (app.activeSim === 'magnetic') {
+                    const { cx, cy, boardPx, scale } = getMagneticLayout();
+                    const dx = e.clientX - cx;
+                    const dy = e.clientY - cy;
+                    if (Math.abs(dx) <= boardPx * 0.5 && Math.abs(dy) <= boardPx * 0.5) {
+                        dropMagneticBob(dx / scale, dy / scale, e.shiftKey);
+                    }
+                } else if (app.activeSim === 'butterfly') {
+                    bfState.dragging = true;
+                    aimButterflyAtPointer(e.clientX, e.clientY);
+                }
+            });
+
+            window.addEventListener('pointermove', (e) => {
+                if (app.activeSim === 'butterfly' && bfState.dragging) {
+                    aimButterflyAtPointer(e.clientX, e.clientY);
+                }
+            });
+
+            window.addEventListener('pointerup', () => {
+                if (bfState.dragging) {
+                    bfState.dragging = false;
+                    resetButterfly();
+                }
+            });
+
+            window.addEventListener('keydown', (e) => {
+                if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+                if (e.code === 'Space') {
+                    e.preventDefault();
+                    app.paused = !app.paused;
+                    syncPauseBtn();
+                } else if (e.key.toLowerCase() === 'r') {
+                    resetActiveSim();
+                }
+            });
+        }
+
+        function aimButterflyAtPointer(px, py) {
+            const { ox, oy } = getButterflyOriginAndLen();
+            const ang = Math.atan2(px - ox, py - oy);
+            bfState.initAngles = [ang, ang + 0.18, ang - 0.12];
+            resetButterfly();
+        }
+
+        // ============================================================================
+        // MAIN 60 FPS THROTTLED ANIMATION LOOP
+        // ============================================================================
+        let lastFrameTime = 0;
+        let lastTickTime = 0;
+
+        function animate(now = 0) {
+            requestAnimationFrame(animate);
+            if (document.hidden) return;
+            if (now - lastFrameTime < FRAME_INTERVAL) return;
+            lastFrameTime = now;
+
+            const dt = lastTickTime ? Math.min((now - lastTickTime) / 1000, 0.04) : 0.016;
+            lastTickTime = now;
+
+            ctx.save();
+            ctx.scale(dpr, dpr);
+
+            if (app.activeSim === 'butterfly') updateAndDrawButterfly(dt);
+            else if (app.activeSim === 'magnetic') updateAndDrawMagnetic(dt);
+            else if (app.activeSim === 'harmonograph') updateAndDrawHarmonograph(dt);
+            else if (app.activeSim === 'wave') updateAndDrawWave(dt);
+            else if (app.activeSim === 'metronomes') updateAndDrawMetronomes(dt);
+
+            ctx.restore();
+
+            app.uiAccum += dt;
+            if (app.uiAccum >= 0.08) {
+                app.uiAccum = 0;
+                updateTelemetryUI();
+            }
+        }
+
+        // Boot Lab
+        window.addEventListener('resize', resizeCanvases);
+        resizeCanvases();
+        setupUI();
+        resetMagnetic(true);
+        resetHarmonograph();
+        resetWave();
+        resetMetronomes();
+        switchSim('butterfly');
+        requestAnimationFrame(animate);
+    </script>
+</body>
+</html>

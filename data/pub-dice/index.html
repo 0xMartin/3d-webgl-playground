@@ -1,0 +1,1810 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Tavern Dice 3D — Pub Farkle</title>
+    <script src="../../lib/fps_limiter.js"></script>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet">
+
+    <!-- Three.js v0.160.0 ES Modules via CDN Importmap -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
+            }
+        }
+    </script>
+
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            font-family: 'Inter', sans-serif;
+            background-color: #140c08;
+            color: #f8fafc;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: none;
+        }
+
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+            cursor: default;
+        }
+        #canvas-container.pointer-hover {
+            cursor: pointer;
+        }
+
+        .font-mono-num {
+            font-family: 'JetBrains Mono', monospace;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .glass-panel {
+            background: rgba(22, 13, 8, 0.84);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(251, 191, 36, 0.24);
+            box-shadow: 0 12px 34px rgba(0, 0, 0, 0.62);
+        }
+
+        @keyframes popToast {
+            0% { opacity: 0; transform: translate(-50%, 10px) scale(0.8); }
+            16% { opacity: 1; transform: translate(-50%, 0) scale(1.06); }
+            82% { opacity: 1; transform: translate(-50%, -4px) scale(1); }
+            100% { opacity: 0; transform: translate(-50%, -26px) scale(0.95); }
+        }
+        .pub-toast {
+            position: fixed;
+            left: 50%;
+            top: 22%;
+            z-index: 40;
+            pointer-events: none;
+            animation: popToast 1.85s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+
+        @keyframes pulseTurn {
+            0%, 100% { box-shadow: 0 0 0 0 rgba(251, 191, 36, 0.45); }
+            50% { box-shadow: 0 0 18px 2px rgba(251, 191, 36, 0.72); }
+        }
+        .active-turn-card {
+            animation: pulseTurn 1.8s infinite;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- 3D Pub Viewport -->
+    <div id="canvas-container"></div>
+
+    <!-- Floating Pub Toast Layer -->
+    <div id="toast-layer" class="fixed inset-0 pointer-events-none z-40"></div>
+
+    <!-- ========================================================================
+         MAIN IN-GAME HUD
+         ======================================================================== -->
+    <div class="fixed inset-0 pointer-events-none z-20 p-3 sm:p-4 flex flex-col justify-between gap-2">
+
+        <!-- TOP ROW: Scoreboard & Controls -->
+        <div class="flex flex-wrap items-start justify-between gap-2.5">
+
+            <!-- TOP-LEFT: Player 1 & Player 2 / AI Score Cards -->
+            <div class="pointer-events-auto flex items-stretch gap-2">
+                <!-- Player 1 Card -->
+                <div id="card-p1" class="glass-panel rounded-2xl p-2.5 w-36 sm:w-44 border-2 border-amber-400/75 transition">
+                    <div class="flex items-center justify-between text-[10px] font-extrabold uppercase tracking-wider text-amber-300">
+                        <span id="p1-name">🍺 You</span>
+                        <span id="p1-turn-dot" class="w-2 h-2 rounded-full bg-amber-400"></span>
+                    </div>
+                    <div id="p1-score" class="font-mono-num text-2xl font-black text-white leading-tight mt-0.5">0</div>
+                    <div class="h-1.5 w-full bg-black/55 rounded-full overflow-hidden mt-1.5 border border-white/10">
+                        <div id="p1-bar" class="h-full bg-gradient-to-r from-amber-500 to-yellow-300 rounded-full transition-all duration-300" style="width: 0%;"></div>
+                    </div>
+                </div>
+
+                <!-- Opponent / Player 2 Card -->
+                <div id="card-p2" class="glass-panel rounded-2xl p-2.5 w-36 sm:w-44 border-2 border-white/15 transition opacity-80">
+                    <div class="flex items-center justify-between text-[10px] font-extrabold uppercase tracking-wider text-sky-300">
+                        <span id="p2-name">🧔 Olda (AI)</span>
+                        <span id="p2-turn-dot" class="hidden w-2 h-2 rounded-full bg-sky-400"></span>
+                    </div>
+                    <div id="p2-score" class="font-mono-num text-2xl font-black text-white leading-tight mt-0.5">0</div>
+                    <div class="h-1.5 w-full bg-black/55 rounded-full overflow-hidden mt-1.5 border border-white/10">
+                        <div id="p2-bar" class="h-full bg-gradient-to-r from-sky-500 to-emerald-400 rounded-full transition-all duration-300" style="width: 0%;"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- TOP-CENTER: Turn Pot & Target Score -->
+            <div class="pointer-events-auto glass-panel rounded-2xl px-4 py-2 flex items-center gap-4">
+                <div class="text-center">
+                    <div class="text-[9px] uppercase tracking-widest text-slate-400 font-bold">Turn Pot</div>
+                    <div id="hud-turn-pot" class="font-mono-num text-xl font-black text-amber-300 leading-tight">0</div>
+                </div>
+                <div class="h-7 w-px bg-white/15"></div>
+                <div class="text-center">
+                    <div class="text-[9px] uppercase tracking-widest text-slate-400 font-bold">Selected</div>
+                    <div id="hud-sel-pts" class="font-mono-num text-xl font-black text-emerald-300 leading-tight">+0</div>
+                </div>
+                <div class="h-7 w-px bg-white/15 hidden sm:block"></div>
+                <div class="text-center hidden sm:block">
+                    <div class="text-[9px] uppercase tracking-widest text-slate-400 font-bold">Goal</div>
+                    <div id="hud-goal" class="font-mono-num text-sm font-extrabold text-slate-200 leading-tight">4,000</div>
+                </div>
+            </div>
+
+            <!-- TOP-RIGHT: Utility Toolbar -->
+            <div class="pointer-events-auto glass-panel rounded-2xl p-1.5 flex items-center gap-1.5 text-xs">
+                <button id="btn-drink" title="Sip Your Beer (B)" class="px-2.5 py-1.5 rounded-xl bg-amber-400/20 hover:bg-amber-400/35 text-amber-200 border border-amber-400/40 font-bold cursor-pointer transition">
+                    🍺 Sip [B]
+                </button>
+                <button id="btn-rules" title="Scoring Rules" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 border border-white/10 font-bold cursor-pointer transition">
+                    📜 Rules
+                </button>
+                <button id="btn-audio" title="Toggle Pub Audio" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/10 font-bold cursor-pointer transition">
+                    <span id="audio-icon">🔊</span>
+                </button>
+                <button id="btn-menu" title="New Match / Mode" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-amber-200 border border-white/10 font-bold cursor-pointer transition">
+                    ⚙️
+                </button>
+            </div>
+        </div>
+
+        <!-- OPPONENT / PUB CHATTER SUBTITLE -->
+        <div id="chatter-pill" class="hidden self-center glass-panel rounded-full px-4 py-1.5 border border-amber-400/45 text-xs sm:text-sm font-semibold text-amber-200 italic shadow-xl">
+            Olda: "Pour another pint and roll 'em!"
+        </div>
+
+        <!-- BOTTOM ROW: Dice Action Bar + Hint -->
+        <div class="flex flex-col items-center gap-2 mt-auto">
+            <!-- Status / Combo Readout Pill -->
+            <div id="hud-status-line" class="glass-panel rounded-full px-4 py-1 text-xs font-extrabold text-amber-200 tracking-wide">
+                Your Turn — Roll the 6 dice!
+            </div>
+
+            <!-- Main Action Controls -->
+            <div class="pointer-events-auto glass-panel rounded-2xl p-2 flex flex-wrap items-center justify-center gap-2">
+                <button id="btn-select-all" class="hidden px-3.5 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-sky-200 font-bold text-xs uppercase tracking-wider cursor-pointer transition">
+                    ✨ Auto-Pick Scoring
+                </button>
+
+                <button id="btn-roll" class="px-6 py-3 rounded-xl bg-gradient-to-r from-amber-400 via-orange-400 to-amber-500 hover:from-amber-300 hover:to-orange-300 text-stone-950 font-black text-sm uppercase tracking-wider shadow-lg transition cursor-pointer min-w-[168px]">
+                    🎲 Roll Dice [Space]
+                </button>
+
+                <button id="btn-bank" disabled class="px-5 py-3 rounded-xl bg-emerald-500/20 border border-emerald-400/35 text-emerald-300/60 font-black text-sm uppercase tracking-wider transition cursor-not-allowed min-w-[155px]">
+                    💰 Bank (+0) [E]
+                </button>
+            </div>
+
+            <div class="glass-panel rounded-full px-4 py-1 text-[10px] sm:text-[11px] text-slate-300 text-center">
+                <strong class="text-amber-300">Click Dice in 3D</strong> Keep / Unkeep •
+                <kbd class="px-1 rounded bg-white/15 text-white font-mono-num">Space</kbd> Roll •
+                <kbd class="px-1 rounded bg-white/15 text-white font-mono-num">E</kbd> Bank Points •
+                <kbd class="px-1 rounded bg-white/15 text-white font-mono-num">B</kbd> Sip Beer •
+                <strong class="text-sky-300">Move Mouse</strong> Look Around Pub
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================================
+         SCORING RULES POPOVER MODAL
+         ======================================================================== -->
+    <div id="rules-modal" class="hidden fixed inset-0 z-50 bg-stone-950/82 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="glass-panel rounded-3xl p-6 max-w-md w-full border-2 border-amber-400/50 shadow-2xl">
+            <div class="flex items-center justify-between mb-3">
+                <h2 class="text-lg font-black text-amber-300 uppercase tracking-wider">📜 Pub Dice (Kostky) Rules</h2>
+                <button id="btn-close-rules" class="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-bold text-white cursor-pointer">✕</button>
+            </div>
+            <div class="space-y-2 text-xs text-slate-200">
+                <p class="text-slate-300 leading-relaxed">
+                    Roll 6 dice, click scoring dice to set them aside, and either <strong>Roll Again</strong> with the remaining dice or <strong>Bank</strong> your Turn Pot. If a roll has <strong>no scoring dice</strong>, you <strong>BUST</strong> and lose the Turn Pot!
+                </p>
+                <div class="grid grid-cols-2 gap-1.5 pt-2 font-mono-num text-[11px]">
+                    <div class="bg-black/40 rounded-lg p-2 border border-white/10 flex justify-between"><span>Single 1</span><strong class="text-amber-300">100</strong></div>
+                    <div class="bg-black/40 rounded-lg p-2 border border-white/10 flex justify-between"><span>Single 5</span><strong class="text-amber-300">50</strong></div>
+                    <div class="bg-black/40 rounded-lg p-2 border border-white/10 flex justify-between"><span>Three 1s</span><strong class="text-emerald-300">1,000</strong></div>
+                    <div class="bg-black/40 rounded-lg p-2 border border-white/10 flex justify-between"><span>Three 2–6s</span><strong class="text-emerald-300">Face × 100</strong></div>
+                    <div class="bg-black/40 rounded-lg p-2 border border-white/10 flex justify-between"><span>4 / 5 / 6 of Kind</span><strong class="text-sky-300">×2 / ×4 / ×8</strong></div>
+                    <div class="bg-black/40 rounded-lg p-2 border border-white/10 flex justify-between"><span>Straight 1–6</span><strong class="text-amber-300">1,500</strong></div>
+                    <div class="bg-black/40 rounded-lg p-2 border border-white/10 flex justify-between col-span-2"><span>Three Pairs / Two Triplets</span><strong class="text-amber-300">1,500 / 2,500</strong></div>
+                </div>
+                <p class="text-[11px] text-emerald-300 font-semibold pt-1">
+                    🔥 Hot Dice: If all 6 dice score, you keep your Turn Pot and roll all 6 fresh dice again!
+                </p>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================================
+         START SCREEN & MODE SELECTOR MODAL
+         ======================================================================== -->
+    <div id="start-modal" class="fixed inset-0 z-40 bg-stone-950/82 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="glass-panel rounded-3xl p-6 max-w-lg w-full border-2 border-amber-400/50 text-center shadow-2xl">
+            <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-400/15 border border-amber-400/40 text-amber-300 text-[11px] font-extrabold uppercase tracking-wider mb-2.5">
+                <span>🍺</span><span>U Zlatého Lva • Tavern Table</span>
+            </div>
+            <h1 class="text-3xl sm:text-4xl font-black text-white tracking-tight">Tavern Dice 3D</h1>
+            <p class="text-xs sm:text-sm text-slate-300 mt-1.5 leading-relaxed">
+                Grab a foaming pint at a bustling local pub and roll 6 dice in classic <strong>Kostky (Farkle)</strong>! Push your luck for huge combos, or bank safely before you bust.
+            </p>
+
+            <!-- Mode Selector: Player vs AI (default) or Player vs Player -->
+            <div class="grid grid-cols-2 gap-2.5 my-4 text-left">
+                <button data-mode="ai" class="mode-btn p-3 rounded-2xl border-2 border-amber-400 bg-amber-400/15 transition cursor-pointer">
+                    <div class="flex items-center gap-2 font-black text-sm text-amber-300">
+                        <span>🧔</span><span>Player vs AI</span>
+                    </div>
+                    <div class="text-[10px] text-slate-300 mt-1">Face Olda, the sly pub regular sitting across from you.</div>
+                </button>
+                <button data-mode="pvp" class="mode-btn p-3 rounded-2xl border-2 border-white/15 bg-white/5 hover:bg-white/10 transition cursor-pointer">
+                    <div class="flex items-center gap-2 font-black text-sm text-sky-300">
+                        <span>👥</span><span>Player vs Player</span>
+                    </div>
+                    <div class="text-[10px] text-slate-400 mt-1">Local hot-seat! Camera smoothly swings across the table each turn.</div>
+                </button>
+            </div>
+
+            <!-- Target Score Selector -->
+            <div class="bg-black/40 rounded-2xl p-2 border border-white/10 mb-5">
+                <div class="text-[10px] uppercase tracking-wider text-slate-400 font-bold mb-1.5">Match Goal</div>
+                <div class="grid grid-cols-3 gap-1.5 text-xs">
+                    <button data-goal="2500" class="goal-btn py-1.5 rounded-xl text-slate-300 hover:bg-white/10 font-bold cursor-pointer transition">Quick (2,500)</button>
+                    <button data-goal="4000" class="goal-btn py-1.5 rounded-xl bg-amber-400 text-stone-950 font-black cursor-pointer transition shadow">Classic (4,000)</button>
+                    <button data-goal="10000" class="goal-btn py-1.5 rounded-xl text-slate-300 hover:bg-white/10 font-bold cursor-pointer transition">Marathon (10k)</button>
+                </div>
+            </div>
+
+            <button id="btn-start" class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-amber-400 via-orange-400 to-amber-500 hover:from-amber-300 hover:to-orange-300 text-stone-950 font-black text-sm uppercase tracking-wider shadow-lg transition cursor-pointer">
+                Sit Down &amp; Roll Dice!
+            </button>
+        </div>
+    </div>
+
+    <!-- ========================================================================
+         MATCH VICTORY MODAL
+         ======================================================================== -->
+    <div id="win-modal" class="hidden fixed inset-0 z-50 bg-stone-950/86 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="glass-panel rounded-3xl p-6 max-w-md w-full border-2 border-amber-400/60 text-center shadow-2xl">
+            <div id="win-emoji" class="text-5xl mb-2">🍻</div>
+            <h2 id="win-title" class="text-2xl sm:text-3xl font-black text-white uppercase tracking-tight">You Win the Round!</h2>
+            <p id="win-sub" class="text-xs sm:text-sm text-amber-300 font-semibold mt-1">Olda buys the next pint!</p>
+
+            <div class="grid grid-cols-2 gap-2.5 my-5">
+                <div class="rounded-2xl bg-white/5 border border-white/10 p-3">
+                    <div id="win-p1-lbl" class="text-[10px] uppercase tracking-wider text-slate-400 font-bold">You</div>
+                    <div id="win-p1-score" class="font-mono-num text-2xl font-black text-amber-300 mt-0.5">4,250</div>
+                </div>
+                <div class="rounded-2xl bg-white/5 border border-white/10 p-3">
+                    <div id="win-p2-lbl" class="text-[10px] uppercase tracking-wider text-slate-400 font-bold">Olda (AI)</div>
+                    <div id="win-p2-score" class="font-mono-num text-2xl font-black text-sky-300 mt-0.5">3,100</div>
+                </div>
+            </div>
+
+            <div class="flex gap-2">
+                <button id="btn-win-menu" class="flex-1 py-3 rounded-2xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs uppercase tracking-wider border border-white/15 transition cursor-pointer">
+                    Modes
+                </button>
+                <button id="btn-rematch" class="flex-[2] py-3.5 rounded-2xl bg-gradient-to-r from-amber-400 to-emerald-400 hover:from-amber-300 hover:to-emerald-300 text-stone-950 font-black text-sm uppercase tracking-wider shadow-lg transition cursor-pointer">
+                    🎲 Rematch
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================================
+         MAIN 3D TAVERN DICE GAME SCRIPT
+         ======================================================================== -->
+    <script type="module">
+        import * as THREE from 'three';
+
+        const $ = (id) => document.getElementById(id);
+
+        // ============================================================================
+        // CONSTANTS & DICE FACE ORIENTATION TABLE
+        // ============================================================================
+        const TABLE_Y = 0.78;
+        const TRAY_FLOOR_Y = TABLE_Y + 0.032;
+        const DIE_SIZE = 0.125;
+        const DIE_HALF = DIE_SIZE * 0.5;
+        const TRAY_HALF_X = 0.46;
+        const TRAY_HALF_Z = 0.34;
+
+        // BoxGeometry material order: [+X:2, -X:5, +Y:1, -Y:6, +Z:3, -Z:4]
+        const FACE_QUATS = {
+            1: new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, 0)),
+            2: new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, Math.PI / 2)),
+            3: new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0)),
+            4: new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI / 2, 0, 0)),
+            5: new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, -Math.PI / 2)),
+            6: new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI, 0, 0))
+        };
+
+        const AI_QUIPS_BANK = [
+            'Olda: "Not bad! I\'ll take those points."',
+            'Olda: "Safe and steady wins the beer!"',
+            'Olda: "Cheers to that roll!"'
+        ];
+        const AI_QUIPS_BUST = [
+            'Olda: "Ah, blast these loaded dice!"',
+            'Olda: "Farkle! Should\'ve banked it..."',
+            'Olda: "Bah! Barkeep, another pilsner!"'
+        ];
+        const AI_QUIPS_HOT = [
+            'Olda: "Hot dice! Watch this!"',
+            'Olda: "All six! The pub gods smile on me!"'
+        ];
+
+        // ============================================================================
+        // GLOBAL THREE.JS & GAME STATE
+        // ============================================================================
+        let scene, camera, renderer, clock;
+        let dice = [];              // 6 interactive 3D dice objects
+        let patrons = [];           // Background pub regulars (štamgasti)
+        let seatPlayers = [];       // [Player 1 3D character at +Z, Player 2 / AI 3D character at -Z]
+        let beerMugs = [];          // [P1 mug on +Z side, P2 mug on -Z side]
+        let hangingLamps = [];
+
+        const raycaster = new THREE.Raycaster();
+        const mouseNDC = new THREE.Vector2(0, 0);
+
+        // Camera orbit / turn-swing state (0 = P1 sitting at +Z looking -Z; PI = P2 sitting at -Z looking +Z)
+        const camState = {
+            sideAngle: 0,
+            targetSideAngle: 0,
+            pos: new THREE.Vector3(0, 1.56, 1.48),
+            look: new THREE.Vector3(0, 0.88, -0.15)
+        };
+
+        const game = {
+            started: false,
+            mode: 'ai',             // 'ai' (default) | 'pvp'
+            goalScore: 4000,
+            audioEnabled: true,
+
+            // Turn state: 0 = Player 1, 1 = Player 2 / AI
+            currentPlayer: 0,
+            scores: [0, 0],
+            turnPot: 0,             // Points locked earlier in this turn
+            phase: 'WAIT_ROLL',     // 'WAIT_ROLL' | 'ROLLING' | 'SELECTING' | 'AI_THINK' | 'BUST_PAUSE' | 'GAME_OVER'
+            rollingTimer: 0,
+            aiTimer: 0,
+            aiStep: null,
+
+            chatterTimer: 0,
+            elapsed: 0
+        };
+
+        // ============================================================================
+        // PROCEDURAL WEB AUDIO API (Dice Rattle, Click, Bust, Chime, Beer Gulp, Pub)
+        // ============================================================================
+        let audioCtx = null;
+        let pubNoiseGain = null;
+
+        function ensureAudio() {
+            if (!game.audioEnabled) return null;
+            try {
+                if (!audioCtx) {
+                    const AC = window.AudioContext || window.webkitAudioContext;
+                    if (AC) audioCtx = new AC();
+                }
+                if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+                if (audioCtx && !pubNoiseGain) {
+                    // Warm low cozy tavern ambience murmur
+                    const len = audioCtx.sampleRate * 3;
+                    const buf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+                    const d = buf.getChannelData(0);
+                    let b = 0;
+                    for (let i = 0; i < len; i++) {
+                        b = (b + 0.03 * (Math.random() * 2 - 1)) / 1.03;
+                        d[i] = b * 2.5;
+                    }
+                    const src = audioCtx.createBufferSource();
+                    src.buffer = buf;
+                    src.loop = true;
+                    const bp = audioCtx.createBiquadFilter();
+                    bp.type = 'bandpass';
+                    bp.frequency.value = 340;
+                    bp.Q.value = 0.9;
+                    pubNoiseGain = audioCtx.createGain();
+                    pubNoiseGain.gain.value = 0.028;
+                    src.connect(bp); bp.connect(pubNoiseGain); pubNoiseGain.connect(audioCtx.destination);
+                    src.start();
+                }
+                return audioCtx;
+            } catch (_) { return null; }
+        }
+
+        function updateAmbience() {
+            if (!audioCtx || !pubNoiseGain) return;
+            pubNoiseGain.gain.setTargetAtTime(game.audioEnabled ? 0.028 : 0, audioCtx.currentTime, 0.1);
+        }
+
+        function playDiceRollSound(count = 6) {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            const clacks = Math.min(14, 5 + count * 2);
+            for (let i = 0; i < clacks; i++) {
+                const t = now + i * 0.048 + Math.random() * 0.035;
+                const osc = ctx.createOscillator();
+                const g = ctx.createGain();
+                osc.type = 'triangle';
+                const freq = 580 + Math.random() * 520;
+                osc.frequency.setValueAtTime(freq, t);
+                osc.frequency.exponentialRampToValueAtTime(freq * 0.45, t + 0.032);
+                const vol = (0.095 - i * 0.005) * (0.7 + Math.random() * 0.4);
+                g.gain.setValueAtTime(Math.max(0.015, vol), t);
+                g.gain.exponentialRampToValueAtTime(0.0008, t + 0.038);
+                osc.connect(g); g.connect(ctx.destination);
+                osc.start(t); osc.stop(t + 0.042);
+            }
+        }
+
+        function playDieClick(selected = true) {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(selected ? 680 : 440, now);
+            osc.frequency.exponentialRampToValueAtTime(selected ? 960 : 320, now + 0.055);
+            g.gain.setValueAtTime(0.08, now);
+            g.gain.exponentialRampToValueAtTime(0.0008, now + 0.065);
+            osc.connect(g); g.connect(ctx.destination);
+            osc.start(now); osc.stop(now + 0.07);
+        }
+
+        function playBankChime() {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            [523.25, 659.25, 783.99].forEach((f, i) => {
+                const osc = ctx.createOscillator();
+                const g = ctx.createGain();
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(f, now + i * 0.065);
+                g.gain.setValueAtTime(0.09, now + i * 0.065);
+                g.gain.exponentialRampToValueAtTime(0.0008, now + i * 0.065 + 0.30);
+                osc.connect(g); g.connect(ctx.destination);
+                osc.start(now + i * 0.065); osc.stop(now + i * 0.065 + 0.32);
+            });
+        }
+
+        function playBustSound() {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            [240, 210, 165].forEach((f, i) => {
+                const osc = ctx.createOscillator();
+                const g = ctx.createGain();
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(f, now + i * 0.11);
+                osc.frequency.exponentialRampToValueAtTime(f * 0.88, now + i * 0.11 + 0.14);
+                const lp = ctx.createBiquadFilter();
+                lp.type = 'lowpass';
+                lp.frequency.value = 540;
+                g.gain.setValueAtTime(0.075, now + i * 0.11);
+                g.gain.exponentialRampToValueAtTime(0.0008, now + i * 0.11 + 0.18);
+                osc.connect(lp); lp.connect(g); g.connect(ctx.destination);
+                osc.start(now + i * 0.11); osc.stop(now + i * 0.11 + 0.20);
+            });
+        }
+
+        function playBeerSip() {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            // Glass clink + refreshing gulp!
+            const clink = ctx.createOscillator();
+            const cg = ctx.createGain();
+            clink.type = 'sine';
+            clink.frequency.setValueAtTime(2480, now);
+            cg.gain.setValueAtTime(0.05, now);
+            cg.gain.exponentialRampToValueAtTime(0.0005, now + 0.12);
+            clink.connect(cg); cg.connect(ctx.destination);
+            clink.start(now); clink.stop(now + 0.13);
+
+            [0.09, 0.24].forEach((off) => {
+                const osc = ctx.createOscillator();
+                const g = ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(190, now + off);
+                osc.frequency.exponentialRampToValueAtTime(340, now + off + 0.05);
+                osc.frequency.exponentialRampToValueAtTime(120, now + off + 0.11);
+                g.gain.setValueAtTime(0.08, now + off);
+                g.gain.exponentialRampToValueAtTime(0.0008, now + off + 0.12);
+                osc.connect(g); g.connect(ctx.destination);
+                osc.start(now + off); osc.stop(now + off + 0.13);
+            });
+        }
+
+        // ============================================================================
+        // FARKLE / KOSTKY SCORING ENGINE (Exact & Bug-Free)
+        // ============================================================================
+        // Evaluates a multiset of dice values. Returns { score, allValid }
+        // allValid = true means EVERY die in `values` contributes to the score (no dead dice!).
+        function evaluateSelection(values) {
+            const n = values.length;
+            if (n === 0) return { score: 0, allValid: false };
+
+            const counts = [0, 0, 0, 0, 0, 0, 0];
+            for (const v of values) counts[v]++;
+
+            // 6-dice special combinations
+            if (n === 6) {
+                // Straight 1-2-3-4-5-6
+                if (counts[1] === 1 && counts[2] === 1 && counts[3] === 1 && counts[4] === 1 && counts[5] === 1 && counts[6] === 1) {
+                    return { score: 1500, allValid: true, comboName: 'Straight 1–6!' };
+                }
+                // Two triplets
+                let triplets = 0;
+                for (let f = 1; f <= 6; f++) if (counts[f] === 3) triplets++;
+                if (triplets === 2) {
+                    return { score: 2500, allValid: true, comboName: 'Two Triplets!' };
+                }
+                // Three pairs (or 4 + 2)
+                let pairs = 0;
+                for (let f = 1; f <= 6; f++) {
+                    if (counts[f] === 2) pairs++;
+                    else if (counts[f] === 4) pairs += 2;
+                }
+                if (pairs === 3) {
+                    return { score: 1500, allValid: true, comboName: 'Three Pairs!' };
+                }
+            }
+
+            let score = 0;
+            let used = 0;
+
+            for (let f = 1; f <= 6; f++) {
+                const c = counts[f];
+                if (c === 0) continue;
+
+                if (c >= 3) {
+                    const base = (f === 1) ? 1000 : f * 100;
+                    const mult = Math.pow(2, c - 3); // 3->1x, 4->2x, 5->4x, 6->8x
+                    score += base * mult;
+                    used += c;
+                } else {
+                    if (f === 1) {
+                        score += c * 100;
+                        used += c;
+                    } else if (f === 5) {
+                        score += c * 50;
+                        used += c;
+                    }
+                }
+            }
+
+            return { score, allValid: (used === n && score > 0) };
+        }
+
+        // Returns array of indices (within `freeDice`) that form the highest-scoring valid subset
+        function findBestScoringIndices(freeDice) {
+            const vals = freeDice.map(d => d.value);
+            const full = evaluateSelection(vals);
+            if (full.allValid && full.score > 0) {
+                return freeDice.map((_, i) => i);
+            }
+
+            const counts = [0, 0, 0, 0, 0, 0, 0];
+            vals.forEach(v => counts[v]++);
+
+            const pick = [];
+            for (let i = 0; i < freeDice.length; i++) {
+                const v = freeDice[i].value;
+                if (counts[v] >= 3 || v === 1 || v === 5) {
+                    pick.push(i);
+                }
+            }
+            return pick;
+        }
+
+        function hasAnyScoringOption(freeDice) {
+            return findBestScoringIndices(freeDice).length > 0;
+        }
+
+        // ============================================================================
+        // PROCEDURAL TEXTURES (Wood Table, Green Felt, Ivory Dice Pips, Pub Sign)
+        // ============================================================================
+        function createWoodTexture(baseHex = '#5a361d', grain = 16) {
+            const c = document.createElement('canvas');
+            c.width = 512; c.height = 512;
+            const ctx = c.getContext('2d');
+            ctx.fillStyle = baseHex;
+            ctx.fillRect(0, 0, 512, 512);
+            const col = new THREE.Color(baseHex);
+            const r0 = Math.round(col.r * 255), g0 = Math.round(col.g * 255), b0 = Math.round(col.b * 255);
+            for (let y = 0; y < 512; y += 3) {
+                const d = Math.sin(y * 0.07) * grain + (Math.random() - 0.5) * grain;
+                ctx.fillStyle = `rgb(${Math.max(0, Math.min(255, r0 + d))},${Math.max(0, Math.min(255, g0 + d * 0.7))},${Math.max(0, Math.min(255, b0 + d * 0.5))})`;
+                ctx.fillRect(0, y, 512, 3);
+            }
+            const t = new THREE.CanvasTexture(c);
+            t.wrapS = t.wrapT = THREE.RepeatWrapping;
+            t.colorSpace = THREE.SRGBColorSpace;
+            return t;
+        }
+
+        function createDieFaceTexture(num) {
+            const c = document.createElement('canvas');
+            c.width = 128; c.height = 128;
+            const ctx = c.getContext('2d');
+
+            // Warm ivory pub bone-die background with subtle beveled edge
+            ctx.fillStyle = '#f8f2e4';
+            ctx.fillRect(0, 0, 128, 128);
+            ctx.strokeStyle = '#d6c7ad';
+            ctx.lineWidth = 8;
+            ctx.strokeRect(4, 4, 120, 120);
+
+            const pip = (x, y, isRed = false) => {
+                ctx.fillStyle = isRed ? '#b91c1c' : '#1c1917';
+                ctx.beginPath();
+                ctx.arc(x, y, num === 1 ? 16 : 11.5, 0, Math.PI * 2);
+                ctx.fill();
+            };
+
+            const L = 34, M = 64, R = 94;
+            if (num === 1) { pip(M, M, true); }
+            else if (num === 2) { pip(L, L); pip(R, R); }
+            else if (num === 3) { pip(L, L); pip(M, M); pip(R, R); }
+            else if (num === 4) { pip(L, L); pip(R, L); pip(L, R); pip(R, R); }
+            else if (num === 5) { pip(L, L); pip(R, L); pip(M, M); pip(L, R); pip(R, R); }
+            else if (num === 6) { pip(L, L); pip(R, L); pip(L, M); pip(R, M); pip(L, R); pip(R, R); }
+
+            const t = new THREE.CanvasTexture(c);
+            t.colorSpace = THREE.SRGBColorSpace;
+            return t;
+        }
+
+        function createPubSignTexture() {
+            const c = document.createElement('canvas');
+            c.width = 512; c.height = 160;
+            const ctx = c.getContext('2d');
+            ctx.fillStyle = '#29150b';
+            ctx.fillRect(0, 0, 512, 160);
+            ctx.strokeStyle = '#d97706';
+            ctx.lineWidth = 8;
+            ctx.strokeRect(8, 8, 496, 144);
+            ctx.fillStyle = '#fde68a';
+            ctx.font = '900 44px Inter, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('🍺 U ZLATÉHO LVA', 256, 66);
+            ctx.fillStyle = '#cbd5e1';
+            ctx.font = '700 22px Inter, sans-serif';
+            ctx.fillText('PILSNER ON TAP • DICE & SPIRITS', 256, 118);
+            const t = new THREE.CanvasTexture(c);
+            t.colorSpace = THREE.SRGBColorSpace;
+            return t;
+        }
+
+        // ============================================================================
+        // BUILD 3D CZECH PUB INTERIOR, BEER MUGS, PATRONS & DICE TABLE
+        // ============================================================================
+        function createBeerMug(clickable = false) {
+            const grp = new THREE.Group();
+            const glassMat = new THREE.MeshPhysicalMaterial({
+                color: 0xf8fafc,
+                roughness: 0.08,
+                metalness: 0.05,
+                transparent: true,
+                opacity: 0.36
+            });
+            const beerMat = new THREE.MeshStandardMaterial({
+                color: 0xd97706,
+                emissive: 0x78350f,
+                emissiveIntensity: 0.18,
+                roughness: 0.15
+            });
+            const foamMat = new THREE.MeshStandardMaterial({ color: 0xfffbeb, roughness: 0.9 });
+
+            // Paper pub coaster underneath
+            const coaster = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.082, 0.082, 0.005, 16),
+                new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.9 })
+            );
+            coaster.position.y = 0.003;
+            grp.add(coaster);
+
+            // Heavy glass dimpled beer mug (krýgl)
+            const glass = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.056, 0.19, 16), glassMat);
+            glass.position.y = 0.10;
+            glass.castShadow = true;
+
+            // Golden pilsner liquid inside
+            const liquid = new THREE.Mesh(new THREE.CylinderGeometry(0.054, 0.049, 0.13, 14), beerMat);
+            liquid.position.y = 0.075;
+
+            // Thick frothy white foam head
+            const foam = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.054, 0.042, 14), foamMat);
+            foam.position.y = 0.16;
+
+            // Thick glass side handle
+            const handle = new THREE.Mesh(new THREE.TorusGeometry(0.045, 0.011, 8, 16, Math.PI), glassMat);
+            handle.rotation.z = -Math.PI / 2;
+            handle.position.set(0.058, 0.10, 0);
+
+            grp.add(glass, liquid, foam, handle);
+            if (clickable) {
+                grp.traverse(o => { if (o.isMesh) o.userData.isBeerMug = true; });
+            }
+            return { group: grp, liquid, foam, level: 1.0 };
+        }
+
+        function createPubCharacter(shirtHex, hairHex, hasBeard = false) {
+            const grp = new THREE.Group();
+            const skinMat = new THREE.MeshStandardMaterial({ color: 0xfdba74, roughness: 0.6 });
+            const shirtMat = new THREE.MeshStandardMaterial({ color: shirtHex, roughness: 0.8 });
+            const hairMat = new THREE.MeshStandardMaterial({ color: hairHex, roughness: 0.85 });
+            const darkMat = new THREE.MeshStandardMaterial({ color: 0x1c1917, roughness: 0.7 });
+
+            // Torso
+            const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.27, 0.68, 12), shirtMat);
+            torso.position.y = 0.82;
+            torso.castShadow = true;
+            grp.add(torso);
+
+            // Head Pivot
+            const headPivot = new THREE.Group();
+            headPivot.position.set(0, 1.24, 0);
+            const head = new THREE.Mesh(new THREE.SphereGeometry(0.19, 14, 12), skinMat);
+            head.position.y = 0.11;
+            head.castShadow = true;
+            const hair = new THREE.Mesh(new THREE.SphereGeometry(0.20, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.56), hairMat);
+            hair.position.set(0, 0.14, -0.02);
+
+            // Eyes facing +Z
+            [-0.065, 0.065].forEach(ex => {
+                const eye = new THREE.Mesh(new THREE.SphereGeometry(0.022, 6, 6), darkMat);
+                eye.position.set(ex, 0.12, 0.175);
+                headPivot.add(eye);
+            });
+            if (hasBeard) {
+                const beard = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), hairMat);
+                beard.scale.set(1.0, 0.72, 0.75);
+                beard.position.set(0, 0.01, 0.10);
+                headPivot.add(beard);
+            }
+            headPivot.add(head, hair);
+            grp.add(headPivot);
+
+            // Right Drinking / Dice-Rolling Arm
+            const armR = new THREE.Group();
+            armR.position.set(-0.29, 1.06, 0.04);
+            const aMeshR = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.055, 0.54, 8), shirtMat);
+            aMeshR.position.set(0, -0.22, 0.16);
+            aMeshR.rotation.x = -0.85;
+            armR.add(aMeshR);
+            grp.add(armR);
+
+            // Left Resting Arm
+            const armL = new THREE.Group();
+            armL.position.set(0.29, 1.06, 0.04);
+            const aMeshL = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.055, 0.52, 8), shirtMat);
+            aMeshL.position.set(0, -0.22, 0.14);
+            aMeshL.rotation.x = -0.75;
+            armL.add(aMeshL);
+            grp.add(armL);
+
+            return { group: grp, headPivot, armR, armL, drinkAnim: 0, phase: Math.random() * 6.28 };
+        }
+
+        function buildPubEnvironment() {
+            scene.background = new THREE.Color(0x160c07);
+            scene.fog = new THREE.FogExp2(0x160c07, 0.048);
+
+            // Warm cozy amber tavern lighting
+            scene.add(new THREE.HemisphereLight(0xffdfaa, 0x2a160c, 0.62));
+
+            // Focused warm overhead pendant lamp shining directly onto our dice table!
+            const tableLight = new THREE.SpotLight(0xffe7b8, 36, 12, 0.72, 0.55, 1.25);
+            tableLight.position.set(0, 3.3, 0);
+            tableLight.castShadow = true;
+            tableLight.shadow.mapSize.width = 2048;
+            tableLight.shadow.mapSize.height = 2048;
+            tableLight.shadow.bias = -0.0005;
+            scene.add(tableLight);
+            scene.add(tableLight.target);
+
+            const darkWoodTex = createWoodTexture('#3e2414', 14);
+            const tableWoodTex = createWoodTexture('#6b3f20', 18);
+            const floorWoodTex = createWoodTexture('#4a2c18', 16);
+            floorWoodTex.repeat.set(6, 6);
+
+            const floorMat = new THREE.MeshStandardMaterial({ map: floorWoodTex, roughness: 0.78 });
+            const wallPlaster = new THREE.MeshStandardMaterial({ color: 0x5c4632, roughness: 0.92 });
+            const wainscotMat = new THREE.MeshStandardMaterial({ map: darkWoodTex, roughness: 0.72 });
+            const oakMat = new THREE.MeshStandardMaterial({ map: tableWoodTex, roughness: 0.58 });
+            const brassMat = new THREE.MeshStandardMaterial({ color: 0xd97706, metalness: 0.8, roughness: 0.25 });
+
+            // Pub Floor & Timber Ceiling
+            const floor = new THREE.Mesh(new THREE.PlaneGeometry(16, 16), floorMat);
+            floor.rotation.x = -Math.PI / 2;
+            floor.receiveShadow = true;
+            scene.add(floor);
+
+            const ceil = new THREE.Mesh(new THREE.PlaneGeometry(16, 16), wainscotMat);
+            ceil.rotation.x = Math.PI / 2;
+            ceil.position.y = 4.2;
+            scene.add(ceil);
+
+            // 4 Pub Walls with Wooden Wainscoting
+            const addWall = (x, z, rotY) => {
+                const g = new THREE.Group();
+                g.position.set(x, 0, z);
+                g.rotation.y = rotY;
+                const upper = new THREE.Mesh(new THREE.PlaneGeometry(16, 4.2), wallPlaster);
+                upper.position.y = 2.1;
+                const lower = new THREE.Mesh(new THREE.BoxGeometry(16, 1.5, 0.14), wainscotMat);
+                lower.position.y = 0.75;
+                g.add(upper, lower);
+                scene.add(g);
+            };
+            addWall(0, -6.8, 0);
+            addWall(0,  6.8, Math.PI);
+            addWall(-7.2, 0, Math.PI / 2);
+            addWall( 7.2, 0, -Math.PI / 2);
+
+            // --- PUB BAR COUNTER & BEER TAPS IN BACKGROUND (-Z) ---
+            const barGrp = new THREE.Group();
+            barGrp.position.set(0, 0, -5.2);
+            const barBase = new THREE.Mesh(new THREE.BoxGeometry(6.8, 1.12, 0.95), wainscotMat);
+            barBase.position.y = 0.56;
+            const barTop = new THREE.Mesh(new THREE.BoxGeometry(7.1, 0.08, 1.15), oakMat);
+            barTop.position.y = 1.14;
+            barGrp.add(barBase, barTop);
+
+            // Brass Beer Tap Tower (Pípa)
+            const tapBase = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 0.42, 12), brassMat);
+            tapBase.position.set(0.6, 1.38, 0.1);
+            const tapSpout = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.22, 8), brassMat);
+            tapSpout.rotation.x = Math.PI / 3;
+            tapSpout.position.set(0.6, 1.48, 0.22);
+            barGrp.add(tapBase, tapSpout);
+
+            // Glowing Back-Bar Bottle Shelf + Pub Sign
+            const pubSign = new THREE.Mesh(
+                new THREE.PlaneGeometry(3.4, 1.05),
+                new THREE.MeshBasicMaterial({ map: createPubSignTexture() })
+            );
+            pubSign.position.set(0, 2.85, -1.50);
+            barGrp.add(pubSign);
+
+            const bottleColors = [0x15803d, 0xb45309, 0x991b1b, 0x0284c7, 0xd97706];
+            for (let i = 0; i < 12; i++) {
+                const bot = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.045, 0.055, 0.34, 8),
+                    new THREE.MeshStandardMaterial({ color: bottleColors[i % bottleColors.length], roughness: 0.2, metalness: 0.2 })
+                );
+                bot.position.set(-2.2 + i * 0.40, 1.85, -1.35);
+                barGrp.add(bot);
+            }
+            const barLight = new THREE.PointLight(0xf59e0b, 12, 10, 1.6);
+            barLight.position.set(0, 2.4, -0.6);
+            barGrp.add(barLight);
+            scene.add(barGrp);
+
+            // Hanging Vintage Pub Pendant Lamps
+            const lampShadeMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.35, metalness: 0.3, side: THREE.DoubleSide });
+            const bulbMat = new THREE.MeshBasicMaterial({ color: 0xfef3c7 });
+            [[0, 0], [-3.8, -2.4], [3.8, -2.4], [-3.8, 2.4], [3.8, 2.4]].forEach(([lx, lz]) => {
+                const lg = new THREE.Group();
+                lg.position.set(lx, 3.0, lz);
+                const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 1.3, 6), wainscotMat);
+                cord.position.y = 0.65;
+                const shade = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.22, 16, 1, true), lampShadeMat);
+                const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.075, 8, 8), bulbMat);
+                bulb.position.y = -0.06;
+                lg.add(cord, shade, bulb);
+                if (lx !== 0) {
+                    const pl = new THREE.PointLight(0xffb86c, 9, 9, 1.7);
+                    pl.position.y = -0.25;
+                    lg.add(pl);
+                }
+                scene.add(lg);
+                hangingLamps.push(lg);
+            });
+
+            // --- HERO TAVERN DICE TABLE IN CENTER (0, 0, 0) ---
+            const heroTable = new THREE.Group();
+            const topMesh = new THREE.Mesh(new THREE.BoxGeometry(1.82, 0.09, 1.36), oakMat);
+            topMesh.position.y = TABLE_Y - 0.045;
+            topMesh.receiveShadow = true;
+            topMesh.castShadow = true;
+            heroTable.add(topMesh);
+
+            [[-0.76, -0.54], [0.76, -0.54], [-0.76, 0.54], [0.76, 0.54]].forEach(([lx, lz]) => {
+                const leg = new THREE.Mesh(new THREE.BoxGeometry(0.10, TABLE_Y - 0.06, 0.10), wainscotMat);
+                leg.position.set(lx, (TABLE_Y - 0.06) * 0.5, lz);
+                heroTable.add(leg);
+            });
+
+            // Felt-lined Wooden Dice Tray right in the center of the table!
+            const feltMat = new THREE.MeshStandardMaterial({ color: 0x14532d, roughness: 0.92 });
+            const trayFloor = new THREE.Mesh(new THREE.BoxGeometry(TRAY_HALF_X * 2, 0.032, TRAY_HALF_Z * 2), feltMat);
+            trayFloor.position.y = TABLE_Y + 0.016;
+            trayFloor.receiveShadow = true;
+            heroTable.add(trayFloor);
+
+            const rimH = 0.075, rimT = 0.048;
+            const addRim = (x, z, w, d) => {
+                const rm = new THREE.Mesh(new THREE.BoxGeometry(w, rimH, d), wainscotMat);
+                rm.position.set(x, TABLE_Y + rimH * 0.5, z);
+                rm.castShadow = true;
+                rm.receiveShadow = true;
+                heroTable.add(rm);
+            };
+            addRim(0, -TRAY_HALF_Z - rimT * 0.5, TRAY_HALF_X * 2 + rimT * 2, rimT);
+            addRim(0,  TRAY_HALF_Z + rimT * 0.5, TRAY_HALF_X * 2 + rimT * 2, rimT);
+            addRim(-TRAY_HALF_X - rimT * 0.5, 0, rimT, TRAY_HALF_Z * 2);
+            addRim( TRAY_HALF_X + rimT * 0.5, 0, rimT, TRAY_HALF_Z * 2);
+
+            // Leather Dice Cup resting beside the tray
+            const cup = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.055, 0.042, 0.13, 14),
+                new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.75 })
+            );
+            cup.position.set(-0.68, TABLE_Y + 0.065, 0.18);
+            cup.castShadow = true;
+            heroTable.add(cup);
+
+            scene.add(heroTable);
+
+            // Two Foaming Beer Mugs on the hero table (P1 at +Z right, P2/AI at -Z left)
+            const mug1 = createBeerMug(true);
+            mug1.group.position.set(0.68, TABLE_Y, 0.36);
+            scene.add(mug1.group);
+
+            const mug2 = createBeerMug(true);
+            mug2.group.position.set(-0.68, TABLE_Y, -0.36);
+            mug2.group.rotation.y = Math.PI;
+            scene.add(mug2.group);
+            beerMugs = [mug1, mug2];
+
+            // --- TWO SEATED PLAYERS AT HERO TABLE (P1 at +Z, P2/Olda at -Z) ---
+            const p1Char = createPubCharacter(0x1d4ed8, 0x3b2314, false);
+            p1Char.group.position.set(0, 0, 1.06);
+            p1Char.group.rotation.y = Math.PI; // Faces -Z toward table
+            scene.add(p1Char.group);
+
+            const p2Char = createPubCharacter(0x991b1b, 0x57534e, true);
+            p2Char.group.position.set(0, 0, -1.06);
+            p2Char.group.rotation.y = 0; // Faces +Z toward table
+            scene.add(p2Char.group);
+
+            seatPlayers = [p1Char, p2Char];
+
+            // --- SURROUNDING PUB REGULARS (ŠTAMGASTI) AT OTHER TABLES ---
+            const sideTableCoords = [
+                [-3.8, -2.4], [3.8, -2.4], [-3.8, 2.4], [3.8, 2.4]
+            ];
+            const patronShirts = [0x065f46, 0x7c2d12, 0x334155, 0x6b21a8, 0xb45309, 0x1e3a8a, 0x4d7c0f, 0x831843];
+            let pIdx = 0;
+
+            sideTableCoords.forEach(([tx, tz]) => {
+                const st = new THREE.Group();
+                st.position.set(tx, 0, tz);
+
+                const tbl = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.68, 0.08, 16), oakMat);
+                tbl.position.y = TABLE_Y - 0.04;
+                const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.22, TABLE_Y - 0.06, 10), wainscotMat);
+                ped.position.y = (TABLE_Y - 0.06) * 0.5;
+                st.add(tbl, ped);
+
+                // 2-3 regulars sitting around each pub table with beer mugs!
+                for (let k = 0; k < 3; k++) {
+                    const ang = (k / 3) * Math.PI * 2 + tx * 0.5;
+                    const px = Math.cos(ang) * 0.92;
+                    const pz = Math.sin(ang) * 0.92;
+
+                    const patron = createPubCharacter(
+                        patronShirts[pIdx % patronShirts.length],
+                        pIdx % 2 === 0 ? 0x291a12 : 0x64748b,
+                        pIdx % 3 === 0
+                    );
+                    pIdx++;
+                    patron.group.position.set(px, 0, pz);
+                    patron.group.lookAt(0, 0, 0);
+                    st.add(patron.group);
+
+                    const pMug = createBeerMug(false);
+                    pMug.group.position.set(Math.cos(ang) * 0.42, TABLE_Y, Math.sin(ang) * 0.42);
+                    st.add(pMug.group);
+
+                    patrons.push({ char: patron, mug: pMug, sipTimer: 2.5 + Math.random() * 6 });
+                }
+
+                scene.add(st);
+            });
+        }
+
+        // ============================================================================
+        // BUILD 6 INTERACTIVE 3D IVORY DICE WITH SELECTION RINGS
+        // ============================================================================
+        function buildDice() {
+            const faceMats = [2, 5, 1, 6, 3, 4].map(n =>
+                new THREE.MeshStandardMaterial({
+                    map: createDieFaceTexture(n),
+                    roughness: 0.24,
+                    metalness: 0.04
+                })
+            );
+            const dieGeo = new THREE.BoxGeometry(DIE_SIZE, DIE_SIZE, DIE_SIZE);
+            const ringGeo = new THREE.RingGeometry(DIE_SIZE * 0.64, DIE_SIZE * 0.80, 20);
+            ringGeo.rotateX(-Math.PI / 2);
+
+            dice = [];
+            for (let i = 0; i < 6; i++) {
+                const mesh = new THREE.Mesh(dieGeo, faceMats);
+                mesh.castShadow = true;
+                mesh.receiveShadow = true;
+                mesh.userData.dieIndex = i;
+                scene.add(mesh);
+
+                const ringMat = new THREE.MeshBasicMaterial({
+                    color: 0x34d399,
+                    transparent: true,
+                    opacity: 0.0,
+                    side: THREE.DoubleSide
+                });
+                const ring = new THREE.Mesh(ringGeo, ringMat);
+                ring.position.y = TRAY_FLOOR_Y + 0.004;
+                scene.add(ring);
+
+                const startX = -0.32 + i * 0.128;
+                const dObj = {
+                    idx: i,
+                    mesh,
+                    ring,
+                    ringMat,
+                    value: (i % 6) + 1,
+                    state: 'FREE',          // 'FREE' | 'SELECTED' | 'BANKED'
+                    pos: new THREE.Vector3(startX, TRAY_FLOOR_Y + DIE_HALF, 0),
+                    vel: new THREE.Vector3(),
+                    targetPos: new THREE.Vector3(startX, TRAY_FLOOR_Y + DIE_HALF, 0),
+                    targetQuat: FACE_QUATS[(i % 6) + 1].clone(),
+                    spinVel: new THREE.Vector3(),
+                    settled: true
+                };
+                mesh.position.copy(dObj.pos);
+                mesh.quaternion.copy(dObj.targetQuat);
+                dice.push(dObj);
+            }
+        }
+
+        // ============================================================================
+        // DICE ROLLING PHYSICS & BANKED TRAY SLOTS
+        // ============================================================================
+        function getBankedSlotPosition(slotIdx, playerIdx) {
+            // Neatly line up banked dice along the current player's side of the tray rim!
+            const sideSign = playerIdx === 0 ? 1 : -1;
+            const x = (-0.34 + slotIdx * 0.136) * sideSign;
+            const z = (TRAY_HALF_Z + 0.12) * sideSign;
+            return new THREE.Vector3(x, TABLE_Y + DIE_HALF + 0.002, z);
+        }
+
+        function rollActiveDice() {
+            // If we have selected dice from previous roll, lock them into BANKED first!
+            const selected = dice.filter(d => d.state === 'SELECTED');
+            if (selected.length > 0) {
+                const evalRes = evaluateSelection(selected.map(d => d.value));
+                if (!evalRes.allValid || evalRes.score <= 0) {
+                    showToast('⚠️ INVALID SELECTION', 'Only select scoring dice (1s, 5s, or combos)!', 'border-rose-400/80 text-rose-300');
+                    return;
+                }
+                game.turnPot += evalRes.score;
+                selected.forEach(d => { d.state = 'BANKED'; });
+            }
+
+            // Check for Hot Dice! (All 6 dice banked -> reset all 6 to FREE and keep turnPot!)
+            let freeDice = dice.filter(d => d.state === 'FREE');
+            if (freeDice.length === 0) {
+                dice.forEach(d => { d.state = 'FREE'; });
+                freeDice = dice;
+                showToast('🔥 HOT DICE!', 'All 6 scored — rolling all 6 fresh dice!', 'border-amber-400/90 text-amber-300');
+                if (game.mode === 'ai' && game.currentPlayer === 1) {
+                    showChatter(AI_QUIPS_HOT[Math.floor(Math.random() * AI_QUIPS_HOT.length)]);
+                }
+            }
+
+            // Arrange already-banked dice neatly outside tray edge
+            let bankedSlot = 0;
+            dice.forEach(d => {
+                if (d.state === 'BANKED') {
+                    d.targetPos.copy(getBankedSlotPosition(bankedSlot++, game.currentPlayer));
+                }
+            });
+
+            // Assign random values & non-overlapping landing spots inside the felt tray
+            const usedSpots = [];
+            const throwSign = game.currentPlayer === 0 ? 1 : -1;
+
+            freeDice.forEach((d) => {
+                d.value = 1 + Math.floor(Math.random() * 6);
+                d.settled = false;
+
+                // Find clean non-overlapping resting position inside tray
+                let tx = 0, tz = 0;
+                for (let tries = 0; tries < 40; tries++) {
+                    tx = (Math.random() * 2 - 1) * (TRAY_HALF_X - 0.11);
+                    tz = (Math.random() * 2 - 1) * (TRAY_HALF_Z - 0.10);
+                    if (usedSpots.every(sp => Math.hypot(sp.x - tx, sp.z - tz) > DIE_SIZE * 1.48)) break;
+                }
+                usedSpots.push({ x: tx, z: tz });
+                d.targetPos.set(tx, TRAY_FLOOR_Y + DIE_HALF, tz);
+
+                // Compute exact landing quaternion so `d.value` faces strictly +Y!
+                const randYaw = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.random() * Math.PI * 2);
+                d.targetQuat.copy(randYaw).multiply(FACE_QUATS[d.value]);
+
+                // Launch from player's side of the tray with energetic tumbling spin
+                d.pos.set(
+                    tx * 0.35 + (Math.random() - 0.5) * 0.25,
+                    TRAY_FLOOR_Y + 0.38 + Math.random() * 0.16,
+                    throwSign * (TRAY_HALF_Z + 0.12)
+                );
+                d.vel.set(
+                    (tx - d.pos.x) * 2.1,
+                    0.8 + Math.random() * 0.8,
+                    (tz - d.pos.z) * 2.1
+                );
+                d.spinVel.set(
+                    (Math.random() - 0.5) * 22,
+                    (Math.random() - 0.5) * 18,
+                    (Math.random() - 0.5) * 22
+                );
+            });
+
+            game.phase = 'ROLLING';
+            game.rollingTimer = 0;
+            playDiceRollSound(freeDice.length);
+            updateHUD();
+        }
+
+        function updateDicePhysics(dt) {
+            if (game.phase === 'ROLLING') {
+                game.rollingTimer += dt;
+                const tNorm = Math.min(1, game.rollingTimer / 0.82);
+
+                dice.forEach(d => {
+                    if (d.state === 'BANKED') {
+                        d.pos.lerp(d.targetPos, Math.min(1, dt * 10));
+                        d.mesh.position.copy(d.pos);
+                        d.mesh.quaternion.slerp(d.targetQuat, Math.min(1, dt * 10));
+                        return;
+                    }
+
+                    if (tNorm < 0.68) {
+                        // Energetic bouncing phase
+                        d.vel.y -= 14.5 * dt;
+                        d.pos.addScaledVector(d.vel, dt);
+                        if (d.pos.y < TRAY_FLOOR_Y + DIE_HALF) {
+                            d.pos.y = TRAY_FLOOR_Y + DIE_HALF;
+                            d.vel.y = Math.abs(d.vel.y) * 0.42;
+                            d.vel.x *= 0.72;
+                            d.vel.z *= 0.72;
+                        }
+                        d.pos.x = THREE.MathUtils.clamp(d.pos.x, -TRAY_HALF_X + DIE_HALF, TRAY_HALF_X - DIE_HALF);
+                        d.pos.z = THREE.MathUtils.clamp(d.pos.z, -TRAY_HALF_Z + DIE_HALF, TRAY_HALF_Z - DIE_HALF);
+                        d.mesh.rotation.x += d.spinVel.x * dt;
+                        d.mesh.rotation.y += d.spinVel.y * dt;
+                        d.mesh.rotation.z += d.spinVel.z * dt;
+                    } else {
+                        // Crisp settling phase onto exact target face & non-overlapping spot!
+                        d.pos.lerp(d.targetPos, Math.min(1, dt * 15));
+                        d.mesh.quaternion.slerp(d.targetQuat, Math.min(1, dt * 15));
+                    }
+                    d.mesh.position.copy(d.pos);
+                });
+
+                if (game.rollingTimer >= 0.88) {
+                    // Snap cleanly and evaluate Bust (Farkle)
+                    dice.forEach(d => {
+                        if (d.state !== 'BANKED') {
+                            d.pos.copy(d.targetPos);
+                            d.mesh.position.copy(d.pos);
+                            d.mesh.quaternion.copy(d.targetQuat);
+                            d.settled = true;
+                        }
+                    });
+                    onRollSettled();
+                }
+            } else {
+                // Smoothly lift selected dice slightly & slide banked dice cleanly to rim
+                dice.forEach(d => {
+                    const liftY = d.state === 'SELECTED' ? 0.048 : 0.0;
+                    const goalY = (d.state === 'BANKED' ? TABLE_Y : TRAY_FLOOR_Y) + DIE_HALF + liftY;
+                    d.pos.x = THREE.MathUtils.lerp(d.pos.x, d.targetPos.x, Math.min(1, dt * 10));
+                    d.pos.z = THREE.MathUtils.lerp(d.pos.z, d.targetPos.z, Math.min(1, dt * 10));
+                    d.pos.y = THREE.MathUtils.lerp(d.pos.y, goalY, Math.min(1, dt * 14));
+                    d.mesh.position.copy(d.pos);
+                });
+            }
+
+            // Update glowing rings beneath selected or hoverable dice
+            dice.forEach(d => {
+                d.ring.position.set(d.pos.x, TRAY_FLOOR_Y + 0.004, d.pos.z);
+                if (d.state === 'SELECTED') {
+                    d.ringMat.color.setHex(0x34d399);
+                    d.ringMat.opacity = 0.85;
+                } else {
+                    d.ringMat.opacity = 0.0;
+                }
+            });
+        }
+
+        function onRollSettled() {
+            const freeDice = dice.filter(d => d.state === 'FREE');
+            if (!hasAnyScoringOption(freeDice)) {
+                // BUST / FARKLE!
+                game.phase = 'BUST_PAUSE';
+                game.turnPot = 0;
+                playBustSound();
+                const who = getPlayerDisplayName(game.currentPlayer);
+                showToast('💀 BUST! (FARKLE)', `${who} scored 0 this turn!`, 'border-rose-500/85 text-rose-300');
+                if (game.mode === 'ai' && game.currentPlayer === 1) {
+                    showChatter(AI_QUIPS_BUST[Math.floor(Math.random() * AI_QUIPS_BUST.length)]);
+                }
+                updateHUD();
+                setTimeout(() => {
+                    if (game.phase === 'BUST_PAUSE') advanceTurn();
+                }, 1550);
+                return;
+            }
+
+            if (game.mode === 'ai' && game.currentPlayer === 1) {
+                game.phase = 'AI_THINK';
+                game.aiTimer = 0.75;
+                game.aiStep = 'SELECT';
+            } else {
+                game.phase = 'SELECTING';
+            }
+            updateHUD();
+        }
+
+        // ============================================================================
+        // BANKING, TURN SWITCHING & SMART AI OPPONENT
+        // ============================================================================
+        function bankCurrentTurn() {
+            const selected = dice.filter(d => d.state === 'SELECTED');
+            let add = 0;
+            if (selected.length > 0) {
+                const res = evaluateSelection(selected.map(d => d.value));
+                if (!res.allValid || res.score <= 0) return;
+                add = res.score;
+            }
+            const totalGain = game.turnPot + add;
+            if (totalGain <= 0) return;
+
+            game.scores[game.currentPlayer] += totalGain;
+            game.turnPot = 0;
+            playBankChime();
+
+            const who = getPlayerDisplayName(game.currentPlayer);
+            showToast(`💰 ${who.toUpperCase()} BANKED +${totalGain}!`, `Total: ${game.scores[game.currentPlayer].toLocaleString()}`, 'border-emerald-400/85 text-emerald-300');
+
+            // Celebratory beer sip animation for the banking player!
+            triggerBeerSip(game.currentPlayer);
+
+            if (game.scores[game.currentPlayer] >= game.goalScore) {
+                triggerMatchVictory(game.currentPlayer);
+                return;
+            }
+
+            advanceTurn();
+        }
+
+        function advanceTurn() {
+            game.currentPlayer = 1 - game.currentPlayer;
+            game.turnPot = 0;
+            dice.forEach((d, i) => {
+                d.state = 'FREE';
+                d.targetPos.set(-0.32 + i * 0.128, TRAY_FLOOR_Y + DIE_HALF, 0);
+            });
+
+            // In Player vs Player mode, swing the 3D camera smoothly 180° across the pub table!
+            if (game.mode === 'pvp') {
+                camState.targetSideAngle = (game.currentPlayer === 0) ? 0 : Math.PI;
+                showToast(`🔄 ${getPlayerDisplayName(game.currentPlayer).toUpperCase()}'S TURN`, 'Switching seats across the table!', 'border-sky-400/80 text-sky-300');
+            } else {
+                camState.targetSideAngle = 0;
+            }
+
+            if (game.mode === 'ai' && game.currentPlayer === 1) {
+                game.phase = 'AI_THINK';
+                game.aiTimer = 0.85;
+                game.aiStep = 'ROLL';
+            } else {
+                game.phase = 'WAIT_ROLL';
+            }
+            updateHUD();
+        }
+
+        function updateAI(dt) {
+            if (game.phase !== 'AI_THINK') return;
+            game.aiTimer -= dt;
+            if (game.aiTimer > 0) return;
+
+            if (game.aiStep === 'ROLL') {
+                rollActiveDice();
+            } else if (game.aiStep === 'SELECT') {
+                const freeDice = dice.filter(d => d.state === 'FREE');
+                const bestIdxs = findBestScoringIndices(freeDice);
+                bestIdxs.forEach(idx => { freeDice[idx].state = 'SELECTED'; });
+                playDieClick(true);
+                game.aiStep = 'DECIDE';
+                game.aiTimer = 0.85;
+                updateHUD();
+            } else if (game.aiStep === 'DECIDE') {
+                const selected = dice.filter(d => d.state === 'SELECTED');
+                const evalRes = evaluateSelection(selected.map(d => d.value));
+                const projectedTurn = game.turnPot + evalRes.score;
+                const remainingCount = dice.filter(d => d.state === 'FREE').length;
+
+                // Win immediately if banking reaches goal!
+                if (game.scores[1] + projectedTurn >= game.goalScore) {
+                    showChatter('Olda: "Ha! That\'s game, my friend!"');
+                    bankCurrentTurn();
+                    return;
+                }
+
+                // Hot dice -> always roll all 6!
+                if (remainingCount === 0) {
+                    rollActiveDice();
+                    return;
+                }
+
+                // Smart pub risk-reward heuristic
+                const bankThreshold = remainingCount <= 2 ? 350 : (remainingCount === 3 ? 600 : 950);
+                if (projectedTurn >= bankThreshold && Math.random() < 0.82) {
+                    showChatter(AI_QUIPS_BANK[Math.floor(Math.random() * AI_QUIPS_BANK.length)]);
+                    bankCurrentTurn();
+                } else {
+                    rollActiveDice();
+                }
+            }
+        }
+
+        function triggerBeerSip(playerIdx) {
+            const mug = beerMugs[playerIdx];
+            const ch = seatPlayers[playerIdx];
+            if (ch) ch.drinkAnim = 1.0;
+            if (mug) {
+                mug.level = Math.max(0.22, mug.level - 0.14);
+                mug.liquid.scale.y = mug.level;
+                mug.liquid.position.y = 0.015 + 0.065 * mug.level;
+                mug.foam.position.y = 0.02 + 0.13 * mug.level;
+            }
+            playBeerSip();
+        }
+
+        function triggerMatchVictory(winnerIdx) {
+            game.phase = 'GAME_OVER';
+            const p1Name = game.mode === 'ai' ? 'You' : 'Player 1';
+            const p2Name = game.mode === 'ai' ? 'Olda (AI)' : 'Player 2';
+
+            $('win-p1-lbl').textContent = p1Name;
+            $('win-p2-lbl').textContent = p2Name;
+            $('win-p1-score').textContent = game.scores[0].toLocaleString();
+            $('win-p2-score').textContent = game.scores[1].toLocaleString();
+
+            if (game.mode === 'ai') {
+                $('win-emoji').textContent = winnerIdx === 0 ? '🍻' : '🧔';
+                $('win-title').textContent = winnerIdx === 0 ? 'You Won the Pub Match!' : 'Olda Wins This Round!';
+                $('win-sub').textContent = winnerIdx === 0
+                    ? 'Olda tips his mug — next round is on him!'
+                    : 'Olda grins and raises his pint. Care for a rematch?';
+            } else {
+                $('win-emoji').textContent = '🍻';
+                $('win-title').textContent = `${winnerIdx === 0 ? 'Player 1' : 'Player 2'} Wins!`;
+                $('win-sub').textContent = 'Cheers at U Zlatého Lva!';
+            }
+
+            $('win-modal').classList.remove('hidden');
+            updateHUD();
+        }
+
+        // ============================================================================
+        // HUD & UI SYNCHRONIZATION
+        // ============================================================================
+        function getPlayerDisplayName(idx) {
+            if (game.mode === 'ai') return idx === 0 ? 'You' : 'Olda';
+            return idx === 0 ? 'Player 1' : 'Player 2';
+        }
+
+        function showChatter(text) {
+            const el = $('chatter-pill');
+            el.textContent = text;
+            el.classList.remove('hidden');
+            game.chatterTimer = 2.8;
+        }
+
+        function showToast(title, sub, borderCls) {
+            const el = document.createElement('div');
+            el.className = `pub-toast glass-panel rounded-2xl px-5 py-2.5 text-center border-2 shadow-2xl ${borderCls}`;
+            el.innerHTML = `<div class="text-base sm:text-xl font-black uppercase tracking-tight">${title}</div><div class="text-xs font-semibold text-white/90 mt-0.5">${sub}</div>`;
+            $('toast-layer').appendChild(el);
+            setTimeout(() => el.remove(), 1900);
+        }
+
+        function updateHUD() {
+            $('p1-name').textContent = game.mode === 'ai' ? '🍺 You' : '🍺 Player 1';
+            $('p2-name').textContent = game.mode === 'ai' ? '🧔 Olda (AI)' : '🍻 Player 2';
+            $('p1-score').textContent = game.scores[0].toLocaleString();
+            $('p2-score').textContent = game.scores[1].toLocaleString();
+            $('p1-bar').style.width = `${Math.min(100, Math.round((game.scores[0] / game.goalScore) * 100))}%`;
+            $('p2-bar').style.width = `${Math.min(100, Math.round((game.scores[1] / game.goalScore) * 100))}%`;
+            $('hud-goal').textContent = game.goalScore.toLocaleString();
+
+            // Active turn highlight
+            const p1Active = (game.currentPlayer === 0);
+            $('card-p1').className = `glass-panel rounded-2xl p-2.5 w-36 sm:w-44 border-2 transition ${p1Active ? 'border-amber-400 active-turn-card opacity-100' : 'border-white/15 opacity-70'}`;
+            $('card-p2').className = `glass-panel rounded-2xl p-2.5 w-36 sm:w-44 border-2 transition ${!p1Active ? 'border-sky-400 active-turn-card opacity-100' : 'border-white/15 opacity-70'}`;
+            $('p1-turn-dot').classList.toggle('hidden', !p1Active);
+            $('p2-turn-dot').classList.toggle('hidden', p1Active);
+
+            // Live selection score evaluation
+            const selected = dice.filter(d => d.state === 'SELECTED');
+            const evalRes = evaluateSelection(selected.map(d => d.value));
+            const selPts = evalRes.allValid ? evalRes.score : 0;
+            const totalBankable = game.turnPot + selPts;
+
+            $('hud-turn-pot').textContent = game.turnPot.toLocaleString();
+            $('hud-sel-pts').textContent = selected.length === 0
+                ? '+0'
+                : (evalRes.allValid ? `+${selPts}` : 'Invalid!');
+            $('hud-sel-pts').className = `font-mono-num text-xl font-black leading-tight ${
+                selected.length > 0 && !evalRes.allValid ? 'text-rose-400' : 'text-emerald-300'
+            }`;
+
+            const isHumanTurn = (game.mode === 'pvp' || game.currentPlayer === 0);
+            const btnRoll = $('btn-roll');
+            const btnBank = $('btn-bank');
+            const btnAuto = $('btn-select-all');
+            const statusLine = $('hud-status-line');
+
+            if (!isHumanTurn) {
+                btnRoll.disabled = true;
+                btnBank.disabled = true;
+                btnAuto.classList.add('hidden');
+                btnRoll.classList.add('opacity-45', 'cursor-not-allowed');
+                btnBank.className = 'px-5 py-3 rounded-xl bg-emerald-500/15 border border-emerald-400/25 text-emerald-300/45 font-black text-sm uppercase tracking-wider cursor-not-allowed min-w-[155px]';
+                btnBank.textContent = '💰 Bank (+0) [E]';
+                statusLine.textContent = '🧔 Olda is playing his turn...';
+                return;
+            }
+
+            if (game.phase === 'WAIT_ROLL') {
+                btnRoll.disabled = false;
+                btnRoll.classList.remove('opacity-45', 'cursor-not-allowed');
+                btnRoll.textContent = '🎲 Roll 6 Dice [Space]';
+                btnBank.disabled = true;
+                btnBank.className = 'px-5 py-3 rounded-xl bg-emerald-500/15 border border-emerald-400/25 text-emerald-300/45 font-black text-sm uppercase tracking-wider cursor-not-allowed min-w-[155px]';
+                btnBank.textContent = '💰 Bank (+0) [E]';
+                btnAuto.classList.add('hidden');
+                statusLine.textContent = `${getPlayerDisplayName(game.currentPlayer)}'s Turn — Press Space or Roll Dice!`;
+            } else if (game.phase === 'SELECTING') {
+                const canProceed = (selected.length > 0 && evalRes.allValid);
+                const freeLeft = dice.filter(d => d.state === 'FREE').length;
+                btnRoll.disabled = !canProceed;
+                btnRoll.classList.toggle('opacity-45', !canProceed);
+                btnRoll.classList.toggle('cursor-not-allowed', !canProceed);
+                btnRoll.textContent = freeLeft === 0 && canProceed
+                    ? '🔥 Roll Hot Dice! [Space]'
+                    : `🎲 Roll ${freeLeft} Left [Space]`;
+
+                const canBank = canProceed && totalBankable > 0;
+                btnBank.disabled = !canBank;
+                btnBank.textContent = `💰 Bank (+${totalBankable}) [E]`;
+                btnBank.className = canBank
+                    ? 'px-5 py-3 rounded-xl bg-gradient-to-r from-emerald-400 to-teal-400 hover:from-emerald-300 hover:to-teal-300 text-stone-950 font-black text-sm uppercase tracking-wider shadow-lg transition cursor-pointer min-w-[155px]'
+                    : 'px-5 py-3 rounded-xl bg-emerald-500/15 border border-emerald-400/25 text-emerald-300/45 font-black text-sm uppercase tracking-wider cursor-not-allowed min-w-[155px]';
+
+                btnAuto.classList.remove('hidden');
+                statusLine.textContent = canProceed
+                    ? (evalRes.comboName ? `✨ ${evalRes.comboName} (+${selPts}) — Roll or Bank!` : `Selected +${selPts} — Roll remaining or Bank!`)
+                    : 'Click scoring dice (1s, 5s, triples) in the wooden tray!';
+            } else {
+                btnRoll.disabled = true;
+                btnBank.disabled = true;
+                btnAuto.classList.add('hidden');
+                btnRoll.classList.add('opacity-45', 'cursor-not-allowed');
+                statusLine.textContent = game.phase === 'ROLLING' ? '🎲 Dice rolling...' : '🍺 Checking roll...';
+            }
+        }
+
+        function startNewMatch() {
+            game.started = true;
+            game.currentPlayer = 0;
+            game.scores = [0, 0];
+            game.turnPot = 0;
+            game.phase = 'WAIT_ROLL';
+            camState.targetSideAngle = 0;
+
+            beerMugs.forEach(m => {
+                m.level = 1.0;
+                m.liquid.scale.y = 1.0;
+                m.liquid.position.y = 0.075;
+                m.foam.position.y = 0.16;
+            });
+
+            dice.forEach((d, i) => {
+                d.state = 'FREE';
+                d.targetPos.set(-0.32 + i * 0.128, TRAY_FLOOR_Y + DIE_HALF, 0);
+                d.pos.copy(d.targetPos);
+                d.mesh.position.copy(d.pos);
+            });
+
+            $('start-modal').classList.add('hidden');
+            $('win-modal').classList.add('hidden');
+            updateHUD();
+            if (game.mode === 'ai') {
+                showChatter('Olda: "Alright, first to ' + game.goalScore.toLocaleString() + ' wins the round!"');
+            }
+        }
+
+        // ============================================================================
+        // INPUT & UI WIRING
+        // ============================================================================
+        function setupEvents() {
+            const container = $('canvas-container');
+
+            window.addEventListener('pointermove', (e) => {
+                mouseNDC.x = (e.clientX / window.innerWidth) * 2 - 1;
+                mouseNDC.y = -(e.clientY / window.innerHeight) * 2 + 1;
+
+                if (game.started && game.phase === 'SELECTING' && (game.mode === 'pvp' || game.currentPlayer === 0)) {
+                    raycaster.setFromCamera(mouseNDC, camera);
+                    const hits = raycaster.intersectObjects(dice.map(d => d.mesh), false);
+                    const hoverDie = hits.length > 0 && dice[hits[0].object.userData.dieIndex].state !== 'BANKED';
+                    container.classList.toggle('pointer-hover', hoverDie);
+                } else {
+                    container.classList.remove('pointer-hover');
+                }
+            });
+
+            container.addEventListener('pointerdown', (e) => {
+                if (e.button !== 0 || !game.started) return;
+                ensureAudio();
+
+                raycaster.setFromCamera(mouseNDC, camera);
+
+                // Click on your beer mug to take a sip!
+                const mugMeshes = [];
+                beerMugs.forEach(m => m.group.traverse(o => { if (o.isMesh) mugMeshes.push(o); }));
+                if (raycaster.intersectObjects(mugMeshes, false).length > 0) {
+                    triggerBeerSip(game.currentPlayer);
+                    return;
+                }
+
+                // Click 3D dice to select / unselect during SELECTING phase
+                if (game.phase !== 'SELECTING' || (game.mode === 'ai' && game.currentPlayer === 1)) return;
+                const hits = raycaster.intersectObjects(dice.map(d => d.mesh), false);
+                if (hits.length > 0) {
+                    const d = dice[hits[0].object.userData.dieIndex];
+                    if (d.state === 'FREE') {
+                        d.state = 'SELECTED';
+                        playDieClick(true);
+                    } else if (d.state === 'SELECTED') {
+                        d.state = 'FREE';
+                        playDieClick(false);
+                    }
+                    updateHUD();
+                }
+            });
+
+            window.addEventListener('keydown', (e) => {
+                if (!game.started || game.phase === 'GAME_OVER') return;
+                if (e.code === 'KeyB' && !e.repeat) {
+                    triggerBeerSip(game.currentPlayer);
+                    return;
+                }
+                if (game.mode === 'ai' && game.currentPlayer === 1) return;
+
+                if (e.code === 'Space' && !e.repeat) {
+                    e.preventDefault();
+                    if (!$('btn-roll').disabled) rollActiveDice();
+                } else if (e.code === 'KeyE' && !e.repeat) {
+                    if (!$('btn-bank').disabled) bankCurrentTurn();
+                }
+            });
+
+            $('btn-roll').addEventListener('click', () => { ensureAudio(); rollActiveDice(); });
+            $('btn-bank').addEventListener('click', () => { ensureAudio(); bankCurrentTurn(); });
+            $('btn-drink').addEventListener('click', () => { ensureAudio(); triggerBeerSip(game.currentPlayer); });
+
+            $('btn-select-all').addEventListener('click', () => {
+                if (game.phase !== 'SELECTING') return;
+                // Clear current selections and auto-select best valid scoring dice
+                dice.forEach(d => { if (d.state === 'SELECTED') d.state = 'FREE'; });
+                const freeDice = dice.filter(d => d.state === 'FREE');
+                const idxs = findBestScoringIndices(freeDice);
+                idxs.forEach(i => { freeDice[i].state = 'SELECTED'; });
+                playDieClick(true);
+                updateHUD();
+            });
+
+            // Mode & Goal selectors in Start Modal
+            document.querySelectorAll('.mode-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    game.mode = btn.dataset.mode;
+                    document.querySelectorAll('.mode-btn').forEach(b => {
+                        const active = b.dataset.mode === game.mode;
+                        b.className = active
+                            ? (game.mode === 'ai'
+                                ? 'mode-btn p-3 rounded-2xl border-2 border-amber-400 bg-amber-400/15 transition cursor-pointer'
+                                : 'mode-btn p-3 rounded-2xl border-2 border-sky-400 bg-sky-500/20 transition cursor-pointer')
+                            : 'mode-btn p-3 rounded-2xl border-2 border-white/15 bg-white/5 hover:bg-white/10 transition cursor-pointer';
+                    });
+                });
+            });
+
+            document.querySelectorAll('.goal-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    game.goalScore = parseInt(btn.dataset.goal, 10);
+                    document.querySelectorAll('.goal-btn').forEach(b => {
+                        const active = parseInt(b.dataset.goal, 10) === game.goalScore;
+                        b.className = active
+                            ? 'goal-btn py-1.5 rounded-xl bg-amber-400 text-stone-950 font-black cursor-pointer transition shadow'
+                            : 'goal-btn py-1.5 rounded-xl text-slate-300 hover:bg-white/10 font-bold cursor-pointer transition';
+                    });
+                });
+            });
+
+            $('btn-start').addEventListener('click', () => { ensureAudio(); startNewMatch(); });
+            $('btn-rematch').addEventListener('click', () => { ensureAudio(); startNewMatch(); });
+            $('btn-win-menu').addEventListener('click', () => {
+                $('win-modal').classList.add('hidden');
+                $('start-modal').classList.remove('hidden');
+            });
+            $('btn-menu').addEventListener('click', () => $('start-modal').classList.remove('hidden'));
+            $('btn-rules').addEventListener('click', () => $('rules-modal').classList.remove('hidden'));
+            $('btn-close-rules').addEventListener('click', () => $('rules-modal').classList.add('hidden'));
+
+            $('btn-audio').addEventListener('click', () => {
+                game.audioEnabled = !game.audioEnabled;
+                $('audio-icon').textContent = game.audioEnabled ? '🔊' : '🔇';
+                updateAmbience();
+            });
+        }
+
+        // ============================================================================
+        // CAMERA, ANIMATED PUB REGULARS & MAIN LOOP
+        // ============================================================================
+        function updateCameraAndPubLife(dt) {
+            // Smooth 180-degree camera swing in PvP mode (or steady P1 seat in PvAI)
+            let diff = camState.targetSideAngle - camState.sideAngle;
+            while (diff > Math.PI) diff -= Math.PI * 2;
+            while (diff < -Math.PI) diff += Math.PI * 2;
+            camState.sideAngle += diff * Math.min(1, dt * 4.5);
+
+            // Hide whichever player model the camera is currently sitting inside!
+            if (seatPlayers.length === 2) {
+                const cosA = Math.cos(camState.sideAngle);
+                seatPlayers[0].group.visible = cosA < 0.35;  // Hide P1 when camera is on P1 side (+Z)
+                seatPlayers[1].group.visible = cosA > -0.35; // Hide P2 when camera is on P2 side (-Z)
+            }
+
+            const dist = 1.46;
+            const yawWithMouse = camState.sideAngle - mouseNDC.x * 0.24;
+            const camX = Math.sin(yawWithMouse) * dist;
+            const camZ = Math.cos(yawWithMouse) * dist;
+            const camY = 1.54 + mouseNDC.y * 0.14;
+
+            camera.position.set(camX, camY, camZ);
+            // Look slightly across the dice tray toward the opponent sitting opposite!
+            camera.lookAt(
+                -Math.sin(camState.sideAngle) * 0.12 + mouseNDC.x * 0.25,
+                0.86 + mouseNDC.y * 0.18,
+                -Math.cos(camState.sideAngle) * 0.12
+            );
+
+            // Animate seated opponents & background pub regulars (štamgasti) drinking & swaying
+            seatPlayers.forEach(ch => {
+                ch.headPivot.rotation.y = Math.sin(game.elapsed * 0.8 + ch.phase) * 0.14;
+                ch.headPivot.rotation.x = 0.22 + Math.sin(game.elapsed * 1.4 + ch.phase) * 0.04;
+                if (ch.drinkAnim > 0) {
+                    ch.drinkAnim = Math.max(0, ch.drinkAnim - dt * 1.1);
+                    const lift = Math.sin(ch.drinkAnim * Math.PI);
+                    ch.armR.rotation.x = -lift * 0.85;
+                    ch.headPivot.rotation.x = 0.22 - lift * 0.35;
+                } else {
+                    ch.armR.rotation.x = THREE.MathUtils.lerp(ch.armR.rotation.x, 0, dt * 6);
+                }
+            });
+
+            patrons.forEach(p => {
+                const ch = p.char;
+                ch.headPivot.rotation.y = Math.sin(game.elapsed * 0.9 + ch.phase) * 0.26;
+                ch.group.rotation.z = Math.sin(game.elapsed * 0.7 + ch.phase) * 0.025;
+                p.sipTimer -= dt;
+                if (p.sipTimer <= 0) {
+                    p.sipTimer = 3.5 + Math.random() * 6.5;
+                    ch.drinkAnim = 1.0;
+                }
+                if (ch.drinkAnim > 0) {
+                    ch.drinkAnim = Math.max(0, ch.drinkAnim - dt * 0.9);
+                    const lift = Math.sin(ch.drinkAnim * Math.PI);
+                    ch.armR.rotation.x = -lift * 0.85;
+                    p.mug.group.position.y = TABLE_Y + lift * 0.32;
+                } else {
+                    ch.armR.rotation.x = 0;
+                    p.mug.group.position.y = TABLE_Y;
+                }
+            });
+
+            // Subtle cozy pendant lamp sway
+            hangingLamps.forEach((l, idx) => {
+                l.rotation.z = Math.sin(game.elapsed * 0.8 + idx) * 0.018;
+            });
+        }
+
+        function init() {
+            const container = $('canvas-container');
+            scene = new THREE.Scene();
+
+            camera = new THREE.PerspectiveCamera(52, window.innerWidth / window.innerHeight, 0.08, 45);
+            camera.position.set(0, 1.54, 1.46);
+            camera.lookAt(0, 0.86, -0.12);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer.toneMappingExposure = 1.08;
+            container.appendChild(renderer.domElement);
+
+            clock = new THREE.Clock();
+
+            buildPubEnvironment();
+            buildDice();
+            setupEvents();
+
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            });
+
+            animate();
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const dt = Math.min(clock.getDelta(), 0.05);
+            game.elapsed += dt;
+
+            if (game.chatterTimer > 0) {
+                game.chatterTimer -= dt;
+                if (game.chatterTimer <= 0) $('chatter-pill').classList.add('hidden');
+            }
+
+            if (game.started) {
+                updateDicePhysics(dt);
+                updateAI(dt);
+            }
+            updateCameraAndPubLife(dt);
+
+            renderer.render(scene, camera);
+        }
+
+        window.addEventListener('load', init);
+    </script>
+</body>
+</html>

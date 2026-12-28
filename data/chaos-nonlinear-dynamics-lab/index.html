@@ -1,0 +1,1829 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Chaos &amp; Nonlinear Dynamics Lab — 5 Interactive Simulations</title>
+    <!-- Optional external FPS limiter (built-in 60 FPS cap & DPR <= 1.5 also active) -->
+    <script src="../../lib/fps_limiter.js"></script>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet">
+
+    <style>
+        * {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            font-family: 'Inter', sans-serif;
+            background-color: #060913;
+            color: #f1f5f9;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: none;
+        }
+
+        .font-mono-num {
+            font-family: 'JetBrains Mono', monospace;
+            font-variant-numeric: tabular-nums;
+        }
+
+        #sim-canvas {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            display: block;
+            z-index: 1;
+        }
+
+        /* GPU-friendly dark translucent panels (zero backdrop-filter blur readbacks) */
+        .hud-panel {
+            background: rgba(10, 14, 26, 0.92);
+            border: 1px solid rgba(148, 163, 184, 0.22);
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.56);
+        }
+
+        .tab-active {
+            background: linear-gradient(135deg, #f59e0b, #ec4899);
+            color: #060913;
+            font-weight: 800;
+            box-shadow: 0 4px 14px rgba(245, 158, 11, 0.35);
+        }
+
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            background: rgba(255, 255, 255, 0.16);
+            height: 5px;
+            border-radius: 9999px;
+            outline: none;
+            cursor: pointer;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 14px;
+            height: 14px;
+            border-radius: 50%;
+            background: #f59e0b;
+            border: 2px solid #060913;
+            box-shadow: 0 0 8px rgba(245, 158, 11, 0.7);
+            transition: transform 0.12s ease;
+        }
+        input[type="range"]::-webkit-slider-thumb:hover {
+            transform: scale(1.18);
+        }
+
+        .thin-scroll::-webkit-scrollbar { width: 5px; height: 5px; }
+        .thin-scroll::-webkit-scrollbar-track { background: transparent; }
+        .thin-scroll::-webkit-scrollbar-thumb {
+            background: rgba(148, 163, 184, 0.32);
+            border-radius: 9999px;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Full-Viewport Simulation Canvas -->
+    <canvas id="sim-canvas"></canvas>
+
+    <!-- ========================================================================
+         TOP NAVIGATION BAR: 5 CHAOS & NONLINEAR DYNAMICS MODES + GLOBAL ACTIONS
+         ======================================================================== -->
+    <div class="fixed inset-x-0 top-0 z-20 pointer-events-none p-2.5 sm:p-3.5 flex flex-col lg:flex-row justify-between items-start gap-2">
+
+        <!-- Mode Selector Tabs -->
+        <div class="pointer-events-auto hud-panel rounded-2xl p-1.5 flex flex-wrap items-center gap-1 max-w-full">
+            <div class="hidden sm:flex items-center gap-2 pl-2 pr-2.5 mr-1 border-r border-white/10">
+                <span class="text-lg">✨</span>
+                <div>
+                    <div class="text-xs font-black text-white leading-none tracking-tight">Nonlinear Lab</div>
+                    <div class="text-[9px] text-amber-300 font-semibold mt-0.5">5 Chaos Systems</div>
+                </div>
+            </div>
+
+            <button data-sim="attractors" class="sim-tab tab-active px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs transition cursor-pointer flex items-center gap-1.5">
+                <span>🦋</span><span>3D Attractors</span>
+            </button>
+            <button data-sim="threebody" class="sim-tab px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold text-slate-300 hover:bg-white/10 transition cursor-pointer flex items-center gap-1.5">
+                <span>🪐</span><span>3-Body 3D</span>
+            </button>
+            <button data-sim="galton" class="sim-tab px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold text-slate-300 hover:bg-white/10 transition cursor-pointer flex items-center gap-1.5">
+                <span>🔔</span><span>Galton Board</span>
+            </button>
+            <button data-sim="billiards" class="sim-tab px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold text-slate-300 hover:bg-white/10 transition cursor-pointer flex items-center gap-1.5">
+                <span>🎱</span><span>Billiards</span>
+            </button>
+            <button data-sim="grayscott" class="sim-tab px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold text-slate-300 hover:bg-white/10 transition cursor-pointer flex items-center gap-1.5">
+                <span>🧬</span><span>Gray–Scott</span>
+            </button>
+        </div>
+
+        <!-- Global Playback & Drawer Toggle -->
+        <div class="pointer-events-auto hud-panel rounded-2xl p-1.5 flex items-center gap-1.5 ml-auto text-xs">
+            <button id="btn-pause" title="Pause / Resume (Space)" class="px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold transition cursor-pointer flex items-center gap-1">
+                <span id="pause-icon">⏸</span><span id="pause-label">Pause</span>
+            </button>
+            <button id="btn-reset" title="Reset Simulation (R)" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold border border-white/10 transition cursor-pointer">
+                ↺ Reset
+            </button>
+            <button id="btn-toggle-drawer" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 font-semibold border border-white/10 transition cursor-pointer">
+                Controls
+            </button>
+        </div>
+    </div>
+
+    <!-- ========================================================================
+         RIGHT COLLAPSIBLE CONTROLS & TELEMETRY DRAWER
+         ======================================================================== -->
+    <div id="controls-drawer" class="fixed right-3 sm:right-4 top-20 z-20 w-[calc(100vw-24px)] sm:w-80 max-h-[calc(100vh-140px)] flex flex-col hud-panel rounded-2xl p-3.5 overflow-y-auto thin-scroll text-xs">
+
+        <!-- Active Simulation Header & Live Telemetry -->
+        <div class="pb-2.5 mb-2.5 border-b border-white/10">
+            <div class="flex items-center justify-between gap-2">
+                <h2 id="sim-title" class="text-sm font-black text-white tracking-tight">3D Strange Attractors</h2>
+                <span id="sim-badge" class="font-mono-num text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-400/35">ODE 3D</span>
+            </div>
+            <p id="sim-desc" class="text-[11px] text-slate-400 mt-1 leading-snug">
+                Luminous particles trace iconic chaotic manifolds in 3D space. Drag to orbit the camera and tweak differential equation parameters live.
+            </p>
+            <div class="grid grid-cols-2 gap-1.5 mt-2.5">
+                <div class="bg-white/5 rounded-xl px-2.5 py-1.5 border border-white/10">
+                    <div id="tel-lbl-1" class="text-[9px] uppercase tracking-wider text-slate-400 font-bold">Attractor</div>
+                    <div id="tel-val-1" class="font-mono-num text-xs font-black text-white truncate">Lorenz</div>
+                </div>
+                <div class="bg-white/5 rounded-xl px-2.5 py-1.5 border border-white/10">
+                    <div id="tel-lbl-2" class="text-[9px] uppercase tracking-wider text-slate-400 font-bold">Particles</div>
+                    <div id="tel-val-2" class="font-mono-num text-xs font-black text-amber-300 truncate">70</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 1. 3D STRANGE ATTRACTORS CONTROLS -->
+        <div id="panel-attractors" class="sim-panel space-y-2.5">
+            <div class="grid grid-cols-2 gap-1 bg-black/40 p-1 rounded-xl border border-white/10">
+                <button data-att="lorenz" class="att-btn py-1.5 rounded-lg font-bold bg-amber-400 text-slate-950 cursor-pointer">Lorenz</button>
+                <button data-att="rossler" class="att-btn py-1.5 rounded-lg font-semibold text-slate-300 hover:bg-white/10 cursor-pointer">Rössler</button>
+                <button data-att="aizawa" class="att-btn py-1.5 rounded-lg font-semibold text-slate-300 hover:bg-white/10 cursor-pointer">Aizawa</button>
+                <button data-att="thomas" class="att-btn py-1.5 rounded-lg font-semibold text-slate-300 hover:bg-white/10 cursor-pointer">Thomas</button>
+            </div>
+
+            <div>
+                <div class="flex justify-between mb-1">
+                    <span id="att-p1-lbl" class="text-slate-300">Parameter σ (Prandtl)</span>
+                    <span id="att-p1-val" class="font-mono-num font-bold text-amber-300">10.00</span>
+                </div>
+                <input type="range" id="att-p1" min="2" max="24" step="0.1" value="10" class="w-full">
+            </div>
+
+            <div>
+                <div class="flex justify-between mb-1">
+                    <span id="att-p2-lbl" class="text-slate-300">Parameter ρ (Rayleigh)</span>
+                    <span id="att-p2-val" class="font-mono-num font-bold text-sky-300">28.00</span>
+                </div>
+                <input type="range" id="att-p2" min="10" max="48" step="0.1" value="28" class="w-full">
+            </div>
+
+            <div>
+                <div class="flex justify-between mb-1">
+                    <span class="text-slate-300">Particle Count</span>
+                    <span id="att-cnt-val" class="font-mono-num font-bold text-emerald-300">70</span>
+                </div>
+                <input type="range" id="att-cnt" min="10" max="120" step="5" value="70" class="w-full">
+            </div>
+
+            <div>
+                <div class="flex justify-between mb-1">
+                    <span class="text-slate-300">Trail Length</span>
+                    <span id="att-trail-val" class="font-mono-num font-bold text-fuchsia-300">85</span>
+                </div>
+                <input type="range" id="att-trail" min="25" max="150" step="5" value="85" class="w-full">
+            </div>
+
+            <label class="flex items-center justify-between px-2.5 py-1.5 rounded-xl bg-white/5 border border-white/10 cursor-pointer">
+                <span class="font-semibold text-slate-200">Auto-Orbit 3D Camera</span>
+                <input type="checkbox" id="att-autorot" class="accent-amber-400 w-3.5 h-3.5 cursor-pointer" checked>
+            </label>
+        </div>
+
+        <!-- 2. 3D THREE-BODY PROBLEM CONTROLS -->
+        <div id="panel-threebody" class="sim-panel hidden space-y-2.5">
+            <div>
+                <label class="block text-[10px] uppercase tracking-wider text-slate-400 font-bold mb-1">Orbital Scenario</label>
+                <select id="tb-preset" class="w-full bg-slate-900 border border-white/15 rounded-xl px-2.5 py-1.5 text-xs text-white font-semibold outline-none cursor-pointer">
+                    <option value="chaos3d">3D Chaotic Dance (Slingshot)</option>
+                    <option value="figure8">Figure-Eight Choreography</option>
+                    <option value="pythagorean">Pythagorean 3-4-5 Ejection</option>
+                    <option value="rogue">Binary Star + Rogue Intruder</option>
+                </select>
+            </div>
+
+            <div>
+                <div class="flex justify-between mb-1">
+                    <span class="text-slate-300">Simulation Speed</span>
+                    <span id="tb-spd-val" class="font-mono-num font-bold text-amber-300">1.0x</span>
+                </div>
+                <input type="range" id="tb-spd" min="0.2" max="2.5" step="0.1" value="1.0" class="w-full">
+            </div>
+
+            <div>
+                <div class="flex justify-between mb-1">
+                    <span class="text-slate-300">Orbit Trail Length</span>
+                    <span id="tb-trail-val" class="font-mono-num font-bold text-sky-300">260</span>
+                </div>
+                <input type="range" id="tb-trail" min="80" max="420" step="20" value="260" class="w-full">
+            </div>
+
+            <label class="flex items-center justify-between px-2.5 py-1.5 rounded-xl bg-white/5 border border-white/10 cursor-pointer">
+                <span class="font-semibold text-slate-200">Auto-Orbit Camera</span>
+                <input type="checkbox" id="tb-autorot" class="accent-amber-400 w-3.5 h-3.5 cursor-pointer" checked>
+            </label>
+
+            <div class="grid grid-cols-2 gap-1.5 pt-0.5">
+                <button id="tb-perturb" class="py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/40 text-rose-200 font-bold cursor-pointer">⚡ Perturb</button>
+                <button id="tb-random" class="py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/40 text-sky-200 font-bold cursor-pointer">🎲 Random 3D</button>
+            </div>
+        </div>
+
+        <!-- 3. GALTON BOARD (QUINCUNX) CONTROLS -->
+        <div id="panel-galton" class="sim-panel hidden space-y-2.5">
+            <div>
+                <div class="flex justify-between mb-1">
+                    <span class="text-slate-300">Peg Rows</span>
+                    <span id="gal-rows-val" class="font-mono-num font-bold text-amber-300">14</span>
+                </div>
+                <input type="range" id="gal-rows" min="8" max="18" step="2" value="14" class="w-full">
+            </div>
+
+            <div>
+                <div class="flex justify-between mb-1">
+                    <span class="text-slate-300">Drop Rate (balls/sec)</span>
+                    <span id="gal-rate-val" class="font-mono-num font-bold text-emerald-300">55/s</span>
+                </div>
+                <input type="range" id="gal-rate" min="8" max="140" step="4" value="55" class="w-full">
+            </div>
+
+            <div>
+                <div class="flex justify-between mb-1">
+                    <span class="text-slate-300">Right Bounce Bias (p)</span>
+                    <span id="gal-bias-val" class="font-mono-num font-bold text-sky-300">0.50</span>
+                </div>
+                <input type="range" id="gal-bias" min="0.25" max="0.75" step="0.01" value="0.50" class="w-full">
+            </div>
+
+            <label class="flex items-center justify-between px-2.5 py-1.5 rounded-xl bg-white/5 border border-white/10 cursor-pointer">
+                <span class="font-semibold text-slate-200">Gaussian Bell Overlay</span>
+                <input type="checkbox" id="gal-curve" class="accent-amber-400 w-3.5 h-3.5 cursor-pointer" checked>
+            </label>
+
+            <div class="grid grid-cols-2 gap-1.5">
+                <button id="gal-burst" class="py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/45 text-amber-200 font-extrabold cursor-pointer">⚡ +500 Balls</button>
+                <button id="gal-clear" class="py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold cursor-pointer">🧹 Clear Bins</button>
+            </div>
+        </div>
+
+        <!-- 4. CHAOTIC BILLIARDS (BUNIMOVICH STADIUM) CONTROLS -->
+        <div id="panel-billiards" class="sim-panel hidden space-y-2.5">
+            <div class="grid grid-cols-3 gap-1 bg-black/40 p-1 rounded-xl border border-white/10 text-[10px]">
+                <button data-shape="stadium" class="bil-shape-btn py-1.5 rounded-lg font-bold bg-amber-400 text-slate-950 cursor-pointer">Stadium</button>
+                <button data-shape="heart" class="bil-shape-btn py-1.5 rounded-lg font-semibold text-slate-300 hover:bg-white/10 cursor-pointer">Cardioid</button>
+                <button data-shape="rect" class="bil-shape-btn py-1.5 rounded-lg font-semibold text-slate-300 hover:bg-white/10 cursor-pointer">Rectangle</button>
+            </div>
+
+            <div>
+                <div class="flex justify-between mb-1">
+                    <span class="text-slate-300">Ray / Ball Bundle</span>
+                    <span id="bil-cnt-val" class="font-mono-num font-bold text-amber-300">200</span>
+                </div>
+                <input type="range" id="bil-cnt" min="40" max="300" step="20" value="200" class="w-full">
+            </div>
+
+            <div>
+                <div class="flex justify-between mb-1">
+                    <span class="text-slate-300">Initial Fan Spread</span>
+                    <span id="bil-fan-val" class="font-mono-num font-bold text-sky-300">0.20°</span>
+                </div>
+                <select id="bil-fan" class="w-full bg-slate-900 border border-white/15 rounded-xl px-2.5 py-1.5 text-xs text-white font-mono-num outline-none cursor-pointer">
+                    <option value="0.02">0.02° (Laser Tight)</option>
+                    <option value="0.2" selected>0.20° (Tight Bundle)</option>
+                    <option value="1.0">1.00° (Medium Fan)</option>
+                    <option value="3.0">3.00° (Wide Fan)</option>
+                </select>
+            </div>
+
+            <div>
+                <div class="flex justify-between mb-1">
+                    <span class="text-slate-300">Ball Speed</span>
+                    <span id="bil-spd-val" class="font-mono-num font-bold text-emerald-300">1.0x</span>
+                </div>
+                <input type="range" id="bil-spd" min="0.3" max="2.5" step="0.1" value="1.0" class="w-full">
+            </div>
+
+            <label class="flex items-center justify-between px-2.5 py-1.5 rounded-xl bg-white/5 border border-white/10 cursor-pointer">
+                <span class="font-semibold text-slate-200">Luminous Ray Trails</span>
+                <input type="checkbox" id="bil-trails" class="accent-amber-400 w-3.5 h-3.5 cursor-pointer" checked>
+            </label>
+
+            <button id="bil-fire" class="w-full py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/45 text-amber-200 font-extrabold cursor-pointer">
+                🎯 Re-Launch Bundle
+            </button>
+        </div>
+
+        <!-- 5. REACTION-DIFFUSION (GRAY-SCOTT) CONTROLS -->
+        <div id="panel-grayscott" class="sim-panel hidden space-y-2.5">
+            <div>
+                <label class="block text-[10px] uppercase tracking-wider text-slate-400 font-bold mb-1">Morphogenesis Preset</label>
+                <select id="gs-preset" class="w-full bg-slate-900 border border-white/15 rounded-xl px-2.5 py-1.5 text-xs text-white font-semibold outline-none cursor-pointer">
+                    <option value="coral">🪸 Coral Growth (f=0.0545, k=0.062)</option>
+                    <option value="zebra">🦓 Zebra Stripes / Maze (f=0.037, k=0.060)</option>
+                    <option value="mitosis">🧫 Dividing Cells / Mitosis (f=0.0367, k=0.0649)</option>
+                    <option value="spots">✨ Pulsing Spots (f=0.025, k=0.060)</option>
+                    <option value="waves">🌊 Chaotic Waves (f=0.014, k=0.045)</option>
+                </select>
+            </div>
+
+            <div>
+                <div class="flex justify-between mb-1">
+                    <span class="text-slate-300">Feed Rate (f)</span>
+                    <span id="gs-f-val" class="font-mono-num font-bold text-amber-300">0.0545</span>
+                </div>
+                <input type="range" id="gs-f" min="0.010" max="0.080" step="0.0005" value="0.0545" class="w-full">
+            </div>
+
+            <div>
+                <div class="flex justify-between mb-1">
+                    <span class="text-slate-300">Kill Rate (k)</span>
+                    <span id="gs-k-val" class="font-mono-num font-bold text-sky-300">0.0620</span>
+                </div>
+                <input type="range" id="gs-k" min="0.040" max="0.070" step="0.0005" value="0.0620" class="w-full">
+            </div>
+
+            <div>
+                <div class="flex justify-between mb-1">
+                    <span class="text-slate-300">Color Palette</span>
+                    <span id="gs-pal-val" class="font-mono-num font-bold text-emerald-300">Biolum</span>
+                </div>
+                <div class="grid grid-cols-3 gap-1 bg-black/40 p-1 rounded-xl border border-white/10 text-[10px]">
+                    <button data-pal="biolum" class="gs-pal-btn py-1 rounded-lg font-bold bg-amber-400 text-slate-950 cursor-pointer">Biolum</button>
+                    <button data-pal="magma" class="gs-pal-btn py-1 rounded-lg font-semibold text-slate-300 hover:bg-white/10 cursor-pointer">Magma</button>
+                    <button data-pal="zebra" class="gs-pal-btn py-1 rounded-lg font-semibold text-slate-300 hover:bg-white/10 cursor-pointer">Ink</button>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-1.5">
+                <button id="gs-seed" class="py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/40 text-emerald-200 font-bold cursor-pointer">🌱 Random Seeds</button>
+                <button id="gs-clear" class="py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold cursor-pointer">🧹 Clear Grid</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Bottom Contextual Tip -->
+    <div class="fixed bottom-3 inset-x-0 z-20 pointer-events-none flex justify-center px-3">
+        <div id="bottom-tip" class="hud-panel rounded-full px-4 py-1.5 text-[10px] sm:text-[11px] text-slate-300 text-center">
+            Drag anywhere to rotate 3D camera • Scroll to zoom • Space: Pause • R: Reset
+        </div>
+    </div>
+
+    <script>
+        /**
+         * ============================================================================
+         * CHAOS & NONLINEAR DYNAMICS LAB — 5 INTERACTIVE PHYSICS & MATH SIMULATIONS
+         * ============================================================================
+         * 1. 3D Strange Attractors (Lorenz, Rössler, Aizawa, Thomas) — RK4 + 3D Orbit
+         * 2. 3D Three-Body Problem — Gravitational RK4 + Slingshot Dynamics
+         * 3. Galton Board (Quincunx) — Binomial Chaos -> Emergent Gaussian Bell Curve
+         * 4. Chaotic Billiards — Bunimovich Stadium, Cardioid (Heart) & Rectangle
+         * 5. Reaction–Diffusion (Gray–Scott PDE) — Interactive Morphogenesis Canvas
+         */
+        const $ = (id) => document.getElementById(id);
+
+        const TARGET_FPS = 60;
+        const FRAME_INTERVAL = (1000 / TARGET_FPS) - 1.4;
+        const MAX_DPR = 1.5;
+
+        const canvas = $('sim-canvas');
+        const ctx = canvas.getContext('2d', { alpha: false });
+
+        let viewW = window.innerWidth;
+        let viewH = window.innerHeight;
+        let dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
+
+        function resizeCanvas() {
+            viewW = window.innerWidth;
+            viewH = window.innerHeight;
+            dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
+            canvas.width = Math.floor(viewW * dpr);
+            canvas.height = Math.floor(viewH * dpr);
+        }
+
+        // ============================================================================
+        // SHARED 3D ORBIT CAMERA HELPER (For Strange Attractors & 3-Body Problem)
+        // ============================================================================
+        function project3D(x, y, z, cam, cx, cy, scale) {
+            const cosY = Math.cos(cam.yaw), sinY = Math.sin(cam.yaw);
+            const cosP = Math.cos(cam.pitch), sinP = Math.sin(cam.pitch);
+
+            // Yaw around Y
+            const x1 = x * cosY - z * sinY;
+            const z1 = x * sinY + z * cosY;
+            // Pitch around X
+            const y2 = y * cosP - z1 * sinP;
+            const z2 = y * sinP + z1 * cosP;
+
+            const fov = 900;
+            const dist = Math.max(120, cam.dist - z2);
+            const k = (fov / dist) * cam.zoom * scale;
+            return { sx: cx + x1 * k, sy: cy - y2 * k, depth: z2, k };
+        }
+
+        // ============================================================================
+        // GLOBAL APP STATE & METADATA
+        // ============================================================================
+        const app = {
+            activeSim: 'attractors',
+            paused: false,
+            drawerOpen: window.innerWidth >= 768,
+            uiAccum: 0
+        };
+
+        const SIM_META = {
+            attractors: {
+                title: '3D Strange Attractors',
+                badge: 'ODE 3D',
+                desc: 'Dozens of luminous particles flow through 3D phase space along classic chaotic differential equations. Drag to orbit & tweak parameters live.',
+                tip: 'Drag canvas to orbit 3D view • Scroll to zoom • Try switching between Lorenz, Rössler, Aizawa & Thomas',
+                tel1: 'System', tel2: 'Active Particles'
+            },
+            threebody: {
+                title: '3D Three-Body Problem',
+                badge: 'Gravity RK4',
+                desc: 'Three stars tug on each other in 3D Newtonian gravity. Watch fragile figure-eights shatter and gravitational slingshots eject stars into deep space.',
+                tip: 'Drag to orbit in 3D • Scroll to zoom • Click ⚡ Perturb on Figure-Eight to break stability into chaos!',
+                tel1: 'Elapsed', tel2: 'System State'
+            },
+            galton: {
+                title: 'Galton Board (Quincunx)',
+                badge: 'Gaussian',
+                desc: 'Each falling steel ball bounces unpredictably off every peg—yet from thousands of chaotic paths, a pristine Gaussian bell curve always emerges.',
+                tip: 'Hit ⚡ +500 Balls to build the normal distribution rapidly • Adjust Bias (p) to skew the curve',
+                tel1: 'Total Balls', tel2: 'Mean μ / σ'
+            },
+            billiards: {
+                title: 'Chaotic Billiards',
+                badge: 'Ergodic',
+                desc: 'Fire 200 rays in nearly the exact same direction. Inside a Rectangle they stay orderly; inside a Bunimovich Stadium or Cardioid they explode into chaos!',
+                tip: 'Click & drag inside the table to launch a fresh 200-ray bundle from any point and angle!',
+                tel1: 'Avg Bounces', tel2: 'Dispersion'
+            },
+            grayscott: {
+                title: 'Reaction–Diffusion',
+                badge: 'Gray–Scott',
+                desc: 'Two virtual chemicals react and diffuse across a 2D medium, self-organizing from tiny noise into living corals, zebra stripes, and dividing cells.',
+                tip: 'Click & drag directly on the chemical dish to paint Catalyst V and sprout living patterns!',
+                tel1: 'Iterations', tel2: 'f / k Rates'
+            }
+        };
+
+        // ============================================================================
+        // 1. 3D STRANGE ATTRACTORS (Lorenz, Rössler, Aizawa, Thomas)
+        // ============================================================================
+        const ATT_CONFIGS = {
+            lorenz: {
+                name: 'Lorenz Butterfly',
+                p1Lbl: 'Sigma σ', p1Min: 4, p1Max: 20, p1Step: 0.2, p1Def: 10.0,
+                p2Lbl: 'Rho ρ',   p2Min: 14, p2Max: 45, p2Step: 0.2, p2Def: 28.0,
+                dt: 0.0055, scale: 8.5, center: [0, 0, 26], spawnR: 2.5, maxR: 120
+            },
+            rossler: {
+                name: 'Rössler Spiral',
+                p1Lbl: 'Param a', p1Min: 0.05, p1Max: 0.36, p1Step: 0.01, p1Def: 0.20,
+                p2Lbl: 'Param c', p2Min: 2.5, p2Max: 9.0, p2Step: 0.1, p2Def: 5.7,
+                dt: 0.022, scale: 14.0, center: [0, 0, 4], spawnR: 2.0, maxR: 85
+            },
+            aizawa: {
+                name: 'Aizawa Torus',
+                p1Lbl: 'Param a', p1Min: 0.5, p1Max: 1.3, p1Step: 0.02, p1Def: 0.95,
+                p2Lbl: 'Param d', p2Min: 1.5, p2Max: 5.5, p2Step: 0.1, p2Def: 3.5,
+                dt: 0.011, scale: 115.0, center: [0, 0, 0.3], spawnR: 0.25, maxR: 12
+            },
+            thomas: {
+                name: 'Thomas Cyclical',
+                p1Lbl: 'Dissipation b', p1Min: 0.10, p1Max: 0.32, p1Step: 0.004, p1Def: 0.208,
+                p2Lbl: 'Time Speed',    p2Min: 0.5, p2Max: 2.5, p2Step: 0.1, p2Def: 1.3,
+                dt: 0.055, scale: 52.0, center: [0, 0, 0], spawnR: 1.2, maxR: 28
+            }
+        };
+
+        const attState = {
+            type: 'lorenz',
+            p1: 10.0,
+            p2: 28.0,
+            count: 70,
+            trailLen: 85,
+            autoRot: true,
+            cam: { yaw: 0.65, pitch: 0.35, dist: 580, zoom: 1.0 },
+            particles: []
+        };
+
+        function attDeriv(x, y, z) {
+            const t = attState.type;
+            if (t === 'lorenz') {
+                const s = attState.p1, r = attState.p2, b = 8 / 3;
+                return [s * (y - x), x * (r - z) - y, x * y - b * z];
+            } else if (t === 'rossler') {
+                const a = attState.p1, b = 0.2, c = attState.p2;
+                return [-y - z, x + a * y, b + z * (x - c)];
+            } else if (t === 'aizawa') {
+                const a = attState.p1, b = 0.7, c = 0.6, d = attState.p2, e = 0.25, f = 0.1;
+                return [
+                    (z - b) * x - d * y,
+                    d * x + (z - b) * y,
+                    c + a * z - (z * z * z) / 3 - (x * x + y * y) * (1 + e * z) + f * z * x * x * x
+                ];
+            } else {
+                const b = attState.p1;
+                return [Math.sin(y) - b * x, Math.sin(z) - b * y, Math.sin(x) - b * z];
+            }
+        }
+
+        function spawnAttractorParticle(i, total) {
+            const cfg = ATT_CONFIGS[attState.type];
+            const r = cfg.spawnR;
+            const c = cfg.center;
+            const hue = (185 + (i / Math.max(1, total)) * 185) % 360;
+            return {
+                x: c[0] + (Math.random() - 0.5) * r * 2 + 0.1,
+                y: c[1] + (Math.random() - 0.5) * r * 2 + 0.1,
+                z: c[2] + (Math.random() - 0.5) * r * 2 + 0.1,
+                hue,
+                trail: []
+            };
+        }
+
+        function resetAttractor(resetParams = false) {
+            const cfg = ATT_CONFIGS[attState.type];
+            if (resetParams) {
+                attState.p1 = cfg.p1Def;
+                attState.p2 = cfg.p2Def;
+                $('att-p1-lbl').textContent = cfg.p1Lbl;
+                $('att-p1').min = cfg.p1Min; $('att-p1').max = cfg.p1Max; $('att-p1').step = cfg.p1Step; $('att-p1').value = attState.p1;
+                $('att-p1-val').textContent = attState.p1.toFixed(attState.type === 'thomas' ? 3 : 2);
+
+                $('att-p2-lbl').textContent = cfg.p2Lbl;
+                $('att-p2').min = cfg.p2Min; $('att-p2').max = cfg.p2Max; $('att-p2').step = cfg.p2Step; $('att-p2').value = attState.p2;
+                $('att-p2-val').textContent = attState.p2.toFixed(2);
+            }
+
+            attState.particles = [];
+            for (let i = 0; i < attState.count; i++) {
+                const p = spawnAttractorParticle(i, attState.count);
+                // Warm up 40 quick steps so particles immediately begin on the manifold!
+                const dt = cfg.dt;
+                for (let w = 0; w < 40; w++) {
+                    const [dx, dy, dz] = attDeriv(p.x, p.y, p.z);
+                    p.x += dx * dt; p.y += dy * dt; p.z += dz * dt;
+                }
+                attState.particles.push(p);
+            }
+        }
+
+        function updateAndDrawAttractors(dt) {
+            const cfg = ATT_CONFIGS[attState.type];
+            const cx = viewW * (app.drawerOpen && viewW >= 1024 ? 0.43 : 0.5);
+            const cy = viewH * 0.52;
+            const scale = cfg.scale * (Math.min(viewW, viewH) / 760);
+
+            if (!app.paused) {
+                if (attState.autoRot && !dragState.active) {
+                    attState.cam.yaw += dt * 0.28;
+                }
+                const spdMult = attState.type === 'thomas' ? attState.p2 : 1.0;
+                const subDt = cfg.dt * spdMult * (dt / 0.016);
+
+                for (let i = 0; i < attState.particles.length; i++) {
+                    const p = attState.particles[i];
+                    // RK4 Step
+                    const k1 = attDeriv(p.x, p.y, p.z);
+                    const k2 = attDeriv(p.x + k1[0]*subDt*0.5, p.y + k1[1]*subDt*0.5, p.z + k1[2]*subDt*0.5);
+                    const k3 = attDeriv(p.x + k2[0]*subDt*0.5, p.y + k2[1]*subDt*0.5, p.z + k2[2]*subDt*0.5);
+                    const k4 = attDeriv(p.x + k3[0]*subDt,     p.y + k3[1]*subDt,     p.z + k3[2]*subDt);
+
+                    p.x += (subDt / 6) * (k1[0] + 2*k2[0] + 2*k3[0] + k4[0]);
+                    p.y += (subDt / 6) * (k1[1] + 2*k2[1] + 2*k3[1] + k4[1]);
+                    p.z += (subDt / 6) * (k1[2] + 2*k2[2] + 2*k3[2] + k4[2]);
+
+                    if (!Number.isFinite(p.x) || Math.hypot(p.x, p.y, p.z) > cfg.maxR) {
+                        attState.particles[i] = spawnAttractorParticle(i, attState.particles.length);
+                        continue;
+                    }
+
+                    p.trail.push([p.x - cfg.center[0], p.y - cfg.center[1], p.z - cfg.center[2]]);
+                    while (p.trail.length > attState.trailLen) p.trail.shift();
+                }
+            }
+
+            // Deep cosmic backdrop
+            ctx.fillStyle = '#060913';
+            ctx.fillRect(0, 0, viewW, viewH);
+
+            // Faint 3D coordinate axes for depth cues
+            const axLen = 140 / cfg.scale;
+            const o = project3D(0, 0, 0, attState.cam, cx, cy, scale);
+            ctx.lineWidth = 1;
+            ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
+            [[axLen, 0, 0], [0, axLen, 0], [0, 0, axLen]].forEach(([ax, ay, az]) => {
+                const pt = project3D(ax, ay, az, attState.cam, cx, cy, scale);
+                ctx.beginPath(); ctx.moveTo(o.sx, o.sy); ctx.lineTo(pt.sx, pt.sy); ctx.stroke();
+            });
+
+            // Additive luminous ribbons + glowing particle heads
+            ctx.save();
+            ctx.globalCompositeOperation = 'lighter';
+            ctx.lineCap = 'round';
+
+            for (let i = 0; i < attState.particles.length; i++) {
+                const p = attState.particles[i];
+                const tr = p.trail;
+                if (tr.length < 2) continue;
+
+                // Draw trail in 3 alpha/width segments for smooth comet-tail fade
+                const segs = 3;
+                for (let s = 0; s < segs; s++) {
+                    const i0 = Math.floor((s / segs) * (tr.length - 1));
+                    const i1 = Math.floor(((s + 1) / segs) * (tr.length - 1));
+                    if (i1 <= i0) continue;
+
+                    ctx.strokeStyle = `hsla(${p.hue}, 94%, 62%, ${0.14 + (s / segs) * 0.42})`;
+                    ctx.lineWidth = 0.8 + (s / segs) * 1.6;
+                    ctx.beginPath();
+                    for (let k = i0; k <= i1; k++) {
+                        const proj = project3D(tr[k][0], tr[k][1], tr[k][2], attState.cam, cx, cy, scale);
+                        if (k === i0) ctx.moveTo(proj.sx, proj.sy);
+                        else ctx.lineTo(proj.sx, proj.sy);
+                    }
+                    ctx.stroke();
+                }
+
+                // Bright luminous head
+                const head = tr[tr.length - 1];
+                const hp = project3D(head[0], head[1], head[2], attState.cam, cx, cy, scale);
+                ctx.fillStyle = '#ffffff';
+                ctx.beginPath();
+                ctx.arc(hp.sx, hp.sy, 2.5, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            ctx.restore();
+        }
+
+        // ============================================================================
+        // 2. 3D THREE-BODY PROBLEM (Newtonian Gravity RK4 + Slingshot Ejection)
+        // ============================================================================
+        const tbStarsBg = Array.from({ length: 110 }, () => ({
+            x: Math.random(), y: Math.random(), s: 0.7 + Math.random() * 1.4, a: 0.25 + Math.random() * 0.55
+        }));
+
+        const tbState = {
+            preset: 'chaos3d',
+            speed: 1.0,
+            trailLen: 260,
+            autoRot: true,
+            time: 0,
+            statusLabel: 'Bound Orbit',
+            cam: { yaw: 0.5, pitch: 0.42, dist: 560, zoom: 1.0 },
+            bodies: []
+        };
+
+        function loadThreeBodyPreset(key) {
+            tbState.preset = key;
+            tbState.time = 0;
+            tbState.statusLabel = 'Bound Orbit';
+
+            const mk = (x, y, z, vx, vy, vz, m, color, name) => ({
+                x, y, z, vx, vy, vz, m, color, name, trail: []
+            });
+
+            if (key === 'figure8') {
+                // Exact Chenciner-Montgomery Figure-Eight solution (G = 1, m = 1)
+                const x1 = -0.97000436, y1 = 0.24308753;
+                const vx3 = -0.93240737, vy3 = -0.86473146;
+                tbState.bodies = [
+                    mk(x1, y1, 0, -vx3 * 0.5, -vy3 * 0.5, 0, 1.0, '#38bdf8', 'Alpha'),
+                    mk(-x1, -y1, 0, -vx3 * 0.5, -vy3 * 0.5, 0, 1.0, '#fbbf24', 'Beta'),
+                    mk(0, 0, 0, vx3, vy3, 0, 1.0, '#f472b6', 'Gamma')
+                ];
+            } else if (key === 'pythagorean') {
+                // Classic Burrau Pythagorean 3-4-5 triangle with masses 3, 4, 5
+                tbState.bodies = [
+                    mk( 0.4,  1.2,  0.12, 0, 0, 0, 1.15, '#38bdf8', 'Mass 3'),
+                    mk(-1.1, -0.5, -0.08, 0, 0, 0, 1.45, '#fbbf24', 'Mass 4'),
+                    mk( 0.6, -0.7,  0.02, 0, 0, 0, 1.80, '#fb7185', 'Mass 5')
+                ];
+            } else if (key === 'rogue') {
+                // Tight binary pair + incoming 3D rogue intruder star
+                tbState.bodies = [
+                    mk(-0.55, 0, 0, 0,  0.85,  0.08, 1.1, '#38bdf8', 'Binary A'),
+                    mk( 0.55, 0, 0, 0, -0.85, -0.08, 1.1, '#fbbf24', 'Binary B'),
+                    mk(-2.6, 1.4, 0.9, 0.92, -0.25, -0.28, 0.95, '#f472b6', 'Rogue Star')
+                ];
+            } else {
+                // 3D Chaotic Dance
+                tbState.bodies = [
+                    mk(-1.15,  0.35,  0.45,  0.22,  0.58, -0.26, 1.25, '#38bdf8', 'Sirius A'),
+                    mk( 1.05, -0.40,  0.25, -0.30, -0.45,  0.42, 1.05, '#fbbf24', 'Solis B'),
+                    mk( 0.08,  0.15, -0.85,  0.08, -0.14, -0.16, 0.95, '#f472b6', 'Vega C')
+                ];
+            }
+            // Zero total linear momentum so the system stays centered!
+            zeroThreeBodyMomentum();
+        }
+
+        function zeroThreeBodyMomentum() {
+            let tm = 0, px = 0, py = 0, pz = 0;
+            tbState.bodies.forEach(b => { tm += b.m; px += b.m*b.vx; py += b.m*b.vy; pz += b.m*b.vz; });
+            tbState.bodies.forEach(b => { b.vx -= px/tm; b.vy -= py/tm; b.vz -= pz/tm; });
+        }
+
+        function randomizeThreeBody() {
+            const colors = ['#38bdf8', '#fbbf24', '#f472b6'];
+            tbState.bodies = colors.map((col, idx) => {
+                const a = (idx / 3) * Math.PI * 2 + Math.random() * 0.5;
+                const r = 0.8 + Math.random() * 0.75;
+                return {
+                    x: Math.cos(a) * r,
+                    y: Math.sin(a) * r,
+                    z: (Math.random() - 0.5) * 1.1,
+                    vx: -Math.sin(a) * (0.45 + Math.random() * 0.35),
+                    vy:  Math.cos(a) * (0.45 + Math.random() * 0.35),
+                    vz: (Math.random() - 0.5) * 0.45,
+                    m: 0.85 + Math.random() * 0.65,
+                    color: col,
+                    name: `Star ${idx + 1}`,
+                    trail: []
+                };
+            });
+            zeroThreeBodyMomentum();
+            tbState.time = 0;
+            tbState.statusLabel = 'Random 3D';
+        }
+
+        function computeThreeBodyAccel(posArr) {
+            const G = 1.0;
+            const soft2 = 0.045 * 0.045;
+            const n = posArr.length;
+            const acc = Array.from({ length: n }, () => [0, 0, 0]);
+            for (let i = 0; i < n; i++) {
+                for (let j = i + 1; j < n; j++) {
+                    const dx = posArr[j][0] - posArr[i][0];
+                    const dy = posArr[j][1] - posArr[i][1];
+                    const dz = posArr[j][2] - posArr[i][2];
+                    const r2 = dx*dx + dy*dy + dz*dz + soft2;
+                    const invR3 = G / (r2 * Math.sqrt(r2));
+                    const mi = tbState.bodies[i].m;
+                    const mj = tbState.bodies[j].m;
+                    acc[i][0] += dx * invR3 * mj;
+                    acc[i][1] += dy * invR3 * mj;
+                    acc[i][2] += dz * invR3 * mj;
+                    acc[j][0] -= dx * invR3 * mi;
+                    acc[j][1] -= dy * invR3 * mi;
+                    acc[j][2] -= dz * invR3 * mi;
+                }
+            }
+            return acc;
+        }
+
+        function stepThreeBodyRK4(dt) {
+            const B = tbState.bodies;
+            const n = B.length;
+            const p0 = B.map(b => [b.x, b.y, b.z]);
+            const v0 = B.map(b => [b.vx, b.vy, b.vz]);
+
+            const a1 = computeThreeBodyAccel(p0);
+            const p1 = p0.map((p, i) => [p[0] + v0[i][0]*dt*0.5, p[1] + v0[i][1]*dt*0.5, p[2] + v0[i][2]*dt*0.5]);
+            const v1 = v0.map((v, i) => [v[0] + a1[i][0]*dt*0.5, v[1] + a1[i][1]*dt*0.5, v[2] + a1[i][2]*dt*0.5]);
+
+            const a2 = computeThreeBodyAccel(p1);
+            const p2 = p0.map((p, i) => [p[0] + v1[i][0]*dt*0.5, p[1] + v1[i][1]*dt*0.5, p[2] + v1[i][2]*dt*0.5]);
+            const v2 = v0.map((v, i) => [v[0] + a2[i][0]*dt*0.5, v[1] + a2[i][1]*dt*0.5, v[2] + a2[i][2]*dt*0.5]);
+
+            const a3 = computeThreeBodyAccel(p2);
+            const p3 = p0.map((p, i) => [p[0] + v2[i][0]*dt, p[1] + v2[i][1]*dt, p[2] + v2[i][2]*dt]);
+            const v3 = v0.map((v, i) => [v[0] + a3[i][0]*dt, v[1] + a3[i][1]*dt, v[2] + a3[i][2]*dt]);
+
+            const a4 = computeThreeBodyAccel(p3);
+
+            for (let i = 0; i < n; i++) {
+                B[i].x  += (dt / 6) * (v0[i][0] + 2*v1[i][0] + 2*v2[i][0] + v3[i][0]);
+                B[i].y  += (dt / 6) * (v0[i][1] + 2*v1[i][1] + 2*v2[i][1] + v3[i][1]);
+                B[i].z  += (dt / 6) * (v0[i][2] + 2*v1[i][2] + 2*v2[i][2] + v3[i][2]);
+                B[i].vx += (dt / 6) * (a1[i][0] + 2*a2[i][0] + 2*a3[i][0] + a4[i][0]);
+                B[i].vy += (dt / 6) * (a1[i][1] + 2*a2[i][1] + 2*a3[i][1] + a4[i][1]);
+                B[i].vz += (dt / 6) * (a1[i][2] + 2*a2[i][2] + 2*a3[i][2] + a4[i][2]);
+            }
+        }
+
+        function updateAndDrawThreeBody(dt) {
+            if (!app.paused) {
+                if (tbState.autoRot && !dragState.active) tbState.cam.yaw += dt * 0.22;
+                const simDt = dt * tbState.speed * 1.15;
+                tbState.time += simDt;
+                const substeps = 8;
+                for (let s = 0; s < substeps; s++) stepThreeBodyRK4(simDt / substeps);
+
+                let maxR = 0;
+                tbState.bodies.forEach(b => {
+                    b.trail.push([b.x, b.y, b.z]);
+                    while (b.trail.length > tbState.trailLen) b.trail.shift();
+                    const r = Math.hypot(b.x, b.y, b.z);
+                    if (r > maxR) maxR = r;
+                });
+                tbState.statusLabel = maxR > 5.2 ? 'Star Ejected!' : (maxR > 2.6 ? 'Chaotic Slingshot' : '3-Body Dance');
+            }
+
+            // Starfield Backdrop
+            ctx.fillStyle = '#050811';
+            ctx.fillRect(0, 0, viewW, viewH);
+            ctx.fillStyle = '#e2e8f0';
+            for (let i = 0; i < tbStarsBg.length; i++) {
+                const st = tbStarsBg[i];
+                ctx.globalAlpha = st.a;
+                ctx.fillRect(st.x * viewW, st.y * viewH, st.s, st.s);
+            }
+            ctx.globalAlpha = 1;
+
+            const cx = viewW * (app.drawerOpen && viewW >= 1024 ? 0.43 : 0.5);
+            const cy = viewH * 0.52;
+            const scale = 110 * (Math.min(viewW, viewH) / 760);
+
+            // Subtle reference equatorial grid
+            ctx.strokeStyle = 'rgba(148, 163, 184, 0.08)';
+            ctx.lineWidth = 1;
+            for (let g = -2; g <= 2; g++) {
+                const a = project3D(g, 0, -2, tbState.cam, cx, cy, scale);
+                const b = project3D(g, 0,  2, tbState.cam, cx, cy, scale);
+                ctx.beginPath(); ctx.moveTo(a.sx, a.sy); ctx.lineTo(b.sx, b.sy); ctx.stroke();
+                const c = project3D(-2, 0, g, tbState.cam, cx, cy, scale);
+                const d = project3D( 2, 0, g, tbState.cam, cx, cy, scale);
+                ctx.beginPath(); ctx.moveTo(c.sx, c.sy); ctx.lineTo(d.sx, d.sy); ctx.stroke();
+            }
+
+            // Draw Orbital Trails
+            ctx.save();
+            ctx.globalCompositeOperation = 'lighter';
+            tbState.bodies.forEach(b => {
+                const tr = b.trail;
+                if (tr.length < 2) return;
+                const segs = 4;
+                for (let s = 0; s < segs; s++) {
+                    const i0 = Math.floor((s / segs) * (tr.length - 1));
+                    const i1 = Math.floor(((s + 1) / segs) * (tr.length - 1));
+                    if (i1 <= i0) continue;
+                    ctx.strokeStyle = b.color;
+                    ctx.globalAlpha = 0.1 + (s / segs) * 0.65;
+                    ctx.lineWidth = 1.0 + (s / segs) * 2.2;
+                    ctx.beginPath();
+                    for (let k = i0; k <= i1; k++) {
+                        const p = project3D(tr[k][0], tr[k][1], tr[k][2], tbState.cam, cx, cy, scale);
+                        if (k === i0) ctx.moveTo(p.sx, p.sy);
+                        else ctx.lineTo(p.sx, p.sy);
+                    }
+                    ctx.stroke();
+                }
+            });
+            ctx.restore();
+
+            // Depth-sort Stars & Draw Glowing Spheres
+            const projectedBodies = tbState.bodies.map(b => ({
+                b,
+                p: project3D(b.x, b.y, b.z, tbState.cam, cx, cy, scale)
+            })).sort((u, v) => u.p.depth - v.p.depth);
+
+            projectedBodies.forEach(({ b, p }) => {
+                const rad = Math.max(6, (8 + b.m * 4.5) * Math.min(1.5, Math.max(0.6, p.k / scale)));
+                const halo = ctx.createRadialGradient(p.sx, p.sy, rad * 0.2, p.sx, p.sy, rad * 2.6);
+                halo.addColorStop(0, '#ffffff');
+                halo.addColorStop(0.32, b.color);
+                halo.addColorStop(1, 'rgba(0,0,0,0)');
+                ctx.fillStyle = halo;
+                ctx.beginPath();
+                ctx.arc(p.sx, p.sy, rad * 2.6, 0, Math.PI * 2);
+                ctx.fill();
+            });
+        }
+
+        // ============================================================================
+        // 3. GALTON BOARD (QUINCUNX -> EMERGENT GAUSSIAN BELL CURVE)
+        // ============================================================================
+        const galState = {
+            rows: 14,
+            dropRate: 55,
+            bias: 0.50,
+            showCurve: true,
+            bins: [],
+            totalLanded: 0,
+            spawnAccum: 0,
+            activeBalls: [] // { row, col, nextCol, progress, hue }
+        };
+
+        function resetGalton() {
+            galState.bins = new Array(galState.rows + 1).fill(0);
+            galState.totalLanded = 0;
+            galState.activeBalls = [];
+            galState.spawnAccum = 0;
+        }
+
+        function spawnGaltonBall() {
+            if (galState.activeBalls.length > 420) return;
+            const goRight = Math.random() < galState.bias ? 1 : 0;
+            galState.activeBalls.push({
+                row: 0,
+                col: 0,
+                nextCol: goRight,
+                t: 0,
+                speed: 4.8 + Math.random() * 1.4,
+                hue: 38 + Math.random() * 18
+            });
+        }
+
+        function burstGaltonBalls(n = 500) {
+            const R = galState.rows;
+            const p = galState.bias;
+            for (let i = 0; i < n; i++) {
+                let rights = 0;
+                for (let r = 0; r < R; r++) {
+                    if (Math.random() < p) rights++;
+                }
+                galState.bins[rights]++;
+                galState.totalLanded++;
+            }
+            for (let i = 0; i < 40; i++) spawnGaltonBall();
+        }
+
+        function updateAndDrawGalton(dt) {
+            const R = galState.rows;
+
+            if (!app.paused) {
+                galState.spawnAccum += dt * galState.dropRate;
+                while (galState.spawnAccum >= 1) {
+                    galState.spawnAccum -= 1;
+                    spawnGaltonBall();
+                }
+
+                for (let i = galState.activeBalls.length - 1; i >= 0; i--) {
+                    const b = galState.activeBalls[i];
+                    b.t += dt * b.speed;
+                    if (b.t >= 1) {
+                        b.t -= 1;
+                        b.row++;
+                        b.col = b.nextCol;
+                        if (b.row >= R) {
+                            galState.bins[b.col]++;
+                            galState.totalLanded++;
+                            galState.activeBalls.splice(i, 1);
+                            continue;
+                        }
+                        b.nextCol = b.col + (Math.random() < galState.bias ? 1 : 0);
+                    }
+                }
+            }
+
+            // Draw Board Backdrop
+            ctx.fillStyle = '#070b14';
+            ctx.fillRect(0, 0, viewW, viewH);
+
+            const cx = viewW * (app.drawerOpen && viewW >= 1024 ? 0.43 : 0.5);
+            const boardH = Math.min(viewH - 135, 680);
+            const topY = Math.max(84, (viewH - boardH) * 0.52);
+            const pegAreaH = boardH * 0.55;
+            const binAreaH = boardH * 0.41;
+            const binBottomY = topY + pegAreaH + binAreaH;
+
+            const maxSpreadW = Math.min(viewW * (app.drawerOpen && viewW >= 1024 ? 0.58 : 0.86), 660);
+            const dx = maxSpreadW / (R + 1.4);
+            const dy = pegAreaH / (R + 0.5);
+
+            const pegPos = (row, col) => ({
+                x: cx + (col - row * 0.5) * dx,
+                y: topY + row * dy
+            });
+
+            // Subtle Funnel at Top
+            ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
+            ctx.lineWidth = 2.5;
+            ctx.beginPath();
+            ctx.moveTo(cx - 24, topY - 26); ctx.lineTo(cx - 6, topY - 8);
+            ctx.moveTo(cx + 24, topY - 26); ctx.lineTo(cx + 6, topY - 8);
+            ctx.stroke();
+
+            // Draw Triangular Peg Lattice
+            ctx.fillStyle = '#94a3b8';
+            for (let r = 0; r < R; r++) {
+                for (let c = 0; c <= r; c++) {
+                    const pt = pegPos(r, c);
+                    ctx.beginPath();
+                    ctx.arc(pt.x, pt.y, Math.max(2.4, dx * 0.11), 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            }
+
+            // Draw Bouncing Falling Steel/Gold Balls
+            const ballR = Math.max(3.0, Math.min(6.0, dx * 0.17));
+            for (let i = 0; i < galState.activeBalls.length; i++) {
+                const b = galState.activeBalls[i];
+                const p0 = pegPos(b.row, b.col);
+                const p1 = pegPos(b.row + 1, b.nextCol);
+                const t = b.t;
+                // Parabolic bounce arc over peg shoulder
+                const bx = p0.x + (p1.x - p0.x) * t;
+                const by = p0.y + (p1.y - p0.y) * (t * t) - Math.sin(t * Math.PI) * dy * 0.24;
+
+                ctx.fillStyle = `hsl(${b.hue}, 95%, 64%)`;
+                ctx.beginPath();
+                ctx.arc(bx, by, ballR, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            // Draw Bottom Histogram Bins
+            const binTopY = topY + pegAreaH;
+            let maxBin = 10;
+            for (let i = 0; i <= R; i++) if (galState.bins[i] > maxBin) maxBin = galState.bins[i];
+
+            for (let i = 0; i <= R; i++) {
+                const bx = cx + (i - R * 0.5) * dx;
+                const count = galState.bins[i];
+                const h = (count / maxBin) * (binAreaH - 12);
+
+                // Bin divider walls
+                ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
+                ctx.lineWidth = 1.2;
+                ctx.beginPath();
+                ctx.moveTo(bx - dx * 0.5, binTopY);
+                ctx.lineTo(bx - dx * 0.5, binBottomY);
+                ctx.stroke();
+
+                if (h > 1) {
+                    const g = ctx.createLinearGradient(0, binBottomY - h, 0, binBottomY);
+                    g.addColorStop(0, '#fbbf24');
+                    g.addColorStop(1, '#d97706');
+                    ctx.fillStyle = g;
+                    ctx.beginPath();
+                    ctx.roundRect(bx - dx * 0.42, binBottomY - h, dx * 0.84, h, [4, 4, 0, 0]);
+                    ctx.fill();
+                }
+            }
+            // Rightmost wall & base shelf
+            ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(cx - (R * 0.5 + 0.5) * dx, binBottomY);
+            ctx.lineTo(cx + (R * 0.5 + 0.5) * dx, binBottomY);
+            ctx.stroke();
+
+            // Theoretical Gaussian Normal Distribution Bell Curve Overlay!
+            if (galState.showCurve && galState.totalLanded > 15) {
+                const p = galState.bias;
+                const mu = R * p;
+                const sigma = Math.sqrt(R * p * (1 - p));
+                const peakExpected = galState.totalLanded / (sigma * Math.sqrt(2 * Math.PI));
+
+                ctx.strokeStyle = '#38bdf8';
+                ctx.lineWidth = 3;
+                ctx.beginPath();
+                const samples = 90;
+                for (let s = 0; s <= samples; s++) {
+                    const k = (s / samples) * R;
+                    const gauss = (galState.totalLanded / (sigma * Math.sqrt(2 * Math.PI))) * Math.exp(-0.5 * Math.pow((k - mu) / sigma, 2));
+                    const sx = cx + (k - R * 0.5) * dx;
+                    const sy = binBottomY - (gauss / Math.max(maxBin, peakExpected * 0.9)) * (binAreaH - 12);
+                    if (s === 0) ctx.moveTo(sx, sy);
+                    else ctx.lineTo(sx, sy);
+                }
+                ctx.stroke();
+            }
+        }
+
+        // ============================================================================
+        // 4. CHAOTIC BILLIARDS (Bunimovich Stadium, Cardioid Heart & Rectangle)
+        // ============================================================================
+        const bilState = {
+            shape: 'stadium',     // 'stadium' | 'heart' | 'rect'
+            count: 200,
+            fanDeg: 0.20,
+            speed: 1.0,
+            showTrails: true,
+            launchX: -0.35,
+            launchY: 0.05,
+            launchAngle: -0.48,
+            balls: [],
+            dispersionPct: 0,
+            avgBounces: 0
+        };
+
+        function resetBilliards() {
+            bilState.balls = [];
+            const fanRad = (bilState.fanDeg * Math.PI) / 180;
+            const n = bilState.count;
+            for (let i = 0; i < n; i++) {
+                const frac = n === 1 ? 0.5 : i / (n - 1);
+                const a = bilState.launchAngle + (frac - 0.5) * fanRad;
+                const hue = (180 + frac * 185) % 360;
+                bilState.balls.push({
+                    x: bilState.launchX,
+                    y: bilState.launchY,
+                    vx: Math.cos(a),
+                    vy: Math.sin(a),
+                    color: `hsl(${hue}, 95%, 62%)`,
+                    bounces: 0,
+                    trail: [[bilState.launchX, bilState.launchY]]
+                });
+            }
+            bilState.dispersionPct = 0;
+            bilState.avgBounces = 0;
+        }
+
+        // Exact reflection inside Stadium (half-straight L=0.65, cap radius R=0.72),
+        // Cardioid/Heart (Robnik limaçon r(theta) = 0.84*(1 + 0.46*sin(theta))), or Rectangle (W=1.35, H=0.75)
+        function collideBilliardWall(b) {
+            const sh = bilState.shape;
+            if (sh === 'stadium') {
+                const L = 0.68, R = 0.72;
+                if (Math.abs(b.x) <= L) {
+                    if (b.y > R)  { b.y = R;  b.vy = -Math.abs(b.vy); b.bounces++; return true; }
+                    if (b.y < -R) { b.y = -R; b.vy =  Math.abs(b.vy); b.bounces++; return true; }
+                } else {
+                    const cx = b.x > 0 ? L : -L;
+                    const dx = b.x - cx, dy = b.y;
+                    const dist = Math.hypot(dx, dy);
+                    if (dist >= R && dist > 1e-6) {
+                        const nx = dx / dist, ny = dy / dist; // outward normal
+                        b.x = cx + nx * (R - 0.001);
+                        b.y = ny * (R - 0.001);
+                        const dot = b.vx * nx + b.vy * ny;
+                        if (dot > 0) {
+                            b.vx -= 2 * dot * nx;
+                            b.vy -= 2 * dot * ny;
+                            b.bounces++;
+                            return true;
+                        }
+                    }
+                }
+            } else if (sh === 'heart') {
+                // Smooth dimpled Heart / Cardioid cavity: r(theta) = R0 * (1 + a*sin(theta))
+                const R0 = 0.86, a = 0.48;
+                const yShift = b.y + 0.22; // visually centered
+                const theta = Math.atan2(yShift, b.x);
+                const r = Math.hypot(b.x, yShift);
+                const rWall = R0 * (1 + a * Math.sin(theta));
+                if (r >= rWall && r > 1e-6) {
+                    const dr = R0 * a * Math.cos(theta);
+                    const cosT = Math.cos(theta), sinT = Math.sin(theta);
+                    // Exact tangent vector d/dtheta(r cos, r sin)
+                    const tx = dr * cosT - rWall * sinT;
+                    const ty = dr * sinT + rWall * cosT;
+                    const tLen = Math.hypot(tx, ty) || 1;
+                    // Outward normal = (ty, -tx) / tLen
+                    const nx = ty / tLen, ny = -tx / tLen;
+                    b.x = (rWall - 0.002) * cosT;
+                    b.y = (rWall - 0.002) * sinT - 0.22;
+                    const dot = b.vx * nx + b.vy * ny;
+                    if (dot > 0) {
+                        b.vx -= 2 * dot * nx;
+                        b.vy -= 2 * dot * ny;
+                        b.bounces++;
+                        return true;
+                    }
+                }
+            } else {
+                // Integrable Rectangle (Comparison!)
+                const W = 1.32, H = 0.72;
+                let hit = false;
+                if (b.x > W)  { b.x = W;  b.vx = -Math.abs(b.vx); hit = true; }
+                if (b.x < -W) { b.x = -W; b.vx =  Math.abs(b.vx); hit = true; }
+                if (b.y > H)  { b.y = H;  b.vy = -Math.abs(b.vy); hit = true; }
+                if (b.y < -H) { b.y = -H; b.vy =  Math.abs(b.vy); hit = true; }
+                if (hit) b.bounces++;
+                return hit;
+            }
+            return false;
+        }
+
+        function getBilliardLayout() {
+            const cx = viewW * (app.drawerOpen && viewW >= 1024 ? 0.43 : 0.5);
+            const cy = viewH * 0.52;
+            const scale = Math.min(viewW * (app.drawerOpen && viewW >= 1024 ? 0.25 : 0.34), viewH * 0.36);
+            return { cx, cy, scale };
+        }
+
+        function updateAndDrawBilliards(dt) {
+            const { cx, cy, scale } = getBilliardLayout();
+
+            if (!app.paused) {
+                const substeps = 5;
+                const stepDist = (dt * bilState.speed * 1.35) / substeps;
+                let meanX = 0, meanY = 0, bounceSum = 0;
+
+                for (let i = 0; i < bilState.balls.length; i++) {
+                    const b = bilState.balls[i];
+                    for (let s = 0; s < substeps; s++) {
+                        b.x += b.vx * stepDist;
+                        b.y += b.vy * stepDist;
+                        collideBilliardWall(b);
+                    }
+                    b.trail.push([b.x, b.y]);
+                    if (b.trail.length > 26) b.trail.shift();
+                    meanX += b.x;
+                    meanY += b.y;
+                    bounceSum += b.bounces;
+                }
+
+                const n = Math.max(1, bilState.balls.length);
+                meanX /= n; meanY /= n;
+                let varSum = 0;
+                for (let i = 0; i < n; i++) {
+                    const b = bilState.balls[i];
+                    varSum += (b.x - meanX) ** 2 + (b.y - meanY) ** 2;
+                }
+                const rmsSpread = Math.sqrt(varSum / n);
+                bilState.dispersionPct = Math.min(100, Math.round((rmsSpread / 0.85) * 100));
+                bilState.avgBounces = bounceSum / n;
+            }
+
+            // Render Table
+            ctx.fillStyle = '#060913';
+            ctx.fillRect(0, 0, viewW, viewH);
+
+            ctx.save();
+            ctx.translate(cx, cy);
+
+            // Felt Table Boundary Path
+            ctx.beginPath();
+            if (bilState.shape === 'stadium') {
+                const L = 0.68 * scale, R = 0.72 * scale;
+                ctx.arc(L, 0, R, -Math.PI * 0.5, Math.PI * 0.5);
+                ctx.arc(-L, 0, R, Math.PI * 0.5, Math.PI * 1.5);
+                ctx.closePath();
+            } else if (bilState.shape === 'heart') {
+                const R0 = 0.86 * scale, a = 0.48;
+                for (let k = 0; k <= 120; k++) {
+                    const th = (k / 120) * Math.PI * 2;
+                    const rr = R0 * (1 + a * Math.sin(th));
+                    const px = rr * Math.cos(th);
+                    const py = rr * Math.sin(th) - 0.22 * scale;
+                    if (k === 0) ctx.moveTo(px, py);
+                    else ctx.lineTo(px, py);
+                }
+                ctx.closePath();
+            } else {
+                ctx.rect(-1.32 * scale, -0.72 * scale, 2.64 * scale, 1.44 * scale);
+            }
+
+            ctx.fillStyle = '#0d192b';
+            ctx.fill();
+            ctx.lineWidth = 4;
+            ctx.strokeStyle = '#38bdf8';
+            ctx.stroke();
+
+            // Draw Luminous Ray Trails & Ball Heads
+            ctx.globalCompositeOperation = 'lighter';
+            for (let i = 0; i < bilState.balls.length; i++) {
+                const b = bilState.balls[i];
+                if (bilState.showTrails && b.trail.length > 1) {
+                    ctx.strokeStyle = b.color;
+                    ctx.globalAlpha = 0.26;
+                    ctx.lineWidth = 1.3;
+                    ctx.beginPath();
+                    for (let k = 0; k < b.trail.length; k++) {
+                        const px = b.trail[k][0] * scale;
+                        const py = b.trail[k][1] * scale;
+                        if (k === 0) ctx.moveTo(px, py);
+                        else ctx.lineTo(px, py);
+                    }
+                    ctx.stroke();
+                }
+
+                ctx.globalAlpha = 0.9;
+                ctx.fillStyle = b.color;
+                ctx.beginPath();
+                ctx.arc(b.x * scale, b.y * scale, 2.8, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            // Aim arrow while user drags inside table
+            if (dragState.active && dragState.mode === 'billiards') {
+                ctx.globalCompositeOperation = 'source-over';
+                ctx.globalAlpha = 1;
+                ctx.strokeStyle = '#fbbf24';
+                ctx.lineWidth = 2.5;
+                ctx.setLineDash([6, 4]);
+                ctx.beginPath();
+                ctx.moveTo(dragState.startWorldX * scale, dragState.startWorldY * scale);
+                ctx.lineTo(dragState.curWorldX * scale, dragState.curWorldY * scale);
+                ctx.stroke();
+                ctx.setLineDash([]);
+            }
+            ctx.restore();
+        }
+
+        // ============================================================================
+        // 5. REACTION–DIFFUSION (GRAY–SCOTT PDE) — LIVING ORGANIC MORPHOGENESIS
+        // ============================================================================
+        const GS_N = 156;
+        const GS_LEN = GS_N * GS_N;
+        const gsCanvas = document.createElement('canvas');
+        gsCanvas.width = GS_N;
+        gsCanvas.height = GS_N;
+        const gsCtx = gsCanvas.getContext('2d');
+        const gsImg = gsCtx.createImageData(GS_N, GS_N);
+
+        const GS_PRESETS = {
+            coral:   { f: 0.0545, k: 0.0620 },
+            zebra:   { f: 0.0370, k: 0.0600 },
+            mitosis: { f: 0.0367, k: 0.0649 },
+            spots:   { f: 0.0250, k: 0.0600 },
+            waves:   { f: 0.0140, k: 0.0450 }
+        };
+
+        const gsState = {
+            f: 0.0545,
+            k: 0.0620,
+            palette: 'biolum',
+            iterations: 0,
+            u: new Float32Array(GS_LEN),
+            v: new Float32Array(GS_LEN),
+            u2: new Float32Array(GS_LEN),
+            v2: new Float32Array(GS_LEN)
+        };
+
+        function clearGrayScott() {
+            gsState.u.fill(1.0);
+            gsState.v.fill(0.0);
+            gsState.iterations = 0;
+        }
+
+        function seedGrayScottPatch(cx, cy, radius = 5) {
+            const r2 = radius * radius;
+            for (let dy = -radius; dy <= radius; dy++) {
+                const y = (cy + dy + GS_N) % GS_N;
+                for (let dx = -radius; dx <= radius; dx++) {
+                    if (dx * dx + dy * dy > r2) continue;
+                    const x = (cx + dx + GS_N) % GS_N;
+                    const idx = y * GS_N + x;
+                    gsState.u[idx] = 0.5 + (Math.random() - 0.5) * 0.06;
+                    gsState.v[idx] = 0.25 + (Math.random() - 0.5) * 0.06;
+                }
+            }
+        }
+
+        function resetGrayScott() {
+            clearGrayScott();
+            // Seed a rich central ring + scattered organic nuclei so patterns bloom immediately
+            const mid = Math.floor(GS_N * 0.5);
+            seedGrayScottPatch(mid, mid, 7);
+            for (let i = 0; i < 9; i++) {
+                const a = (i / 9) * Math.PI * 2;
+                const r = 24 + Math.random() * 28;
+                seedGrayScottPatch(Math.round(mid + Math.cos(a) * r), Math.round(mid + Math.sin(a) * r), 4);
+            }
+            // Fast initial warm-up (140 PDE ticks) so the user sees lush emerging structure immediately!
+            stepGrayScott(140);
+        }
+
+        function stepGrayScott(steps = 8) {
+            const Du = 0.16, Dv = 0.08;
+            const f = gsState.f, k = gsState.k;
+            const N = GS_N;
+
+            for (let s = 0; s < steps; s++) {
+                const u = gsState.u, v = gsState.v, u2 = gsState.u2, v2 = gsState.v2;
+                for (let y = 0; y < N; y++) {
+                    const yUp = ((y - 1 + N) % N) * N;
+                    const yMid = y * N;
+                    const yDn = ((y + 1) % N) * N;
+                    for (let x = 0; x < N; x++) {
+                        const xL = (x - 1 + N) % N;
+                        const xR = (x + 1) % N;
+                        const i = yMid + x;
+
+                        const uVal = u[i];
+                        const vVal = v[i];
+
+                        // 9-point isotropic Laplacian
+                        const lapU = (u[yMid + xL] + u[yMid + xR] + u[yUp + x] + u[yDn + x]) * 0.2
+                                   + (u[yUp + xL] + u[yUp + xR] + u[yDn + xL] + u[yDn + xR]) * 0.05
+                                   - uVal;
+                        const lapV = (v[yMid + xL] + v[yMid + xR] + v[yUp + x] + v[yDn + x]) * 0.2
+                                   + (v[yUp + xL] + v[yUp + xR] + v[yDn + xL] + v[yDn + xR]) * 0.05
+                                   - vVal;
+
+                        const uvv = uVal * vVal * vVal;
+                        let nu = uVal + (Du * lapU - uvv + f * (1 - uVal));
+                        let nv = vVal + (Dv * lapV + uvv - (f + k) * vVal);
+
+                        u2[i] = nu < 0 ? 0 : (nu > 1 ? 1 : nu);
+                        v2[i] = nv < 0 ? 0 : (nv > 1 ? 1 : nv);
+                    }
+                }
+                gsState.u = u2; gsState.u2 = u;
+                gsState.v = v2; gsState.v2 = v;
+                gsState.iterations++;
+            }
+        }
+
+        function renderGrayScottPixels() {
+            const data = gsImg.data;
+            const v = gsState.v;
+            const pal = gsState.palette;
+
+            for (let i = 0; i < GS_LEN; i++) {
+                // Normalize chemical V concentration (0..0.45 -> 0..1)
+                const t = Math.min(1, v[i] * 2.85);
+                const p4 = i * 4;
+                if (pal === 'biolum') {
+                    // Deep ocean navy -> electric cyan -> glowing lime-white
+                    data[p4]     = Math.round(7   + t * t * 185);
+                    data[p4 + 1] = Math.round(14  + t * 228);
+                    data[p4 + 2] = Math.round(32  + Math.sin(t * 2.4) * 215);
+                } else if (pal === 'magma') {
+                    // Dark volcanic -> crimson -> fiery orange -> bright yellow
+                    data[p4]     = Math.round(12  + Math.min(1, t * 1.6) * 243);
+                    data[p4 + 1] = Math.round(8   + t * t * 215);
+                    data[p4 + 2] = Math.round(22  + Math.pow(t, 4) * 180);
+                } else {
+                    // High-contrast organic Zebra Ink
+                    const lum = Math.round(12 + Math.pow(t, 0.85) * 238);
+                    data[p4] = lum; data[p4 + 1] = lum; data[p4 + 2] = lum;
+                }
+                data[p4 + 3] = 255;
+            }
+            gsCtx.putImageData(gsImg, 0, 0);
+        }
+
+        function getGrayScottLayout() {
+            const cx = viewW * (app.drawerOpen && viewW >= 1024 ? 0.43 : 0.5);
+            const cy = viewH * 0.52;
+            const size = Math.min(viewW * (app.drawerOpen && viewW >= 1024 ? 0.58 : 0.86), viewH - 135);
+            return { left: cx - size * 0.5, top: cy - size * 0.5, size };
+        }
+
+        function updateAndDrawGrayScott() {
+            if (!app.paused) stepGrayScott(8);
+            renderGrayScottPixels();
+
+            ctx.fillStyle = '#060913';
+            ctx.fillRect(0, 0, viewW, viewH);
+
+            const { left, top, size } = getGrayScottLayout();
+            ctx.save();
+            ctx.beginPath();
+            ctx.roundRect(left, top, size, size, 18);
+            ctx.clip();
+            ctx.imageSmoothingEnabled = true;
+            ctx.drawImage(gsCanvas, left, top, size, size);
+            ctx.restore();
+
+            ctx.strokeStyle = 'rgba(148, 163, 184, 0.32)';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.roundRect(left, top, size, size, 18);
+            ctx.stroke();
+        }
+
+        // ============================================================================
+        // MODE SWITCHING, RESET & TELEMETRY HUD
+        // ============================================================================
+        function switchSim(simKey) {
+            app.activeSim = simKey;
+            const meta = SIM_META[simKey];
+
+            $('sim-title').textContent = meta.title;
+            $('sim-badge').textContent = meta.badge;
+            $('sim-desc').textContent = meta.desc;
+            $('bottom-tip').textContent = meta.tip;
+            $('tel-lbl-1').textContent = meta.tel1;
+            $('tel-lbl-2').textContent = meta.tel2;
+
+            document.querySelectorAll('.sim-tab').forEach(btn => {
+                const active = btn.dataset.sim === simKey;
+                btn.className = active
+                    ? 'sim-tab tab-active px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs transition cursor-pointer flex items-center gap-1.5'
+                    : 'sim-tab px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold text-slate-300 hover:bg-white/10 transition cursor-pointer flex items-center gap-1.5';
+            });
+
+            document.querySelectorAll('.sim-panel').forEach(p => p.classList.add('hidden'));
+            $(`panel-${simKey}`).classList.remove('hidden');
+            updateTelemetry();
+        }
+
+        function resetActiveSim() {
+            if (app.activeSim === 'attractors') resetAttractor(false);
+            else if (app.activeSim === 'threebody') loadThreeBodyPreset(tbState.preset);
+            else if (app.activeSim === 'galton') resetGalton();
+            else if (app.activeSim === 'billiards') resetBilliards();
+            else if (app.activeSim === 'grayscott') resetGrayScott();
+            updateTelemetry();
+        }
+
+        function updateTelemetry() {
+            if (app.activeSim === 'attractors') {
+                $('tel-val-1').textContent = ATT_CONFIGS[attState.type].name.split(' ')[0];
+                $('tel-val-2').textContent = `${attState.particles.length}`;
+            } else if (app.activeSim === 'threebody') {
+                $('tel-val-1').textContent = `${tbState.time.toFixed(1)}s`;
+                $('tel-val-2').textContent = tbState.statusLabel;
+            } else if (app.activeSim === 'galton') {
+                $('tel-val-1').textContent = galState.totalLanded.toLocaleString();
+                const mu = (galState.rows * galState.bias).toFixed(1);
+                const sig = Math.sqrt(galState.rows * galState.bias * (1 - galState.bias)).toFixed(1);
+                $('tel-val-2').textContent = `μ=${mu} σ=${sig}`;
+            } else if (app.activeSim === 'billiards') {
+                $('tel-val-1').textContent = bilState.avgBounces.toFixed(1);
+                $('tel-val-2').textContent = `${bilState.dispersionPct}%`;
+            } else if (app.activeSim === 'grayscott') {
+                $('tel-val-1').textContent = gsState.iterations.toLocaleString();
+                $('tel-val-2').textContent = `${gsState.f.toFixed(3)} / ${gsState.k.toFixed(3)}`;
+            }
+        }
+
+        // ============================================================================
+        // INTERACTIVE CANVAS DRAG / ORBIT / PAINT / LAUNCH
+        // ============================================================================
+        const dragState = {
+            active: false,
+            mode: null,
+            lastX: 0, lastY: 0,
+            startWorldX: 0, startWorldY: 0,
+            curWorldX: 0, curWorldY: 0
+        };
+
+        function paintGrayScottAt(clientX, clientY) {
+            const { left, top, size } = getGrayScottLayout();
+            const gx = Math.floor(((clientX - left) / size) * GS_N);
+            const gy = Math.floor(((clientY - top) / size) * GS_N);
+            if (gx >= 0 && gx < GS_N && gy >= 0 && gy < GS_N) {
+                seedGrayScottPatch(gx, gy, 5);
+            }
+        }
+
+        function setupUI() {
+            // Tabs
+            document.querySelectorAll('.sim-tab').forEach(btn => {
+                btn.addEventListener('click', () => switchSim(btn.dataset.sim));
+            });
+
+            // Global Buttons
+            const syncPause = () => {
+                $('pause-icon').textContent = app.paused ? '▶' : '⏸';
+                $('pause-label').textContent = app.paused ? 'Play' : 'Pause';
+            };
+            $('btn-pause').addEventListener('click', () => { app.paused = !app.paused; syncPause(); });
+            $('btn-reset').addEventListener('click', resetActiveSim);
+
+            const syncDrawer = () => $('controls-drawer').classList.toggle('hidden', !app.drawerOpen);
+            syncDrawer();
+            $('btn-toggle-drawer').addEventListener('click', () => { app.drawerOpen = !app.drawerOpen; syncDrawer(); });
+
+            // --- 1. Attractors Controls ---
+            document.querySelectorAll('.att-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    attState.type = btn.dataset.att;
+                    document.querySelectorAll('.att-btn').forEach(b => {
+                        const a = b.dataset.att === attState.type;
+                        b.className = a
+                            ? 'att-btn py-1.5 rounded-lg font-bold bg-amber-400 text-slate-950 cursor-pointer'
+                            : 'att-btn py-1.5 rounded-lg font-semibold text-slate-300 hover:bg-white/10 cursor-pointer';
+                    });
+                    resetAttractor(true);
+                });
+            });
+            $('att-p1').addEventListener('input', (e) => {
+                attState.p1 = parseFloat(e.target.value);
+                $('att-p1-val').textContent = attState.p1.toFixed(attState.type === 'thomas' ? 3 : 2);
+            });
+            $('att-p2').addEventListener('input', (e) => {
+                attState.p2 = parseFloat(e.target.value);
+                $('att-p2-val').textContent = attState.p2.toFixed(2);
+            });
+            $('att-cnt').addEventListener('input', (e) => {
+                attState.count = parseInt(e.target.value, 10);
+                $('att-cnt-val').textContent = attState.count;
+                resetAttractor(false);
+            });
+            $('att-trail').addEventListener('input', (e) => {
+                attState.trailLen = parseInt(e.target.value, 10);
+                $('att-trail-val').textContent = attState.trailLen;
+            });
+            $('att-autorot').addEventListener('change', (e) => { attState.autoRot = e.target.checked; });
+
+            // --- 2. Three-Body Controls ---
+            $('tb-preset').addEventListener('change', (e) => loadThreeBodyPreset(e.target.value));
+            $('tb-spd').addEventListener('input', (e) => { tbState.speed = parseFloat(e.target.value); $('tb-spd-val').textContent = `${tbState.speed.toFixed(1)}x`; });
+            $('tb-trail').addEventListener('input', (e) => { tbState.trailLen = parseInt(e.target.value, 10); $('tb-trail-val').textContent = tbState.trailLen; });
+            $('tb-autorot').addEventListener('change', (e) => { tbState.autoRot = e.target.checked; });
+            $('tb-perturb').addEventListener('click', () => {
+                if (tbState.bodies[0]) {
+                    tbState.bodies[0].vx += (Math.random() - 0.5) * 0.14;
+                    tbState.bodies[0].vy += (Math.random() - 0.5) * 0.14;
+                    tbState.bodies[0].vz += (Math.random() - 0.5) * 0.18;
+                    tbState.statusLabel = 'Perturbed!';
+                }
+            });
+            $('tb-random').addEventListener('click', randomizeThreeBody);
+
+            // --- 3. Galton Board Controls ---
+            $('gal-rows').addEventListener('input', (e) => {
+                galState.rows = parseInt(e.target.value, 10);
+                $('gal-rows-val').textContent = galState.rows;
+                resetGalton();
+            });
+            $('gal-rate').addEventListener('input', (e) => {
+                galState.dropRate = parseInt(e.target.value, 10);
+                $('gal-rate-val').textContent = `${galState.dropRate}/s`;
+            });
+            $('gal-bias').addEventListener('input', (e) => {
+                galState.bias = parseFloat(e.target.value);
+                $('gal-bias-val').textContent = galState.bias.toFixed(2);
+            });
+            $('gal-curve').addEventListener('change', (e) => { galState.showCurve = e.target.checked; });
+            $('gal-burst').addEventListener('click', () => burstGaltonBalls(500));
+            $('gal-clear').addEventListener('click', resetGalton);
+
+            // --- 4. Chaotic Billiards Controls ---
+            document.querySelectorAll('.bil-shape-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    bilState.shape = btn.dataset.shape;
+                    document.querySelectorAll('.bil-shape-btn').forEach(b => {
+                        const a = b.dataset.shape === bilState.shape;
+                        b.className = a
+                            ? 'bil-shape-btn py-1.5 rounded-lg font-bold bg-amber-400 text-slate-950 cursor-pointer'
+                            : 'bil-shape-btn py-1.5 rounded-lg font-semibold text-slate-300 hover:bg-white/10 cursor-pointer';
+                    });
+                    resetBilliards();
+                });
+            });
+            $('bil-cnt').addEventListener('input', (e) => { bilState.count = parseInt(e.target.value, 10); $('bil-cnt-val').textContent = bilState.count; resetBilliards(); });
+            $('bil-fan').addEventListener('change', (e) => { bilState.fanDeg = parseFloat(e.target.value); $('bil-fan-val').textContent = `${bilState.fanDeg.toFixed(2)}°`; resetBilliards(); });
+            $('bil-spd').addEventListener('input', (e) => { bilState.speed = parseFloat(e.target.value); $('bil-spd-val').textContent = `${bilState.speed.toFixed(1)}x`; });
+            $('bil-trails').addEventListener('change', (e) => { bilState.showTrails = e.target.checked; });
+            $('bil-fire').addEventListener('click', resetBilliards);
+
+            // --- 5. Gray-Scott Controls ---
+            $('gs-preset').addEventListener('change', (e) => {
+                const p = GS_PRESETS[e.target.value];
+                if (!p) return;
+                gsState.f = p.f; gsState.k = p.k;
+                $('gs-f').value = p.f; $('gs-f-val').textContent = p.f.toFixed(4);
+                $('gs-k').value = p.k; $('gs-k-val').textContent = p.k.toFixed(4);
+                resetGrayScott();
+            });
+            $('gs-f').addEventListener('input', (e) => { gsState.f = parseFloat(e.target.value); $('gs-f-val').textContent = gsState.f.toFixed(4); });
+            $('gs-k').addEventListener('input', (e) => { gsState.k = parseFloat(e.target.value); $('gs-k-val').textContent = gsState.k.toFixed(4); });
+            document.querySelectorAll('.gs-pal-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    gsState.palette = btn.dataset.pal;
+                    $('gs-pal-val').textContent = btn.textContent;
+                    document.querySelectorAll('.gs-pal-btn').forEach(b => {
+                        const a = b.dataset.pal === gsState.palette;
+                        b.className = a
+                            ? 'gs-pal-btn py-1 rounded-lg font-bold bg-amber-400 text-slate-950 cursor-pointer'
+                            : 'gs-pal-btn py-1 rounded-lg font-semibold text-slate-300 hover:bg-white/10 cursor-pointer';
+                    });
+                });
+            });
+            $('gs-seed').addEventListener('click', () => {
+                for (let i = 0; i < 6; i++) {
+                    seedGrayScottPatch(Math.floor(Math.random() * GS_N), Math.floor(Math.random() * GS_N), 5);
+                }
+            });
+            $('gs-clear').addEventListener('click', clearGrayScott);
+
+            // Canvas Pointer Interactions
+            canvas.addEventListener('pointerdown', (e) => {
+                if (e.button !== 0) return;
+                dragState.active = true;
+                dragState.lastX = e.clientX;
+                dragState.lastY = e.clientY;
+
+                if (app.activeSim === 'attractors' || app.activeSim === 'threebody') {
+                    dragState.mode = 'orbit';
+                } else if (app.activeSim === 'billiards') {
+                    const { cx, cy, scale } = getBilliardLayout();
+                    const wx = (e.clientX - cx) / scale;
+                    const wy = (e.clientY - cy) / scale;
+                    if (Math.hypot(wx, wy) < 1.25) {
+                        dragState.mode = 'billiards';
+                        dragState.startWorldX = wx; dragState.startWorldY = wy;
+                        dragState.curWorldX = wx; dragState.curWorldY = wy;
+                    } else {
+                        dragState.active = false;
+                    }
+                } else if (app.activeSim === 'grayscott') {
+                    dragState.mode = 'paint';
+                    paintGrayScottAt(e.clientX, e.clientY);
+                } else {
+                    dragState.active = false;
+                }
+            });
+
+            window.addEventListener('pointermove', (e) => {
+                if (!dragState.active) return;
+                const dx = e.clientX - dragState.lastX;
+                const dy = e.clientY - dragState.lastY;
+                dragState.lastX = e.clientX;
+                dragState.lastY = e.clientY;
+
+                if (dragState.mode === 'orbit') {
+                    const cam = app.activeSim === 'attractors' ? attState.cam : tbState.cam;
+                    cam.yaw += dx * 0.008;
+                    cam.pitch = Math.max(-1.45, Math.min(1.45, cam.pitch + dy * 0.008));
+                } else if (dragState.mode === 'billiards') {
+                    const { cx, cy, scale } = getBilliardLayout();
+                    dragState.curWorldX = (e.clientX - cx) / scale;
+                    dragState.curWorldY = (e.clientY - cy) / scale;
+                } else if (dragState.mode === 'paint') {
+                    paintGrayScottAt(e.clientX, e.clientY);
+                }
+            });
+
+            window.addEventListener('pointerup', () => {
+                if (!dragState.active) return;
+                if (dragState.mode === 'billiards') {
+                    const dx = dragState.curWorldX - dragState.startWorldX;
+                    const dy = dragState.curWorldY - dragState.startWorldY;
+                    bilState.launchX = Math.max(-0.9, Math.min(0.9, dragState.startWorldX));
+                    bilState.launchY = Math.max(-0.55, Math.min(0.55, dragState.startWorldY));
+                    if (Math.hypot(dx, dy) > 0.06) bilState.launchAngle = Math.atan2(dy, dx);
+                    resetBilliards();
+                }
+                dragState.active = false;
+                dragState.mode = null;
+            });
+
+            // Scroll Zoom for 3D Modes
+            canvas.addEventListener('wheel', (e) => {
+                if (app.activeSim !== 'attractors' && app.activeSim !== 'threebody') return;
+                e.preventDefault();
+                const cam = app.activeSim === 'attractors' ? attState.cam : tbState.cam;
+                cam.zoom = Math.max(0.45, Math.min(2.6, cam.zoom * (e.deltaY < 0 ? 1.09 : 0.92)));
+            }, { passive: false });
+
+            // Keyboard Shortcuts
+            window.addEventListener('keydown', (e) => {
+                if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+                if (e.code === 'Space') { e.preventDefault(); app.paused = !app.paused; syncPause(); }
+                else if (e.key.toLowerCase() === 'r') resetActiveSim();
+            });
+        }
+
+        // ============================================================================
+        // MAIN 60 FPS THROTTLED LOOP
+        // ============================================================================
+        let lastFrameTime = 0;
+        let lastTickTime = 0;
+
+        function animate(now = 0) {
+            requestAnimationFrame(animate);
+            if (document.hidden) return;
+            if (now - lastFrameTime < FRAME_INTERVAL) return;
+            lastFrameTime = now;
+
+            const dt = lastTickTime ? Math.min((now - lastTickTime) / 1000, 0.04) : 0.016;
+            lastTickTime = now;
+
+            ctx.save();
+            ctx.scale(dpr, dpr);
+
+            if (app.activeSim === 'attractors') updateAndDrawAttractors(dt);
+            else if (app.activeSim === 'threebody') updateAndDrawThreeBody(dt);
+            else if (app.activeSim === 'galton') updateAndDrawGalton(dt);
+            else if (app.activeSim === 'billiards') updateAndDrawBilliards(dt);
+            else if (app.activeSim === 'grayscott') updateAndDrawGrayScott();
+
+            ctx.restore();
+
+            app.uiAccum += dt;
+            if (app.uiAccum >= 0.1) {
+                app.uiAccum = 0;
+                updateTelemetry();
+            }
+        }
+
+        // Boot All 5 Simulations
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+        setupUI();
+        resetAttractor(true);
+        loadThreeBodyPreset('chaos3d');
+        resetGalton();
+        resetBilliards();
+        resetGrayScott();
+        switchSim('attractors');
+        requestAnimationFrame(animate);
+    </script>
+</body>
+</html>

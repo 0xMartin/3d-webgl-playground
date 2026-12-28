@@ -1,0 +1,15 @@
+{
+    "id": "predator-prey-island",
+    "title": "Predator & Prey Island",
+    "category": "Simulation",
+    "description": "Watch the classic Lotka–Volterra biological model unfold on a sunlit 3D island. Regrowing grass feeds hopping rabbits while prowling foxes hunt prey to survive. Track all three populations on a live cycle chart, adjust regrowth and hunger sliders, spawn animals, or click any animal to shoot it.",
+    "emoji": "🦊",
+    "accentColor": "#22c55e",
+    "tags": [
+        "Three.js",
+        "Lotka-Volterra",
+        "Ecosystem",
+        "Web Audio"
+    ],
+    "featured": true
+}
