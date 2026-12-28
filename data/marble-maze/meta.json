@@ -1,7 +1,7 @@
 {
     "id": "marble-maze",
     "title": "Marble Maze",
-    "category": "Arcade Game",
+    "category": "Puzzle",
     "description": "Navigate a 3D marble through a challenging maze, testing your dexterity and spatial awareness. The maze features realistic ball physics and collision handling.",
     "emoji": "🎲",
     "accentColor": "#3b82f6",

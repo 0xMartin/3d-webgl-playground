@@ -1,7 +1,7 @@
 {
     "id": "pub-darts",
     "title": "Pub Darts",
-    "category": "Game",
+    "category": "Sports",
     "description": "Classic pub darts game where you aim and throw darts to hit the target and score points.",
     "emoji": "🎯",
     "accentColor": "#f97316",

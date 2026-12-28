@@ -1,7 +1,7 @@
 {
     "id": "racing",
     "title": "Slot Car Racing Track",
-    "category": "Arcade Game",
+    "category": "Racing",
     "description": "High-speed tabletop slot car racing with real 2D centrifugal force physics, active electromagnetic braking, AI opponents, and synthesized Web Audio motor sound.",
     "emoji": "🏎️",
     "accentColor": "#ef4444",

@@ -1,7 +1,7 @@
 {
     "id": "orbit-sandbox",
     "title": "Orbit Sandbox",
-    "category": "Simulation",
+    "category": "Physics",
     "description": "A 3D space gravity playground featuring a glowing Sun and four orbiting planets. Click and drag like a slingshot to launch comets, asteroids, and moonlets with live gravity-curved trajectory previews, glowing orbital trails, meteor showers, and permanent impact craters on spinning planets.",
     "emoji": "🪐",
     "accentColor": "#818cf8",

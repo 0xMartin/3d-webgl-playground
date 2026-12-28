@@ -1,0 +1,2328 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sector 9: Blackout — 3D Zombie Survival</title>
+    <script src="../../lib/game_base.js"></script>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet">
+
+    <!-- Three.js v0.160.0 ES Modules via CDN Importmap -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
+            }
+        }
+    </script>
+
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            font-family: 'Inter', sans-serif;
+            background-color: #030406;
+            color: #f8fafc;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: none;
+        }
+
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+        }
+
+        .font-mono-num {
+            font-family: 'JetBrains Mono', monospace;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .hud-glass {
+            background: rgba(8, 10, 14, 0.82);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            box-shadow: 0 12px 34px rgba(0, 0, 0, 0.72);
+        }
+
+        #crosshair {
+            position: fixed;
+            left: 50%;
+            top: 50%;
+            transform: translate(-50%, -50%);
+            pointer-events: none;
+            z-index: 25;
+        }
+
+        #damage-vignette {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 18;
+            background: radial-gradient(circle, transparent 42%, rgba(220, 38, 38, 0.78) 100%);
+            opacity: 0;
+            transition: opacity 0.18s ease-out;
+        }
+
+        #alarm-vignette {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 15;
+            background: radial-gradient(circle, transparent 62%, rgba(153, 27, 27, 0.28) 100%);
+            opacity: 0;
+        }
+
+        @keyframes pulseFast {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.45; }
+        }
+        .blink-urgent {
+            animation: pulseFast 0.65s infinite;
+        }
+
+        @keyframes popToast {
+            0% { opacity: 0; transform: translate(-50%, 10px) scale(0.86); }
+            14% { opacity: 1; transform: translate(-50%, 0) scale(1.03); }
+            84% { opacity: 1; transform: translate(-50%, -4px) scale(1); }
+            100% { opacity: 0; transform: translate(-50%, -24px) scale(0.95); }
+        }
+        .alert-toast {
+            position: fixed;
+            left: 50%;
+            top: 19%;
+            z-index: 40;
+            pointer-events: none;
+            animation: popToast 2.1s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- 3D WebGL Viewport -->
+    <div id="canvas-container"></div>
+
+    <!-- Atmospheric Red Alarm & Damage Overlays -->
+    <div id="alarm-vignette"></div>
+    <div id="damage-vignette"></div>
+
+    <!-- Center Tactical Reticle + Hitmarker -->
+    <div id="crosshair" class="hidden flex flex-col items-center">
+        <div class="relative w-6 h-6 flex items-center justify-center">
+            <div class="w-1.5 h-1.5 rounded-full bg-red-400/90 shadow-[0_0_6px_#f87171]"></div>
+            <div class="absolute top-0 left-1/2 -translate-x-1/2 w-0.5 h-1.5 bg-white/75"></div>
+            <div class="absolute bottom-0 left-1/2 -translate-x-1/2 w-0.5 h-1.5 bg-white/75"></div>
+            <div class="absolute left-0 top-1/2 -translate-y-1/2 h-0.5 w-1.5 bg-white/75"></div>
+            <div class="absolute right-0 top-1/2 -translate-y-1/2 h-0.5 w-1.5 bg-white/75"></div>
+            <!-- Hitmarker X -->
+            <div id="hitmarker" class="opacity-0 absolute inset-0 flex items-center justify-center transition-opacity duration-75">
+                <div class="w-5 h-0.5 bg-amber-300 rotate-45 absolute"></div>
+                <div class="w-5 h-0.5 bg-amber-300 -rotate-45 absolute"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Floating Alerts Layer -->
+    <div id="toast-layer" class="fixed inset-0 pointer-events-none z-40"></div>
+
+    <!-- ========================================================================
+         MAIN HORROR SURVIVAL HUD
+         ======================================================================== -->
+    <div class="fixed inset-0 pointer-events-none z-20 p-3 sm:p-4 flex flex-col justify-between gap-2">
+
+        <!-- TOP ROW -->
+        <div class="flex flex-wrap items-start justify-between gap-2.5">
+
+            <!-- TOP-LEFT: Objective (5 Generators + Elevator) & Vitals -->
+            <div class="pointer-events-auto hud-glass rounded-2xl p-3 w-72 sm:w-80 border-l-4 border-l-red-500">
+                <div class="flex items-center justify-between gap-2 mb-2">
+                    <div class="flex items-center gap-2 min-w-0">
+                        <span class="text-lg leading-none">☣️</span>
+                        <div class="min-w-0">
+                            <div class="text-xs font-black uppercase tracking-wider text-red-400 truncate">Sector 9 Bunker</div>
+                            <div id="hud-objective" class="text-[10px] font-bold text-slate-200 truncate">Start 5 Generators to Power Elevator</div>
+                        </div>
+                    </div>
+                    <div id="hud-timer" class="font-mono-num text-xs font-extrabold text-slate-300 bg-black/55 px-2 py-0.5 rounded-lg border border-white/10 shrink-0">
+                        00:00
+                    </div>
+                </div>
+
+                <!-- 5 Generator LEDs -->
+                <div class="flex items-center justify-between gap-1.5 mb-2.5 bg-black/45 p-1.5 rounded-xl border border-white/10">
+                    <span class="text-[9px] uppercase tracking-wider font-extrabold text-slate-400 pl-1">Power</span>
+                    <div id="gen-leds" class="flex items-center gap-1.5">
+                        <span class="gen-led w-5 h-2.5 rounded-sm bg-red-950 border border-red-500/60"></span>
+                        <span class="gen-led w-5 h-2.5 rounded-sm bg-red-950 border border-red-500/60"></span>
+                        <span class="gen-led w-5 h-2.5 rounded-sm bg-red-950 border border-red-500/60"></span>
+                        <span class="gen-led w-5 h-2.5 rounded-sm bg-red-950 border border-red-500/60"></span>
+                        <span class="gen-led w-5 h-2.5 rounded-sm bg-red-950 border border-red-500/60"></span>
+                    </div>
+                    <span id="hud-gen-count" class="font-mono-num text-[11px] font-black text-amber-300 pr-1">0/5</span>
+                </div>
+
+                <!-- Health & Flashlight Battery / Cooldown Bars -->
+                <div class="space-y-1.5 text-[10px]">
+                    <div>
+                        <div class="flex justify-between font-bold mb-0.5">
+                            <span class="text-rose-400">❤️ Health</span>
+                            <span id="val-hp" class="font-mono-num text-white">100%</span>
+                        </div>
+                        <div class="h-2 w-full bg-black/60 rounded-full overflow-hidden border border-white/10">
+                            <div id="bar-hp" class="h-full bg-gradient-to-r from-red-700 to-rose-400 rounded-full transition-all duration-150" style="width: 100%;"></div>
+                        </div>
+                    </div>
+
+                    <div>
+                        <div class="flex justify-between font-bold mb-0.5">
+                            <span id="lbl-flash" class="text-amber-300">🔦 Flashlight [F] — ON</span>
+                            <span id="val-flash" class="font-mono-num text-white">100%</span>
+                        </div>
+                        <div class="h-2 w-full bg-black/60 rounded-full overflow-hidden border border-white/10">
+                            <div id="bar-flash" class="h-full bg-gradient-to-r from-amber-500 to-yellow-200 rounded-full transition-all duration-75" style="width: 100%;"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- TOP-RIGHT: Controls & Bunker Schematic Tracker -->
+            <div class="pointer-events-auto flex flex-col items-end gap-2">
+                <div class="hud-glass rounded-2xl p-1.5 flex items-center gap-1.5 text-xs">
+                    <div class="px-2.5 py-1 rounded-xl bg-black/45 border border-white/10 font-mono-num text-[11px] text-slate-300">
+                        💀 <strong id="hud-kills" class="text-red-300">0</strong>
+                    </div>
+                    <button id="btn-audio" title="Toggle Audio" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/10 font-bold cursor-pointer transition">
+                        <span id="audio-icon">🔊</span>
+                    </button>
+                    <button id="btn-menu" title="Menu / Restart" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-amber-200 border border-white/10 font-bold cursor-pointer transition">
+                        ⚙️
+                    </button>
+                </div>
+
+                <!-- Low-light Bunker Floorplan Radar -->
+                <div class="hud-glass rounded-2xl p-2 flex flex-col items-center">
+                    <div class="text-[8px] uppercase tracking-widest text-slate-400 font-bold mb-1 w-full flex justify-between px-1">
+                        <span>Bunker Map</span>
+                        <span class="text-amber-300">⚡Gen • 🟩Lift</span>
+                    </div>
+                    <canvas id="radar-canvas" width="136" height="136" class="w-[122px] h-[122px] rounded-xl bg-black border border-red-500/25 block"></canvas>
+                </div>
+            </div>
+        </div>
+
+        <!-- BOTTOM ROW: Interaction Progress Prompt + Weapon Ammo + Controls -->
+        <div class="flex flex-col items-center gap-2 mt-auto w-full">
+
+            <!-- Contextual Interaction Prompt (Generator / Elevator) -->
+            <div id="interact-card" class="hidden hud-glass rounded-2xl px-4 py-2.5 border-2 border-amber-400/70 flex items-center gap-3 max-w-sm w-full shadow-2xl">
+                <span id="interact-icon" class="text-2xl leading-none">⚡</span>
+                <div class="flex-1 min-w-0">
+                    <div id="interact-title" class="text-xs sm:text-sm font-black text-white truncate">Power Generator #1</div>
+                    <div id="interact-hint" class="text-[11px] font-semibold text-amber-300">Hold [E] to start generator</div>
+                    <div id="interact-bar-wrap" class="h-2 w-full bg-black/60 rounded-full overflow-hidden mt-1.5 border border-white/15">
+                        <div id="interact-bar" class="h-full bg-gradient-to-r from-amber-400 to-emerald-400 rounded-full" style="width: 0%;"></div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="w-full flex flex-wrap items-end justify-between gap-2">
+                <!-- Controls Legend -->
+                <div class="hud-glass rounded-full px-3.5 py-1 text-[10px] text-slate-300">
+                    <kbd class="px-1 rounded bg-white/15 text-white font-mono-num">WASD</kbd> Move •
+                    <kbd class="px-1 rounded bg-white/15 text-white font-mono-num">Shift</kbd> Sprint •
+                    <strong class="text-red-300">LMB</strong> Shoot •
+                    <kbd class="px-1 rounded bg-white/15 text-white font-mono-num">R</kbd> Reload •
+                    <kbd class="px-1 rounded bg-white/15 text-white font-mono-num">F</kbd> Flashlight •
+                    <kbd class="px-1 rounded bg-white/15 text-white font-mono-num">E</kbd> Interact
+                </div>
+
+                <!-- Bottom-Right: Weapon & Ammo Counter -->
+                <div class="hud-glass rounded-2xl px-4 py-2 border-r-4 border-r-amber-400 flex items-center gap-3 ml-auto">
+                    <div class="text-right">
+                        <div id="hud-weapon-status" class="text-[9px] uppercase tracking-widest text-slate-400 font-bold">9mm Tactical</div>
+                        <div class="font-mono-num text-2xl font-black leading-none text-white">
+                            <span id="hud-mag">12</span>
+                            <span class="text-sm text-slate-400 font-bold">/ <span id="hud-reserve">48</span></span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================================
+         PAUSED / CLICK-TO-LOCK OVERLAY
+         ======================================================================== -->
+    <div id="pause-overlay" class="hidden fixed inset-0 z-30 bg-black/70 backdrop-blur-[2px] flex items-center justify-center p-4">
+        <div class="hud-glass rounded-3xl p-6 max-w-sm w-full text-center border border-red-500/45 shadow-2xl">
+            <div class="text-3xl mb-2">🔦</div>
+            <h2 class="text-xl font-black text-white uppercase tracking-tight">Bunker Paused</h2>
+            <p class="text-xs text-slate-300 mt-1 mb-4">Click resume to lock mouse and continue surviving.</p>
+            <div class="flex gap-2">
+                <button id="btn-pause-restart" class="flex-1 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold text-slate-200 cursor-pointer transition">
+                    New Bunker
+                </button>
+                <button id="btn-pause-resume" class="flex-[2] py-2.5 rounded-xl bg-red-500 hover:bg-red-400 text-white font-black text-xs uppercase tracking-wider cursor-pointer transition">
+                    Resume
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================================
+         START SCREEN MODAL
+         ======================================================================== -->
+    <div id="start-modal" class="fixed inset-0 z-40 bg-black/88 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="hud-glass rounded-3xl p-6 max-w-lg w-full border-2 border-red-500/45 text-center shadow-2xl">
+            <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-red-500/15 border border-red-500/40 text-red-300 text-[11px] font-extrabold uppercase tracking-wider mb-2.5">
+                <span>🚨</span><span>First-Person Horror Survival</span>
+            </div>
+            <h1 class="text-3xl sm:text-4xl font-black text-white tracking-tight">Sector 9: Blackout</h1>
+            <p class="text-xs sm:text-sm text-slate-300 mt-2 leading-relaxed">
+                Power has failed deep inside an infested underground bunker. Navigate procedurally generated chambers lit only by flashing red alarm strobes, start all <strong class="text-amber-300">5 Emergency Generators</strong>, and escape via the <strong class="text-emerald-300">Extraction Elevator</strong>.
+            </p>
+
+            <div class="grid grid-cols-3 gap-2 my-4 text-left text-[11px]">
+                <div class="rounded-xl bg-white/5 border border-white/10 p-2.5">
+                    <div class="text-lg mb-1">🔦</div>
+                    <div class="font-extrabold text-amber-300">Battery &amp; Cooldown</div>
+                    <div class="text-slate-400 text-[10px] mt-0.5">Flashlight drains fast! If it dies, it enters a 7s recharge lockout. Toggle [F] wisely.</div>
+                </div>
+                <div class="rounded-xl bg-white/5 border border-white/10 p-2.5">
+                    <div class="text-lg mb-1">⚡</div>
+                    <div class="font-extrabold text-emerald-300">5 Generators</div>
+                    <div class="text-slate-400 text-[10px] mt-0.5">Hold [E] near each generator to restore power and unlock the elevator blast doors.</div>
+                </div>
+                <div class="rounded-xl bg-white/5 border border-white/10 p-2.5">
+                    <div class="text-lg mb-1">🧟</div>
+                    <div class="font-extrabold text-red-400">Endless Horde</div>
+                    <div class="text-slate-400 text-[10px] mt-0.5">Zombies keep spawning in the dark. Aim for the head and grab ammo crates!</div>
+                </div>
+            </div>
+
+            <!-- Difficulty Selector -->
+            <div class="grid grid-cols-3 gap-1.5 bg-black/50 p-1.5 rounded-2xl border border-white/10 mb-5 text-xs">
+                <button data-diff="survivor" class="diff-btn py-2 rounded-xl text-slate-300 hover:bg-white/10 font-bold transition cursor-pointer">
+                    🔦 Survivor
+                </button>
+                <button data-diff="nightmare" class="diff-btn py-2 rounded-xl bg-red-500 text-white font-black transition cursor-pointer shadow">
+                    ☣️ Outbreak
+                </button>
+                <button data-diff="hell" class="diff-btn py-2 rounded-xl text-slate-300 hover:bg-white/10 font-bold transition cursor-pointer">
+                    💀 Blackout
+                </button>
+            </div>
+
+            <button id="btn-start" class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-red-600 via-red-500 to-amber-500 hover:from-red-500 hover:to-amber-400 text-white font-black text-sm uppercase tracking-wider shadow-lg transition cursor-pointer">
+                Enter Underground Bunker
+            </button>
+        </div>
+    </div>
+
+    <!-- ========================================================================
+         END SCREEN MODAL (ESCAPED OR OVERRUN)
+         ======================================================================== -->
+    <div id="end-modal" class="hidden fixed inset-0 z-50 bg-black/88 backdrop-blur-sm flex items-center justify-center p-4">
+        <div id="end-card" class="hud-glass rounded-3xl p-6 max-w-md w-full border-2 border-emerald-400/60 text-center shadow-2xl">
+            <div id="end-icon" class="text-5xl mb-2">🛗</div>
+            <h2 id="end-title" class="text-2xl sm:text-3xl font-black text-white uppercase tracking-tight">Escaped the Bunker!</h2>
+            <p id="end-sub" class="text-xs sm:text-sm text-emerald-300 font-semibold mt-1">All 5 generators powered — elevator ascending to the surface!</p>
+
+            <div class="grid grid-cols-3 gap-2 my-5">
+                <div class="rounded-2xl bg-white/5 border border-white/10 p-3">
+                    <div class="text-[9px] uppercase tracking-wider text-slate-400 font-bold">Time</div>
+                    <div id="end-time" class="font-mono-num text-lg font-black text-amber-300 mt-0.5">02:14</div>
+                </div>
+                <div class="rounded-2xl bg-white/5 border border-white/10 p-3">
+                    <div class="text-[9px] uppercase tracking-wider text-slate-400 font-bold">Generators</div>
+                    <div id="end-gens" class="font-mono-num text-lg font-black text-emerald-300 mt-0.5">5 / 5</div>
+                </div>
+                <div class="rounded-2xl bg-white/5 border border-white/10 p-3">
+                    <div class="text-[9px] uppercase tracking-wider text-slate-400 font-bold">Zombies</div>
+                    <div id="end-kills" class="font-mono-num text-lg font-black text-red-300 mt-0.5">24</div>
+                </div>
+            </div>
+
+            <div class="flex gap-2">
+                <button id="btn-end-menu" class="flex-1 py-3 rounded-2xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs uppercase tracking-wider border border-white/15 transition cursor-pointer">
+                    Difficulty
+                </button>
+                <button id="btn-end-retry" class="flex-[2] py-3.5 rounded-2xl bg-gradient-to-r from-red-500 to-amber-500 hover:from-red-400 hover:to-amber-400 text-white font-black text-sm uppercase tracking-wider shadow-lg transition cursor-pointer">
+                    ↺ Generate New Bunker
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================================
+         MAIN 3D HORROR BUNKER ZOMBIE SURVIVAL SCRIPT
+         ======================================================================== -->
+    <script type="module">
+        import * as THREE from 'three';
+
+        const $ = (id) => document.getElementById(id);
+
+        // ============================================================================
+        // BUNKER ARCHITECTURE & DIFFICULTY CONFIGURATIONS
+        // ============================================================================
+        const ROOM_SIZE = 10.0;         // 10m x 10m spacious industrial concrete chambers
+        const ROOM_HALF = ROOM_SIZE * 0.5;
+        const WALL_H = 3.85;
+        const WALL_T = 0.34;
+        const DOOR_W = 2.65;
+        const DOOR_H = 2.75;
+        const ELEV_DOOR_W = 2.35;
+        const ELEV_DOOR_H = 2.72;
+        const ELEV_CABIN_W = 2.85;
+        const ELEV_CABIN_D = 2.75;
+        const ELEV_CABIN_H = 2.95;
+        const EYE_Y = 1.66;
+        const PLAYER_R = 0.45;
+        const TOTAL_GENERATORS = 5;
+        const TOTAL_ROOMS = 11;         // Elevator Hall + 5 Generator Rooms + 5 Connecting/Supply Chambers
+
+        const DIFFICULTIES = {
+            survivor: {
+                maxZombies: 9,
+                spawnInterval: 6.2,
+                zombieSpeed: 2.35,
+                zombieHp: 75,
+                zombieDmg: 14,
+                flashDrain: 5.2,        // ~19s full charge
+                flashCooldown: 5.5,
+                startReserve: 72
+            },
+            nightmare: {
+                maxZombies: 13,
+                spawnInterval: 4.4,
+                zombieSpeed: 2.85,
+                zombieHp: 95,
+                zombieDmg: 19,
+                flashDrain: 6.8,        // ~14.7s full charge
+                flashCooldown: 7.0,
+                startReserve: 60
+            },
+            hell: {
+                maxZombies: 16,
+                spawnInterval: 3.3,
+                zombieSpeed: 3.25,
+                zombieHp: 115,
+                zombieDmg: 25,
+                flashDrain: 8.5,        // ~11.8s full charge
+                flashCooldown: 8.5,
+                startReserve: 48
+            }
+        };
+
+        // ============================================================================
+        // GLOBAL THREE.JS & GAME STATE
+        // ============================================================================
+        let scene, camera, renderer, clock;
+        let bunkerGroup = null;
+        let hemiLight = null;
+        let flashlight = null, flashlightTarget = null;
+        let muzzleLight = null;
+        let alarmPoolLights = [];       // Pool of 4 real red PointLights dynamically moved to nearest rooms!
+        let weaponRig = null, gunSlide = null, muzzleFlashMesh = null;
+        let radarCtx = null;
+
+        // Procedural bunker data
+        let rooms = [];                 // { id, gx, gz, cx, cz, doors, visited, alarmBulb, alarmOffset }
+        let roomMap = new Map();
+        let solidBoxes = [];            // { minX, maxX, minZ, maxZ } for pillars, generators, crates
+        let generators = [];            // 5 interactive generators
+        let elevator = null;            // Extraction elevator in Room 0
+        let pickups = [];               // Respawning ammo & medkit boxes
+
+        // Dynamic entities
+        let zombies = [];
+        let zombieHitMeshes = [];       // Flat list for instant raycast shooting
+        let particles = [];
+        let tracers = [];
+
+        // Textures cache
+        let texCache = {};
+
+        // Controls
+        const raycaster = new THREE.Raycaster();
+        const centerNDC = new THREE.Vector2(0, 0);
+        const keys = { w: false, a: false, s: false, d: false, shift: false, e: false };
+
+        const game = {
+            started: false,
+            locked: false,
+            ended: false,
+            won: false,
+            difficulty: 'nightmare',
+            audioEnabled: true,
+
+            // Player transform & vitals
+            px: 0,
+            pz: 0,
+            yaw: 0,
+            pitch: 0,
+            hp: 100,
+            stepPhase: 0,
+            lastStepSign: 1,
+
+            // Flashlight with mandatory cooldown!
+            flashOn: true,
+            flashBattery: 100,          // 0..100
+            flashCooldown: 0,           // >0 means forced recharge lockout!
+            flashCooldownMax: 7.0,
+
+            // Weapon
+            mag: 12,
+            magMax: 12,
+            reserve: 60,
+            fireCD: 0,
+            reloadTimer: 0,
+            recoilKick: 0,
+            muzzleTimer: 0,
+            hitmarkerTimer: 0,
+            isMouseDown: false,
+
+            // Progression
+            gensStarted: 0,
+            elevatorUnlocked: false,
+            kills: 0,
+            elapsed: 0,
+            spawnTimer: 3.5,
+            alarmBeepTimer: 1.5,
+            genHumTimer: 0
+        };
+
+        // ============================================================================
+        // PROCEDURAL HORROR WEB AUDIO ENGINE
+        // ============================================================================
+        let audioCtx = null;
+        let droneGain = null;
+
+        function ensureAudio() {
+            if (!game.audioEnabled) return null;
+            try {
+                if (!audioCtx) {
+                    const AC = window.AudioContext || window.webkitAudioContext;
+                    if (AC) audioCtx = new AC();
+                }
+                if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+                if (audioCtx && !droneGain) {
+                    // Deep subterranean bunker hum drone
+                    const osc = audioCtx.createOscillator();
+                    osc.type = 'sawtooth';
+                    osc.frequency.value = 46;
+                    const lp = audioCtx.createBiquadFilter();
+                    lp.type = 'lowpass';
+                    lp.frequency.value = 110;
+                    droneGain = audioCtx.createGain();
+                    droneGain.gain.value = 0.04;
+                    osc.connect(lp); lp.connect(droneGain); droneGain.connect(audioCtx.destination);
+                    osc.start();
+                }
+                return audioCtx;
+            } catch (_) { return null; }
+        }
+
+        function updateDroneAudio() {
+            if (!audioCtx || !droneGain) return;
+            const on = game.audioEnabled && game.started && !game.ended && game.locked;
+            droneGain.gain.setTargetAtTime(on ? 0.045 : 0, audioCtx.currentTime, 0.2);
+        }
+
+        function playGunshot() {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            // Sharp punchy noise crack
+            const len = Math.floor(ctx.sampleRate * 0.22);
+            const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+            const d = buf.getChannelData(0);
+            for (let i = 0; i < len; i++) {
+                d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (len * 0.18));
+            }
+            const src = ctx.createBufferSource();
+            src.buffer = buf;
+            const bp = ctx.createBiquadFilter();
+            bp.type = 'bandpass';
+            bp.frequency.setValueAtTime(1400, now);
+            bp.frequency.exponentialRampToValueAtTime(280, now + 0.18);
+            const g = ctx.createGain();
+            g.gain.setValueAtTime(0.32, now);
+            g.gain.exponentialRampToValueAtTime(0.001, now + 0.21);
+            src.connect(bp); bp.connect(g); g.connect(ctx.destination);
+            src.start(now);
+
+            // Low-end bunker boom
+            const osc = ctx.createOscillator();
+            const og = ctx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(165, now);
+            osc.frequency.exponentialRampToValueAtTime(36, now + 0.14);
+            og.gain.setValueAtTime(0.28, now);
+            og.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+            osc.connect(og); og.connect(ctx.destination);
+            osc.start(now); osc.stop(now + 0.16);
+        }
+
+        function playEmptyClick() {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = 'square';
+            osc.frequency.setValueAtTime(1200, now);
+            g.gain.setValueAtTime(0.06, now);
+            g.gain.exponentialRampToValueAtTime(0.0008, now + 0.025);
+            osc.connect(g); g.connect(ctx.destination);
+            osc.start(now); osc.stop(now + 0.03);
+        }
+
+        function playReloadSound() {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            [0, 0.35, 0.72].forEach((off, idx) => {
+                const osc = ctx.createOscillator();
+                const g = ctx.createGain();
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(idx === 2 ? 920 : 520 + idx * 140, now + off);
+                g.gain.setValueAtTime(0.075, now + off);
+                g.gain.exponentialRampToValueAtTime(0.001, now + off + 0.06);
+                osc.connect(g); g.connect(ctx.destination);
+                osc.start(now + off); osc.stop(now + off + 0.07);
+            });
+        }
+
+        function playFlashlightSwitch(fizzle = false) {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = fizzle ? 'sawtooth' : 'square';
+            if (fizzle) {
+                osc.frequency.setValueAtTime(420, now);
+                osc.frequency.exponentialRampToValueAtTime(75, now + 0.24);
+                g.gain.setValueAtTime(0.08, now);
+                g.gain.exponentialRampToValueAtTime(0.0008, now + 0.26);
+                osc.connect(g); g.connect(ctx.destination);
+                osc.start(now); osc.stop(now + 0.28);
+            } else {
+                osc.frequency.setValueAtTime(1080, now);
+                g.gain.setValueAtTime(0.055, now);
+                g.gain.exponentialRampToValueAtTime(0.0008, now + 0.024);
+                osc.connect(g); g.connect(ctx.destination);
+                osc.start(now); osc.stop(now + 0.028);
+            }
+        }
+
+        function playAlarmPulse() {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(480, now);
+            osc.frequency.linearRampToValueAtTime(360, now + 0.35);
+            const lp = ctx.createBiquadFilter();
+            lp.type = 'lowpass';
+            lp.frequency.value = 720;
+            g.gain.setValueAtTime(0.001, now);
+            g.gain.linearRampToValueAtTime(0.028, now + 0.06);
+            g.gain.exponentialRampToValueAtTime(0.0008, now + 0.38);
+            osc.connect(lp); lp.connect(g); g.connect(ctx.destination);
+            osc.start(now); osc.stop(now + 0.40);
+        }
+
+        function playZombieGroan(dist = 10) {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const prox = THREE.MathUtils.clamp(1.2 - dist * 0.055, 0.12, 1.0);
+            const now = ctx.currentTime;
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = 'sawtooth';
+            const f0 = 92 + Math.random() * 34;
+            osc.frequency.setValueAtTime(f0, now);
+            osc.frequency.exponentialRampToValueAtTime(f0 * 0.62, now + 0.55);
+            const bp = ctx.createBiquadFilter();
+            bp.type = 'bandpass';
+            bp.frequency.value = 320;
+            bp.Q.value = 3.5;
+            g.gain.setValueAtTime(0.001, now);
+            g.gain.linearRampToValueAtTime(0.09 * prox, now + 0.12);
+            g.gain.exponentialRampToValueAtTime(0.0008, now + 0.62);
+            osc.connect(bp); bp.connect(g); g.connect(ctx.destination);
+            osc.start(now); osc.stop(now + 0.65);
+        }
+
+        function playPlayerHit() {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(140, now);
+            osc.frequency.exponentialRampToValueAtTime(42, now + 0.24);
+            g.gain.setValueAtTime(0.22, now);
+            g.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+            osc.connect(g); g.connect(ctx.destination);
+            osc.start(now); osc.stop(now + 0.28);
+        }
+
+        function playGeneratorRev(done = false) {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            if (done) {
+                [110, 220, 330, 440].forEach((f, i) => {
+                    const osc = ctx.createOscillator();
+                    const g = ctx.createGain();
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(f * 0.75, now + i * 0.05);
+                    osc.frequency.exponentialRampToValueAtTime(f * 1.25, now + 0.55);
+                    g.gain.setValueAtTime(0.08, now + i * 0.05);
+                    g.gain.exponentialRampToValueAtTime(0.0008, now + 0.62);
+                    osc.connect(g); g.connect(ctx.destination);
+                    osc.start(now + i * 0.05); osc.stop(now + 0.65);
+                });
+            } else {
+                const osc = ctx.createOscillator();
+                const g = ctx.createGain();
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(75 + Math.random() * 25, now);
+                osc.frequency.linearRampToValueAtTime(135, now + 0.14);
+                const lp = ctx.createBiquadFilter();
+                lp.type = 'lowpass';
+                lp.frequency.value = 360;
+                g.gain.setValueAtTime(0.06, now);
+                g.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+                osc.connect(lp); lp.connect(g); g.connect(ctx.destination);
+                osc.start(now); osc.stop(now + 0.18);
+            }
+        }
+
+        function playPickupChime() {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            [640, 880].forEach((f, i) => {
+                const osc = ctx.createOscillator();
+                const g = ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(f, now + i * 0.05);
+                g.gain.setValueAtTime(0.075, now + i * 0.05);
+                g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.05 + 0.16);
+                osc.connect(g); g.connect(ctx.destination);
+                osc.start(now + i * 0.05); osc.stop(now + i * 0.05 + 0.18);
+            });
+        }
+
+        function playFootstep() {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(86 + Math.random() * 18, now);
+            osc.frequency.exponentialRampToValueAtTime(34, now + 0.045);
+            g.gain.setValueAtTime(0.045, now);
+            g.gain.exponentialRampToValueAtTime(0.0008, now + 0.05);
+            osc.connect(g); g.connect(ctx.destination);
+            osc.start(now); osc.stop(now + 0.055);
+        }
+
+        // ============================================================================
+        // PROCEDURAL BUNKER TEXTURES (Concrete, Metal Grate, Hazard Stripes)
+        // ============================================================================
+        function createTextures() {
+            // Grimy Reinforced Concrete Wall
+            {
+                const c = document.createElement('canvas');
+                c.width = 512; c.height = 512;
+                const ctx = c.getContext('2d');
+                ctx.fillStyle = '#31373d';
+                ctx.fillRect(0, 0, 512, 512);
+                for (let i = 0; i < 4200; i++) {
+                    const v = 32 + Math.floor(Math.random() * 34);
+                    ctx.fillStyle = `rgb(${v},${v + 2},${v + 4})`;
+                    ctx.fillRect(Math.random() * 512, Math.random() * 512, 3 + Math.random() * 10, 3 + Math.random() * 10);
+                }
+                // Concrete panel seams & grime streaks
+                ctx.strokeStyle = 'rgba(10, 12, 16, 0.55)';
+                ctx.lineWidth = 4;
+                for (let x = 0; x <= 512; x += 128) {
+                    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 512); ctx.stroke();
+                }
+                // Industrial red/yellow warning stripe near bottom
+                ctx.fillStyle = '#7f1d1d';
+                ctx.fillRect(0, 410, 512, 24);
+                ctx.fillStyle = '#1f2937';
+                ctx.fillRect(0, 434, 512, 78);
+                const t = new THREE.CanvasTexture(c);
+                t.wrapS = t.wrapT = THREE.RepeatWrapping;
+                t.colorSpace = THREE.SRGBColorSpace;
+                texCache.wall = t;
+            }
+
+            // Industrial Steel Floor Grate / Concrete Floor
+            {
+                const c = document.createElement('canvas');
+                c.width = 512; c.height = 512;
+                const ctx = c.getContext('2d');
+                ctx.fillStyle = '#24292f';
+                ctx.fillRect(0, 0, 512, 512);
+                ctx.strokeStyle = 'rgba(15, 18, 22, 0.72)';
+                ctx.lineWidth = 3;
+                for (let p = 0; p < 512; p += 64) {
+                    ctx.beginPath(); ctx.moveTo(p, 0); ctx.lineTo(p, 512); ctx.stroke();
+                    ctx.beginPath(); ctx.moveTo(0, p); ctx.lineTo(512, p); ctx.stroke();
+                }
+                for (let i = 0; i < 1800; i++) {
+                    ctx.fillStyle = Math.random() < 0.5 ? 'rgba(65,75,85,0.22)' : 'rgba(12,14,18,0.28)';
+                    ctx.fillRect(Math.random() * 512, Math.random() * 512, 4 + Math.random() * 8, 4 + Math.random() * 8);
+                }
+                const t = new THREE.CanvasTexture(c);
+                t.wrapS = t.wrapT = THREE.RepeatWrapping;
+                t.repeat.set(3, 3);
+                t.colorSpace = THREE.SRGBColorSpace;
+                texCache.floor = t;
+            }
+
+            // Hazard Stripes Texture for Generators & Elevator Trim
+            {
+                const c = document.createElement('canvas');
+                c.width = 256; c.height = 256;
+                const ctx = c.getContext('2d');
+                ctx.fillStyle = '#eab308';
+                ctx.fillRect(0, 0, 256, 256);
+                ctx.fillStyle = '#111827';
+                for (let i = -256; i < 512; i += 48) {
+                    ctx.beginPath();
+                    ctx.moveTo(i, 0); ctx.lineTo(i + 24, 0);
+                    ctx.lineTo(i - 232, 256); ctx.lineTo(i - 256, 256);
+                    ctx.closePath(); ctx.fill();
+                }
+                const t = new THREE.CanvasTexture(c);
+                t.wrapS = t.wrapT = THREE.RepeatWrapping;
+                t.colorSpace = THREE.SRGBColorSpace;
+                texCache.hazard = t;
+            }
+
+            // Brushed Stainless-Steel Elevator Interior Wall Panels
+            {
+                const c = document.createElement('canvas');
+                c.width = 256; c.height = 256;
+                const ctx = c.getContext('2d');
+                ctx.fillStyle = '#cbd5e1';
+                ctx.fillRect(0, 0, 256, 256);
+                for (let y = 0; y < 256; y += 2) {
+                    const v = 188 + Math.floor((Math.random() - 0.5) * 20);
+                    ctx.fillStyle = `rgb(${v},${v + 4},${v + 10})`;
+                    ctx.fillRect(0, y, 256, 2);
+                }
+                // Clean vertical panel dividers & lower kickplate
+                ctx.strokeStyle = '#64748b';
+                ctx.lineWidth = 4;
+                ctx.strokeRect(4, 4, 120, 248);
+                ctx.strokeRect(132, 4, 120, 248);
+                ctx.fillStyle = '#475569';
+                ctx.fillRect(0, 214, 256, 42);
+                const t = new THREE.CanvasTexture(c);
+                t.colorSpace = THREE.SRGBColorSpace;
+                texCache.elevWall = t;
+            }
+
+            // Ribbed Elevator Cabin Floor
+            {
+                const c = document.createElement('canvas');
+                c.width = 256; c.height = 256;
+                const ctx = c.getContext('2d');
+                ctx.fillStyle = '#334155';
+                ctx.fillRect(0, 0, 256, 256);
+                ctx.fillStyle = '#475569';
+                for (let y = 8; y < 256; y += 16) {
+                    for (let x = 8; x < 256; x += 16) {
+                        ctx.fillRect(x, y, 6, 6);
+                    }
+                }
+                const t = new THREE.CanvasTexture(c);
+                t.wrapS = t.wrapT = THREE.RepeatWrapping;
+                t.repeat.set(2, 2);
+                t.colorSpace = THREE.SRGBColorSpace;
+                texCache.elevFloor = t;
+            }
+        }
+
+        // ============================================================================
+        // PROCEDURAL UNDERGROUND BUNKER GENERATOR
+        // ============================================================================
+        function generateBunker() {
+            if (bunkerGroup) scene.remove(bunkerGroup);
+            bunkerGroup = new THREE.Group();
+            rooms = [];
+            roomMap.clear();
+            solidBoxes = [];
+            generators = [];
+            pickups = [];
+            elevator = null;
+
+            const dirs = [
+                { key: 'N', opp: 'S', dx: 0, dz: -1, yaw: 0 },
+                { key: 'S', opp: 'N', dx: 0, dz:  1, yaw: Math.PI },
+                { key: 'E', opp: 'W', dx: 1, dz:  0, yaw: -Math.PI / 2 },
+                { key: 'W', opp: 'E', dx: -1, dz: 0, yaw: Math.PI / 2 }
+            ];
+
+            const makeRoom = (gx, gz, id) => {
+                const r = {
+                    id, gx, gz,
+                    cx: gx * ROOM_SIZE,
+                    cz: gz * ROOM_SIZE,
+                    doors: { N: false, S: false, E: false, W: false },
+                    visited: id === 0,
+                    hasGen: false,
+                    genStarted: false,
+                    alarmBulb: null,
+                    alarmPhase: Math.random() * Math.PI * 2
+                };
+                rooms.push(r);
+                roomMap.set(`${gx},${gz}`, r);
+                return r;
+            };
+
+            // Room 0: Extraction Elevator Lobby at (0, 0).
+            // All bunker rooms are strictly constrained to gz >= 0 so the North wall of Room 0
+            // (leading into the compact recessed Elevator Cabin at z < -ROOM_HALF) is ALWAYS on the
+            // outer perimeter of the bunker with ZERO rooms behind it!
+            makeRoom(0, 0, 0);
+
+            // Grow branching underground bunker layout strictly in gz >= 0
+            let safety = 0;
+            while (rooms.length < TOTAL_ROOMS && safety < 400) {
+                safety++;
+                const base = rooms[Math.floor(Math.random() * rooms.length)];
+                const shuffled = [...dirs].sort(() => Math.random() - 0.5);
+                for (const d of shuffled) {
+                    const nx = base.gx + d.dx;
+                    const nz = base.gz + d.dz;
+                    if (nz < 0) continue; // Keep entire North edge (gz < 0) strictly exterior!
+                    if (!roomMap.has(`${nx},${nz}`)) {
+                        const nr = makeRoom(nx, nz, rooms.length);
+                        base.doors[d.key] = true;
+                        nr.doors[d.opp] = true;
+                        break;
+                    }
+                }
+            }
+
+            // Add a few extra loops between existing rooms so player can kite zombies through corridors
+            rooms.forEach(r => {
+                dirs.forEach(d => {
+                    const nb = roomMap.get(`${r.gx + d.dx},${r.gz + d.dz}`);
+                    if (nb && !r.doors[d.key] && Math.random() < 0.34) {
+                        r.doors[d.key] = true;
+                        nb.doors[d.opp] = true;
+                    }
+                });
+            });
+
+            // Pick 5 farthest rooms from Room 0 to hold the 5 Emergency Generators
+            const nonStart = rooms.slice(1).sort((a, b) => {
+                const da = Math.hypot(a.gx, a.gz);
+                const db = Math.hypot(b.gx, b.gz);
+                return db - da + (Math.random() - 0.5) * 0.4;
+            });
+            const genRooms = nonStart.slice(0, TOTAL_GENERATORS);
+            genRooms.forEach(r => { r.hasGen = true; });
+
+            const wallMat = new THREE.MeshStandardMaterial({ map: texCache.wall, roughness: 0.88, metalness: 0.12 });
+            const floorMat = new THREE.MeshStandardMaterial({ map: texCache.floor, roughness: 0.82, metalness: 0.25 });
+            const ceilMat = new THREE.MeshStandardMaterial({ color: 0x181c22, roughness: 0.92 });
+            const steelMat = new THREE.MeshStandardMaterial({ color: 0x374151, roughness: 0.48, metalness: 0.72 });
+            const rustMat = new THREE.MeshStandardMaterial({ color: 0x5c3424, roughness: 0.78, metalness: 0.45 });
+            const hazardMat = new THREE.MeshStandardMaterial({ map: texCache.hazard, roughness: 0.6 });
+
+            // Build each room's concrete shell, ceiling red alarm strobes, props, generators & pickups
+            rooms.forEach((r) => {
+                const fl = new THREE.Mesh(new THREE.PlaneGeometry(ROOM_SIZE, ROOM_SIZE), floorMat);
+                fl.rotation.x = -Math.PI / 2;
+                fl.position.set(r.cx, 0, r.cz);
+                fl.receiveShadow = true;
+                bunkerGroup.add(fl);
+
+                const cl = new THREE.Mesh(new THREE.PlaneGeometry(ROOM_SIZE, ROOM_SIZE), ceilMat);
+                cl.rotation.x = Math.PI / 2;
+                cl.position.set(r.cx, WALL_H, r.cz);
+                bunkerGroup.add(cl);
+
+                // Overhead steel support beam + pulsing Red Alarm Strobe Dome!
+                const beam = new THREE.Mesh(new THREE.BoxGeometry(ROOM_SIZE, 0.28, 0.34), steelMat);
+                beam.position.set(r.cx, WALL_H - 0.14, r.cz);
+                bunkerGroup.add(beam);
+
+                const cage = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 0.14, 10), steelMat);
+                cage.position.set(r.cx, WALL_H - 0.34, r.cz);
+                const bulbMat = new THREE.MeshBasicMaterial({ color: 0xff2222 });
+                const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8), bulbMat);
+                bulb.position.set(r.cx, WALL_H - 0.46, r.cz);
+                bunkerGroup.add(cage, bulb);
+                r.alarmBulb = bulb;
+
+                // Walls (avoid duplicating interior shared walls)
+                dirs.forEach(d => {
+                    const hasNb = roomMap.has(`${r.gx + d.dx},${r.gz + d.dz}`);
+                    if (hasNb && (d.key === 'S' || d.key === 'E')) return;
+
+                    // Room 0's North wall is the recessed Extraction Elevator entrance!
+                    if (r.id === 0 && d.key === 'N') {
+                        buildElevatorWallAndCabin(r, wallMat, steelMat, hazardMat);
+                        return;
+                    }
+
+                    const isHoriz = (d.key === 'N' || d.key === 'S');
+                    const wx = r.cx + d.dx * ROOM_HALF;
+                    const wz = r.cz + d.dz * ROOM_HALF;
+
+                    if (r.doors[d.key]) {
+                        buildBunkerDoorway(wx, wz, isHoriz, wallMat, steelMat, hazardMat);
+                    } else {
+                        const geo = isHoriz
+                            ? new THREE.BoxGeometry(ROOM_SIZE + WALL_T, WALL_H, WALL_T)
+                            : new THREE.BoxGeometry(WALL_T, WALL_H, ROOM_SIZE + WALL_T);
+                        const wMesh = new THREE.Mesh(geo, wallMat);
+                        wMesh.position.set(wx, WALL_H * 0.5, wz);
+                        bunkerGroup.add(wMesh);
+                    }
+                });
+
+                if (r.id === 0) {
+                    // Starter ammo crate in Room 0 corner
+                    spawnSupplyPickup(2.8, 2.8, 'ammo');
+                } else if (r.hasGen) {
+                    // Place Industrial Power Generator in center of chamber
+                    buildGeneratorUnit(r, generators.length + 1, steelMat, rustMat, hazardMat);
+                } else {
+                    // Industrial bunker cover crates in non-generator rooms + Ammo/Medkit Supply!
+                    const crate = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.15, 1.4), rustMat);
+                    crate.position.set(r.cx + 1.8, 0.575, r.cz - 1.6);
+                    bunkerGroup.add(crate);
+                    solidBoxes.push({
+                        minX: r.cx + 1.8 - 0.72, maxX: r.cx + 1.8 + 0.72,
+                        minZ: r.cz - 1.6 - 0.72, maxZ: r.cz - 1.6 + 0.72
+                    });
+
+                    spawnSupplyPickup(r.cx - 1.6, r.cz + 1.5, r.id % 2 === 0 ? 'ammo' : 'medkit');
+                }
+            });
+
+            scene.add(bunkerGroup);
+        }
+
+        function buildBunkerDoorway(wx, wz, isHoriz, wallMat, steelMat, hazardMat) {
+            const sideLen = (ROOM_SIZE - DOOR_W) * 0.5;
+            const topH = WALL_H - DOOR_H;
+            const off = DOOR_W * 0.5 + sideLen * 0.5;
+            const add = (ox, oy, oz, sx, sy, sz, mat) => {
+                const m = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), mat);
+                m.position.set(wx + ox, oy, wz + oz);
+                bunkerGroup.add(m);
+            };
+            if (isHoriz) {
+                add(-off, WALL_H * 0.5, 0, sideLen, WALL_H, WALL_T, wallMat);
+                add( off, WALL_H * 0.5, 0, sideLen, WALL_H, WALL_T, wallMat);
+                add(0, DOOR_H + topH * 0.5, 0, DOOR_W, topH, WALL_T, wallMat);
+                add(-DOOR_W * 0.5, DOOR_H * 0.5, 0, 0.14, DOOR_H, WALL_T + 0.08, steelMat);
+                add( DOOR_W * 0.5, DOOR_H * 0.5, 0, 0.14, DOOR_H, WALL_T + 0.08, steelMat);
+                add(0, DOOR_H + 0.08, 0, DOOR_W + 0.28, 0.18, WALL_T + 0.10, hazardMat);
+            } else {
+                add(0, WALL_H * 0.5, -off, WALL_T, WALL_H, sideLen, wallMat);
+                add(0, WALL_H * 0.5,  off, WALL_T, WALL_H, sideLen, wallMat);
+                add(0, DOOR_H + topH * 0.5, 0, WALL_T, topH, DOOR_W, wallMat);
+                add(0, DOOR_H * 0.5, -DOOR_W * 0.5, WALL_T + 0.08, DOOR_H, 0.14, steelMat);
+                add(0, DOOR_H * 0.5,  DOOR_W * 0.5, WALL_T + 0.08, DOOR_H, 0.14, steelMat);
+                add(0, DOOR_H + 0.08, 0, WALL_T + 0.10, 0.18, DOOR_W + 0.28, hazardMat);
+            }
+        }
+
+        function buildGeneratorUnit(room, number, steelMat, rustMat, hazardMat) {
+            const grp = new THREE.Group();
+            grp.position.set(room.cx, 0, room.cz);
+
+            const base = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.22, 1.35), hazardMat);
+            base.position.y = 0.11;
+            const body = new THREE.Mesh(new THREE.BoxGeometry(1.75, 1.15, 1.05), rustMat);
+            body.position.y = 0.80;
+            const motor = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 1.55, 12), steelMat);
+            motor.rotation.z = Math.PI / 2;
+            motor.position.set(0, 1.48, 0);
+            const exhaust = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.10, 1.2, 8), steelMat);
+            exhaust.position.set(0.62, 1.95, 0);
+
+            // Beacon status orb (Red offline -> Pulsing Amber starting -> Glowing Green ONLINE!)
+            const beaconMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+            const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.18, 10, 8), beaconMat);
+            beacon.position.set(-0.62, 1.92, 0);
+
+            // Subtle dedicated glow light on generator
+            const genLight = new THREE.PointLight(0xef4444, 4.5, 8.5, 1.8);
+            genLight.position.set(-0.62, 2.25, 0);
+
+            grp.add(base, body, motor, exhaust, beacon, genLight);
+            bunkerGroup.add(grp);
+
+            solidBoxes.push({
+                minX: room.cx - 1.12, maxX: room.cx + 1.12,
+                minZ: room.cz - 0.76, maxZ: room.cz + 0.76
+            });
+
+            generators.push({
+                id: number,
+                room,
+                pos: new THREE.Vector3(room.cx, 0.9, room.cz),
+                progress: 0,
+                started: false,
+                beaconMat,
+                genLight,
+                motor
+            });
+        }
+
+        function buildElevatorWallAndCabin(room, wallMat, steelMat, hazardMat) {
+            // 1. Concrete North Wall of Room 0 with exact cutout for the elevator doors
+            const wz = room.cz - ROOM_HALF;
+            const sideLen = (ROOM_SIZE - ELEV_DOOR_W) * 0.5;
+            const topH = WALL_H - ELEV_DOOR_H;
+            const off = ELEV_DOOR_W * 0.5 + sideLen * 0.5;
+
+            const addWallSeg = (ox, oy, oz, sx, sy, sz, mat) => {
+                const m = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), mat);
+                m.position.set(room.cx + ox, oy, wz + oz);
+                bunkerGroup.add(m);
+            };
+            addWallSeg(-off, WALL_H * 0.5, 0, sideLen, WALL_H, WALL_T, wallMat);
+            addWallSeg( off, WALL_H * 0.5, 0, sideLen, WALL_H, WALL_T, wallMat);
+            addWallSeg(0, ELEV_DOOR_H + topH * 0.5, 0, ELEV_DOOR_W, topH, WALL_T, wallMat);
+
+            // 2. Elevator Door Frame, Sliding Doors & Compact Recessed Cabin sticking strictly outside North wall
+            const grp = new THREE.Group();
+            grp.position.set(room.cx, 0, wz);
+
+            const frameTop = new THREE.Mesh(new THREE.BoxGeometry(ELEV_DOOR_W + 0.55, 0.28, WALL_T + 0.14), hazardMat);
+            frameTop.position.set(0, ELEV_DOOR_H + 0.14, 0);
+            const jambL = new THREE.Mesh(new THREE.BoxGeometry(0.24, ELEV_DOOR_H + 0.25, WALL_T + 0.14), steelMat);
+            jambL.position.set(-ELEV_DOOR_W * 0.5 - 0.10, (ELEV_DOOR_H + 0.25) * 0.5, 0);
+            const jambR = jambL.clone();
+            jambR.position.x = ELEV_DOOR_W * 0.5 + 0.10;
+
+            // Brushed metallic sliding elevator doors (closed flush in the doorframe)
+            const doorMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.32, metalness: 0.82 });
+            const doorW = ELEV_DOOR_W * 0.5 + 0.02;
+            const doorL = new THREE.Mesh(new THREE.BoxGeometry(doorW, ELEV_DOOR_H, 0.12), doorMat);
+            doorL.position.set(-doorW * 0.5, ELEV_DOOR_H * 0.5, 0.02);
+            const doorR = new THREE.Mesh(new THREE.BoxGeometry(doorW, ELEV_DOOR_H, 0.12), doorMat);
+            doorR.position.set( doorW * 0.5, ELEV_DOOR_H * 0.5, 0.02);
+
+            // Overhead Floor Status Indicator Bar above exterior doors (Red locked -> Green open)
+            const statusMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+            const statusBulb = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.18, 0.14), statusMat);
+            statusBulb.position.set(0, ELEV_DOOR_H + 0.44, WALL_T * 0.5 + 0.04);
+
+            const elevExteriorLight = new THREE.PointLight(0xef4444, 4.5, 7.5, 1.8);
+            elevExteriorLight.position.set(0, ELEV_DOOR_H + 0.25, 0.9);
+
+            // --- COMPACT REALISTIC ELEVATOR CABIN INTERIOR (z from -WALL_T/2 to -WALL_T/2 - ELEV_CABIN_D) ---
+            const cabZ0 = -WALL_T * 0.5;
+            const cabMidZ = cabZ0 - ELEV_CABIN_D * 0.5;
+            const cabBackZ = cabZ0 - ELEV_CABIN_D;
+
+            const cabWallMat = new THREE.MeshStandardMaterial({ map: texCache.elevWall, roughness: 0.35, metalness: 0.65 });
+            const cabFloorMat = new THREE.MeshStandardMaterial({ map: texCache.elevFloor, roughness: 0.6, metalness: 0.35 });
+            const cabCeilMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.5, metalness: 0.4 });
+            const railMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.2, metalness: 0.9 });
+
+            // Cabin Floor & Ceiling
+            const cabFloor = new THREE.Mesh(new THREE.BoxGeometry(ELEV_CABIN_W, 0.10, ELEV_CABIN_D + 0.25), cabFloorMat);
+            cabFloor.position.set(0, -0.04, cabMidZ + 0.10);
+            const cabCeil = new THREE.Mesh(new THREE.BoxGeometry(ELEV_CABIN_W + 0.2, 0.16, ELEV_CABIN_D + 0.2), cabCeilMat);
+            cabCeil.position.set(0, ELEV_CABIN_H, cabMidZ);
+
+            // Cabin Left, Right & Back Stainless-Steel Walls
+            const cabBack = new THREE.Mesh(new THREE.BoxGeometry(ELEV_CABIN_W + 0.2, ELEV_CABIN_H, 0.18), cabWallMat);
+            cabBack.position.set(0, ELEV_CABIN_H * 0.5, cabBackZ);
+            const cabLeft = new THREE.Mesh(new THREE.BoxGeometry(0.18, ELEV_CABIN_H, ELEV_CABIN_D + 0.2), cabWallMat);
+            cabLeft.position.set(-ELEV_CABIN_W * 0.5, ELEV_CABIN_H * 0.5, cabMidZ);
+            const cabRight = cabLeft.clone();
+            cabRight.position.x = ELEV_CABIN_W * 0.5;
+
+            // Stainless Steel Interior Handrails (Left, Right, Back)
+            const railBack = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, ELEV_CABIN_W - 0.35, 8), railMat);
+            railBack.rotation.z = Math.PI / 2;
+            railBack.position.set(0, 1.02, cabBackZ + 0.18);
+            const railLeft = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, ELEV_CABIN_D - 0.35, 8), railMat);
+            railLeft.rotation.x = Math.PI / 2;
+            railLeft.position.set(-ELEV_CABIN_W * 0.5 + 0.18, 1.02, cabMidZ);
+            const railRight = railLeft.clone();
+            railRight.position.x = ELEV_CABIN_W * 0.5 - 0.18;
+
+            // Interior Elevator Floor Button Panel on right cabin wall!
+            const panelPlate = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.68, 0.30), steelMat);
+            panelPlate.position.set(ELEV_CABIN_W * 0.5 - 0.11, 1.32, cabZ0 - 0.55);
+            const callBtnMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+            const callBtn = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.12, 0.12), callBtnMat);
+            callBtn.position.set(ELEV_CABIN_W * 0.5 - 0.12, 1.46, cabZ0 - 0.55);
+            // Small decorative floor buttons below main button
+            const smallBtnMat = new THREE.MeshBasicMaterial({ color: 0x94a3b8 });
+            for (let b = 0; b < 4; b++) {
+                const sb = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.055, 0.055), smallBtnMat);
+                sb.position.set(ELEV_CABIN_W * 0.5 - 0.12, 1.28 - Math.floor(b / 2) * 0.11, cabZ0 - 0.49 - (b % 2) * 0.11);
+                grp.add(sb);
+            }
+
+            // Overhead Clean White Fluorescent Ceiling Panel & Real White Cabin Light (Turns ON when doors open!)
+            const cabinPanelMat = new THREE.MeshBasicMaterial({ color: 0x1e293b });
+            const cabinLightPanel = new THREE.Mesh(new THREE.PlaneGeometry(1.55, 1.35), cabinPanelMat);
+            cabinLightPanel.rotation.x = Math.PI / 2;
+            cabinLightPanel.position.set(0, ELEV_CABIN_H - 0.09, cabMidZ);
+
+            const cabinWhiteLight = new THREE.PointLight(0xffffff, 0, 12, 1.35);
+            cabinWhiteLight.position.set(0, ELEV_CABIN_H - 0.35, cabMidZ);
+
+            grp.add(
+                frameTop, jambL, jambR, doorL, doorR, statusBulb, elevExteriorLight,
+                cabFloor, cabCeil, cabBack, cabLeft, cabRight,
+                railBack, railLeft, railRight, panelPlate, callBtn,
+                cabinLightPanel, cabinWhiteLight
+            );
+            bunkerGroup.add(grp);
+
+            elevator = {
+                doorZ: wz,
+                doorClosedHalf: doorW * 0.5,
+                cabinMinX: room.cx - ELEV_CABIN_W * 0.5 + 0.14,
+                cabinMaxX: room.cx + ELEV_CABIN_W * 0.5 - 0.14,
+                cabinMinZ: wz + cabBackZ + 0.14,
+                cabinMaxZ: wz + cabZ0,
+                centerPos: new THREE.Vector3(room.cx, 0.9, wz + cabMidZ),
+                frontPos: new THREE.Vector3(room.cx, 0.9, wz + 0.95),
+                doorL, doorR, statusMat, callBtnMat,
+                elevExteriorLight, cabinPanelMat, cabinWhiteLight,
+                openBlend: 0
+            };
+        }
+
+        function spawnSupplyPickup(x, z, kind) {
+            const grp = new THREE.Group();
+            grp.position.set(x, 0.22, z);
+            const mat = new THREE.MeshStandardMaterial({
+                color: kind === 'ammo' ? 0xf59e0b : 0x10b981,
+                emissive: kind === 'ammo' ? 0x78350f : 0x065f46,
+                emissiveIntensity: 0.45,
+                roughness: 0.4
+            });
+            const box = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.30, 0.34), mat);
+            grp.add(box);
+            bunkerGroup.add(grp);
+            pickups.push({ kind, mesh: grp, x, z, active: true, respawnTimer: 0 });
+        }
+
+        // ============================================================================
+        // FIRST-PERSON TACTICAL WEAPON & FLASHLIGHT RIG
+        // ============================================================================
+        function buildWeaponAndFlashlight() {
+            weaponRig = new THREE.Group();
+            camera.add(weaponRig);
+
+            const gunDark = new THREE.MeshStandardMaterial({ color: 0x181c22, roughness: 0.35, metalness: 0.78 });
+            const gunMetal = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.3, metalness: 0.85 });
+
+            const gunGrp = new THREE.Group();
+            gunGrp.position.set(0.28, -0.24, -0.48);
+
+            const grip = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.16, 0.08), gunDark);
+            grip.position.set(0, -0.07, 0.04);
+            grip.rotation.x = 0.22;
+
+            gunSlide = new THREE.Mesh(new THREE.BoxGeometry(0.062, 0.068, 0.32), gunMetal);
+            gunSlide.position.set(0, 0.03, -0.06);
+
+            const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.14, 8), gunDark);
+            barrel.rotation.x = Math.PI / 2;
+            barrel.position.set(0, 0.03, -0.25);
+
+            // Glowing tritium rear sights (visible even in pitch darkness!)
+            const sightMat = new THREE.MeshBasicMaterial({ color: 0x34d399 });
+            [-0.018, 0.018].forEach(sx => {
+                const dot = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.008, 0.008), sightMat);
+                dot.position.set(sx, 0.070, 0.085);
+                gunGrp.add(dot);
+            });
+
+            // Muzzle Flash Star
+            muzzleFlashMesh = new THREE.Mesh(
+                new THREE.OctahedronGeometry(0.085, 0),
+                new THREE.MeshBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.92 })
+            );
+            muzzleFlashMesh.position.set(0, 0.03, -0.35);
+            muzzleFlashMesh.visible = false;
+
+            gunGrp.add(grip, gunSlide, barrel, muzzleFlashMesh);
+            weaponRig.add(gunGrp);
+
+            // Muzzle flash dynamic light
+            muzzleLight = new THREE.PointLight(0xffb84d, 0, 12, 1.8);
+            muzzleLight.position.set(0.25, -0.15, -0.8);
+            camera.add(muzzleLight);
+
+            // Tactical Flashlight (high-contrast narrow horror beam!)
+            flashlight = new THREE.SpotLight(0xfffbeb, 0, 26, 0.42, 0.48, 1.35);
+            flashlight.position.set(-0.22, -0.15, -0.1);
+            flashlightTarget = new THREE.Object3D();
+            flashlightTarget.position.set(0, -0.04, -8);
+            camera.add(flashlightTarget);
+            flashlight.target = flashlightTarget;
+            camera.add(flashlight);
+        }
+
+        // ============================================================================
+        // ENDLESSLY SPAWNING 3D HORROR ZOMBIES
+        // ============================================================================
+        const zSkinMat = new THREE.MeshStandardMaterial({ color: 0x5c7258, roughness: 0.85 });
+        const zClothMat = new THREE.MeshStandardMaterial({ color: 0x262930, roughness: 0.92 });
+        const zBloodMat = new THREE.MeshStandardMaterial({ color: 0x7f1d1d, roughness: 0.65 });
+        const zEyeMat = new THREE.MeshBasicMaterial({ color: 0xff3b30 });
+
+        function spawnZombie() {
+            const cfg = DIFFICULTIES[game.difficulty];
+            if (zombies.length >= cfg.maxZombies) return;
+
+            // Pick a bunker room at least 11m away from the player
+            const farRooms = rooms.filter(r => Math.hypot(r.cx - game.px, r.cz - game.pz) > 11.5);
+            const pool = farRooms.length > 0 ? farRooms : rooms.slice(1);
+            const sr = pool[Math.floor(Math.random() * pool.length)];
+
+            const sx = sr.cx + (Math.random() - 0.5) * 4.2;
+            const sz = sr.cz + (Math.random() - 0.5) * 4.2;
+
+            const grp = new THREE.Group();
+            grp.position.set(sx, 0, sz);
+
+            // Legs
+            const legGeo = new THREE.CylinderGeometry(0.10, 0.085, 0.86, 8);
+            legGeo.translate(0, -0.43, 0);
+            const legL = new THREE.Mesh(legGeo, zClothMat);
+            legL.position.set(-0.15, 0.86, 0);
+            const legR = new THREE.Mesh(legGeo, zClothMat);
+            legR.position.set(0.15, 0.86, 0);
+
+            // Hunched Torso
+            const torso = new THREE.Mesh(new THREE.BoxGeometry(0.50, 0.72, 0.30), zClothMat);
+            torso.position.set(0, 1.24, 0.05);
+            torso.rotation.x = 0.16;
+
+            const stain = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.28, 0.32), zBloodMat);
+            stain.position.set(0.04, 1.18, 0.06);
+
+            // Head (Higher headshot damage!)
+            const head = new THREE.Mesh(new THREE.SphereGeometry(0.21, 10, 8), zSkinMat);
+            head.position.set(0, 1.74, 0.14);
+
+            // Glowing red horror eyes visible in the dark!
+            [-0.07, 0.07].forEach(ex => {
+                const eye = new THREE.Mesh(new THREE.SphereGeometry(0.026, 6, 6), zEyeMat);
+                eye.position.set(ex, 1.77, 0.33);
+                grp.add(eye);
+            });
+
+            // Outstretched grasping zombie arms
+            const armGeo = new THREE.CylinderGeometry(0.07, 0.058, 0.68, 7);
+            armGeo.rotateX(Math.PI / 2);
+            armGeo.translate(0, 0, 0.32);
+            const armL = new THREE.Mesh(armGeo, zSkinMat);
+            armL.position.set(-0.32, 1.44, 0.08);
+            const armR = new THREE.Mesh(armGeo, zSkinMat);
+            armR.position.set(0.32, 1.44, 0.08);
+
+            grp.add(legL, legR, torso, stain, head, armL, armR);
+            scene.add(grp);
+
+            const zObj = {
+                group: grp,
+                legL, legR, armL, armR, head, torso,
+                x: sx, z: sz,
+                hp: cfg.zombieHp + game.gensStarted * 8,
+                speed: cfg.zombieSpeed * (0.86 + Math.random() * 0.28) + game.gensStarted * 0.12,
+                phase: Math.random() * 6.28,
+                attackCD: 0,
+                groanTimer: 2 + Math.random() * 5,
+                hitFlash: 0
+            };
+
+            // Tag meshes for headshot vs body raycast hit detection
+            head.userData = { zombie: zObj, isHead: true };
+            torso.userData = { zombie: zObj, isHead: false };
+            stain.userData = { zombie: zObj, isHead: false };
+            legL.userData = { zombie: zObj, isHead: false };
+            legR.userData = { zombie: zObj, isHead: false };
+            armL.userData = { zombie: zObj, isHead: false };
+            armR.userData = { zombie: zObj, isHead: false };
+
+            zombieHitMeshes.push(head, torso, stain, legL, legR, armL, armR);
+            zombies.push(zObj);
+        }
+
+        function removeZombie(zObj) {
+            scene.remove(zObj.group);
+            zombies = zombies.filter(z => z !== zObj);
+            zombieHitMeshes = zombieHitMeshes.filter(m => m.userData.zombie !== zObj);
+        }
+
+        // BFS shortest path through the bunker room graph so zombies reliably hunt around walls!
+        function getNextWaypointTowardPlayer(zx, zz) {
+            const zRoom = getRoomAt(zx, zz);
+            const pRoom = getRoomAt(game.px, game.pz);
+            if (!zRoom || !pRoom || zRoom.id === pRoom.id) {
+                return { x: game.px, z: game.pz };
+            }
+
+            // BFS from zRoom to pRoom
+            const queue = [zRoom];
+            const prev = new Map();
+            prev.set(zRoom.id, null);
+            const dirs = [
+                { key: 'N', dx: 0, dz: -1 }, { key: 'S', dx: 0, dz: 1 },
+                { key: 'E', dx: 1, dz: 0 },  { key: 'W', dx: -1, dz: 0 }
+            ];
+
+            while (queue.length > 0) {
+                const cur = queue.shift();
+                if (cur.id === pRoom.id) break;
+                for (const d of dirs) {
+                    if (!cur.doors[d.key]) continue;
+                    const nb = roomMap.get(`${cur.gx + d.dx},${cur.gz + d.dz}`);
+                    if (nb && !prev.has(nb.id)) {
+                        prev.set(nb.id, cur);
+                        queue.push(nb);
+                    }
+                }
+            }
+
+            // Reconstruct first step room after zRoom
+            let step = pRoom;
+            while (prev.get(step.id) && prev.get(step.id).id !== zRoom.id) {
+                step = prev.get(step.id);
+            }
+            // Aim for the doorway midpoint between zRoom and step!
+            return {
+                x: (zRoom.cx + step.cx) * 0.5,
+                z: (zRoom.cz + step.cz) * 0.5
+            };
+        }
+
+        function updateZombies(dt) {
+            const cfg = DIFFICULTIES[game.difficulty];
+
+            // Continuous spawning timer (speeds up slightly with each started generator!)
+            game.spawnTimer -= dt;
+            if (game.spawnTimer <= 0) {
+                spawnZombie();
+                game.spawnTimer = Math.max(1.8, cfg.spawnInterval - game.gensStarted * 0.35);
+            }
+
+            for (let i = zombies.length - 1; i >= 0; i--) {
+                const z = zombies[i];
+                if (z.attackCD > 0) z.attackCD -= dt;
+
+                const distPlayer = Math.hypot(game.px - z.x, game.pz - z.z);
+                const wp = getNextWaypointTowardPlayer(z.x, z.z);
+                const dx = wp.x - z.x;
+                const dz = wp.z - z.z;
+                const dWp = Math.hypot(dx, dz) || 0.01;
+
+                // Soft separation between zombies so they don't stack into one point
+                let sepX = 0, sepZ = 0;
+                for (let j = 0; j < zombies.length; j++) {
+                    if (i === j) continue;
+                    const oz = zombies[j];
+                    const sx = z.x - oz.x, sz = z.z - oz.z;
+                    const sd = Math.hypot(sx, sz);
+                    if (sd > 0.01 && sd < 0.95) {
+                        sepX += (sx / sd) * (0.95 - sd) * 2.2;
+                        sepZ += (sz / sd) * (0.95 - sd) * 2.2;
+                    }
+                }
+
+                if (distPlayer > 1.22) {
+                    const moveX = ((dx / dWp) * z.speed + sepX) * dt;
+                    const moveZ = ((dz / dWp) * z.speed + sepZ) * dt;
+                    if (canStandAt(z.x + moveX, z.z, 0.34)) z.x += moveX;
+                    if (canStandAt(z.x, z.z + moveZ, 0.34)) z.z += moveZ;
+                } else if (z.attackCD <= 0) {
+                    // Zombie slashes the player!
+                    z.attackCD = 1.05;
+                    game.hp = Math.max(0, game.hp - cfg.zombieDmg);
+                    playPlayerHit();
+                    triggerDamageFlash();
+                    if (game.hp <= 0) {
+                        triggerEnd(false);
+                        return;
+                    }
+                }
+
+                const faceYaw = Math.atan2(dx, dz);
+                z.group.position.set(z.x, 0, z.z);
+                z.group.rotation.y = faceYaw;
+
+                // Creepy lurching gait
+                z.phase += dt * z.speed * 2.8;
+                const s = Math.sin(z.phase);
+                z.legL.rotation.x = s * 0.52;
+                z.legR.rotation.x = -s * 0.52;
+                z.armL.rotation.x = -0.15 + Math.cos(z.phase) * 0.16;
+                z.armR.rotation.x = -0.15 - Math.cos(z.phase) * 0.16;
+                z.group.rotation.z = Math.sin(z.phase * 0.5) * 0.08;
+
+                // Periodic eerie zombie groans when within hearing range
+                z.groanTimer -= dt;
+                if (z.groanTimer <= 0) {
+                    z.groanTimer = 4.5 + Math.random() * 6.5;
+                    if (distPlayer < 19) playZombieGroan(distPlayer);
+                }
+            }
+        }
+
+        // ============================================================================
+        // SHOOTING, FLASHLIGHT COOLDOWN & BUNKER INTERACTIONS
+        // ============================================================================
+        function fireWeapon() {
+            if (game.fireCD > 0 || game.reloadTimer > 0) return;
+            if (game.mag <= 0) {
+                playEmptyClick();
+                if (game.reserve > 0) startReload();
+                return;
+            }
+
+            game.mag--;
+            game.fireCD = 0.21;
+            game.recoilKick = 1.0;
+            game.muzzleTimer = 0.055;
+            muzzleFlashMesh.visible = true;
+            muzzleFlashMesh.rotation.z = Math.random() * Math.PI;
+            muzzleLight.intensity = 28;
+            playGunshot();
+
+            // Raycast against zombies & bunker walls
+            raycaster.setFromCamera(centerNDC, camera);
+            raycaster.far = 35;
+
+            const zHits = raycaster.intersectObjects(zombieHitMeshes, false);
+            if (zHits.length > 0) {
+                const hit = zHits[0];
+                const z = hit.object.userData.zombie;
+                const isHead = hit.object.userData.isHead;
+                const dmg = isHead ? 68 : 34;
+
+                z.hp -= dmg;
+                // Knockback slightly on impact
+                const kb = new THREE.Vector3(z.x - game.px, 0, z.z - game.pz).normalize();
+                if (canStandAt(z.x + kb.x * 0.28, z.z + kb.z * 0.28, 0.34)) {
+                    z.x += kb.x * 0.28;
+                    z.z += kb.z * 0.28;
+                }
+
+                spawnSparks(hit.point, isHead ? 0xfbbf24 : 0xdc2626, isHead ? 10 : 6);
+                game.hitmarkerTimer = 0.14;
+                $('hitmarker').style.opacity = '1';
+
+                if (z.hp <= 0) {
+                    game.kills++;
+                    spawnSparks(new THREE.Vector3(z.x, 1.1, z.z), 0x991b1b, 14);
+                    // Occasional ammo drop right from slain zombies so you stay in the fight
+                    if (Math.random() < 0.35) {
+                        game.reserve += 6;
+                    }
+                    removeZombie(z);
+                }
+            }
+
+            if (game.mag === 0 && game.reserve > 0) startReload();
+        }
+
+        function startReload() {
+            if (game.reloadTimer > 0 || game.mag >= game.magMax || game.reserve <= 0) return;
+            game.reloadTimer = 1.15;
+            playReloadSound();
+        }
+
+        function updateFlashlight(dt) {
+            const cfg = DIFFICULTIES[game.difficulty];
+
+            if (game.flashCooldown > 0) {
+                // Mandatory recharge cooldown after battery hits 0%
+                game.flashOn = false;
+                game.flashCooldown = Math.max(0, game.flashCooldown - dt);
+                game.flashBattery = Math.min(100, (1 - game.flashCooldown / game.flashCooldownMax) * 100);
+                if (game.flashCooldown <= 0) {
+                    game.flashBattery = 100;
+                    showToast('🔦 FLASHLIGHT CHARGED', 'Press [F] to switch your light back on!', 'border-amber-400/75 text-amber-200');
+                }
+            } else if (game.flashOn) {
+                game.flashBattery = Math.max(0, game.flashBattery - cfg.flashDrain * dt);
+                if (game.flashBattery <= 0) {
+                    // Battery completely dead -> forced cooldown!
+                    game.flashOn = false;
+                    game.flashCooldownMax = cfg.flashCooldown;
+                    game.flashCooldown = cfg.flashCooldown;
+                    playFlashlightSwitch(true);
+                    showToast('⚠️ BATTERY DEPLETED!', `Recharging flashlight (${cfg.flashCooldown.toFixed(0)}s cooldown)...`, 'border-red-500/85 text-red-300');
+                }
+            } else {
+                // Slow passive recharge when turned off manually before empty
+                game.flashBattery = Math.min(100, game.flashBattery + 12.5 * dt);
+            }
+
+            // Apply SpotLight intensity with eerie low-battery flicker!
+            let intensity = 0;
+            if (game.flashOn && game.flashCooldown <= 0) {
+                intensity = 42;
+                if (game.flashBattery < 22) {
+                    const flicker = Math.sin(game.elapsed * 44) * Math.cos(game.elapsed * 19);
+                    if (flicker > 0.35) intensity *= 0.25;
+                }
+            }
+            flashlight.intensity = intensity;
+        }
+
+        function updateAlarmLights(dt) {
+            // Pulsing bunker red emergency strobe wave
+            const wave = 0.5 + 0.5 * Math.sin(game.elapsed * 4.2);
+            const strobe = Math.pow(wave, 2.2);
+
+            // Subtle red peripheral alarm vignette
+            $('alarm-vignette').style.opacity = String((strobe * 0.45).toFixed(2));
+
+            // Periodic faint bunker alarm pulse sound
+            game.alarmBeepTimer -= dt;
+            if (game.alarmBeepTimer <= 0) {
+                game.alarmBeepTimer = 3.2;
+                playAlarmPulse();
+            }
+
+            // Update ceiling emissive bulbs in all rooms
+            rooms.forEach(r => {
+                const s = Math.pow(0.5 + 0.5 * Math.sin(game.elapsed * 4.2 + r.alarmPhase), 2.0);
+                if (r.alarmBulb) {
+                    const col = r.genStarted ? 0x10b981 : 0xff1e1e;
+                    r.alarmBulb.material.color.setHex(col).multiplyScalar(0.25 + s * 0.75);
+                }
+            });
+
+            // Assign our 4 real PointLights to the 4 closest rooms to the player for crisp horror lighting!
+            const nearest = [...rooms].sort((a, b) =>
+                Math.hypot(a.cx - game.px, a.cz - game.pz) - Math.hypot(b.cx - game.px, b.cz - game.pz)
+            );
+            for (let i = 0; i < alarmPoolLights.length; i++) {
+                const pl = alarmPoolLights[i];
+                const rm = nearest[i];
+                if (!rm) { pl.intensity = 0; continue; }
+                pl.position.set(rm.cx, WALL_H - 0.75, rm.cz);
+                const s = Math.pow(0.5 + 0.5 * Math.sin(game.elapsed * 4.2 + rm.alarmPhase), 2.0);
+                if (rm.genStarted) {
+                    pl.color.setHex(0x34d399);
+                    pl.intensity = 5.5 + s * 2.5;
+                } else {
+                    pl.color.setHex(0xdc2626);
+                    pl.intensity = 0.8 + s * 8.5;
+                }
+            }
+        }
+
+        function updateGeneratorsAndElevator(dt) {
+            const card = $('interact-card');
+            const barWrap = $('interact-bar-wrap');
+            let shown = false;
+
+            // Animate started generators & check proximity to unstarted generators
+            for (let i = 0; i < generators.length; i++) {
+                const g = generators[i];
+                if (g.started) {
+                    g.motor.rotation.x += dt * 10;
+                    continue;
+                }
+                const d = Math.hypot(game.px - g.pos.x, game.pz - g.pos.z);
+                if (d < 2.45) {
+                    shown = true;
+                    card.classList.remove('hidden');
+                    barWrap.classList.remove('hidden');
+                    $('interact-icon').textContent = '⚡';
+                    $('interact-title').textContent = `Emergency Generator #${g.id}`;
+                    $('interact-hint').textContent = 'Hold [E] to start generator!';
+
+                    if (keys.e) {
+                        g.progress = Math.min(100, g.progress + 38 * dt);
+                        g.beaconMat.color.setHex(0xfbbf24);
+                        g.genLight.color.setHex(0xfbbf24);
+                        g.motor.rotation.x += dt * 6;
+                        game.genHumTimer -= dt;
+                        if (game.genHumTimer <= 0) {
+                            game.genHumTimer = 0.22;
+                            playGeneratorRev(false);
+                        }
+                        if (g.progress >= 100) {
+                            g.started = true;
+                            g.room.genStarted = true;
+                            g.beaconMat.color.setHex(0x10b981);
+                            g.genLight.color.setHex(0x10b981);
+                            g.genLight.intensity = 8.5;
+                            game.gensStarted++;
+                            playGeneratorRev(true);
+
+                            if (game.gensStarted >= TOTAL_GENERATORS) {
+                                game.elevatorUnlocked = true;
+                                elevator.statusMat.color.setHex(0x10b981);
+                                elevator.callBtnMat.color.setHex(0x34d399);
+                                elevator.elevExteriorLight.color.setHex(0xffffff);
+                                elevator.elevExteriorLight.intensity = 9.0;
+                                elevator.cabinPanelMat.color.setHex(0xffffff);
+                                showToast('🛗 ELEVATOR POWERED!', 'All 5 generators online — enter the lit elevator to escape!', 'border-emerald-400/90 text-emerald-300');
+                            } else {
+                                showToast(`⚡ GENERATOR ${game.gensStarted}/5 ONLINE!`, `${TOTAL_GENERATORS - game.gensStarted} remaining in the bunker.`, 'border-amber-400/85 text-amber-200');
+                            }
+                        }
+                    }
+                    $('interact-bar').style.width = `${Math.round(g.progress)}%`;
+                    break;
+                }
+            }
+
+            // Elevator doors animation, bright white interior light & extraction check
+            if (elevator) {
+                if (game.elevatorUnlocked) {
+                    if (elevator.openBlend < 1) {
+                        elevator.openBlend = Math.min(1, elevator.openBlend + dt * 0.85);
+                        const slide = elevator.openBlend * (ELEV_DOOR_W * 0.46);
+                        elevator.doorL.position.x = -elevator.doorClosedHalf - slide;
+                        elevator.doorR.position.x =  elevator.doorClosedHalf + slide;
+                    }
+                    // Normal clean bright white light inside the elevator cabin once doors open!
+                    elevator.cabinWhiteLight.intensity = 22.0 * Math.min(1, 0.25 + elevator.openBlend * 0.85);
+                } else {
+                    elevator.cabinWhiteLight.intensity = 0;
+                }
+
+                const insideCabin = (
+                    game.px > elevator.cabinMinX && game.px < elevator.cabinMaxX &&
+                    game.pz < elevator.doorZ + 0.15 && game.pz > elevator.cabinMinZ - 0.1
+                );
+                const dFront = Math.hypot(game.px - elevator.frontPos.x, game.pz - elevator.frontPos.z);
+
+                if (!shown && (insideCabin || dFront < 2.35)) {
+                    shown = true;
+                    card.classList.remove('hidden');
+                    barWrap.classList.add('hidden');
+                    $('interact-icon').textContent = '🛗';
+                    if (game.elevatorUnlocked) {
+                        $('interact-title').textContent = insideCabin
+                            ? 'Inside Extraction Elevator'
+                            : 'Extraction Elevator — DOORS OPEN';
+                        $('interact-hint').textContent = insideCabin
+                            ? 'Press [E] on the panel to Ascend to Surface!'
+                            : 'Step inside the lit elevator and press [E] to escape!';
+                        if (keys.e && (insideCabin || dFront < 1.65)) {
+                            triggerEnd(true);
+                            return;
+                        }
+                    } else {
+                        $('interact-title').textContent = 'Extraction Elevator — LOCKED';
+                        $('interact-hint').textContent = `Start ${TOTAL_GENERATORS - game.gensStarted} more generator(s) to unlock!`;
+                    }
+                }
+            }
+
+            if (!shown) card.classList.add('hidden');
+
+            // Update Pickups (Ammo & Medkits respawn every 28s so endless zombies never softlock)
+            pickups.forEach(p => {
+                if (!p.active) {
+                    p.respawnTimer -= dt;
+                    if (p.respawnTimer <= 0) {
+                        p.active = true;
+                        p.mesh.visible = true;
+                    }
+                    return;
+                }
+                p.mesh.rotation.y += dt * 1.6;
+                p.mesh.position.y = 0.24 + Math.sin(game.elapsed * 3 + p.x) * 0.05;
+                if (Math.hypot(game.px - p.x, game.pz - p.z) < 1.15) {
+                    if (p.kind === 'ammo') {
+                        game.reserve += 18;
+                        playPickupChime();
+                        showToast('🔫 +18 AMMO', 'Picked up tactical 9mm rounds.', 'border-amber-400/75 text-amber-200');
+                    } else if (game.hp < 100) {
+                        game.hp = Math.min(100, game.hp + 35);
+                        playPickupChime();
+                        showToast('❤️ +35 HEALTH', 'Used emergency bunker medkit.', 'border-emerald-400/75 text-emerald-200');
+                    } else {
+                        return; // Leave medkit if already full HP
+                    }
+                    p.active = false;
+                    p.mesh.visible = false;
+                    p.respawnTimer = 28.0;
+                }
+            });
+        }
+
+        // ============================================================================
+        // COLLISION, PARTICLES, RADAR & HUD
+        // ============================================================================
+        function isInsideElevatorCabin(x, z, pad = 0) {
+            if (!elevator) return false;
+            return (
+                x > elevator.cabinMinX + pad &&
+                x < elevator.cabinMaxX - pad &&
+                z <= elevator.doorZ + WALL_T * 0.5 + pad &&
+                z > elevator.cabinMinZ + pad
+            );
+        }
+
+        function getRoomAt(x, z) {
+            // Treat positions inside the recessed elevator cabin as belonging to Room 0
+            if (elevator && z < -ROOM_HALF + 0.1 && Math.abs(x) < ELEV_CABIN_W * 0.55) {
+                return roomMap.get('0,0') || null;
+            }
+            const gx = Math.round(x / ROOM_SIZE);
+            const gz = Math.round(z / ROOM_SIZE);
+            return roomMap.get(`${gx},${gz}`) || null;
+        }
+
+        function canStandAt(nx, nz, radius = PLAYER_R, allowElevator = false) {
+            // Check entering or standing inside the compact recessed Elevator Cabin (Room 0 North wall)
+            if (elevator && nz < -ROOM_HALF + WALL_T * 0.5 + radius && Math.abs(nx) < ELEV_CABIN_W * 0.5) {
+                if (!allowElevator || !game.elevatorUnlocked || elevator.openBlend < 0.72) {
+                    return false; // Elevator doors are CLOSED & IMPASSABLE!
+                }
+                // Passing through the doorway threshold vs standing inside the cabin walls
+                const inDoorwayBand = (nz > elevator.doorZ - WALL_T * 0.5 - radius);
+                if (inDoorwayBand) {
+                    return Math.abs(nx) < (ELEV_DOOR_W * 0.5 - radius * 0.75);
+                }
+                return isInsideElevatorCabin(nx, nz, radius * 0.78);
+            }
+
+            const r = getRoomAt(nx, nz);
+            if (!r) return false;
+            const lx = nx - r.cx;
+            const lz = nz - r.cz;
+            const maxC = ROOM_HALF - WALL_T * 0.5 - radius;
+            const doorHalf = DOOR_W * 0.5 - radius * 0.65;
+
+            if (lx < -maxC && !(r.doors.W && Math.abs(lz) < doorHalf)) return false;
+            if (lx >  maxC && !(r.doors.E && Math.abs(lz) < doorHalf)) return false;
+            if (lz < -maxC && !(r.doors.N && Math.abs(lx) < doorHalf)) return false;
+            if (lz >  maxC && !(r.doors.S && Math.abs(lx) < doorHalf)) return false;
+
+            for (let i = 0; i < solidBoxes.length; i++) {
+                const b = solidBoxes[i];
+                if (nx > b.minX - radius * 0.7 && nx < b.maxX + radius * 0.7 &&
+                    nz > b.minZ - radius * 0.7 && nz < b.maxZ + radius * 0.7) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        const sparkGeo = new THREE.SphereGeometry(0.036, 5, 5);
+        function spawnSparks(pos, colorHex, count = 8) {
+            for (let i = 0; i < count; i++) {
+                const m = new THREE.Mesh(sparkGeo, new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 1 }));
+                m.position.copy(pos);
+                scene.add(m);
+                const a = Math.random() * Math.PI * 2;
+                const spd = 1.4 + Math.random() * 2.8;
+                particles.push({
+                    mesh: m,
+                    vel: new THREE.Vector3(Math.cos(a) * spd, 0.8 + Math.random() * 2.2, Math.sin(a) * spd),
+                    life: 0.35 + Math.random() * 0.2
+                });
+            }
+        }
+
+        function updateParticles(dt) {
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.life -= dt;
+                p.vel.y -= 7.5 * dt;
+                p.mesh.position.addScaledVector(p.vel, dt);
+                p.mesh.material.opacity = Math.max(0, p.life / 0.5);
+                if (p.life <= 0) {
+                    scene.remove(p.mesh);
+                    p.mesh.material.dispose();
+                    particles.splice(i, 1);
+                }
+            }
+        }
+
+        function triggerDamageFlash() {
+            const el = $('damage-vignette');
+            el.style.opacity = '1';
+            setTimeout(() => { el.style.opacity = '0'; }, 240);
+        }
+
+        function showToast(title, sub, borderCls) {
+            const el = document.createElement('div');
+            el.className = `alert-toast hud-glass rounded-2xl px-5 py-2.5 text-center border-2 shadow-2xl ${borderCls}`;
+            el.innerHTML = `<div class="text-sm sm:text-base font-black uppercase tracking-tight">${title}</div><div class="text-xs text-white/90 font-semibold">${sub}</div>`;
+            $('toast-layer').appendChild(el);
+            setTimeout(() => el.remove(), 2150);
+        }
+
+        function drawRadar() {
+            if (!radarCtx || rooms.length === 0) return;
+            const ctx = radarCtx;
+            const W = ctx.canvas.width, H = ctx.canvas.height;
+            ctx.clearRect(0, 0, W, H);
+            ctx.fillStyle = '#05070a';
+            ctx.fillRect(0, 0, W, H);
+
+            let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+            rooms.forEach(r => {
+                minX = Math.min(minX, r.gx); maxX = Math.max(maxX, r.gx);
+                minZ = Math.min(minZ, r.gz); maxZ = Math.max(maxZ, r.gz);
+            });
+            // Reserve small top margin above Room 0 for the compact recessed elevator alcove
+            const spanX = Math.max(1, maxX - minX + 1);
+            const spanZ = Math.max(1, maxZ - minZ + 1.55);
+            const cell = Math.min(22, Math.floor((W - 18) / Math.max(spanX, spanZ)));
+            const offX = (W - spanX * cell) * 0.5 - minX * cell;
+            const offZ = (H - spanZ * cell) * 0.5 - (minZ - 0.45) * cell;
+
+            // Draw compact recessed Extraction Elevator shaft on the North exterior edge of Room 0
+            const elW = Math.max(7, cell * 0.44);
+            const elH = Math.max(6, cell * 0.36);
+            const elX = offX + (0.5 * cell) - elW * 0.5;
+            const elY = offZ - elH + 1;
+            ctx.fillStyle = game.elevatorUnlocked ? 'rgba(255, 255, 255, 0.85)' : 'rgba(100, 116, 139, 0.35)';
+            ctx.strokeStyle = game.elevatorUnlocked ? '#10b981' : '#ef4444';
+            ctx.lineWidth = 1.4;
+            ctx.fillRect(elX, elY, elW, elH);
+            ctx.strokeRect(elX, elY, elW, elH);
+
+            rooms.forEach(r => {
+                const rx = offX + r.gx * cell;
+                const rz = offZ + r.gz * cell;
+                ctx.fillStyle = r.id === 0
+                    ? (game.elevatorUnlocked ? 'rgba(16, 185, 129, 0.45)' : 'rgba(56, 189, 248, 0.25)')
+                    : (r.visited ? 'rgba(220, 38, 38, 0.22)' : 'rgba(51, 65, 85, 0.28)');
+                ctx.strokeStyle = r.visited ? 'rgba(248, 113, 113, 0.55)' : 'rgba(100, 116, 139, 0.35)';
+                ctx.lineWidth = 1.2;
+                ctx.fillRect(rx + 1, rz + 1, cell - 2, cell - 2);
+                ctx.strokeRect(rx + 1, rz + 1, cell - 2, cell - 2);
+
+                if (r.hasGen) {
+                    ctx.fillStyle = r.genStarted ? '#10b981' : '#fbbf24';
+                    ctx.beginPath();
+                    ctx.arc(rx + cell * 0.5, rz + cell * 0.5, 3.0, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            });
+
+            // Player dot + look vector
+            const px = offX + (game.px / ROOM_SIZE + 0.5) * cell;
+            const pz = offZ + (game.pz / ROOM_SIZE + 0.5) * cell;
+            ctx.fillStyle = '#ffffff';
+            ctx.beginPath(); ctx.arc(px, pz, 3.0, 0, Math.PI * 2); ctx.fill();
+            ctx.strokeStyle = '#fbbf24';
+            ctx.lineWidth = 1.6;
+            ctx.beginPath();
+            ctx.moveTo(px, pz);
+            ctx.lineTo(px - Math.sin(game.yaw) * 7, pz - Math.cos(game.yaw) * 7);
+            ctx.stroke();
+        }
+
+        function updateHUD() {
+            $('val-hp').textContent = `${Math.round(game.hp)}%`;
+            $('bar-hp').style.width = `${Math.round(game.hp)}%`;
+            $('hud-kills').textContent = game.kills;
+            $('hud-gen-count').textContent = `${game.gensStarted}/${TOTAL_GENERATORS}`;
+            $('hud-objective').textContent = game.elevatorUnlocked
+                ? 'ALL POWER ONLINE — ESCAPE VIA ELEVATOR!'
+                : `Start ${TOTAL_GENERATORS - game.gensStarted} More Generator(s)`;
+
+            document.querySelectorAll('.gen-led').forEach((el, idx) => {
+                el.className = idx < game.gensStarted
+                    ? 'gen-led w-5 h-2.5 rounded-sm bg-emerald-400 border border-emerald-200 shadow-[0_0_8px_#34d399]'
+                    : 'gen-led w-5 h-2.5 rounded-sm bg-red-950 border border-red-500/60';
+            });
+
+            // Flashlight Status & Cooldown Bar
+            const fLbl = $('lbl-flash');
+            const fBar = $('bar-flash');
+            if (game.flashCooldown > 0) {
+                fLbl.textContent = `⚡ RECHARGING (${game.flashCooldown.toFixed(1)}s)`;
+                fLbl.className = 'text-red-400 blink-urgent';
+                fBar.className = 'h-full bg-gradient-to-r from-red-600 to-rose-400 rounded-full transition-all duration-75';
+            } else if (game.flashOn) {
+                fLbl.textContent = '🔦 Flashlight [F] — ON';
+                fLbl.className = game.flashBattery < 22 ? 'text-red-300 blink-urgent' : 'text-amber-300';
+                fBar.className = 'h-full bg-gradient-to-r from-amber-500 to-yellow-200 rounded-full transition-all duration-75';
+            } else {
+                fLbl.textContent = '🔦 Flashlight [F] — OFF (Charging)';
+                fLbl.className = 'text-slate-400';
+                fBar.className = 'h-full bg-gradient-to-r from-sky-500 to-cyan-300 rounded-full transition-all duration-75';
+            }
+            $('val-flash').textContent = `${Math.round(game.flashBattery)}%`;
+            fBar.style.width = `${Math.round(game.flashBattery)}%`;
+
+            // Weapon & Ammo
+            $('hud-mag').textContent = game.mag;
+            $('hud-reserve').textContent = game.reserve;
+            $('hud-weapon-status').textContent = game.reloadTimer > 0 ? 'RELOADING...' : '9mm Tactical';
+            $('hud-weapon-status').className = game.reloadTimer > 0
+                ? 'text-[9px] uppercase tracking-widest text-amber-300 font-black blink-urgent'
+                : 'text-[9px] uppercase tracking-widest text-slate-400 font-bold';
+
+            const mins = Math.floor(game.elapsed / 60);
+            const secs = Math.floor(game.elapsed % 60);
+            $('hud-timer').textContent = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+        }
+
+        function triggerEnd(escaped) {
+            game.ended = true;
+            game.won = escaped;
+            updateDroneAudio();
+            if (document.pointerLockElement) document.exitPointerLock();
+
+            const card = $('end-card');
+            card.className = escaped
+                ? 'hud-glass rounded-3xl p-6 max-w-md w-full border-2 border-emerald-400/65 text-center shadow-2xl'
+                : 'hud-glass rounded-3xl p-6 max-w-md w-full border-2 border-red-500/65 text-center shadow-2xl';
+            $('end-icon').textContent = escaped ? '🛗' : '💀';
+            $('end-title').textContent = escaped ? 'Escaped Sector 9!' : 'Overrun in the Dark';
+            $('end-sub').textContent = escaped
+                ? 'All 5 emergency generators restored — you reached the surface alive!'
+                : 'The underground horde claimed another survivor.';
+            $('end-sub').className = escaped
+                ? 'text-xs sm:text-sm text-emerald-300 font-semibold mt-1'
+                : 'text-xs sm:text-sm text-red-300 font-semibold mt-1';
+
+            const mins = Math.floor(game.elapsed / 60);
+            const secs = Math.floor(game.elapsed % 60);
+            $('end-time').textContent = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+            $('end-gens').textContent = `${game.gensStarted} / ${TOTAL_GENERATORS}`;
+            $('end-kills').textContent = game.kills;
+            $('end-modal').classList.remove('hidden');
+            if (escaped) playGeneratorRev(true);
+        }
+
+        // ============================================================================
+        // START / RESET & INPUT WIRING
+        // ============================================================================
+        function requestLock() {
+            const c = $('canvas-container');
+            if (c.requestPointerLock) c.requestPointerLock();
+        }
+
+        function startNewRun() {
+            const cfg = DIFFICULTIES[game.difficulty];
+            zombies.forEach(z => scene.remove(z.group));
+            zombies = [];
+            zombieHitMeshes = [];
+
+            game.started = true;
+            game.ended = false;
+            game.won = false;
+            game.px = 0;
+            game.pz = 0;
+            game.yaw = 0;
+            game.pitch = 0;
+            game.hp = 100;
+            game.flashOn = true;
+            game.flashBattery = 100;
+            game.flashCooldown = 0;
+            game.flashCooldownMax = cfg.flashCooldown;
+            game.mag = game.magMax;
+            game.reserve = cfg.startReserve;
+            game.fireCD = 0;
+            game.reloadTimer = 0;
+            game.gensStarted = 0;
+            game.elevatorUnlocked = false;
+            game.kills = 0;
+            game.elapsed = 0;
+            game.spawnTimer = 2.8;
+
+            generateBunker();
+            // Spawn 3 initial distant zombies right away
+            for (let i = 0; i < 3; i++) spawnZombie();
+
+            $('start-modal').classList.add('hidden');
+            $('end-modal').classList.add('hidden');
+            $('pause-overlay').classList.add('hidden');
+
+            updateHUD();
+            requestLock();
+            showToast('🚨 POWER FAILURE', 'Find and start 5 generators to unlock the elevator!', 'border-red-500/80 text-red-200');
+        }
+
+        function setupEvents() {
+            const container = $('canvas-container');
+
+            document.addEventListener('pointerlockchange', () => {
+                game.locked = (document.pointerLockElement === container);
+                $('crosshair').classList.toggle('hidden', !game.locked);
+                updateDroneAudio();
+                if (!game.locked && game.started && !game.ended && $('start-modal').classList.contains('hidden')) {
+                    $('pause-overlay').classList.remove('hidden');
+                } else {
+                    $('pause-overlay').classList.add('hidden');
+                }
+            });
+
+            window.addEventListener('mousemove', (e) => {
+                if (!game.locked) return;
+                game.yaw -= e.movementX * 0.0022;
+                game.pitch = THREE.MathUtils.clamp(game.pitch - e.movementY * 0.0022, -1.25, 1.25);
+            });
+
+            container.addEventListener('mousedown', (e) => {
+                if (!game.started || game.ended) return;
+                ensureAudio();
+                if (!game.locked) { requestLock(); return; }
+                if (e.button === 0) {
+                    game.isMouseDown = true;
+                    fireWeapon();
+                }
+            });
+
+            window.addEventListener('mouseup', (e) => {
+                if (e.button === 0) game.isMouseDown = false;
+            });
+
+            window.addEventListener('keydown', (e) => {
+                if (e.code === 'KeyW' || e.code === 'ArrowUp') keys.w = true;
+                if (e.code === 'KeyS' || e.code === 'ArrowDown') keys.s = true;
+                if (e.code === 'KeyA' || e.code === 'ArrowLeft') keys.a = true;
+                if (e.code === 'KeyD' || e.code === 'ArrowRight') keys.d = true;
+                if (e.key === 'Shift') keys.shift = true;
+                if (e.code === 'KeyE') keys.e = true;
+
+                if (!game.started || game.ended || !game.locked) return;
+
+                if (e.code === 'KeyF' && !e.repeat) {
+                    if (game.flashCooldown > 0) {
+                        playEmptyClick();
+                    } else {
+                        game.flashOn = !game.flashOn;
+                        playFlashlightSwitch(false);
+                    }
+                } else if (e.code === 'KeyR' && !e.repeat) {
+                    startReload();
+                }
+            });
+
+            window.addEventListener('keyup', (e) => {
+                if (e.code === 'KeyW' || e.code === 'ArrowUp') keys.w = false;
+                if (e.code === 'KeyS' || e.code === 'ArrowDown') keys.s = false;
+                if (e.code === 'KeyA' || e.code === 'ArrowLeft') keys.a = false;
+                if (e.code === 'KeyD' || e.code === 'ArrowRight') keys.d = false;
+                if (e.key === 'Shift') keys.shift = false;
+                if (e.code === 'KeyE') keys.e = false;
+            });
+
+            document.querySelectorAll('.diff-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    game.difficulty = btn.dataset.diff;
+                    document.querySelectorAll('.diff-btn').forEach(b => {
+                        const active = b.dataset.diff === game.difficulty;
+                        b.className = active
+                            ? 'diff-btn py-2 rounded-xl bg-red-500 text-white font-black transition cursor-pointer shadow'
+                            : 'diff-btn py-2 rounded-xl text-slate-300 hover:bg-white/10 font-bold transition cursor-pointer';
+                    });
+                });
+            });
+
+            $('btn-start').addEventListener('click', () => { ensureAudio(); startNewRun(); });
+            $('btn-end-retry').addEventListener('click', () => { ensureAudio(); startNewRun(); });
+            $('btn-end-menu').addEventListener('click', () => {
+                $('end-modal').classList.add('hidden');
+                $('start-modal').classList.remove('hidden');
+            });
+            $('btn-pause-resume').addEventListener('click', () => { ensureAudio(); requestLock(); });
+            $('btn-pause-restart').addEventListener('click', () => {
+                $('pause-overlay').classList.add('hidden');
+                $('start-modal').classList.remove('hidden');
+            });
+            $('btn-menu').addEventListener('click', () => {
+                if (document.pointerLockElement) document.exitPointerLock();
+                $('pause-overlay').classList.add('hidden');
+                $('start-modal').classList.remove('hidden');
+            });
+            $('btn-audio').addEventListener('click', () => {
+                game.audioEnabled = !game.audioEnabled;
+                $('audio-icon').textContent = game.audioEnabled ? '🔊' : '🔇';
+                updateDroneAudio();
+            });
+        }
+
+        // ============================================================================
+        // INITIALIZATION & RENDER LOOP
+        // ============================================================================
+        function init() {
+            const container = $('canvas-container');
+            radarCtx = $('radar-canvas').getContext('2d');
+
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x020305);
+            scene.fog = new THREE.FogExp2(0x030407, 0.095);
+
+            camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.08, 45);
+            camera.rotation.order = 'YXZ';
+            scene.add(camera);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer.toneMappingExposure = 0.96;
+            container.appendChild(renderer.domElement);
+
+            // Pitch-dark underground ambient light (only red alarm strobes + flashlight illuminate!)
+            hemiLight = new THREE.HemisphereLight(0x1f0a0c, 0x050608, 0.14);
+            scene.add(hemiLight);
+
+            // Pool of 4 real red alarm PointLights dynamically snapped to nearest bunker rooms
+            for (let i = 0; i < 4; i++) {
+                const pl = new THREE.PointLight(0xdc2626, 0, 14, 1.8);
+                scene.add(pl);
+                alarmPoolLights.push(pl);
+            }
+
+            clock = new THREE.Clock();
+
+            createTextures();
+            buildWeaponAndFlashlight();
+            generateBunker();
+            setupEvents();
+
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            });
+
+            animate();
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const dt = Math.min(clock.getDelta(), 0.05);
+
+            if (game.started && !game.ended && game.locked) {
+                game.elapsed += dt;
+
+                // Movement (WASD + Shift sprint)
+                const fwd = (keys.w ? 1 : 0) - (keys.s ? 1 : 0);
+                const right = (keys.d ? 1 : 0) - (keys.a ? 1 : 0);
+                let moving = false;
+
+                if (fwd !== 0 || right !== 0) {
+                    moving = true;
+                    const sinY = Math.sin(game.yaw);
+                    const cosY = Math.cos(game.yaw);
+                    let dx = (-sinY * fwd + cosY * right);
+                    let dz = (-cosY * fwd - sinY * right);
+                    const len = Math.hypot(dx, dz) || 1;
+                    const spd = keys.shift ? 5.8 : 3.9;
+                    dx = (dx / len) * spd * dt;
+                    dz = (dz / len) * spd * dt;
+
+                    if (canStandAt(game.px + dx, game.pz, PLAYER_R, true)) game.px += dx;
+                    if (canStandAt(game.px, game.pz + dz, PLAYER_R, true)) game.pz += dz;
+
+                    game.stepPhase += dt * (keys.shift ? 13 : 9.2);
+                    const s = Math.sin(game.stepPhase);
+                    if (Math.sign(s) !== game.lastStepSign) {
+                        game.lastStepSign = Math.sign(s);
+                        playFootstep();
+                    }
+                }
+
+                // Mark current room as explored on bunker map
+                const curRm = getRoomAt(game.px, game.pz);
+                if (curRm) curRm.visited = true;
+
+                // Camera transform & weapon bob/recoil/reload tilt
+                const bob = moving ? Math.sin(game.stepPhase) * 0.045 : 0;
+                camera.position.set(game.px, EYE_Y + bob, game.pz);
+                camera.rotation.y = game.yaw;
+                camera.rotation.x = game.pitch;
+
+                if (game.fireCD > 0) game.fireCD = Math.max(0, game.fireCD - dt);
+                if (game.isMouseDown && game.fireCD <= 0 && game.reloadTimer <= 0 && game.mag > 0) {
+                    fireWeapon();
+                }
+
+                if (game.reloadTimer > 0) {
+                    game.reloadTimer = Math.max(0, game.reloadTimer - dt);
+                    if (game.reloadTimer <= 0) {
+                        const need = game.magMax - game.mag;
+                        const take = Math.min(need, game.reserve);
+                        game.mag += take;
+                        game.reserve -= take;
+                    }
+                }
+
+                if (game.muzzleTimer > 0) {
+                    game.muzzleTimer -= dt;
+                    if (game.muzzleTimer <= 0) {
+                        muzzleFlashMesh.visible = false;
+                        muzzleLight.intensity = 0;
+                    }
+                }
+                if (game.hitmarkerTimer > 0) {
+                    game.hitmarkerTimer -= dt;
+                    if (game.hitmarkerTimer <= 0) $('hitmarker').style.opacity = '0';
+                }
+
+                game.recoilKick = Math.max(0, game.recoilKick - dt * 8.5);
+                const reloadTilt = game.reloadTimer > 0 ? Math.sin((game.reloadTimer / 1.15) * Math.PI) * 0.65 : 0;
+                weaponRig.position.set(0, (moving ? Math.sin(game.stepPhase) * 0.015 : 0) - reloadTilt * 0.14, game.recoilKick * 0.08);
+                weaponRig.rotation.x = game.recoilKick * 0.16 - reloadTilt * 0.5;
+                gunSlide.position.z = -0.06 + game.recoilKick * 0.055;
+
+                updateFlashlight(dt);
+                updateAlarmLights(dt);
+                updateGeneratorsAndElevator(dt);
+                updateZombies(dt);
+                updateParticles(dt);
+                updateHUD();
+                drawRadar();
+            } else {
+                // Idle dark bunker preview behind start/pause modal
+                game.elapsed += dt;
+                updateAlarmLights(dt);
+                camera.position.set(game.px, EYE_Y, game.pz);
+                camera.rotation.y = game.yaw;
+                camera.rotation.x = game.pitch;
+                drawRadar();
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        window.addEventListener('load', init);
+    </script>
+</body>
+</html>

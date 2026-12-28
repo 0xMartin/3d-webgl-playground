@@ -9,15 +9,19 @@ Thank you for your interest in contributing to **3D WebGL Playground**. Whether 
 
 ## 1. Adding a New Simulation or Game
 
-1. **Create a standalone HTML file** inside `data/` (for example, `data/your-simulation.html`).
+1. **Create a new folder** under `data/<id>/` (lowercase kebab-case, e.g. `data/your-simulation/`) containing:
+   - `index.html` — standalone single-file 3D scene/game.
+   - `meta.json` — project metadata (`id`, `title`, `category`, `description`, `emoji`, `accentColor`, `tags`, `featured`).
+   - `main.png` — 16:9 preview thumbnail.
 2. **Follow clean engineering practices:**
+   - Include `<script src="../../lib/game_base.js"></script>` in `<head>` (always use `../../lib/...`, never `../lib/...`).
    - Aim for smooth 60 FPS performance, dispose of removed geometries/materials when appropriate, and keep initialization and animation loops safe against runtime errors.
-   - Support responsive window resizing (`resize`) as well as pointer/touch interactions.
-3. **Add a preview image** to `image/` (for example, `image/your-simulation.png`).
-4. **Register the entry in `animations.json`** with all standard fields (`id`, `title`, `category`, `description`, `htmlPath`, `imagePath`, `emoji`, `accentColor`, `tags`, `controls`, `featured`).
+   - Use procedural textures/Web Audio instead of external asset files and keep all player-facing UI in English.
+   - Use a valid category supported by `lib/category.js` (e.g. `Arcade`, `Strategy`, `Puzzle`, `Sports`, `Horror`, `Shooter`, `Racing`, `Casual`, `Stealth`, `Board`, `Simulation`, `Physics`, `Sandbox`).
+3. **Register the folder in root `index.json`** by adding `"data/<id>"` to the `"games"` array.
 
 > [!WARNING]
-> **Catalog Stability:** Avoid removing or renaming existing entries in `animations.json` or files in `data/` unless the change is part of an agreed refactor.
+> **Catalog Stability:** Avoid removing or renaming existing entries in `index.json` or folders in `data/` unless the change is part of an agreed refactor.
 
 ---
 
@@ -31,5 +35,5 @@ Thank you for your interest in contributing to **3D WebGL Playground**. Whether 
 ## 3. Submitting a Pull Request
 
 1. Fork the repository and create a feature or fix branch (for example, `feat/new-simulation` or `fix/camera-bounds`).
-2. Test both the standalone HTML page in `data/` and launching it from `index.html`.
+2. Test both the standalone `data/<id>/index.html` page and launching it from `index.html` and `list.html`.
 3. Fill out the Pull Request template (`.github/PULL_REQUEST_TEMPLATE.md`) with a clear summary of your changes.

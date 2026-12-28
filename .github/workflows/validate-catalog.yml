@@ -53,11 +53,11 @@ jobs:
                   html_txt = idx_html.read_text(encoding="utf-8")
                   bad_lib_refs = [
                       m for m in re.findall(r"(?:\.\./)+lib/fps_limiter\.js", html_txt)
-                      if m != "../../lib/fps_limiter.js"
+                      if m != "../../lib/game_base.js"
                   ]
                   if bad_lib_refs:
                       errors.append(
-                          f"Unexpected lib path {bad_lib_refs} in {rel_dir}/index.html (expected '../../lib/fps_limiter.js')"
+                          f"Unexpected lib path {bad_lib_refs} in {rel_dir}/index.html (expected '../../lib/game_base.js')"
                       )
 
               meta_file = gdir / "meta.json"

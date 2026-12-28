@@ -1,7 +1,7 @@
 {
     "id": "chess",
     "title": "Chess",
-    "category": "Arcade Game",
+    "category": "Strategy",
     "description": "Play a 3D chess game against another player, with fully interactive pieces and a dynamic camera view.",
     "emoji": "♟️",
     "accentColor": "#10b981",
