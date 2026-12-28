@@ -11,5 +11,5 @@ Briefly describe what this Pull Request adds or changes.
 
 ## Checklist
 - [ ] I tested the changes in a browser with no console errors.
-- [ ] Any new or updated entries in `index.json` match the catalog format.
+- [ ] Any new or updated games include `data/<id>/index.html` (with `../../lib/fps_limiter.js`), `meta.json` (valid `lib/category.js` category), `main.png`, and are registered in `index.json`.
 - [ ] No unrelated or temporary files were included.

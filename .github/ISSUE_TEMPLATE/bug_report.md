@@ -10,7 +10,7 @@ assignees: ''
 Provide a clear and concise description of the bug.
 
 ## Affected File
-- File: `data/...html` (or `index.html` / `animations.json`)
+- File: `data/<id>/index.html` (or `data/<id>/meta.json` / `index.html` / `list.html` / `index.json` / `lib/...`)
 
 ## Steps to Reproduce
 1. Open ...
