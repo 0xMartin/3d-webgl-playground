@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>3D WebGL Playground — HTML Animations &amp; Games</title>
+    <script src="./lib/catalog_loader.js"></script>
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
     <!-- Google Fonts: Inter & JetBrains Mono -->
@@ -250,7 +251,7 @@
         <!-- Footer -->
         <footer class="mt-12 pt-6 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
             <div>
-                Powered by <span class="text-slate-300 font-semibold">Three.js</span> &amp; <span class="text-slate-300 font-semibold">meta.json</span>
+                Powered by <span class="text-slate-300 font-semibold">Three.js</span> &amp; <span class="text-slate-300 font-semibold">index.json</span>
             </div>
         </footer>
     </div>
@@ -310,7 +311,8 @@
          * ============================================================================
          * 3D WEBGL PLAYGROUND — CATALOG LOADER & UI CONTROLLER
          * ============================================================================
-         * Fetches metadata from ./meta.json.
+         * Loads game folders from ./index.json and each game's ./<dir>/meta.json
+         * via ./lib/catalog_loader.js.
          */
 
         let catalogItems = [];
@@ -363,18 +365,40 @@
             document.body.style.overflow = '';
         }
 
-        // Load catalog from ./meta.json
+        // Load catalog via ./lib/catalog_loader.js (./index.json -> ./data/<id>/meta.json)
         async function loadCatalog() {
             let data = null;
             let loadedFromJson = false;
 
             try {
-                const res = await fetch('./meta.json', { cache: 'no-cache' });
-                if (!res.ok) throw new Error(`HTTP ${res.status}`);
-                data = await res.json();
-                loadedFromJson = true;
+                if (window.PlaygroundCatalog && typeof window.PlaygroundCatalog.loadPlaygroundCatalog === 'function') {
+                    data = await window.PlaygroundCatalog.loadPlaygroundCatalog({ indexUrl: './index.json' });
+                    loadedFromJson = Boolean(data && data.fromIndexJson);
+                } else {
+                    const res = await fetch('./index.json', { cache: 'no-cache' });
+                    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                    const idx = await res.json();
+                    const dirs = Array.isArray(idx.games) ? idx.games : [];
+                    const metas = await Promise.all(dirs.map(async (dir) => {
+                        const clean = String(dir).replace(/^\.\//, '').replace(/\/$/, '');
+                        const r = await fetch(`./${clean}/meta.json`, { cache: 'no-cache' });
+                        if (!r.ok) return null;
+                        const m = await r.json();
+                        return Object.assign({}, m, {
+                            id: m.id || clean.split('/').pop(),
+                            htmlPath: m.htmlPath || `./${clean}/index.html`,
+                            imagePath: m.imagePath || `./${clean}/main.png`
+                        });
+                    }));
+                    data = {
+                        siteTitle: idx.siteTitle,
+                        siteSubtitle: idx.siteSubtitle,
+                        items: metas.filter(Boolean)
+                    };
+                    loadedFromJson = true;
+                }
             } catch (err) {
-                console.warn('Could not fetch ./meta.json:', err.message);
+                console.warn('Could not load catalog from ./index.json:', err.message);
             }
 
             if (data && data.siteTitle) document.getElementById('site-title').textContent = data.siteTitle;

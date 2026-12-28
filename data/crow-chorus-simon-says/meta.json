@@ -1,0 +1,15 @@
+{
+    "id": "crow-chorus-simon-says",
+    "title": "Crow Chorus: Simon Says",
+    "category": "Game",
+    "description": "A Simon Says style game featuring crows, where you must follow the sequence of crow calls.",
+    "emoji": "🐦",
+    "accentColor": "#8b5cf6",
+    "tags": [
+        "Three.js",
+        "Game",
+        "Simon Says",
+        "Crows"
+    ],
+    "featured": true
+}

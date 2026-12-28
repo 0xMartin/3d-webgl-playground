@@ -1,0 +1,16 @@
+{
+    "id": "exam-cheater",
+    "title": "Final Exam: Peek & Pass",
+    "category": "Arcade Game",
+    "description": "First-person 3D classroom stealth game where you start at Grade F and try to copy your way up a non-linear grading scale (50% for E, then +10% per grade up to A). Read the patrolling teacher's real line of sight, footsteps, and wary classmates' body language with zero HUD radars, complete quick copying mini-tasks, and duck back to your desk before getting caught!",
+    "emoji": "📝",
+    "accentColor": "#f59e0b",
+    "tags": [
+        "Three.js",
+        "Arcade",
+        "Stealth",
+        "First-Person",
+        "Web Audio"
+    ],
+    "featured": true
+}

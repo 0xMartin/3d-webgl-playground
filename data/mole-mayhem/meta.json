@@ -1,0 +1,15 @@
+{
+    "id": "mole-mayhem",
+    "title": "Mole Mayhem",
+    "category": "Arcade Game",
+    "description": "Backyard arcade game where you play as a mischievous tunneling mole wrecking a sunlit suburban garden. Erupt underground to smash vegetables, flowers, gnomes, flamingos, and water sprinklers.",
+    "emoji": "🐹",
+    "accentColor": "#f43f5e",
+    "tags": [
+        "Three.js",
+        "Arcade Game",
+        "Mole",
+        "Garden"
+    ],
+    "featured": true
+}

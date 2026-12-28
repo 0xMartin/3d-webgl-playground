@@ -1,0 +1,14 @@
+{
+    "id": "ant",
+    "title": "Ant Colony Foraging",
+    "category": "Simulation",
+    "description": "Watch emergent swarm intelligence on a sunlit forest floor as 3D ants explore, harvest food crumbs, and lay glowing pheromone trails back to their central anthill.",
+    "emoji": "🐜",
+    "accentColor": "#f59e0b",
+    "tags": [
+        "Three.js",
+        "Swarm AI",
+        "Shaders"
+    ],
+    "featured": false
+}

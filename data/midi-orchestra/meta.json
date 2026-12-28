@@ -1,0 +1,15 @@
+{
+    "id": "midi-orchestra",
+    "title": "MIDI Orchestra",
+    "category": "Simulation",
+    "description": "Interactive 3D concert hall MIDI player that parses Standard MIDI files (.mid / .midi) from your computer, detects each track's instrument family, and places animated 3D musicians with matching instruments on tiered risers in front of a tempo-synced conductor. Features real General MIDI Soundfont synthesis with instant Web Audio fallback, stereo concert hall reverb, per-track mute/solo, camera presets, and a full seekable playback bar.",
+    "emoji": "🎻",
+    "accentColor": "#fbbf24",
+    "tags": [
+        "Three.js",
+        "Simulation",
+        "MIDI",
+        "Web Audio"
+    ],
+    "featured": true
+}

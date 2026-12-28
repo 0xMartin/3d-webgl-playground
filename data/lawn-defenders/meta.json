@@ -1,0 +1,15 @@
+{
+    "id": "lawn-defenders",
+    "title": "Lawn Defenders",
+    "category": "Arcade Game",
+    "description": "Classic tower defense arcade game where you defend your garden from waves of zombies using various plants with unique abilities.",
+    "emoji": "🌱",
+    "accentColor": "#34d399",
+    "tags": [
+        "Three.js",
+        "Arcade Game",
+        "Plants",
+        "Zombies"
+    ],
+    "featured": true
+}

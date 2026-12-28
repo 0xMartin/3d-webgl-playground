@@ -1,0 +1,15 @@
+{
+    "id": "logic-gate-sandbox",
+    "title": "Logic Gate Sandbox",
+    "category": "Simulation",
+    "description": "Experiment with 3D logic gates and sequential circuits in an interactive sandbox environment. Build and test complex circuits with real-time feedback.",
+    "emoji": "🔌",
+    "accentColor": "#8b5cf6",
+    "tags": [
+        "Three.js",
+        "Logic Gates",
+        "Simulation",
+        "Web Audio"
+    ],
+    "featured": true
+}

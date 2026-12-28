@@ -1,0 +1,14 @@
+{
+    "id": "snowman",
+    "title": "Snowman Snowball Battle",
+    "category": "Simulation",
+    "description": "Red vs. Blue winter arena battle! Animated snowmen take cover behind snow walls, lob ballistic snowballs, and crumble into rolling spheres upon defeat.",
+    "emoji": "⛄",
+    "accentColor": "#0ea5e9",
+    "tags": [
+        "Three.js",
+        "Ballistics",
+        "Particles"
+    ],
+    "featured": false
+}

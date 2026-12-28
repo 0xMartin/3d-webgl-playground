@@ -1,0 +1,90 @@
+name: Validate Playground Catalog
+
+on:
+  push:
+    branches: [ main, dev ]
+  pull_request:
+    branches: [ main, dev ]
+
+jobs:
+  validate-catalog:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Validate index.json and game directories
+        run: |
+          python3 - << 'EOF'
+          import json, re, sys
+          from pathlib import Path
+
+          root = Path(".")
+          index_file = root / "index.json"
+          if not index_file.exists():
+              print("ERROR: Missing index.json in repository root")
+              sys.exit(1)
+
+          data = json.loads(index_file.read_text(encoding="utf-8"))
+          games = data.get("games")
+          if not isinstance(games, list) or len(games) == 0:
+              print("ERROR: index.json must contain a non-empty 'games' list")
+              sys.exit(1)
+
+          required_fields = {"id", "title", "category", "description"}
+          errors = []
+          seen_ids = set()
+
+          for rel_dir in games:
+              gdir = root / rel_dir
+              if not gdir.is_dir():
+                  errors.append(f"Missing game directory: {rel_dir}")
+                  continue
+
+              idx_html = gdir / "index.html"
+              if not idx_html.is_file():
+                  errors.append(f"Missing {rel_dir}/index.html")
+              else:
+                  html_txt = idx_html.read_text(encoding="utf-8")
+                  bad_lib_refs = [
+                      m for m in re.findall(r"(?:\.\./)+lib/fps_limiter\.js", html_txt)
+                      if m != "../../lib/fps_limiter.js"
+                  ]
+                  if bad_lib_refs:
+                      errors.append(
+                          f"Unexpected lib path {bad_lib_refs} in {rel_dir}/index.html (expected '../../lib/fps_limiter.js')"
+                      )
+
+              meta_file = gdir / "meta.json"
+              if not meta_file.is_file():
+                  errors.append(f"Missing {rel_dir}/meta.json")
+              else:
+                  try:
+                      meta = json.loads(meta_file.read_text(encoding="utf-8"))
+                      missing = required_fields - set(meta.keys())
+                      if missing:
+                          errors.append(f"{rel_dir}/meta.json missing fields: {sorted(missing)}")
+                      gid = meta.get("id")
+                      if gid in seen_ids:
+                          errors.append(f"Duplicate game id '{gid}' in {rel_dir}/meta.json")
+                      seen_ids.add(gid)
+                  except Exception as exc:
+                      errors.append(f"Invalid JSON in {rel_dir}/meta.json: {exc}")
+
+              main_png = gdir / "main.png"
+              if not main_png.is_file():
+                  errors.append(f"Missing {rel_dir}/main.png")
+
+          if errors:
+              print("Catalog validation failed:")
+              for e in errors:
+                  print(f"  - {e}")
+              sys.exit(1)
+
+          print(f"OK: Validated {len(games)} game entries in index.json")
+          EOF

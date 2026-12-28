@@ -1,0 +1,14 @@
+{
+    "id": "pub-darts",
+    "title": "Pub Darts",
+    "category": "Game",
+    "description": "Classic pub darts game where you aim and throw darts to hit the target and score points.",
+    "emoji": "🎯",
+    "accentColor": "#f97316",
+    "tags": [
+        "Three.js",
+        "Game",
+        "Darts"
+    ],
+    "featured": true
+}

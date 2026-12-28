@@ -1,0 +1,14 @@
+{
+    "id": "pinball",
+    "title": "Pinball",
+    "category": "Arcade Game",
+    "description": "Play a classic pinball game in a 3D environment with realistic physics and interactive elements.",
+    "emoji": "🎱",
+    "accentColor": "#ef4444",
+    "tags": [
+        "Three.js",
+        "Arcade Game",
+        "Web Audio"
+    ],
+    "featured": true
+}

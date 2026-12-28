@@ -1,0 +1,16 @@
+{
+    "id": "living-world",
+    "title": "Living World",
+    "category": "Simulation",
+    "description": "Simulate and interact with a dynamic 3D ecosystem, observing the behaviors of flora in a sunlit environment.",
+    "emoji": "🌿",
+    "accentColor": "#34d399",
+    "tags": [
+        "Three.js",
+        "Simulation",
+        "Flora",
+        "Ecosystem",
+        "Sunlit Environment"
+    ],
+    "featured": true
+}

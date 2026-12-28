@@ -1,0 +1,15 @@
+{
+    "id": "city-disease",
+    "title": "City Disease Spread",
+    "category": "Simulation",
+    "description": "A Plague Inc–inspired 3D nocturnal city outbreak simulation powered by InstancedMesh citizens. Launch an epidemic from Central Plaza, monitor a live SIR curve and hospital load, adjust pathogen infectivity and lethality, and deploy masks, lockdown, vaccination zones, or Bio-Lab cure research.",
+    "emoji": "🦠",
+    "accentColor": "#ef4444",
+    "tags": [
+        "Three.js",
+        "Epidemic",
+        "SIR Chart",
+        "InstancedMesh"
+    ],
+    "featured": true
+}

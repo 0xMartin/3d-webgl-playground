@@ -1,0 +1,15 @@
+{
+    "id": "l-system",
+    "title": "L-System",
+    "category": "Simulation",
+    "description": "Explore procedural plant growth using L-Systems in a 3D environment.",
+    "emoji": "🌱",
+    "accentColor": "#34d399",
+    "tags": [
+        "Three.js",
+        "Simulation",
+        "Procedural Generation",
+        "L-System"
+    ],
+    "featured": true
+}

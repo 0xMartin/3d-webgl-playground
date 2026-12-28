@@ -1,0 +1,14 @@
+{
+    "id": "nuclear-reactor",
+    "title": "Nuclear Reactor",
+    "category": "Simulation",
+    "description": "Simulate the operation of a nuclear reactor with interactive 3D elements.",
+    "emoji": "⚛️",
+    "accentColor": "#f59e0b",
+    "tags": [
+        "Three.js",
+        "Simulation",
+        "Nuclear"
+    ],
+    "featured": true
+}

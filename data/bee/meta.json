@@ -1,0 +1,14 @@
+{
+    "id": "bee",
+    "title": "Bee Pollination Meadow",
+    "category": "Simulation",
+    "description": "An educational 3D sunlit meadow illustrating how bees collect pollen from flower anthers, carry it in growing pollen baskets, and pollinate stigmas across the field.",
+    "emoji": "🐝",
+    "accentColor": "#eab308",
+    "tags": [
+        "Three.js",
+        "Educational",
+        "3D Labels"
+    ],
+    "featured": false
+}

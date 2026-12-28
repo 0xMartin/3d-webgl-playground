@@ -1,0 +1,16 @@
+{
+    "id": "house-cleaner",
+    "title": "House Cleaner 3D",
+    "category": "Arcade Game",
+    "description": "First-person 3D cleanup game inside a procedurally generated multi-room furnished house. Choose your room count and play in bright Day Mode or eerie Spooky Night Mode with a flashlight as you vacuum floor dirt, pick up bulky trash, polish grimy windows with a rag, and sweep wall cobwebs with a broom.",
+    "emoji": "🧹",
+    "accentColor": "#38bdf8",
+    "tags": [
+        "Three.js",
+        "First-Person",
+        "Procedural",
+        "Arcade",
+        "Web Audio"
+    ],
+    "featured": true
+}

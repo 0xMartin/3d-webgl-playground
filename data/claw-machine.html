@@ -1,0 +1,1879 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Claw Machine 3D — Arcade Prize Grabber</title>
+    <script src="../lib/fps_limiter.js"></script>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet">
+
+    <!-- Three.js v0.160.0 ES Modules via CDN Importmap -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            font-family: 'Inter', sans-serif;
+            background-color: #0b0714;
+            color: #f8fafc;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: none;
+        }
+
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+            cursor: grab;
+        }
+        #canvas-container:active {
+            cursor: grabbing;
+        }
+
+        .font-mono-num {
+            font-family: 'JetBrains Mono', monospace;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .glass-panel {
+            background: rgba(15, 10, 28, 0.80);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid rgba(244, 114, 182, 0.24);
+            box-shadow: 0 12px 34px rgba(0, 0, 0, 0.55);
+        }
+
+        @keyframes popToast {
+            0% { opacity: 0; transform: translate(-50%, 10px) scale(0.82); }
+            15% { opacity: 1; transform: translate(-50%, 0) scale(1.04); }
+            82% { opacity: 1; transform: translate(-50%, -6px) scale(1); }
+            100% { opacity: 0; transform: translate(-50%, -24px) scale(0.96); }
+        }
+        .arcade-toast {
+            position: fixed;
+            left: 50%;
+            top: 22%;
+            z-index: 40;
+            pointer-events: none;
+            animation: popToast 2.1s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+
+        @keyframes pulseGlow {
+            0%, 100% { box-shadow: 0 0 16px rgba(244, 63, 94, 0.5); }
+            50% { box-shadow: 0 0 28px rgba(251, 191, 36, 0.85); }
+        }
+        .btn-drop-glow {
+            animation: pulseGlow 1.5s infinite;
+        }
+
+        .thin-scroll::-webkit-scrollbar { width: 4px; }
+        .thin-scroll::-webkit-scrollbar-track { background: transparent; }
+        .thin-scroll::-webkit-scrollbar-thumb {
+            background: rgba(244, 114, 182, 0.35);
+            border-radius: 9999px;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- 3D WebGL Canvas -->
+    <div id="canvas-container"></div>
+
+    <!-- Floating Win / Slip Toast Layer -->
+    <div id="toast-layer" class="fixed inset-0 pointer-events-none z-40"></div>
+
+    <!-- ========================================================================
+         MAIN ARCADE HUD OVERLAY
+         ======================================================================== -->
+    <div class="fixed inset-0 pointer-events-none z-20 p-3 sm:p-4 flex flex-col justify-between gap-2">
+
+        <!-- TOP ROW -->
+        <div class="flex flex-wrap items-start justify-between gap-2.5">
+
+            <!-- TOP-LEFT: Arcade Stats, Coins & Trophy Shelf -->
+            <div class="pointer-events-auto glass-panel rounded-2xl p-3 sm:w-76 border-l-4 border-l-pink-500">
+                <div class="flex items-center justify-between gap-2 mb-2">
+                    <div class="flex items-center gap-2 min-w-0">
+                        <span class="text-xl leading-none">🕹️</span>
+                        <div class="min-w-0">
+                            <h1 class="text-xs font-black uppercase tracking-wider text-white truncate">Claw Palace 3D</h1>
+                            <div id="hud-phase-label" class="text-[10px] font-bold text-pink-300 uppercase tracking-wide">Insert Coin or Move Claw</div>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-1.5 bg-amber-400/15 border border-amber-400/40 rounded-xl px-2.5 py-1 shrink-0">
+                        <span class="text-sm leading-none">🪙</span>
+                        <span id="hud-coins" class="font-mono-num text-sm font-black text-amber-300">5</span>
+                    </div>
+                </div>
+
+                <!-- Score / Won / Streak Row -->
+                <div class="grid grid-cols-3 gap-1.5 text-center text-[10px] mb-2">
+                    <div class="rounded-xl bg-black/45 border border-white/10 py-1.5 px-1">
+                        <div class="text-slate-400 font-bold uppercase text-[8px]">Prize Value</div>
+                        <div id="hud-score" class="font-mono-num text-sm font-black text-emerald-300">$0</div>
+                    </div>
+                    <div class="rounded-xl bg-black/45 border border-white/10 py-1.5 px-1">
+                        <div class="text-slate-400 font-bold uppercase text-[8px]">Won</div>
+                        <div id="hud-won" class="font-mono-num text-sm font-black text-white">0</div>
+                    </div>
+                    <div class="rounded-xl bg-black/45 border border-white/10 py-1.5 px-1">
+                        <div class="text-slate-400 font-bold uppercase text-[8px]">Best</div>
+                        <div id="hud-best" class="font-mono-num text-sm font-black text-amber-300">$0</div>
+                    </div>
+                </div>
+
+                <!-- Live Grip Meter (Lights up when lifting a prize!) -->
+                <div class="mb-2">
+                    <div class="flex justify-between items-center text-[9px] font-bold uppercase tracking-wider mb-1">
+                        <span class="text-slate-400">Claw Grip Security</span>
+                        <span id="hud-grip-text" class="font-mono-num text-slate-400">IDLE</span>
+                    </div>
+                    <div class="h-2 w-full bg-black/55 rounded-full overflow-hidden border border-white/10">
+                        <div id="hud-grip-bar" class="h-full rounded-full bg-slate-600 transition-all duration-75" style="width: 0%;"></div>
+                    </div>
+                </div>
+
+                <!-- Won Trophy Shelf -->
+                <div class="pt-2 border-t border-white/10">
+                    <div class="flex justify-between items-center text-[9px] uppercase tracking-wider text-slate-400 font-bold mb-1">
+                        <span>Prize Shelf</span>
+                        <span id="hud-remaining" class="text-pink-300 font-mono-num">24 Left</span>
+                    </div>
+                    <div id="hud-shelf" class="flex items-center gap-1 flex-wrap min-h-[24px] max-h-[54px] overflow-y-auto thin-scroll text-sm">
+                        <span class="text-[10px] text-slate-500 italic">Drop the claw to start collecting...</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- TOP-RIGHT: Camera Presets, Machine Mode & Utilities -->
+            <div class="pointer-events-auto flex flex-col items-end gap-2">
+                <div class="glass-panel rounded-2xl p-1.5 flex flex-wrap items-center gap-1 text-xs">
+                    <button data-cam="angle" class="cam-btn px-2.5 py-1.5 rounded-xl bg-pink-500 text-white font-extrabold transition cursor-pointer">
+                        🎥 3/4 [1]
+                    </button>
+                    <button data-cam="front" class="cam-btn px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 font-bold transition cursor-pointer">
+                        Front [2]
+                    </button>
+                    <button data-cam="side" class="cam-btn px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 font-bold transition cursor-pointer">
+                        Side [3]
+                    </button>
+                    <button data-cam="top" class="cam-btn px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 font-bold transition cursor-pointer">
+                        Top [4]
+                    </button>
+                    <div class="w-px h-5 bg-white/15 mx-0.5"></div>
+                    <button id="btn-audio" title="Toggle Arcade Audio" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/10 font-bold cursor-pointer transition">
+                        <span id="audio-icon">🔊</span>
+                    </button>
+                </div>
+
+                <div class="glass-panel rounded-2xl p-1.5 flex items-center gap-1.5 text-[11px]">
+                    <button id="btn-laser" title="Toggle Drop Alignment Guide" class="px-2.5 py-1 rounded-xl bg-sky-500/25 border border-sky-400/50 text-sky-200 font-bold transition cursor-pointer">
+                        🎯 Guide: ON
+                    </button>
+                    <button id="btn-rig" title="Toggle Fair vs Carnival Claw Tension" class="px-2.5 py-1 rounded-xl bg-emerald-500/20 border border-emerald-400/45 text-emerald-200 font-bold transition cursor-pointer">
+                        ⚖️ Fair Mode
+                    </button>
+                    <button id="btn-restock" title="Refill Fresh Prize Pile (R)" class="px-2.5 py-1 rounded-xl bg-white/10 hover:bg-white/20 text-amber-200 border border-white/10 font-bold transition cursor-pointer">
+                        🔄 Restock [R]
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- BOTTOM ROW: Arcade Control Deck + Quick Coin Refill -->
+        <div class="flex flex-col items-center gap-2 mt-auto">
+
+            <!-- Interactive Arcade Buttons Row -->
+            <div class="pointer-events-auto glass-panel rounded-2xl px-3.5 py-2.5 flex items-center gap-3">
+                <!-- On-Screen Mini D-Pad (optional mouse/click support alongside WASD) -->
+                <div class="grid grid-cols-3 gap-1 w-24 shrink-0">
+                    <div></div>
+                    <button id="pad-up" class="h-7 rounded-lg bg-white/10 hover:bg-white/25 active:bg-pink-500 text-xs font-black text-white cursor-pointer">▲</button>
+                    <div></div>
+                    <button id="pad-left" class="h-7 rounded-lg bg-white/10 hover:bg-white/25 active:bg-pink-500 text-xs font-black text-white cursor-pointer">◀</button>
+                    <button id="pad-down" class="h-7 rounded-lg bg-white/10 hover:bg-white/25 active:bg-pink-500 text-xs font-black text-white cursor-pointer">▼</button>
+                    <button id="pad-right" class="h-7 rounded-lg bg-white/10 hover:bg-white/25 active:bg-pink-500 text-xs font-black text-white cursor-pointer">▶</button>
+                </div>
+
+                <!-- Main DROP CLAW / INSERT COIN Button -->
+                <button id="btn-drop" class="px-6 py-3 rounded-2xl bg-gradient-to-r from-rose-500 via-pink-500 to-amber-500 hover:from-rose-400 hover:to-amber-400 text-white font-black text-sm uppercase tracking-wider shadow-xl transition cursor-pointer btn-drop-glow min-w-[175px]">
+                    ⬇️ DROP CLAW [Space]
+                </button>
+
+                <!-- Insert Free Coins button when running low -->
+                <button id="btn-add-coins" class="px-3.5 py-3 rounded-2xl bg-amber-400/20 hover:bg-amber-400/35 border border-amber-400/50 text-amber-200 font-extrabold text-xs uppercase tracking-wide transition cursor-pointer">
+                    🪙 +5 Coins
+                </button>
+            </div>
+
+            <!-- Controls Hint Pill -->
+            <div class="glass-panel rounded-full px-4 py-1 text-[10px] sm:text-[11px] text-slate-300 text-center">
+                <kbd class="px-1 rounded bg-white/15 text-white font-mono-num">WASD</kbd>/<kbd class="px-1 rounded bg-white/15 text-white font-mono-num">Arrows</kbd> Move Gantry •
+                <kbd class="px-1 rounded bg-white/15 text-white font-mono-num">Space</kbd> Drop Claw •
+                <strong class="text-pink-300">Drag</strong> Orbit Glass •
+                <kbd class="px-1 rounded bg-white/15 text-white font-mono-num">1–4</kbd> Camera Angles •
+                <kbd class="px-1 rounded bg-white/15 text-white font-mono-num">R</kbd> Restock Pile
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================================
+         MAIN 3D CLAW MACHINE SIMULATION SCRIPT
+         ======================================================================== -->
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+        const $ = (id) => document.getElementById(id);
+
+        // ============================================================================
+        // CABINET DIMENSIONS & PHYSICS CONSTANTS
+        // ============================================================================
+        const CAB_HALF_X = 1.92;       // Interior glass X in [-1.92, +1.92]
+        const CAB_HALF_Z = 1.48;       // Interior glass Z in [-1.48, +1.48]
+        const FLOOR_Y = 0.0;           // Prize deck floor
+        const RAIL_Y = 3.58;           // Overhead gantry rail height
+        const CLAW_HOME_DROP = 0.56;   // Cable length when retracted
+
+        // Prize Chute Box in Front-Left Corner (x < CHUTE_X_MAX && z > CHUTE_Z_MIN)
+        const CHUTE_X_MAX = -0.94;
+        const CHUTE_Z_MIN = 0.50;
+        const CHUTE_WALL_H = 0.84;
+        const CHUTE_CENTER_X = -1.42;
+        const CHUTE_CENTER_Z = 0.98;
+
+        // Gantry travel bounds
+        const GANTRY_MIN_X = -1.56;
+        const GANTRY_MAX_X = 1.62;
+        const GANTRY_MIN_Z = -1.16;
+        const GANTRY_MAX_Z = 1.14;
+
+        const GRAVITY = 15.5;
+
+        // Prize Archetypes
+        const PRIZE_TYPES = [
+            { id: 'duck',    name: 'Rubber Duck',     emoji: '🦆', radius: 0.27, mass: 0.90, slip: 0.16, value: 25,  rarity: 'Common' },
+            { id: 'bear',    name: 'Teddy Bear',      emoji: '🧸', radius: 0.31, mass: 1.05, slip: 0.08, value: 40,  rarity: 'Plush' },
+            { id: 'octo',    name: 'Squishy Octopus', emoji: '🐙', radius: 0.29, mass: 0.92, slip: 0.10, value: 50,  rarity: 'Plush' },
+            { id: 'penguin', name: 'Chubby Penguin',  emoji: '🐧', radius: 0.30, mass: 1.15, slip: 0.20, value: 60,  rarity: 'Slippery' },
+            { id: 'gift',    name: 'Mystery Gift',    emoji: '🎁', radius: 0.28, mass: 1.35, slip: 0.24, value: 85,  rarity: 'Heavy' },
+            { id: 'crown',   name: 'Golden Capsule',  emoji: '👑', radius: 0.26, mass: 1.40, slip: 0.30, value: 150, rarity: 'Rare!' }
+        ];
+
+        // ============================================================================
+        // GLOBAL THREE.JS & GAME STATE
+        // ============================================================================
+        let scene, camera, renderer, controls, clock;
+        let cabinetGroup, gantryXBar, gantryCarriage, cableMesh, clawPivot, clawHead;
+        let clawProngs = [];       // 3 articulated prong pivots
+        let joystickStick = null;  // 3D animated front joystick
+        let dropButton3D = null;   // 3D animated front drop button
+        let aimBeam = null, aimRing = null;
+        let marqueeLights = [];
+        let chuteGlowMat = null;
+
+        let prizes = [];           // Dynamic 3D prizes inside cabinet
+        let confetti = [];         // Celebration particles
+
+        // Camera smooth lerp targets
+        let camTargetPos = null;
+        let camTargetLook = null;
+
+        const keys = { w: false, s: false, a: false, d: false };
+
+        const state = {
+            // Machine phase: 'IDLE' | 'DESCENDING' | 'GRABBING' | 'ASCENDING' | 'RETURNING' | 'RELEASING'
+            phase: 'IDLE',
+            phaseTimer: 0,
+
+            // Economy & Stats
+            coins: 5,
+            score: 0,
+            bestScore: Number(localStorage.getItem('claw_machine_best') || 0),
+            wonCount: 0,
+            streak: 0,
+            shelf: [],
+
+            // Settings
+            showGuide: true,
+            riggedMode: false,     // false = Fair Arcade, true = Classic Carnival Rigged!
+            audioEnabled: true,
+
+            // Gantry & Cable
+            gx: CHUTE_CENTER_X,
+            gz: CHUTE_CENTER_Z,
+            gvx: 0,
+            gvz: 0,
+            cableLen: CLAW_HOME_DROP,
+            dropTargetLen: 2.55,
+            prongAngle: 0.16,      // Radians (0.12 = closed, 0.78 = wide open)
+
+            // 2D Pendulum Swing of the hanging claw!
+            swingX: 0,
+            swingZ: 0,
+            vSwingX: 0,
+            vSwingZ: 0,
+
+            // Grabbed prize tracking
+            grabbedPrize: null,
+            grabOffset: new THREE.Vector3(),
+            gripStrength: 0,       // 0..1 current hold integrity
+            slipDecayRate: 0,      // How fast grip drains during lift/return
+            dropTriggeredOnce: false,
+
+            elapsed: 0
+        };
+
+        // ============================================================================
+        // PROCEDURAL WEB AUDIO API (Arcade Motor, Coin Clink, Servo, Win Fanfare)
+        // ============================================================================
+        let audioCtx = null;
+        let motorOsc = null, motorGain = null;
+
+        function ensureAudio() {
+            if (!state.audioEnabled) return null;
+            try {
+                if (!audioCtx) {
+                    const AC = window.AudioContext || window.webkitAudioContext;
+                    if (AC) audioCtx = new AC();
+                }
+                if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+                if (audioCtx && !motorOsc) {
+                    motorOsc = audioCtx.createOscillator();
+                    motorOsc.type = 'sawtooth';
+                    motorOsc.frequency.value = 110;
+                    const flt = audioCtx.createBiquadFilter();
+                    flt.type = 'lowpass';
+                    flt.frequency.value = 340;
+                    motorGain = audioCtx.createGain();
+                    motorGain.gain.value = 0.0;
+                    motorOsc.connect(flt);
+                    flt.connect(motorGain);
+                    motorGain.connect(audioCtx.destination);
+                    motorOsc.start();
+                }
+                return audioCtx;
+            } catch (_) { return null; }
+        }
+
+        function setMotorHum(active, pitch = 118) {
+            if (!motorGain || !motorOsc || !audioCtx) return;
+            const now = audioCtx.currentTime;
+            if (!state.audioEnabled || !active) {
+                motorGain.gain.setTargetAtTime(0, now, 0.04);
+            } else {
+                motorOsc.frequency.setTargetAtTime(pitch, now, 0.04);
+                motorGain.gain.setTargetAtTime(0.032, now, 0.04);
+            }
+        }
+
+        function playCoinClink() {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            [1318.5, 1975.5].forEach((f, i) => {
+                const osc = ctx.createOscillator();
+                const g = ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(f, now + i * 0.065);
+                g.gain.setValueAtTime(0.09, now + i * 0.065);
+                g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.065 + 0.25);
+                osc.connect(g); g.connect(ctx.destination);
+                osc.start(now + i * 0.065); osc.stop(now + i * 0.065 + 0.28);
+            });
+        }
+
+        function playServoSnap(closing = true) {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(closing ? 240 : 420, now);
+            osc.frequency.exponentialRampToValueAtTime(closing ? 480 : 190, now + 0.14);
+            g.gain.setValueAtTime(0.08, now);
+            g.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+            osc.connect(g); g.connect(ctx.destination);
+            osc.start(now); osc.stop(now + 0.18);
+        }
+
+        function playSlipSqueak() {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(640, now);
+            osc.frequency.exponentialRampToValueAtTime(210, now + 0.22);
+            g.gain.setValueAtTime(0.08, now);
+            g.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+            osc.connect(g); g.connect(ctx.destination);
+            osc.start(now); osc.stop(now + 0.26);
+        }
+
+        function playWinFanfare(isRare = false) {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            const notes = isRare
+                ? [523.25, 659.25, 783.99, 1046.5, 1318.5, 1567.98]
+                : [523.25, 659.25, 783.99, 1046.5];
+            notes.forEach((f, i) => {
+                const osc = ctx.createOscillator();
+                const g = ctx.createGain();
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(f, now + i * 0.08);
+                g.gain.setValueAtTime(0.12, now + i * 0.08);
+                g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.08 + 0.42);
+                osc.connect(g); g.connect(ctx.destination);
+                osc.start(now + i * 0.08); osc.stop(now + i * 0.08 + 0.45);
+            });
+        }
+
+        function playSoftThud(strength = 0.5) {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(115, now);
+            osc.frequency.exponentialRampToValueAtTime(42, now + 0.08);
+            g.gain.setValueAtTime(Math.min(0.09, 0.02 + strength * 0.04), now);
+            g.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+            osc.connect(g); g.connect(ctx.destination);
+            osc.start(now); osc.stop(now + 0.10);
+        }
+
+        // ============================================================================
+        // BUILD 3D ARCADE CABINET, GLASS, GANTRY & ARTICULATED CLAW
+        // ============================================================================
+        function createMarqueeTexture() {
+            const c = document.createElement('canvas');
+            c.width = 1024; c.height = 256;
+            const ctx = c.getContext('2d');
+
+            const grad = ctx.createLinearGradient(0, 0, 1024, 256);
+            grad.addColorStop(0, '#be185d');
+            grad.addColorStop(0.5, '#7e22ce');
+            grad.addColorStop(1, '#db2777');
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, 1024, 256);
+
+            // Retro stripes
+            ctx.fillStyle = 'rgba(255,255,255,0.08)';
+            for (let x = -120; x < 1140; x += 64) {
+                ctx.beginPath();
+                ctx.moveTo(x, 0); ctx.lineTo(x + 28, 0);
+                ctx.lineTo(x - 40, 256); ctx.lineTo(x - 68, 256);
+                ctx.closePath(); ctx.fill();
+            }
+
+            ctx.strokeStyle = '#fde047';
+            ctx.lineWidth = 14;
+            ctx.strokeRect(12, 12, 1000, 232);
+
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillStyle = '#090512';
+            ctx.font = '900 88px Inter, sans-serif';
+            ctx.fillText('★ CLAW PALACE ★', 518, 122);
+            ctx.fillStyle = '#fef08a';
+            ctx.fillText('★ CLAW PALACE ★', 512, 116);
+
+            ctx.fillStyle = '#ffffff';
+            ctx.font = '800 30px Inter, sans-serif';
+            ctx.fillText('WIN PLUSHIES • DUCKS • MYSTERY PRIZES', 512, 198);
+
+            const t = new THREE.CanvasTexture(c);
+            t.colorSpace = THREE.SRGBColorSpace;
+            return t;
+        }
+
+        function createFloorDeckTexture() {
+            const c = document.createElement('canvas');
+            c.width = 512; c.height = 512;
+            const ctx = c.getContext('2d');
+            ctx.fillStyle = '#1e1b4b';
+            ctx.fillRect(0, 0, 512, 512);
+            ctx.strokeStyle = 'rgba(56, 189, 248, 0.22)';
+            ctx.lineWidth = 3;
+            for (let i = 0; i <= 512; i += 64) {
+                ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 512); ctx.stroke();
+                ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(512, i); ctx.stroke();
+            }
+            const t = new THREE.CanvasTexture(c);
+            t.colorSpace = THREE.SRGBColorSpace;
+            return t;
+        }
+
+        function buildArcadeRoomAndCabinet() {
+            scene.background = new THREE.Color(0x0b0714);
+            scene.fog = new THREE.FogExp2(0x0b0714, 0.032);
+
+            // Lighting
+            scene.add(new THREE.HemisphereLight(0xf5d0fe, 0x1e1b4b, 0.65));
+
+            const topLight = new THREE.DirectionalLight(0xffffff, 1.0);
+            topLight.position.set(5, 11, 8);
+            topLight.castShadow = true;
+            topLight.shadow.mapSize.width = 2048;
+            topLight.shadow.mapSize.height = 2048;
+            topLight.shadow.camera.near = 2;
+            topLight.shadow.camera.far = 28;
+            topLight.shadow.camera.left = -5;
+            topLight.shadow.camera.right = 5;
+            topLight.shadow.camera.top = 7;
+            topLight.shadow.camera.bottom = -5;
+            topLight.shadow.bias = -0.0005;
+            scene.add(topLight);
+
+            // Bright interior showcase LED light inside the claw cabinet!
+            const cabLight1 = new THREE.PointLight(0xfffbeb, 14, 12, 1.4);
+            cabLight1.position.set(0.3, 3.65, 0.1);
+            scene.add(cabLight1);
+
+            const pinkRim = new THREE.PointLight(0xf43f5e, 7, 14, 1.6);
+            pinkRim.position.set(-3.6, 2.8, 3.2);
+            scene.add(pinkRim);
+
+            const cyanRim = new THREE.PointLight(0x38bdf8, 7, 14, 1.6);
+            cyanRim.position.set(3.8, 2.5, 3.0);
+            scene.add(cyanRim);
+
+            // Arcade Room Floor
+            const roomFloor = new THREE.Mesh(
+                new THREE.PlaneGeometry(60, 60),
+                new THREE.MeshStandardMaterial({ color: 0x120b24, roughness: 0.45, metalness: 0.25 })
+            );
+            roomFloor.rotation.x = -Math.PI / 2;
+            roomFloor.position.y = -2.45;
+            roomFloor.receiveShadow = true;
+            scene.add(roomFloor);
+
+            // --- CLAW MACHINE CABINET ---
+            cabinetGroup = new THREE.Group();
+            const bodyPink = new THREE.MeshStandardMaterial({ color: 0xe11d48, roughness: 0.28, metalness: 0.22 });
+            const bodyDark = new THREE.MeshStandardMaterial({ color: 0x1e1b2e, roughness: 0.45, metalness: 0.4 });
+            const chromeMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.15, metalness: 0.9 });
+            const goldMat = new THREE.MeshStandardMaterial({ color: 0xfbbf24, roughness: 0.25, metalness: 0.75 });
+            const innerBackMat = new THREE.MeshStandardMaterial({ color: 0x17122b, roughness: 0.65, metalness: 0.15 });
+
+            const outerW = CAB_HALF_X * 2 + 0.36;
+            const outerD = CAB_HALF_Z * 2 + 0.36;
+
+            // Lower Cabinet Base Pedestal (Y from -2.45 to 0.0)
+            const baseBox = new THREE.Mesh(new THREE.BoxGeometry(outerW, 2.41, outerD), bodyPink);
+            baseBox.position.set(0, -1.245, 0);
+            baseBox.castShadow = true;
+            baseBox.receiveShadow = true;
+            cabinetGroup.add(baseBox);
+
+            // Front Control Shelf protruding at +Z
+            const shelf = new THREE.Mesh(new THREE.BoxGeometry(outerW - 0.16, 0.32, 0.88), bodyDark);
+            shelf.position.set(0, -0.32, CAB_HALF_Z + 0.52);
+            shelf.castShadow = true;
+            cabinetGroup.add(shelf);
+
+            const shelfTop = new THREE.Mesh(new THREE.BoxGeometry(outerW - 0.24, 0.05, 0.80), new THREE.MeshStandardMaterial({ color: 0x312e81, roughness: 0.35 }));
+            shelfTop.position.set(0, -0.14, CAB_HALF_Z + 0.50);
+            cabinetGroup.add(shelfTop);
+
+            // Animated 3D Arcade Joystick on the Control Shelf
+            const joyBase = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.20, 0.08, 16), bodyDark);
+            joyBase.position.set(-0.55, -0.09, CAB_HALF_Z + 0.52);
+            cabinetGroup.add(joyBase);
+
+            joystickStick = new THREE.Group();
+            joystickStick.position.set(-0.55, -0.06, CAB_HALF_Z + 0.52);
+            const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.34, 10), chromeMat);
+            shaft.position.y = 0.17;
+            const ballTop = new THREE.Mesh(new THREE.SphereGeometry(0.11, 16, 14), new THREE.MeshStandardMaterial({ color: 0xf43f5e, roughness: 0.15, metalness: 0.15 }));
+            ballTop.position.y = 0.36;
+            joystickStick.add(shaft, ballTop);
+            cabinetGroup.add(joystickStick);
+
+            // Animated 3D Glowing DROP Button on Control Shelf
+            const btnRing = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.21, 0.06, 18), chromeMat);
+            btnRing.position.set(0.42, -0.10, CAB_HALF_Z + 0.52);
+            dropButton3D = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.15, 0.15, 0.09, 18),
+                new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xd97706, emissiveIntensity: 0.65, roughness: 0.25 })
+            );
+            dropButton3D.position.set(0.42, -0.06, CAB_HALF_Z + 0.52);
+            cabinetGroup.add(btnRing, dropButton3D);
+
+            // Coin Slot Plate on front base
+            const coinPlate = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.58, 0.08), chromeMat);
+            coinPlate.position.set(1.15, -1.05, CAB_HALF_Z + 0.20);
+            const coinRed = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.18, 0.10), new THREE.MeshBasicMaterial({ color: 0xf43f5e }));
+            coinRed.position.set(1.15, -0.94, CAB_HALF_Z + 0.21);
+            cabinetGroup.add(coinPlate, coinRed);
+
+            // Lower Prize Retrieval Door (under the Chute!)
+            const flapFrame = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.96, 0.14), bodyDark);
+            flapFrame.position.set(CHUTE_CENTER_X, -1.62, CAB_HALF_Z + 0.18);
+            const flapWindow = new THREE.Mesh(
+                new THREE.BoxGeometry(0.92, 0.72, 0.08),
+                new THREE.MeshStandardMaterial({ color: 0x090512, roughness: 0.2, metalness: 0.6 })
+            );
+            flapWindow.position.set(CHUTE_CENTER_X, -1.62, CAB_HALF_Z + 0.22);
+            cabinetGroup.add(flapFrame, flapWindow);
+
+            // --- INTERIOR PRIZE DECK (With real square cutout over the Prize Chute!) ---
+            const deckMat = new THREE.MeshStandardMaterial({ map: createFloorDeckTexture(), roughness: 0.55, metalness: 0.2 });
+            // Right floor slab: X from CHUTE_X_MAX to +CAB_HALF_X, full Z
+            const rightW = CAB_HALF_X - CHUTE_X_MAX;
+            const floorR = new THREE.Mesh(new THREE.BoxGeometry(rightW, 0.03, CAB_HALF_Z * 2), deckMat);
+            floorR.position.set(CHUTE_X_MAX + rightW * 0.5, -0.015, 0);
+            floorR.receiveShadow = true;
+            cabinetGroup.add(floorR);
+
+            // Back-left floor slab: X from -CAB_HALF_X to CHUTE_X_MAX, Z from -CAB_HALF_Z to CHUTE_Z_MIN
+            const leftW = CHUTE_X_MAX - (-CAB_HALF_X);
+            const backD = CHUTE_Z_MIN - (-CAB_HALF_Z);
+            const floorBL = new THREE.Mesh(new THREE.BoxGeometry(leftW, 0.03, backD), deckMat);
+            floorBL.position.set(-CAB_HALF_X + leftW * 0.5, -0.015, -CAB_HALF_Z + backD * 0.5);
+            floorBL.receiveShadow = true;
+            cabinetGroup.add(floorBL);
+
+            // Dark Prize Chute Shaft Interior Walls (below Y = 0)
+            const chuteDepth = 1.6;
+            const chuteW = CHUTE_X_MAX - (-CAB_HALF_X);
+            const chuteD = CAB_HALF_Z - CHUTE_Z_MIN;
+            const chuteInnerMat = new THREE.MeshStandardMaterial({ color: 0x090614, roughness: 0.85, side: THREE.DoubleSide });
+            const chutePit = new THREE.Mesh(new THREE.BoxGeometry(chuteW, chuteDepth, chuteD), chuteInnerMat);
+            chutePit.position.set(CHUTE_CENTER_X, -chuteDepth * 0.5 - 0.02, CHUTE_CENTER_Z);
+            cabinetGroup.add(chutePit);
+
+            // Clear Acrylic Prize Chute Divider Walls (so prizes stay piled on the deck until lifted over!)
+            const acrylicMat = new THREE.MeshStandardMaterial({
+                color: 0x38bdf8,
+                roughness: 0.12,
+                metalness: 0.15,
+                transparent: true,
+                opacity: 0.34,
+                depthWrite: false
+            });
+            const divRight = new THREE.Mesh(new THREE.BoxGeometry(0.06, CHUTE_WALL_H, chuteD), acrylicMat);
+            divRight.position.set(CHUTE_X_MAX, CHUTE_WALL_H * 0.5, CHUTE_CENTER_Z);
+            const divBack = new THREE.Mesh(new THREE.BoxGeometry(chuteW, CHUTE_WALL_H, 0.06), acrylicMat);
+            divBack.position.set(CHUTE_CENTER_X, CHUTE_WALL_H * 0.5, CHUTE_Z_MIN);
+            cabinetGroup.add(divRight, divBack);
+
+            // Glowing Neon Trim on Top of Prize Chute Walls!
+            chuteGlowMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+            const rimR = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.05, chuteD + 0.06), chuteGlowMat);
+            rimR.position.set(CHUTE_X_MAX, CHUTE_WALL_H + 0.02, CHUTE_CENTER_Z);
+            const rimB = new THREE.Mesh(new THREE.BoxGeometry(chuteW + 0.06, 0.05, 0.08), chuteGlowMat);
+            rimB.position.set(CHUTE_CENTER_X, CHUTE_WALL_H + 0.02, CHUTE_Z_MIN);
+            cabinetGroup.add(rimR, rimB);
+
+            // Back Solid Wall + Fun Striped Interior Mirror Panel
+            const backWall = new THREE.Mesh(new THREE.BoxGeometry(outerW, 4.15, 0.18), bodyPink);
+            backWall.position.set(0, 2.05, -CAB_HALF_Z - 0.10);
+            cabinetGroup.add(backWall);
+
+            const backBackdrop = new THREE.Mesh(new THREE.PlaneGeometry(CAB_HALF_X * 2, 3.95), innerBackMat);
+            backBackdrop.position.set(0, 1.98, -CAB_HALF_Z + 0.01);
+            cabinetGroup.add(backBackdrop);
+
+            // 4 Metallic Corner Pillars + Glowing Corner LED Strips
+            const pillarGeo = new THREE.BoxGeometry(0.22, 4.15, 0.22);
+            const ledGeo = new THREE.BoxGeometry(0.05, 3.75, 0.05);
+            const ledMatCyan = new THREE.MeshBasicMaterial({ color: 0x67e8f9 });
+            const ledMatPink = new THREE.MeshBasicMaterial({ color: 0xf472b6 });
+
+            [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([sx, sz], idx) => {
+                const p = new THREE.Mesh(pillarGeo, bodyPink);
+                p.position.set(sx * (CAB_HALF_X + 0.08), 2.05, sz * (CAB_HALF_Z + 0.08));
+                p.castShadow = true;
+                cabinetGroup.add(p);
+
+                const led = new THREE.Mesh(ledGeo, idx % 2 === 0 ? ledMatCyan : ledMatPink);
+                led.position.set(sx * (CAB_HALF_X - 0.03), 1.95, sz * (CAB_HALF_Z - 0.03));
+                cabinetGroup.add(led);
+            });
+
+            // Crystal-Clear Glass Panes (Front, Left, Right) — low opacity so interior pops cleanly!
+            const glassMat = new THREE.MeshPhysicalMaterial({
+                color: 0xe0f2fe,
+                roughness: 0.05,
+                metalness: 0.1,
+                transparent: true,
+                opacity: 0.12,
+                depthWrite: false
+            });
+            const frontGlass = new THREE.Mesh(new THREE.PlaneGeometry(CAB_HALF_X * 2, 3.95), glassMat);
+            frontGlass.position.set(0, 1.98, CAB_HALF_Z + 0.02);
+            const leftGlass = new THREE.Mesh(new THREE.PlaneGeometry(CAB_HALF_Z * 2, 3.95), glassMat);
+            leftGlass.rotation.y = Math.PI / 2;
+            leftGlass.position.set(-CAB_HALF_X - 0.02, 1.98, 0);
+            const rightGlass = leftGlass.clone();
+            rightGlass.rotation.y = -Math.PI / 2;
+            rightGlass.position.set(CAB_HALF_X + 0.02, 1.98, 0);
+            cabinetGroup.add(frontGlass, leftGlass, rightGlass);
+
+            // Top Illuminated Marquee Canopy Box
+            const canopy = new THREE.Mesh(new THREE.BoxGeometry(outerW + 0.12, 0.92, outerD + 0.12), bodyPink);
+            canopy.position.set(0, 4.46, 0);
+            canopy.castShadow = true;
+            cabinetGroup.add(canopy);
+
+            const marqueeSign = new THREE.Mesh(
+                new THREE.PlaneGeometry(outerW - 0.12, 0.78),
+                new THREE.MeshBasicMaterial({ map: createMarqueeTexture() })
+            );
+            marqueeSign.position.set(0, 4.46, CAB_HALF_Z + 0.25);
+            cabinetGroup.add(marqueeSign);
+
+            // Chasing Carnival Marquee Bulbs along the Front Rim!
+            const bulbGeo = new THREE.SphereGeometry(0.055, 8, 8);
+            for (let i = 0; i < 13; i++) {
+                const bx = -CAB_HALF_X + (i / 12) * (CAB_HALF_X * 2);
+                const mat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+                const bulb = new THREE.Mesh(bulbGeo, mat);
+                bulb.position.set(bx, 4.00, CAB_HALF_Z + 0.25);
+                cabinetGroup.add(bulb);
+                marqueeLights.push(mat);
+            }
+
+            // --- OVERHEAD GANTRY RAILS ---
+            // Two fixed side rails along Z
+            [-CAB_HALF_X + 0.12, CAB_HALF_X - 0.12].forEach(rx => {
+                const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.038, CAB_HALF_Z * 2 - 0.16, 10), chromeMat);
+                rail.rotation.x = Math.PI / 2;
+                rail.position.set(rx, RAIL_Y + 0.12, 0);
+                cabinetGroup.add(rail);
+            });
+
+            // Moving Crossbar along X (travels along Z)
+            gantryXBar = new THREE.Group();
+            gantryXBar.position.set(0, RAIL_Y + 0.04, state.gz);
+            const xRod = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, CAB_HALF_X * 2 - 0.18, 10), chromeMat);
+            xRod.rotation.z = Math.PI / 2;
+            const endCapL = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.16, 0.22), bodyDark);
+            endCapL.position.x = -CAB_HALF_X + 0.12;
+            const endCapR = endCapL.clone();
+            endCapR.position.x = CAB_HALF_X - 0.12;
+            gantryXBar.add(xRod, endCapL, endCapR);
+            cabinetGroup.add(gantryXBar);
+
+            // Moving Carriage Box (travels along X & Z)
+            gantryCarriage = new THREE.Group();
+            gantryCarriage.position.set(state.gx, RAIL_Y, state.gz);
+            const carBox = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.24, 0.42), bodyDark);
+            const spool = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.10, 0.14, 12), goldMat);
+            spool.position.y = -0.14;
+            gantryCarriage.add(carBox, spool);
+            cabinetGroup.add(gantryCarriage);
+
+            // --- SWINGING CABLE & 3-PRONG ARTICULATED CLAW ---
+            clawPivot = new THREE.Group();
+            clawPivot.position.set(state.gx, RAIL_Y - 0.14, state.gz);
+            cabinetGroup.add(clawPivot);
+
+            // Steel Cable (unit cylinder scaled dynamically along Y)
+            const cableGeo = new THREE.CylinderGeometry(0.014, 0.014, 1.0, 8);
+            cableGeo.translate(0, -0.5, 0);
+            cableMesh = new THREE.Mesh(cableGeo, chromeMat);
+            clawPivot.add(cableMesh);
+
+            // Claw Mechanical Assembly attached at the bottom of the cable
+            clawHead = new THREE.Group();
+            clawPivot.add(clawHead);
+
+            const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.15, 0.18, 14), chromeMat);
+            collar.position.y = -0.09;
+            const core = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.12, 0.14, 14), bodyPink);
+            core.position.y = -0.22;
+            const tipLight = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 8), new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
+            tipLight.position.y = -0.29;
+            clawHead.add(collar, core, tipLight);
+
+            // 3 Articulated Curved Metallic Prongs
+            clawProngs = [];
+            for (let i = 0; i < 3; i++) {
+                const holder = new THREE.Group();
+                holder.rotation.y = (i / 3) * Math.PI * 2;
+                holder.position.y = -0.24;
+
+                const hinge = new THREE.Group();
+                hinge.position.set(0.12, 0, 0);
+
+                // Upper arm angling outward
+                const seg1 = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.28, 0.055), chromeMat);
+                seg1.position.set(0.08, -0.11, 0);
+                seg1.rotation.z = 0.56;
+
+                // Lower gripping finger curving inward
+                const seg2 = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.30, 0.05), chromeMat);
+                seg2.position.set(0.08, -0.35, 0);
+                seg2.rotation.z = -0.46;
+
+                // Red rubberized grip tip pad
+                const pad = new THREE.Mesh(new THREE.SphereGeometry(0.036, 8, 8), bodyPink);
+                pad.position.set(0.01, -0.47, 0);
+
+                hinge.add(seg1, seg2, pad);
+                holder.add(hinge);
+                clawHead.add(holder);
+                clawProngs.push(hinge);
+            }
+
+            // Drop Alignment Laser Guide (subtle cyan vertical beam + floor reticle)
+            const beamGeo = new THREE.CylinderGeometry(0.008, 0.008, 1.0, 6);
+            beamGeo.translate(0, -0.5, 0);
+            aimBeam = new THREE.Mesh(
+                beamGeo,
+                new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.35, depthWrite: false })
+            );
+            scene.add(aimBeam);
+
+            aimRing = new THREE.Mesh(
+                new THREE.RingGeometry(0.18, 0.25, 24),
+                new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.65, side: THREE.DoubleSide, depthWrite: false })
+            );
+            aimRing.rotation.x = -Math.PI / 2;
+            scene.add(aimRing);
+
+            scene.add(cabinetGroup);
+        }
+
+        // ============================================================================
+        // PROCEDURAL 3D PRIZE BUILDERS (Ducks, Bears, Penguins, Octopi, Gifts, Crowns)
+        // ============================================================================
+        function createPrizeMesh(type) {
+            const grp = new THREE.Group();
+            const eyeMat = new THREE.MeshBasicMaterial({ color: 0x09090b });
+            const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.6 });
+
+            if (type.id === 'duck') {
+                const yellow = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.25, metalness: 0.05 });
+                const orange = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.3 });
+                const body = new THREE.Mesh(new THREE.SphereGeometry(0.21, 14, 12), yellow);
+                body.scale.set(1.25, 0.88, 0.95);
+                body.position.set(0.02, -0.05, 0);
+                const head = new THREE.Mesh(new THREE.SphereGeometry(0.15, 14, 12), yellow);
+                head.position.set(-0.12, 0.14, 0);
+                const bill = new THREE.Mesh(new THREE.ConeGeometry(0.065, 0.14, 8), orange);
+                bill.rotation.z = Math.PI / 2;
+                bill.scale.set(0.55, 1, 1.2);
+                bill.position.set(-0.27, 0.12, 0);
+                const tail = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.14, 6), yellow);
+                tail.rotation.z = -0.75;
+                tail.position.set(0.24, 0.03, 0);
+                [-0.08, 0.08].forEach(ez => {
+                    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.026, 8, 8), eyeMat);
+                    eye.position.set(-0.21, 0.18, ez);
+                    grp.add(eye);
+                });
+                grp.add(body, head, bill, tail);
+            } else if (type.id === 'bear') {
+                const colors = [0x92400e, 0xd97706, 0xec4899, 0x7c3aed];
+                const fur = new THREE.MeshStandardMaterial({ color: colors[Math.floor(Math.random() * colors.length)], roughness: 0.9 });
+                const snoutMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.85 });
+                const body = new THREE.Mesh(new THREE.SphereGeometry(0.22, 14, 12), fur);
+                body.scale.set(0.95, 1.08, 0.9);
+                body.position.y = -0.07;
+                const tummy = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 10), snoutMat);
+                tummy.position.set(0, -0.08, 0.12);
+                const head = new THREE.Mesh(new THREE.SphereGeometry(0.17, 14, 12), fur);
+                head.position.y = 0.18;
+                const snout = new THREE.Mesh(new THREE.SphereGeometry(0.075, 10, 8), snoutMat);
+                snout.position.set(0, 0.15, 0.14);
+                const nose = new THREE.Mesh(new THREE.SphereGeometry(0.028, 8, 8), eyeMat);
+                nose.position.set(0, 0.17, 0.21);
+                [-0.13, 0.13].forEach(ex => {
+                    const ear = new THREE.Mesh(new THREE.SphereGeometry(0.065, 10, 8), fur);
+                    ear.position.set(ex, 0.32, 0);
+                    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.025, 8, 8), eyeMat);
+                    eye.position.set(ex * 0.55, 0.21, 0.14);
+                    const paw = new THREE.Mesh(new THREE.SphereGeometry(0.075, 8, 8), fur);
+                    paw.position.set(ex * 1.45, -0.02, 0.08);
+                    const foot = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 8), fur);
+                    foot.position.set(ex * 1.0, -0.24, 0.10);
+                    grp.add(ear, eye, paw, foot);
+                });
+                grp.add(body, tummy, head, snout, nose);
+            } else if (type.id === 'octo') {
+                const cols = [0x38bdf8, 0xf472b6, 0xa78bfa, 0x34d399];
+                const mat = new THREE.MeshStandardMaterial({ color: cols[Math.floor(Math.random() * cols.length)], roughness: 0.72 });
+                const head = new THREE.Mesh(new THREE.SphereGeometry(0.23, 14, 12), mat);
+                head.position.y = 0.06;
+                grp.add(head);
+                for (let k = 0; k < 6; k++) {
+                    const a = (k / 6) * Math.PI * 2;
+                    const leg = new THREE.Mesh(new THREE.SphereGeometry(0.085, 8, 8), mat);
+                    leg.scale.set(1.2, 0.65, 1.2);
+                    leg.position.set(Math.cos(a) * 0.20, -0.14, Math.sin(a) * 0.20);
+                    grp.add(leg);
+                }
+                [-0.08, 0.08].forEach(ex => {
+                    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.032, 8, 8), eyeMat);
+                    eye.position.set(ex, 0.08, 0.21);
+                    grp.add(eye);
+                });
+            } else if (type.id === 'penguin') {
+                const dark = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.65 });
+                const orange = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.35 });
+                const body = new THREE.Mesh(new THREE.SphereGeometry(0.24, 14, 12), dark);
+                body.scale.set(0.95, 1.15, 0.92);
+                const belly = new THREE.Mesh(new THREE.SphereGeometry(0.19, 12, 10), whiteMat);
+                belly.scale.set(0.9, 1.05, 0.55);
+                belly.position.set(0, -0.02, 0.14);
+                const beak = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.12, 8), orange);
+                beak.rotation.x = Math.PI / 2;
+                beak.position.set(0, 0.11, 0.23);
+                [-0.08, 0.08].forEach(ex => {
+                    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.028, 8, 8), eyeMat);
+                    eye.position.set(ex, 0.16, 0.19);
+                    const wing = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.20, 0.11), dark);
+                    wing.position.set(ex * 2.8, -0.02, 0);
+                    wing.rotation.z = ex > 0 ? -0.3 : 0.3;
+                    const foot = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.04, 0.13), orange);
+                    foot.position.set(ex * 1.1, -0.25, 0.06);
+                    grp.add(eye, wing, foot);
+                });
+                grp.add(body, belly, beak);
+            } else if (type.id === 'gift') {
+                const boxCols = [0xef4444, 0x2563eb, 0x10b981, 0x9333ea];
+                const boxMat = new THREE.MeshStandardMaterial({ color: boxCols[Math.floor(Math.random() * boxCols.length)], roughness: 0.35 });
+                const ribMat = new THREE.MeshStandardMaterial({ color: 0xfde047, roughness: 0.25, metalness: 0.45 });
+                const box = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.38, 0.42), boxMat);
+                const rib1 = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.40, 0.08), ribMat);
+                const rib2 = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.40, 0.44), ribMat);
+                const bow = new THREE.Mesh(new THREE.TorusKnotGeometry(0.075, 0.024, 24, 6), ribMat);
+                bow.position.y = 0.23;
+                grp.add(box, rib1, rib2, bow);
+            } else {
+                // Rare Golden Capsule with Crown
+                const gold = new THREE.MeshStandardMaterial({ color: 0xfbbf24, roughness: 0.18, metalness: 0.85, emissive: 0x78350f, emissiveIntensity: 0.25 });
+                const gem = new THREE.MeshStandardMaterial({ color: 0xf43f5e, roughness: 0.12, metalness: 0.4 });
+                const capTop = new THREE.Mesh(new THREE.SphereGeometry(0.24, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.5), gold);
+                const capBot = new THREE.Mesh(new THREE.SphereGeometry(0.24, 16, 12, 0, Math.PI * 2, Math.PI * 0.5, Math.PI * 0.5), new THREE.MeshStandardMaterial({ color: 0xe0f2fe, roughness: 0.1, transparent: true, opacity: 0.72 }));
+                const band = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.025, 8, 24), gem);
+                band.rotation.x = Math.PI / 2;
+                const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.11, 0), gem);
+                star.position.y = 0.02;
+                grp.add(capTop, capBot, band, star);
+            }
+
+            grp.traverse(obj => {
+                if (obj.isMesh) {
+                    obj.castShadow = true;
+                    obj.receiveShadow = true;
+                }
+            });
+            return grp;
+        }
+
+        function spawnPrizePile() {
+            // Clear existing prizes
+            prizes.forEach(p => scene.remove(p.mesh));
+            prizes = [];
+            state.grabbedPrize = null;
+
+            // Weighted prize distribution (~24 prizes, including 2 rare golden capsules!)
+            const spawnList = [
+                'crown', 'crown',
+                'gift', 'gift', 'gift',
+                'penguin', 'penguin', 'penguin', 'penguin',
+                'octo', 'octo', 'octo', 'octo',
+                'bear', 'bear', 'bear', 'bear', 'bear',
+                'duck', 'duck', 'duck', 'duck', 'duck', 'duck'
+            ];
+
+            spawnList.forEach((id, idx) => {
+                const type = PRIZE_TYPES.find(t => t.id === id);
+                const mesh = createPrizeMesh(type);
+
+                // Pick random spot outside the prize chute zone so prizes pile naturally
+                let px = 0, pz = 0;
+                for (let tries = 0; tries < 25; tries++) {
+                    px = (Math.random() * 2 - 1) * (CAB_HALF_X - type.radius - 0.12);
+                    pz = (Math.random() * 2 - 1) * (CAB_HALF_Z - type.radius - 0.12);
+                    if (!(px < CHUTE_X_MAX + type.radius + 0.15 && pz > CHUTE_Z_MIN - type.radius - 0.15)) break;
+                }
+                const py = 0.45 + (idx % 4) * 0.48 + Math.random() * 0.35;
+
+                mesh.position.set(px, py, pz);
+                mesh.rotation.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
+                scene.add(mesh);
+
+                prizes.push({
+                    type,
+                    mesh,
+                    x: px, y: py, z: pz,
+                    vx: (Math.random() - 0.5) * 0.4,
+                    vy: 0,
+                    vz: (Math.random() - 0.5) * 0.4,
+                    rx: mesh.rotation.x,
+                    ry: mesh.rotation.y,
+                    rz: mesh.rotation.z,
+                    vrx: (Math.random() - 0.5) * 1.5,
+                    vry: (Math.random() - 0.5) * 1.5,
+                    vrz: (Math.random() - 0.5) * 1.5,
+                    r: type.radius,
+                    mass: type.mass,
+                    won: false,
+                    inChute: false
+                });
+            });
+
+            // Pre-settle physics for 60 steps so the pile starts nicely stacked!
+            for (let k = 0; k < 65; k++) {
+                stepPrizePhysics(1 / 60, true);
+            }
+            updateHUD();
+        }
+
+        // ============================================================================
+        // CONFETTI & ARCADE TOAST NOTIFICATIONS
+        // ============================================================================
+        const confGeo = new THREE.BoxGeometry(0.09, 0.09, 0.02);
+
+        function spawnWinConfetti(origin) {
+            const colors = [0xfde047, 0xf43f5e, 0x38bdf8, 0x34d399, 0xc084fc];
+            for (let i = 0; i < 42; i++) {
+                const mat = new THREE.MeshBasicMaterial({ color: colors[i % colors.length], transparent: true, opacity: 1 });
+                const m = new THREE.Mesh(confGeo, mat);
+                m.position.copy(origin);
+                scene.add(m);
+                const a = Math.random() * Math.PI * 2;
+                const spd = 1.4 + Math.random() * 3.8;
+                confetti.push({
+                    mesh: m,
+                    vel: new THREE.Vector3(Math.cos(a) * spd, 3.2 + Math.random() * 4.0, Math.sin(a) * spd),
+                    rot: new THREE.Vector3(Math.random() * 14, Math.random() * 14, Math.random() * 14),
+                    life: 1.8 + Math.random() * 0.8
+                });
+            }
+        }
+
+        function updateConfetti(dt) {
+            for (let i = confetti.length - 1; i >= 0; i--) {
+                const c = confetti[i];
+                c.life -= dt;
+                c.vel.y -= 9.8 * dt;
+                c.mesh.position.addScaledVector(c.vel, dt);
+                c.mesh.rotation.x += c.rot.x * dt;
+                c.mesh.rotation.y += c.rot.y * dt;
+                c.mesh.material.opacity = Math.min(1, c.life / 0.6);
+                if (c.life <= 0) {
+                    scene.remove(c.mesh);
+                    c.mesh.material.dispose();
+                    confetti.splice(i, 1);
+                }
+            }
+        }
+
+        function showToast(title, subtitle, borderClass = 'border-emerald-400/70 text-emerald-300') {
+            const el = document.createElement('div');
+            el.className = `arcade-toast glass-panel rounded-2xl px-6 py-3 text-center border-2 shadow-2xl ${borderClass}`;
+            el.innerHTML = `
+                <div class="text-lg sm:text-2xl font-black tracking-tight uppercase">${title}</div>
+                <div class="text-xs font-bold text-white/90 mt-0.5">${subtitle}</div>
+            `;
+            $('toast-layer').appendChild(el);
+            setTimeout(() => el.remove(), 2150);
+        }
+
+        // ============================================================================
+        // CLAW WORLD POSITION & 3D PRIZE PILE PHYSICS
+        // ============================================================================
+        function getClawTipWorldPos() {
+            const tipDist = state.cableLen + 0.56;
+            return new THREE.Vector3(
+                state.gx + Math.sin(state.swingX) * tipDist,
+                (RAIL_Y - 0.14) - Math.cos(state.swingX) * Math.cos(state.swingZ) * tipDist,
+                state.gz + Math.sin(state.swingZ) * tipDist
+            );
+        }
+
+        function stepPrizePhysics(dt, silent = false) {
+            const subSteps = 3;
+            const sdt = dt / subSteps;
+            const clawTip = getClawTipWorldPos();
+
+            for (let s = 0; s < subSteps; s++) {
+                // 1. Gravity, floor, outer cabinet walls & prize chute divider collision
+                for (let i = 0; i < prizes.length; i++) {
+                    const p = prizes[i];
+                    if (p.won || p === state.grabbedPrize) continue;
+
+                    p.vy -= GRAVITY * sdt;
+                    p.x += p.vx * sdt;
+                    p.y += p.vy * sdt;
+                    p.z += p.vz * sdt;
+
+                    // Outer glass / back walls
+                    const limX = CAB_HALF_X - p.r - 0.03;
+                    const limZ = CAB_HALF_Z - p.r - 0.03;
+                    if (p.x < -limX) { p.x = -limX; p.vx = Math.abs(p.vx) * 0.35; }
+                    else if (p.x > limX) { p.x = limX; p.vx = -Math.abs(p.vx) * 0.35; }
+                    if (p.z < -limZ) { p.z = -limZ; p.vz = Math.abs(p.vz) * 0.35; }
+                    else if (p.z > limZ) { p.z = limZ; p.vz = -Math.abs(p.vz) * 0.35; }
+
+                    // Chute Acrylic Divider Wall Collision (height CHUTE_WALL_H)
+                    // Right chute wall at x = CHUTE_X_MAX, z >= CHUTE_Z_MIN
+                    if (p.y - p.r < CHUTE_WALL_H) {
+                        if (p.z > CHUTE_Z_MIN - p.r * 0.5) {
+                            const dxWall = p.x - CHUTE_X_MAX;
+                            const thick = p.r + 0.035;
+                            if (Math.abs(dxWall) < thick) {
+                                if (p.y > CHUTE_WALL_H - 0.08 && p.vy <= 0) {
+                                    // Teetering on top edge of divider! Slight nudge lets it roll into chute or back onto deck!
+                                    p.y = CHUTE_WALL_H + p.r * 0.8;
+                                    p.vx += (dxWall < 0 ? -1.4 : 1.4) * sdt * 6;
+                                } else {
+                                    p.x = CHUTE_X_MAX + (dxWall >= 0 ? thick : -thick);
+                                    p.vx = (dxWall >= 0 ? Math.abs(p.vx) : -Math.abs(p.vx)) * 0.32;
+                                }
+                            }
+                        }
+                        // Back chute wall at z = CHUTE_Z_MIN, x <= CHUTE_X_MAX
+                        if (p.x < CHUTE_X_MAX + p.r * 0.5) {
+                            const dzWall = p.z - CHUTE_Z_MIN;
+                            const thick = p.r + 0.035;
+                            if (Math.abs(dzWall) < thick) {
+                                if (p.y > CHUTE_WALL_H - 0.08 && p.vy <= 0) {
+                                    p.y = CHUTE_WALL_H + p.r * 0.8;
+                                    p.vz += (dzWall > 0 ? 1.4 : -1.4) * sdt * 6;
+                                } else {
+                                    p.z = CHUTE_Z_MIN + (dzWall >= 0 ? thick : -thick);
+                                    p.vz = (dzWall >= 0 ? Math.abs(p.vz) : -Math.abs(p.vz)) * 0.32;
+                                }
+                            }
+                        }
+                    }
+
+                    // Determine if prize is inside the open chute cutout!
+                    const overChute = (p.x < CHUTE_X_MAX - 0.03) && (p.z > CHUTE_Z_MIN + 0.03);
+                    if (overChute) {
+                        if (p.y < 0.15) p.inChute = true;
+                        // Fall straight down the chute and register WIN!
+                        if (p.y < -1.15 && !p.won) {
+                            onPrizeWon(p);
+                            continue;
+                        }
+                    } else {
+                        // Solid prize deck floor at Y = 0
+                        if (p.y - p.r < FLOOR_Y) {
+                            const imp = Math.abs(p.vy);
+                            p.y = FLOOR_Y + p.r;
+                            p.vy = imp > 1.2 ? imp * 0.22 : 0;
+                            p.vx *= Math.max(0, 1 - sdt * 7.5);
+                            p.vz *= Math.max(0, 1 - sdt * 7.5);
+                            p.vrx *= Math.max(0, 1 - sdt * 6.5);
+                            p.vry *= Math.max(0, 1 - sdt * 6.5);
+                            p.vrz *= Math.max(0, 1 - sdt * 6.5);
+                            if (!silent && imp > 2.4) playSoftThud(imp / 8);
+                        }
+                    }
+
+                    // Subtle physical nudge when descending claw pokes nearby prizes in the pile!
+                    if (state.phase === 'DESCENDING' && !p.inChute) {
+                        const dx = p.x - clawTip.x;
+                        const dy = p.y - (clawTip.y + 0.15);
+                        const dz = p.z - clawTip.z;
+                        const d = Math.hypot(dx, dy, dz);
+                        const minD = p.r + 0.22;
+                        if (d < minD && d > 0.001) {
+                            const push = (minD - d) * 4.5;
+                            p.vx += (dx / d) * push * sdt;
+                            p.vz += (dz / d) * push * sdt;
+                        }
+                    }
+                }
+
+                // 2. Pairwise Prize-to-Prize Sphere Collisions (natural mound stacking)
+                for (let i = 0; i < prizes.length; i++) {
+                    const a = prizes[i];
+                    if (a.won || a === state.grabbedPrize) continue;
+                    for (let j = i + 1; j < prizes.length; j++) {
+                        const b = prizes[j];
+                        if (b.won || b === state.grabbedPrize) continue;
+
+                        const dx = b.x - a.x;
+                        const dy = b.y - a.y;
+                        const dz = b.z - a.z;
+                        const dSq = dx * dx + dy * dy + dz * dz;
+                        const minD = (a.r + b.r) * 0.94;
+                        if (dSq < minD * minD && dSq > 1e-6) {
+                            const d = Math.sqrt(dSq);
+                            const nx = dx / d, ny = dy / d, nz = dz / d;
+                            const overlap = minD - d;
+                            const totM = a.mass + b.mass;
+                            const sA = b.mass / totM;
+                            const sB = a.mass / totM;
+
+                            a.x -= nx * overlap * sA; a.y -= ny * overlap * sA; a.z -= nz * overlap * sA;
+                            b.x += nx * overlap * sB; b.y += ny * overlap * sB; b.z += nz * overlap * sB;
+
+                            const relV = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny + (b.vz - a.vz) * nz;
+                            if (relV < 0) {
+                                const imp = -1.16 * relV;
+                                a.vx -= nx * imp * sA; a.vy -= ny * imp * sA; a.vz -= nz * imp * sA;
+                                b.vx += nx * imp * sB; b.vy += ny * imp * sB; b.vz += nz * imp * sB;
+                                // Add gentle rolling spin
+                                a.vrx += nz * imp * 1.4; a.vrz -= nx * imp * 1.4;
+                                b.vrx -= nz * imp * 1.4; b.vrz += nx * imp * 1.4;
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 3. Visual Mesh Sync & Angular Motion
+            for (let i = 0; i < prizes.length; i++) {
+                const p = prizes[i];
+                if (p.won || p === state.grabbedPrize) continue;
+                p.rx += p.vrx * dt;
+                p.ry += p.vry * dt;
+                p.rz += p.vrz * dt;
+                p.vrx *= Math.max(0, 1 - dt * 2.4);
+                p.vry *= Math.max(0, 1 - dt * 2.4);
+                p.vrz *= Math.max(0, 1 - dt * 2.4);
+                p.mesh.position.set(p.x, p.y, p.z);
+                p.mesh.rotation.set(p.rx, p.ry, p.rz);
+            }
+        }
+
+        function onPrizeWon(prize) {
+            prize.won = true;
+            scene.remove(prize.mesh);
+
+            state.wonCount++;
+            state.streak++;
+            state.score += prize.type.value;
+            if (state.score > state.bestScore) {
+                state.bestScore = state.score;
+                localStorage.setItem('claw_machine_best', String(state.bestScore));
+            }
+            state.shelf.push(prize.type);
+
+            // Bonus coin on rare wins or every 2-win streak!
+            let bonusCoinText = '';
+            if (prize.type.id === 'crown' || state.streak % 2 === 0) {
+                state.coins++;
+                bonusCoinText = ' • +1 BONUS COIN 🪙';
+            }
+
+            const isRare = prize.type.id === 'crown' || prize.type.id === 'gift';
+            playWinFanfare(isRare);
+            spawnWinConfetti(new THREE.Vector3(CHUTE_CENTER_X, 0.9, CHUTE_CENTER_Z));
+
+            showToast(
+                `${prize.type.emoji} YOU WON ${prize.type.name.toUpperCase()}!`,
+                `+$${prize.type.value}${bonusCoinText}`,
+                isRare ? 'border-amber-400/90 text-amber-300' : 'border-emerald-400/80 text-emerald-300'
+            );
+
+            // Flash chute neon gold momentarily
+            if (chuteGlowMat) {
+                chuteGlowMat.color.setHex(0xfde047);
+                setTimeout(() => { if (chuteGlowMat) chuteGlowMat.color.setHex(0x38bdf8); }, 1100);
+            }
+
+            updateHUD();
+
+            // Auto-restock if cabinet is nearly empty
+            const left = prizes.filter(p => !p.won).length;
+            if (left <= 2) {
+                setTimeout(() => {
+                    showToast('🎉 CABINET CLEARED!', 'Restocking fresh prize pile...', 'border-pink-400/80 text-pink-300');
+                    spawnPrizePile();
+                }, 1400);
+            }
+        }
+
+        // ============================================================================
+        // CLAW STATE MACHINE: MOVE -> DESCEND -> GRAB -> LIFT -> RETURN -> RELEASE
+        // ============================================================================
+        function attemptGrabAtBottom() {
+            const clawTip = getClawTipWorldPos();
+            let best = null;
+            let bestScore = Infinity;
+
+            for (let i = 0; i < prizes.length; i++) {
+                const p = prizes[i];
+                if (p.won || p.inChute) continue;
+                const horizDist = Math.hypot(p.x - clawTip.x, p.z - clawTip.z);
+                const vertDist = Math.abs(p.y - clawTip.y);
+                // Must be within reach of the 3 prongs
+                if (horizDist < p.r + 0.25 && vertDist < p.r + 0.34) {
+                    const metric = horizDist + vertDist * 0.45;
+                    if (metric < bestScore) {
+                        bestScore = metric;
+                        best = p;
+                    }
+                }
+            }
+
+            if (!best) {
+                state.grabbedPrize = null;
+                state.gripStrength = 0;
+                return;
+            }
+
+            const horizErr = Math.hypot(best.x - clawTip.x, best.z - clawTip.z);
+            const centerAcc = THREE.MathUtils.clamp(1.0 - horizErr / (best.r + 0.24), 0.12, 1.0);
+
+            // Authentic Arcade Grip Calculation:
+            // Dead-center grab in Fair Mode holds very well! Off-center or Rigged Mode creates tense dangling & slips!
+            const rigPenalty = state.riggedMode ? 0.34 : 0.0;
+            const rawStrength = centerAcc * (1.12 - best.type.slip * 0.75) - rigPenalty + (Math.random() - 0.5) * 0.12;
+            state.gripStrength = THREE.MathUtils.clamp(rawStrength, 0.18, 1.0);
+
+            // How quickly grip drains while lifting & swaying back to the chute
+            if (state.gripStrength > 0.76) {
+                // Solid dead-center grab — tiny drain, almost guaranteed unless swinging wildly!
+                state.slipDecayRate = 0.045 + best.type.slip * 0.06;
+            } else {
+                // Precarious grab — might hold to the chute OR slip dramatically mid-air!
+                state.slipDecayRate = 0.14 + (1.0 - centerAcc) * 0.28 + (state.riggedMode ? 0.18 : 0.0);
+            }
+
+            state.grabbedPrize = best;
+            state.grabOffset.set(
+                THREE.MathUtils.clamp(best.x - clawTip.x, -0.14, 0.14),
+                -0.06,
+                THREE.MathUtils.clamp(best.z - clawTip.z, -0.14, 0.14)
+            );
+            best.vx = best.vy = best.vz = 0;
+            best.vrx = best.vry = best.vrz = 0;
+        }
+
+        function releaseGrabbedPrize(slipped = false) {
+            const p = state.grabbedPrize;
+            if (!p) return;
+
+            const tip = getClawTipWorldPos();
+            p.x = tip.x + state.grabOffset.x;
+            p.y = tip.y + state.grabOffset.y;
+            p.z = tip.z + state.grabOffset.z;
+
+            // Inherit gantry & pendulum swing velocity!
+            const tipDist = state.cableLen + 0.56;
+            p.vx = state.gvx * 0.55 + state.vSwingX * tipDist * 0.65 + (slipped ? (Math.random() - 0.5) * 0.7 : 0);
+            p.vy = -0.5;
+            p.vz = state.gvz * 0.55 + state.vSwingZ * tipDist * 0.65 + (slipped ? (Math.random() - 0.5) * 0.7 : 0);
+            p.vrx = (Math.random() - 0.5) * 5;
+            p.vrz = (Math.random() - 0.5) * 5;
+
+            state.grabbedPrize = null;
+            state.gripStrength = 0;
+
+            if (slipped) {
+                playSlipSqueak();
+                showToast(`${p.type.emoji} OH NO! IT SLIPPED!`, 'Off-center grip — try aiming dead center!', 'border-rose-400/80 text-rose-300');
+            }
+        }
+
+        function triggerDrop() {
+            if (state.phase !== 'IDLE') return;
+            ensureAudio();
+
+            if (state.coins <= 0) {
+                showToast('🪙 OUT OF COINS!', 'Click "+5 Coins" below to keep playing!', 'border-amber-400/80 text-amber-300');
+                return;
+            }
+
+            state.coins--;
+            state.phase = 'DESCENDING';
+            state.phaseTimer = 0;
+            state.dropTriggeredOnce = true;
+
+            // Compute highest prize surface directly beneath current claw X/Z so we descend cleanly onto it
+            let hitY = 0.28;
+            for (let i = 0; i < prizes.length; i++) {
+                const p = prizes[i];
+                if (p.won || p.inChute) continue;
+                const d = Math.hypot(p.x - state.gx, p.z - state.gz);
+                if (d < p.r + 0.28) {
+                    hitY = Math.max(hitY, p.y + p.r * 0.22);
+                }
+            }
+            const desiredTipY = Math.max(0.28, hitY);
+            state.dropTargetLen = THREE.MathUtils.clamp((RAIL_Y - 0.14) - desiredTipY - 0.52, 0.85, 2.74);
+
+            playCoinClink();
+            playServoSnap(false);
+            updateHUD();
+        }
+
+        function updateClawAndGantry(dt) {
+            const prevVx = state.gvx;
+            const prevVz = state.gvz;
+
+            // Camera-relative horizontal directions so WASD always moves intuitively from ANY camera angle!
+            const camFwd = new THREE.Vector3();
+            camera.getWorldDirection(camFwd);
+            camFwd.y = 0;
+            if (camFwd.lengthSq() < 1e-4) camFwd.set(0, 0, -1);
+            camFwd.normalize();
+            const camRight = new THREE.Vector3().crossVectors(camFwd, new THREE.Vector3(0, 1, 0)).normalize();
+
+            let motorActive = false;
+            let motorPitch = 115;
+
+            if (state.phase === 'IDLE') {
+                const moveF = (keys.w ? 1 : 0) - (keys.s ? 1 : 0);
+                const moveR = (keys.d ? 1 : 0) - (keys.a ? 1 : 0);
+
+                if (moveF !== 0 || moveR !== 0) {
+                    const dir = new THREE.Vector3()
+                        .addScaledVector(camFwd, moveF)
+                        .addScaledVector(camRight, moveR);
+                    if (dir.lengthSq() > 1e-4) dir.normalize();
+                    const speed = 2.15;
+                    state.gvx = THREE.MathUtils.lerp(state.gvx, dir.x * speed, Math.min(1, dt * 10));
+                    state.gvz = THREE.MathUtils.lerp(state.gvz, dir.z * speed, Math.min(1, dt * 10));
+                    motorActive = true;
+                    motorPitch = 128;
+                } else {
+                    state.gvx = THREE.MathUtils.lerp(state.gvx, 0, Math.min(1, dt * 11));
+                    state.gvz = THREE.MathUtils.lerp(state.gvz, 0, Math.min(1, dt * 11));
+                }
+
+                state.gx = THREE.MathUtils.clamp(state.gx + state.gvx * dt, GANTRY_MIN_X, GANTRY_MAX_X);
+                state.gz = THREE.MathUtils.clamp(state.gz + state.gvz * dt, GANTRY_MIN_Z, GANTRY_MAX_Z);
+
+                if (state.gx === GANTRY_MIN_X || state.gx === GANTRY_MAX_X) state.gvx = 0;
+                if (state.gz === GANTRY_MIN_Z || state.gz === GANTRY_MAX_Z) state.gvz = 0;
+
+                state.prongAngle = THREE.MathUtils.lerp(state.prongAngle, 0.34, Math.min(1, dt * 6));
+                $('hud-phase-label').textContent = 'Position Claw & Press Space';
+            } else if (state.phase === 'DESCENDING') {
+                state.gvx = THREE.MathUtils.lerp(state.gvx, 0, Math.min(1, dt * 12));
+                state.gvz = THREE.MathUtils.lerp(state.gvz, 0, Math.min(1, dt * 12));
+                state.prongAngle = THREE.MathUtils.lerp(state.prongAngle, 0.78, Math.min(1, dt * 9));
+                state.cableLen += 1.95 * dt;
+                motorActive = true;
+                motorPitch = 96;
+                $('hud-phase-label').textContent = 'Lowering Claw...';
+
+                if (state.cableLen >= state.dropTargetLen) {
+                    state.cableLen = state.dropTargetLen;
+                    state.phase = 'GRABBING';
+                    state.phaseTimer = 0;
+                    playServoSnap(true);
+                }
+            } else if (state.phase === 'GRABBING') {
+                state.phaseTimer += dt;
+                state.prongAngle = THREE.MathUtils.lerp(state.prongAngle, 0.16, Math.min(1, dt * 11));
+                $('hud-phase-label').textContent = 'Closing Claws...';
+
+                if (state.phaseTimer >= 0.42) {
+                    attemptGrabAtBottom();
+                    state.phase = 'ASCENDING';
+                    state.phaseTimer = 0;
+                }
+            } else if (state.phase === 'ASCENDING') {
+                state.cableLen -= 1.48 * dt;
+                motorActive = true;
+                motorPitch = 148;
+                $('hud-phase-label').textContent = state.grabbedPrize ? `Lifting ${state.grabbedPrize.type.name}...` : 'Retracting Claw...';
+
+                if (state.cableLen <= CLAW_HOME_DROP) {
+                    state.cableLen = CLAW_HOME_DROP;
+                    state.phase = 'RETURNING';
+                    state.phaseTimer = 0;
+                }
+            } else if (state.phase === 'RETURNING') {
+                const dx = CHUTE_CENTER_X - state.gx;
+                const dz = CHUTE_CENTER_Z - state.gz;
+                const dist = Math.hypot(dx, dz);
+                const retSpd = 1.65;
+                if (dist > 0.04) {
+                    state.gvx = THREE.MathUtils.lerp(state.gvx, (dx / dist) * retSpd, Math.min(1, dt * 8));
+                    state.gvz = THREE.MathUtils.lerp(state.gvz, (dz / dist) * retSpd, Math.min(1, dt * 8));
+                    state.gx += state.gvx * dt;
+                    state.gz += state.gvz * dt;
+                    motorActive = true;
+                    motorPitch = 122;
+                } else {
+                    state.gx = CHUTE_CENTER_X;
+                    state.gz = CHUTE_CENTER_Z;
+                    state.gvx = 0;
+                    state.gvz = 0;
+                    state.phase = 'RELEASING';
+                    state.phaseTimer = 0;
+                    playServoSnap(false);
+                }
+                $('hud-phase-label').textContent = state.grabbedPrize ? 'Carrying to Prize Chute!' : 'Returning Home...';
+            } else if (state.phase === 'RELEASING') {
+                state.phaseTimer += dt;
+                state.prongAngle = THREE.MathUtils.lerp(state.prongAngle, 0.78, Math.min(1, dt * 11));
+                if (state.grabbedPrize && state.phaseTimer >= 0.12) {
+                    releaseGrabbedPrize(false);
+                }
+                $('hud-phase-label').textContent = 'Dropping into Chute!';
+                if (state.phaseTimer >= 0.78) {
+                    state.phase = 'IDLE';
+                    // Reset streak if nothing won soon after empty drop
+                    updateHUD();
+                }
+            }
+
+            setMotorHum(motorActive, motorPitch);
+
+            // --- 2D PENDULUM SWING PHYSICS ---
+            // Gantry acceleration kicks the suspended claw opposite to acceleration!
+            const accX = (state.gvx - prevVx) / Math.max(0.001, dt);
+            const accZ = (state.gvz - prevVz) / Math.max(0.001, dt);
+            const effLen = Math.max(0.65, state.cableLen + 0.35);
+
+            const angularAccX = -(GRAVITY / effLen) * Math.sin(state.swingX) - (accX / effLen) * 0.42 - state.vSwingX * 1.45;
+            const angularAccZ = -(GRAVITY / effLen) * Math.sin(state.swingZ) - (accZ / effLen) * 0.42 - state.vSwingZ * 1.45;
+
+            state.vSwingX += angularAccX * dt;
+            state.vSwingZ += angularAccZ * dt;
+            state.swingX = THREE.MathUtils.clamp(state.swingX + state.vSwingX * dt, -0.42, 0.42);
+            state.swingZ = THREE.MathUtils.clamp(state.swingZ + state.vSwingZ * dt, -0.42, 0.42);
+
+            // --- UPDATE GRABBED PRIZE & PRECARIOUS GRIP TENSION ---
+            if (state.grabbedPrize && (state.phase === 'ASCENDING' || state.phase === 'RETURNING')) {
+                const swingSpeed = Math.hypot(state.vSwingX, state.vSwingZ);
+                state.gripStrength -= (state.slipDecayRate + swingSpeed * 0.14) * dt;
+
+                // Prongs visibly loosen slightly as grip gets shaky!
+                const targetProng = 0.16 + (1.0 - THREE.MathUtils.clamp(state.gripStrength, 0, 1)) * 0.24;
+                state.prongAngle = THREE.MathUtils.lerp(state.prongAngle, targetProng, Math.min(1, dt * 8));
+
+                // Dangle prize smoothly beneath claw tip
+                const tip = getClawTipWorldPos();
+                const wobble = (1.0 - state.gripStrength) * 0.045;
+                const p = state.grabbedPrize;
+                p.x = tip.x + state.grabOffset.x + Math.sin(state.elapsed * 22) * wobble;
+                p.y = tip.y + state.grabOffset.y;
+                p.z = tip.z + state.grabOffset.z + Math.cos(state.elapsed * 19) * wobble;
+                p.mesh.position.set(p.x, p.y, p.z);
+                p.mesh.rotation.z = state.swingX * 1.1;
+                p.mesh.rotation.x = -state.swingZ * 1.1;
+
+                if (state.gripStrength <= 0.05) {
+                    releaseGrabbedPrize(true);
+                }
+            }
+
+            // --- SYNC 3D GANTRY, CABLE, CLAW, JOYSTICK & AIM LASER ---
+            gantryXBar.position.z = state.gz;
+            gantryCarriage.position.set(state.gx, RAIL_Y, state.gz);
+
+            clawPivot.position.set(state.gx, RAIL_Y - 0.14, state.gz);
+            clawPivot.rotation.z = state.swingX;
+            clawPivot.rotation.x = -state.swingZ;
+
+            cableMesh.scale.y = state.cableLen;
+            clawHead.position.y = -state.cableLen;
+            clawProngs.forEach(hinge => { hinge.rotation.z = state.prongAngle; });
+
+            // Animate 3D Arcade Joystick & Drop Button on Cabinet Front
+            if (joystickStick) {
+                const targetJx = THREE.MathUtils.clamp(-state.gvx * 0.24, -0.45, 0.45);
+                const targetJz = THREE.MathUtils.clamp(state.gvz * 0.24, -0.45, 0.45);
+                joystickStick.rotation.z = THREE.MathUtils.lerp(joystickStick.rotation.z, targetJx, Math.min(1, dt * 14));
+                joystickStick.rotation.x = THREE.MathUtils.lerp(joystickStick.rotation.x, targetJz, Math.min(1, dt * 14));
+            }
+            if (dropButton3D) {
+                const pressed = state.phase === 'DESCENDING' || state.phase === 'GRABBING';
+                dropButton3D.position.y = THREE.MathUtils.lerp(dropButton3D.position.y, pressed ? -0.105 : -0.06, Math.min(1, dt * 16));
+            }
+
+            // Update Drop Aim Laser Guide
+            const showLaser = state.showGuide && state.phase === 'IDLE';
+            aimBeam.visible = showLaser;
+            aimRing.visible = showLaser;
+            if (showLaser) {
+                const tip = getClawTipWorldPos();
+                let targetY = 0.03;
+                for (let i = 0; i < prizes.length; i++) {
+                    const p = prizes[i];
+                    if (p.won || p.inChute) continue;
+                    if (Math.hypot(p.x - tip.x, p.z - tip.z) < p.r + 0.18) {
+                        targetY = Math.max(targetY, p.y + p.r * 0.85);
+                    }
+                }
+                const len = Math.max(0.1, tip.y - targetY);
+                aimBeam.position.set(tip.x, tip.y, tip.z);
+                aimBeam.scale.y = len;
+                aimRing.position.set(tip.x, targetY + 0.02, tip.z);
+                const pulse = 0.92 + Math.sin(state.elapsed * 7) * 0.08;
+                aimRing.scale.setScalar(pulse);
+            }
+        }
+
+        // ============================================================================
+        // HUD UPDATES
+        // ============================================================================
+        function updateHUD() {
+            $('hud-coins').textContent = state.coins;
+            $('hud-score').textContent = `$${state.score.toLocaleString()}`;
+            $('hud-won').textContent = state.wonCount;
+            $('hud-best').textContent = `$${state.bestScore.toLocaleString()}`;
+
+            const left = prizes.filter(p => !p.won).length;
+            $('hud-remaining').textContent = `${left} Left`;
+
+            // Shelf rendering
+            const shelfEl = $('hud-shelf');
+            if (state.shelf.length === 0) {
+                shelfEl.innerHTML = `<span class="text-[10px] text-slate-500 italic">Drop the claw to start collecting...</span>`;
+            } else {
+                shelfEl.innerHTML = state.shelf.map(t => `<span title="${t.name} ($${t.value})">${t.emoji}</span>`).join('');
+            }
+
+            // Grip tension bar
+            const gripBar = $('hud-grip-bar');
+            const gripTxt = $('hud-grip-text');
+            if (state.grabbedPrize) {
+                const pct = Math.round(THREE.MathUtils.clamp(state.gripStrength, 0, 1) * 100);
+                gripBar.style.width = `${pct}%`;
+                if (pct > 65) {
+                    gripBar.className = 'h-full rounded-full bg-emerald-400 transition-all duration-75';
+                    gripTxt.textContent = `SOLID (${pct}%)`;
+                    gripTxt.className = 'font-mono-num text-emerald-300 font-bold';
+                } else if (pct > 35) {
+                    gripBar.className = 'h-full rounded-full bg-amber-400 transition-all duration-75';
+                    gripTxt.textContent = `SHAKY (${pct}%)`;
+                    gripTxt.className = 'font-mono-num text-amber-300 font-bold';
+                } else {
+                    gripBar.className = 'h-full rounded-full bg-rose-500 transition-all duration-75';
+                    gripTxt.textContent = `SLIPPING!! (${pct}%)`;
+                    gripTxt.className = 'font-mono-num text-rose-400 font-black';
+                }
+            } else {
+                gripBar.style.width = '0%';
+                gripBar.className = 'h-full rounded-full bg-slate-600 transition-all duration-75';
+                gripTxt.textContent = state.phase === 'IDLE' ? 'READY' : 'EMPTY';
+                gripTxt.className = 'font-mono-num text-slate-400';
+            }
+
+            // Drop button state
+            const dropBtn = $('btn-drop');
+            if (state.phase === 'IDLE') {
+                dropBtn.disabled = false;
+                dropBtn.textContent = state.coins > 0 ? '⬇️ DROP CLAW [Space]' : '🪙 NEED COIN!';
+                dropBtn.classList.remove('opacity-55');
+            } else {
+                dropBtn.disabled = true;
+                dropBtn.textContent = '⚙️ IN PROGRESS...';
+                dropBtn.classList.add('opacity-55');
+            }
+        }
+
+        // ============================================================================
+        // CAMERA PRESETS & INPUT WIRING
+        // ============================================================================
+        function setCameraPreset(preset) {
+            camTargetLook = new THREE.Vector3(0, 1.45, 0);
+            if (preset === 'front') {
+                camTargetPos = new THREE.Vector3(0, 1.95, 6.75);
+            } else if (preset === 'side') {
+                camTargetPos = new THREE.Vector3(6.8, 1.95, 0.05);
+            } else if (preset === 'top') {
+                camTargetPos = new THREE.Vector3(0, 6.9, 2.8);
+                camTargetLook = new THREE.Vector3(0, 0.6, 0);
+            } else {
+                // Classic 3/4 Arcade View
+                camTargetPos = new THREE.Vector3(3.1, 2.65, 6.15);
+            }
+
+            document.querySelectorAll('.cam-btn').forEach(btn => {
+                const active = btn.dataset.cam === preset;
+                btn.className = active
+                    ? 'cam-btn px-2.5 py-1.5 rounded-xl bg-pink-500 text-white font-extrabold transition cursor-pointer'
+                    : 'cam-btn px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 font-bold transition cursor-pointer';
+            });
+        }
+
+        function setupEvents() {
+            // Layout-independent keyboard shortcuts (macOS & Czech keyboard safe!)
+            window.addEventListener('keydown', (e) => {
+                if (e.code === 'KeyW' || e.code === 'ArrowUp') keys.w = true;
+                if (e.code === 'KeyS' || e.code === 'ArrowDown') keys.s = true;
+                if (e.code === 'KeyA' || e.code === 'ArrowLeft') keys.a = true;
+                if (e.code === 'KeyD' || e.code === 'ArrowRight') keys.d = true;
+
+                if (e.code === 'Space' && !e.repeat) {
+                    e.preventDefault();
+                    triggerDrop();
+                } else if (e.code === 'Digit1') setCameraPreset('angle');
+                else if (e.code === 'Digit2') setCameraPreset('front');
+                else if (e.code === 'Digit3') setCameraPreset('side');
+                else if (e.code === 'Digit4') setCameraPreset('top');
+                else if (e.code === 'KeyR' && !e.repeat && state.phase === 'IDLE') {
+                    spawnPrizePile();
+                    showToast('🔄 PILE RESTOCKED!', '24 fresh prizes dropped in!', 'border-amber-400/80 text-amber-300');
+                }
+            });
+
+            window.addEventListener('keyup', (e) => {
+                if (e.code === 'KeyW' || e.code === 'ArrowUp') keys.w = false;
+                if (e.code === 'KeyS' || e.code === 'ArrowDown') keys.s = false;
+                if (e.code === 'KeyA' || e.code === 'ArrowLeft') keys.a = false;
+                if (e.code === 'KeyD' || e.code === 'ArrowRight') keys.d = false;
+            });
+
+            // On-screen D-Pad hold buttons
+            const bindPad = (id, key) => {
+                const el = $(id);
+                const on = (e) => { e.preventDefault(); ensureAudio(); keys[key] = true; };
+                const off = () => { keys[key] = false; };
+                el.addEventListener('pointerdown', on);
+                window.addEventListener('pointerup', off);
+                el.addEventListener('pointerleave', off);
+            };
+            bindPad('pad-up', 'w');
+            bindPad('pad-down', 's');
+            bindPad('pad-left', 'a');
+            bindPad('pad-right', 'd');
+
+            $('btn-drop').addEventListener('click', triggerDrop);
+
+            $('btn-add-coins').addEventListener('click', () => {
+                ensureAudio();
+                state.coins += 5;
+                playCoinClink();
+                updateHUD();
+            });
+
+            $('btn-restock').addEventListener('click', () => {
+                if (state.phase !== 'IDLE') return;
+                ensureAudio();
+                spawnPrizePile();
+                showToast('🔄 PILE RESTOCKED!', 'Fresh plushies & rare capsules ready!', 'border-amber-400/80 text-amber-300');
+            });
+
+            document.querySelectorAll('.cam-btn').forEach(btn => {
+                btn.addEventListener('click', () => setCameraPreset(btn.dataset.cam));
+            });
+
+            $('btn-laser').addEventListener('click', () => {
+                state.showGuide = !state.showGuide;
+                const el = $('btn-laser');
+                el.textContent = state.showGuide ? '🎯 Guide: ON' : '🎯 Guide: OFF';
+                el.className = state.showGuide
+                    ? 'px-2.5 py-1 rounded-xl bg-sky-500/25 border border-sky-400/50 text-sky-200 font-bold transition cursor-pointer'
+                    : 'px-2.5 py-1 rounded-xl bg-white/10 border border-white/15 text-slate-400 font-bold transition cursor-pointer';
+            });
+
+            $('btn-rig').addEventListener('click', () => {
+                state.riggedMode = !state.riggedMode;
+                const el = $('btn-rig');
+                el.textContent = state.riggedMode ? '😈 Carnival Rigged' : '⚖️ Fair Mode';
+                el.className = state.riggedMode
+                    ? 'px-2.5 py-1 rounded-xl bg-rose-500/25 border border-rose-400/55 text-rose-200 font-bold transition cursor-pointer'
+                    : 'px-2.5 py-1 rounded-xl bg-emerald-500/20 border border-emerald-400/45 text-emerald-200 font-bold transition cursor-pointer';
+            });
+
+            $('btn-audio').addEventListener('click', () => {
+                state.audioEnabled = !state.audioEnabled;
+                $('audio-icon').textContent = state.audioEnabled ? '🔊' : '🔇';
+                if (!state.audioEnabled) setMotorHum(false);
+            });
+
+            // Cancel camera preset lerp if user manually orbits
+            controls.addEventListener('start', () => {
+                camTargetPos = null;
+                camTargetLook = null;
+            });
+        }
+
+        // ============================================================================
+        // INITIALIZATION & RENDER LOOP
+        // ============================================================================
+        function init() {
+            const container = $('canvas-container');
+            scene = new THREE.Scene();
+
+            camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.1, 120);
+            camera.position.set(3.1, 2.65, 6.15);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer.toneMappingExposure = 1.08;
+            container.appendChild(renderer.domElement);
+
+            controls = new OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.06;
+            controls.target.set(0, 1.45, 0);
+            controls.minDistance = 3.6;
+            controls.maxDistance = 12.5;
+            controls.maxPolarAngle = Math.PI * 0.56;
+
+            clock = new THREE.Clock();
+
+            buildArcadeRoomAndCabinet();
+            spawnPrizePile();
+            setupEvents();
+
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            });
+
+            animate();
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const dt = Math.min(clock.getDelta(), 0.05);
+            state.elapsed += dt;
+
+            // Chase animation on marquee carnival lights
+            const chaseIdx = Math.floor(state.elapsed * 8) % marqueeLights.length;
+            for (let i = 0; i < marqueeLights.length; i++) {
+                const lit = (i % 3) === (chaseIdx % 3);
+                marqueeLights[i].color.setHex(lit ? 0xfef08a : 0x701a75);
+            }
+
+            updateClawAndGantry(dt);
+            stepPrizePhysics(dt, false);
+            updateConfetti(dt);
+
+            if (state.grabbedPrize) updateHUD();
+
+            if (camTargetPos && camTargetLook) {
+                camera.position.lerp(camTargetPos, Math.min(1, dt * 7));
+                controls.target.lerp(camTargetLook, Math.min(1, dt * 7));
+                if (camera.position.distanceTo(camTargetPos) < 0.04) {
+                    camTargetPos = null;
+                    camTargetLook = null;
+                }
+            }
+            controls.update();
+
+            renderer.render(scene, camera);
+        }
+
+        window.addEventListener('load', init);
+    </script>
+</body>
+</html>

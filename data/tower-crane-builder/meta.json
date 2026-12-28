@@ -1,0 +1,14 @@
+{
+    "id": "tower-crane-builder",
+    "title": "Tower Crane Builder",
+    "category": "Arcade Game",
+    "description": "Operate a tower crane to lift and place objects accurately in a 3D construction environment.",
+    "emoji": "🏗️",
+    "accentColor": "#f97316",
+    "tags": [
+        "Three.js",
+        "Arcade Game",
+        "Web Audio"
+    ],
+    "featured": true
+}

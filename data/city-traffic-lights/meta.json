@@ -1,0 +1,15 @@
+{
+    "id": "city-traffic-lights",
+    "title": "City Intersection & Traffic Lights",
+    "category": "Simulation",
+    "description": "Manage a busy 4-way city intersection with cars, an articulated tram, pedestrian crosswalks, escalating rush hour traffic, and flashing ambulances or fire trucks. Switch signals manually, tune auto-timers, and monitor average wait times and queue lengths.",
+    "emoji": "🚦",
+    "accentColor": "#f59e0b",
+    "tags": [
+        "Three.js",
+        "Traffic",
+        "Simulation",
+        "Web Audio"
+    ],
+    "featured": true
+}

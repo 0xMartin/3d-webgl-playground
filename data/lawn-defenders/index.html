@@ -1,0 +1,1923 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Lawn Defenders — Endless Lawn</title>
+    <!-- Optional external FPS limiter (built-in 60 FPS cap & DPR <= 1.5 also active) -->
+    <script src="../../lib/fps_limiter.js"></script>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@600;800&display=swap" rel="stylesheet">
+
+    <!-- Three.js v0.160.0 ES Modules via CDN Importmap -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
+            }
+        }
+    </script>
+
+    <style>
+        * {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            font-family: 'Inter', sans-serif;
+            background-color: #0e1a12;
+            color: #f8fafc;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: none;
+        }
+
+        .font-mono-num {
+            font-family: 'JetBrains Mono', monospace;
+            font-variant-numeric: tabular-nums;
+        }
+
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+        }
+
+        /* GPU-friendly dark translucent HUD panels (ZERO backdrop-filter blur) */
+        .hud-panel {
+            background: rgba(15, 24, 18, 0.92);
+            border: 1px solid rgba(134, 239, 172, 0.24);
+            box-shadow: 0 10px 28px rgba(0, 0, 0, 0.50);
+        }
+
+        /* Seed Packet Card Styling */
+        .seed-card {
+            position: relative;
+            overflow: hidden;
+            transition: transform 0.1s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+        }
+        .seed-card:active:not(:disabled) {
+            transform: scale(0.95);
+        }
+        .seed-card-selected {
+            border-color: #fde047 !important;
+            background: rgba(250, 204, 21, 0.24) !important;
+            box-shadow: 0 0 16px rgba(250, 204, 21, 0.42);
+            transform: translateY(-3px);
+        }
+        .seed-cd-mask {
+            position: absolute;
+            left: 0;
+            right: 0;
+            top: 0;
+            background: rgba(2, 6, 12, 0.72);
+            pointer-events: none;
+        }
+
+        /* Wave Banner Animation */
+        @keyframes waveAnnounce {
+            0%   { opacity: 0; transform: translate(-50%, -18px) scale(0.86); }
+            14%  { opacity: 1; transform: translate(-50%, 0) scale(1.04); }
+            82%  { opacity: 1; transform: translate(-50%, 0) scale(1); }
+            100% { opacity: 0; transform: translate(-50%, -12px) scale(0.96); }
+        }
+        .wave-toast {
+            animation: waveAnnounce 2.8s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+
+        /* Floating +25 Sun / Hit popups */
+        .float-pop {
+            position: fixed;
+            left: 0;
+            top: 0;
+            font-weight: 900;
+            pointer-events: none;
+            white-space: nowrap;
+            text-shadow: 0 3px 8px rgba(0, 0, 0, 0.9);
+            animation: floatUpPop 0.95s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+            z-index: 30;
+            will-change: transform, opacity;
+        }
+        @keyframes floatUpPop {
+            0%   { opacity: 0; transform: translate(-50%, -15%) scale(0.75); }
+            18%  { opacity: 1; transform: translate(-50%, -60%) scale(1.12); }
+            100% { opacity: 0; transform: translate(-50%, -165%) scale(0.95); }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- 3D WebGL Canvas -->
+    <div id="canvas-container"></div>
+
+    <!-- Floating Popups & Wave Announcements -->
+    <div id="fx-layer" class="fixed inset-0 pointer-events-none z-30 overflow-hidden"></div>
+    <div id="wave-banner-layer" class="fixed top-24 left-1/2 z-30 pointer-events-none"></div>
+
+    <!-- Error Banner -->
+    <div id="error-banner" class="hidden fixed inset-x-4 top-4 z-50 max-w-xl mx-auto bg-rose-950 border border-rose-500/70 text-rose-100 rounded-2xl p-4 shadow-2xl">
+        <div class="font-bold text-sm mb-1">WebGL Initialization Error</div>
+        <div id="error-message" class="text-xs text-rose-200 font-mono break-words"></div>
+    </div>
+
+    <!-- TOP-CENTER BOSS HEALTH BAR (Appears on Gargantuar Boss Waves: 5, 10, 15...) -->
+    <div id="boss-hud" class="hidden fixed top-20 left-1/2 -translate-x-1/2 z-20 pointer-events-none w-[88vw] max-w-md">
+        <div class="hud-panel rounded-2xl px-4 py-2 border-2 border-rose-500/75">
+            <div class="flex items-center justify-between text-xs mb-1">
+                <span id="boss-label" class="font-black text-rose-300 uppercase tracking-wide">👹 GARGANTUAR BOSS</span>
+                <span id="boss-hp-text" class="font-mono-num font-bold text-white">1800 / 1800</span>
+            </div>
+            <div class="w-full h-2.5 bg-black/60 rounded-full overflow-hidden border border-rose-500/40">
+                <div id="boss-hp-bar" class="h-full bg-gradient-to-r from-rose-600 via-red-500 to-amber-400 transition-all duration-100" style="width: 100%"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- IN-GAME HUD -->
+    <div id="game-hud" class="hidden fixed inset-x-0 top-0 z-20 pointer-events-none p-2.5 sm:p-3.5 flex flex-col lg:flex-row justify-between items-start gap-2">
+
+        <!-- TOP-LEFT: Sun Bank + Classic Seed Packet Tray + Shovel -->
+        <div class="pointer-events-auto hud-panel rounded-2xl p-2 flex flex-wrap items-center gap-1.5 max-w-full">
+            <!-- Sun Bank -->
+            <div class="px-3 py-1.5 rounded-xl bg-amber-500/20 border-2 border-amber-400/60 flex flex-col items-center justify-center min-w-[74px] mr-0.5">
+                <span class="text-xl leading-none">☀️</span>
+                <span id="hud-sun" class="font-mono-num text-base font-black text-yellow-200 leading-tight mt-0.5">150</span>
+            </div>
+
+            <!-- 6 Seed Packets (Populated dynamically) -->
+            <div id="seed-tray" class="flex flex-wrap items-center gap-1.5"></div>
+
+            <!-- Shovel Tool -->
+            <button id="btn-shovel" title="Dig up a plant (S)" class="seed-card px-2.5 py-1.5 rounded-xl bg-rose-950/70 hover:bg-rose-900/80 border-2 border-rose-400/40 flex flex-col items-center justify-center min-w-[56px] cursor-pointer">
+                <span class="text-lg leading-none">🪓</span>
+                <span class="text-[10px] font-extrabold text-rose-200 mt-1 leading-none">Shovel</span>
+                <span class="text-[9px] font-mono-num text-rose-300/80 leading-none mt-0.5">[S]</span>
+            </button>
+        </div>
+
+        <!-- TOP-RIGHT: Endless Wave Telemetry & Utility Controls -->
+        <div class="pointer-events-auto flex flex-col items-end gap-1.5 ml-auto">
+            <div class="hud-panel rounded-2xl px-3.5 py-2 flex flex-wrap items-center gap-3 text-xs">
+                <div>
+                    <div class="text-[9px] uppercase tracking-wider text-emerald-300 font-bold">Endless Wave</div>
+                    <div class="font-mono-num text-base font-black text-white leading-none">
+                        🌊 <span id="hud-wave">0</span>
+                    </div>
+                </div>
+                <div class="pl-2.5 border-l border-white/15">
+                    <div class="text-[9px] uppercase tracking-wider text-slate-400 font-bold">Zombies Left</div>
+                    <div id="hud-remaining" class="font-mono-num text-base font-extrabold text-rose-300 leading-none">0</div>
+                </div>
+                <div class="pl-2.5 border-l border-white/15">
+                    <div class="text-[9px] uppercase tracking-wider text-slate-400 font-bold">Kills</div>
+                    <div id="hud-kills" class="font-mono-num text-base font-extrabold text-amber-300 leading-none">0</div>
+                </div>
+                <div class="pl-2.5 border-l border-white/15">
+                    <div class="text-[9px] uppercase tracking-wider text-slate-400 font-bold">Best Wave</div>
+                    <div id="hud-best" class="font-mono-num text-base font-extrabold text-yellow-300 leading-none">0</div>
+                </div>
+            </div>
+
+            <!-- Controls Row -->
+            <div class="hud-panel rounded-2xl p-1.5 flex flex-wrap items-center gap-1 text-[11px]">
+                <button id="btn-next-wave" class="px-2.5 py-1 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-black cursor-pointer transition disabled:opacity-40 disabled:cursor-not-allowed">
+                    ▶ Call Wave
+                </button>
+                <button id="btn-autosun" title="Toggle Auto-Collect Sun" class="px-2 py-1 rounded-xl bg-white/10 hover:bg-white/20 text-amber-200 border border-white/15 font-bold cursor-pointer transition">
+                    🧲 Auto-Sun: OFF
+                </button>
+                <button id="btn-cam" title="Switch Camera View (C)" class="px-2 py-1 rounded-xl bg-white/10 hover:bg-white/20 text-sky-200 border border-white/15 font-bold cursor-pointer transition">
+                    🎥 Classic
+                </button>
+                <button id="btn-speed" title="Game Speed (1x / 2x)" class="px-2 py-1 rounded-xl bg-white/10 hover:bg-white/20 text-amber-300 border border-white/15 font-mono-num font-bold cursor-pointer transition">
+                    1x
+                </button>
+                <button id="btn-audio" title="Toggle Audio" class="px-2 py-1 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/15 font-bold cursor-pointer transition">
+                    🔊
+                </button>
+                <button id="btn-pause" title="Pause (P)" class="px-2 py-1 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/15 font-bold cursor-pointer transition">
+                    ⏸
+                </button>
+                <button id="btn-restart" title="Restart Run" class="px-2 py-1 rounded-xl bg-white/10 hover:bg-white/20 text-rose-200 border border-white/15 font-bold cursor-pointer transition">
+                    ↺
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- BOTTOM CONTROLS HINT -->
+    <div id="bottom-hint" class="hidden fixed bottom-2.5 inset-x-0 z-20 pointer-events-none flex justify-center px-3">
+        <div class="hud-panel rounded-full px-4 py-1 text-[10px] sm:text-[11px] text-emerald-100/85 text-center">
+            <strong class="text-amber-300">Click ☀️ Sun</strong> to collect •
+            <kbd class="px-1 rounded bg-white/15 text-white font-mono-num">1–6</kbd> Select Plant •
+            <strong class="text-emerald-300">Click Lawn</strong> to Plant •
+            <kbd class="px-1 rounded bg-white/15 text-white font-mono-num">S</kbd> Shovel •
+            <kbd class="px-1 rounded bg-white/15 text-white font-mono-num">Right-Click / Esc</kbd> Cancel
+        </div>
+    </div>
+
+    <!-- START OVERLAY -->
+    <div id="start-overlay" class="fixed inset-0 z-40 bg-black/72 flex items-center justify-center p-4">
+        <div class="hud-panel rounded-3xl p-6 sm:p-7 max-w-lg w-full text-center border-2 border-emerald-400/45">
+            <div class="text-5xl mb-2">🌻🟢🧟</div>
+            <h1 class="text-2xl sm:text-3xl font-black text-white tracking-tight mb-1.5">Lawn Defenders</h1>
+            <div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[10px] font-extrabold uppercase tracking-wider mb-3">
+                Endless Survival Mode
+            </div>
+            <p class="text-xs sm:text-sm text-emerald-100/85 mb-4 leading-relaxed">
+                Defend your suburban porch across 5 lush 3D lanes! Start with 150 Sun, plant Sunflowers early, deploy Peashooters, Snow Peas, Wall-nuts, Repeaters &amp; Cherry Bombs, and survive endless escalating waves—with a giant <strong class="text-rose-300">Gargantuar Boss</strong> every 5th wave!
+            </p>
+
+            <div class="grid grid-cols-3 gap-2 mb-5 text-[10px]">
+                <div class="bg-white/5 rounded-xl p-2 border border-white/10">
+                    <div class="text-lg leading-none mb-1">🌻☀️</div>
+                    <div class="font-bold text-amber-300">Build Sun</div>
+                    <div class="text-slate-300 mt-0.5">Plant Sunflowers early!</div>
+                </div>
+                <div class="bg-white/5 rounded-xl p-2 border border-white/10">
+                    <div class="text-lg leading-none mb-1">❄️🥜</div>
+                    <div class="font-bold text-sky-300">Slow &amp; Block</div>
+                    <div class="text-slate-300 mt-0.5">Pair Snow Pea + Wall-nut</div>
+                </div>
+                <div class="bg-white/5 rounded-xl p-2 border border-white/10">
+                    <div class="text-lg leading-none mb-1">🚜🍒</div>
+                    <div class="font-bold text-rose-300">Last Defense</div>
+                    <div class="text-slate-300 mt-0.5">5 Mowers + Cherry Bomb</div>
+                </div>
+            </div>
+
+            <button id="btn-start-game" class="w-full py-3.5 px-6 rounded-2xl bg-gradient-to-r from-emerald-400 via-lime-400 to-amber-300 hover:from-emerald-300 hover:to-amber-200 text-stone-950 font-black text-base transition shadow-xl cursor-pointer">
+                🌱 Defend the Lawn!
+            </button>
+        </div>
+    </div>
+
+    <!-- PAUSE OVERLAY -->
+    <div id="pause-overlay" class="hidden fixed inset-0 z-40 bg-black/72 flex items-center justify-center p-4">
+        <div class="hud-panel rounded-3xl p-6 max-w-xs w-full text-center border border-emerald-400/40">
+            <div class="text-4xl mb-2">⏸️</div>
+            <h2 class="text-2xl font-black text-white mb-4">Lawn Paused</h2>
+            <div class="flex flex-col gap-2">
+                <button id="btn-resume" class="w-full py-3 rounded-2xl bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-black text-sm cursor-pointer">Resume</button>
+                <button id="btn-pause-restart" class="w-full py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs cursor-pointer">↺ Restart Endless</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- GAME OVER OVERLAY -->
+    <div id="gameover-overlay" class="hidden fixed inset-0 z-40 bg-black/80 flex items-center justify-center p-4">
+        <div class="hud-panel rounded-3xl p-6 sm:p-7 max-w-md w-full text-center border-2 border-rose-500/60">
+            <div class="text-5xl mb-2">🧟🧠💀</div>
+            <h2 class="text-2xl sm:text-3xl font-black text-rose-400 tracking-tight mb-1">THE ZOMBIES ATE YOUR BRAINS!</h2>
+            <p id="go-subtitle" class="text-xs sm:text-sm text-slate-300 mb-3">Your garden held out until Endless Wave 1.</p>
+            <p id="go-new-best" class="hidden text-xs font-bold uppercase tracking-widest text-yellow-300 mb-3">★ New Endless Record! ★</p>
+
+            <div class="grid grid-cols-3 gap-2 text-xs mb-5">
+                <div class="bg-white/5 rounded-xl p-2.5 border border-white/10">
+                    <div class="text-[10px] text-slate-400">Wave Reached</div>
+                    <div id="go-wave" class="font-mono-num font-black text-emerald-300 text-lg mt-0.5">1</div>
+                </div>
+                <div class="bg-white/5 rounded-xl p-2.5 border border-white/10">
+                    <div class="text-[10px] text-slate-400">Zombies Defeated</div>
+                    <div id="go-kills" class="font-mono-num font-black text-amber-300 text-lg mt-0.5">0</div>
+                </div>
+                <div class="bg-white/5 rounded-xl p-2.5 border border-white/10">
+                    <div class="text-[10px] text-slate-400">Best Wave</div>
+                    <div id="go-best" class="font-mono-num font-black text-yellow-300 text-lg mt-0.5">1</div>
+                </div>
+            </div>
+
+            <button id="btn-play-again" class="w-full py-3.5 px-6 rounded-2xl bg-gradient-to-r from-emerald-400 via-lime-400 to-amber-300 hover:from-emerald-300 hover:to-amber-200 text-stone-950 font-black text-base transition shadow-xl cursor-pointer">
+                🌱 Play Endless Again
+            </button>
+        </div>
+    </div>
+
+    <!-- MAIN 3D Lawn Defenders SCRIPT -->
+    <script type="module">
+        import * as THREE from 'three';
+
+        /**
+         * ============================================================================
+         * Lawn Defenders — ENDLESS LAWN (Three.js v0.160.0)
+         * ============================================================================
+         * - 5 Rows x 9 Columns checkered 3D backyard lawn, house porch, 5 Lawn Mowers
+         * - 6 Plants: Sunflower, Peashooter, Snow Pea, Wall-nut, Repeater, Cherry Bomb
+         * - 6 Zombies: Basic, Conehead, Pole Vaulter, Buckethead, All-Star, Gargantuar Boss
+         * - Endless Mode with fair classic ramp (Waves 1-4), Boss every 5th wave & mower restore
+         * - GPU-optimized: 60 FPS cap, DPR <= 1.5, 1024 PCFShadowMap, 0 PointLights,
+         *   zero backdrop-filter blur, shared geometries/materials, 0% idle GPU on menus.
+         */
+        const $ = (id) => document.getElementById(id);
+
+        const TARGET_FPS = 60;
+        const FRAME_INTERVAL = (1000 / TARGET_FPS) - 1.2;
+        const MAX_DPR = 1.5;
+        const BEST_KEY = 'pvz_3d_endless_best_v1';
+
+        // Lawn Grid Constants (5 rows x 9 cols)
+        const ROWS = 5;
+        const COLS = 9;
+        const TILE = 2.0;
+        const GRID_ORIGIN_X = -((COLS - 1) * TILE) * 0.5; // -8.0 .. +8.0
+        const GRID_ORIGIN_Z = -((ROWS - 1) * TILE) * 0.5; // -4.0 .. +4.0
+        const MOWER_X = GRID_ORIGIN_X - 1.65;             // -9.65
+        const HOUSE_BREACH_X = GRID_ORIGIN_X - 2.35;      // -10.35
+        const ZOMBIE_SPAWN_X = GRID_ORIGIN_X + COLS * TILE + 1.8; // +11.8
+
+        const colToX = (c) => GRID_ORIGIN_X + c * TILE;
+        const rowToZ = (r) => GRID_ORIGIN_Z + r * TILE;
+
+        // 6 Classic Plant Definitions
+        const PLANTS = [
+            { id: 'sunflower',  key: '1', name: 'Sunflower',   icon: '🌻', cost: 50,  cd: 4.5,  hp: 240,  desc: 'Produces +25 Sun' },
+            { id: 'peashooter', key: '2', name: 'Peashooter',  icon: '🟢', cost: 100, cd: 4.0,  hp: 260,  desc: 'Shoots peas' },
+            { id: 'snowpea',    key: '3', name: 'Snow Pea',    icon: '❄️', cost: 175, cd: 5.0,  hp: 260,  desc: 'Chills & slows' },
+            { id: 'wallnut',    key: '4', name: 'Wall-nut',    icon: '🥜', cost: 50,  cd: 10.0, hp: 1800, desc: 'Heavy blocker' },
+            { id: 'repeater',   key: '5', name: 'Repeater',    icon: '🔫', cost: 200, cd: 6.0,  hp: 270,  desc: 'Fires 2 peas!' },
+            { id: 'cherrybomb', key: '6', name: 'Cherry Bomb', icon: '🍒', cost: 150, cd: 18.0, hp: 999,  desc: '3×3 mega blast' }
+        ];
+        const PLANT_MAP = Object.fromEntries(PLANTS.map(p => [p.id, p]));
+
+        // 6 Zombie Archetypes (Balanced speeds & HP so 1 Peashooter cleanly beats Basic & Conehead)
+        const ZOMBIE_TYPES = {
+            basic:   { name: 'Zombie',       hp: 150,  armorHp: 0,   speed: 0.52, dps: 36,  coat: 0x5c4033, pants: 0x334155, scale: 1.0 },
+            cone:    { name: 'Conehead',     hp: 150,  armorHp: 180, speed: 0.52, dps: 36,  coat: 0x5c4033, pants: 0x334155, scale: 1.02 },
+            vaulter: { name: 'Pole Vaulter', hp: 210,  armorHp: 0,   speed: 1.05, dps: 42,  coat: 0xdc2626, pants: 0x1e293b, scale: 1.0, canVault: true },
+            bucket:  { name: 'Buckethead',   hp: 160,  armorHp: 460, speed: 0.50, dps: 40,  coat: 0x475569, pants: 0x1e293b, scale: 1.04 },
+            allstar: { name: 'All-Star',     hp: 320,  armorHp: 480, speed: 0.78, dps: 62,  coat: 0xb91c1c, pants: 0xf8fafc, scale: 1.14 },
+            boss:    { name: 'Gargantuar',   hp: 1800, armorHp: 0,   speed: 0.38, dps: 180, coat: 0x3f2a1d, pants: 0x1f2937, scale: 1.68, isBoss: true }
+        };
+
+        // 3 Camera Presets
+        const CAM_PRESETS = [
+            { name: 'Classic',  pos: new THREE.Vector3(0.5, 16.5, 15.8), look: new THREE.Vector3(0.5, 0.2, 0.2) },
+            { name: 'Tactical', pos: new THREE.Vector3(0.5, 22.0,  7.2), look: new THREE.Vector3(0.5, 0.0, 0.0) },
+            { name: 'Low Yard', pos: new THREE.Vector3(-4.5, 10.5, 16.5), look: new THREE.Vector3(1.8, 0.8, 0.0) }
+        ];
+
+        // Core Three.js Globals
+        let scene, camera, renderer, clock;
+        let dynamicGroup = null;
+        let tileMeshes = [];
+        let hoverHighlight = null;
+
+        // Live Entity Collections
+        let gridPlants = [];
+        let plants = [];
+        let zombies = [];
+        let peas = [];
+        let suns = [];
+        let mowers = [];
+        let fxBursts = [];
+        let flyingCaps = [];
+
+        // Raycaster & Helpers
+        const raycaster = new THREE.Raycaster();
+        const pointer = new THREE.Vector2();
+        const tmpProj = new THREE.Vector3();
+        let hoveredTile = null;
+
+        // Shared Geometries & Materials (Zero VRAM churn)
+        const sharedGeo = {
+            stem: new THREE.CylinderGeometry(0.08, 0.11, 0.72, 7),
+            leaf: new THREE.SphereGeometry(0.28, 8, 6),
+            peaHead: new THREE.SphereGeometry(0.36, 12, 10),
+            peaSnout: new THREE.CylinderGeometry(0.14, 0.11, 0.36, 10),
+            sunDisk: new THREE.CylinderGeometry(0.42, 0.42, 0.12, 12),
+            petal: new THREE.BoxGeometry(0.16, 0.26, 0.06),
+            wallnut: new THREE.SphereGeometry(0.52, 12, 10),
+            cherry: new THREE.SphereGeometry(0.34, 10, 8),
+            pea: new THREE.SphereGeometry(0.16, 10, 8),
+            sunCore: new THREE.OctahedronGeometry(0.48, 1),
+            sunRay: new THREE.ConeGeometry(0.16, 0.36, 4),
+            sunHitbox: new THREE.SphereGeometry(1.35, 8, 6),
+            zTorso: new THREE.BoxGeometry(0.62, 0.88, 0.36),
+            zHead: new THREE.BoxGeometry(0.54, 0.56, 0.54),
+            zArm: new THREE.BoxGeometry(0.18, 0.18, 0.68),
+            zLeg: new THREE.BoxGeometry(0.20, 0.68, 0.22),
+            cone: new THREE.ConeGeometry(0.32, 0.68, 10),
+            bucket: new THREE.CylinderGeometry(0.30, 0.34, 0.48, 10),
+            helmet: new THREE.SphereGeometry(0.38, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.65),
+            pole: new THREE.CylinderGeometry(0.04, 0.04, 2.2, 6),
+            club: new THREE.CylinderGeometry(0.10, 0.06, 1.8, 7),
+            spark: new THREE.DodecahedronGeometry(0.14, 0),
+            mowerBody: new THREE.BoxGeometry(0.95, 0.38, 0.82),
+            mowerWheel: new THREE.CylinderGeometry(0.18, 0.18, 0.12, 8)
+        };
+        sharedGeo.peaSnout.rotateZ(Math.PI / 2);
+        sharedGeo.sunDisk.rotateZ(Math.PI / 2);
+        sharedGeo.mowerWheel.rotateX(Math.PI / 2);
+
+        const sharedMat = {
+            stemGreen: new THREE.MeshLambertMaterial({ color: 0x22c55e }),
+            peaGreen: new THREE.MeshLambertMaterial({ color: 0x4ade80 }),
+            repeaterGreen: new THREE.MeshLambertMaterial({ color: 0x16a34a }),
+            iceBlue: new THREE.MeshLambertMaterial({ color: 0x38bdf8 }),
+            sunBrown: new THREE.MeshLambertMaterial({ color: 0x5c3317 }),
+            sunYellow: new THREE.MeshLambertMaterial({ color: 0xfacc15 }),
+            nutFresh: new THREE.MeshLambertMaterial({ color: 0xb47b44 }),
+            nutCracked: new THREE.MeshLambertMaterial({ color: 0x8f5d32 }),
+            nutBroken: new THREE.MeshLambertMaterial({ color: 0x6b4226 }),
+            cherryRed: new THREE.MeshLambertMaterial({ color: 0xdc2626 }),
+            eyeBlack: new THREE.MeshBasicMaterial({ color: 0x09090b }),
+            eyeWhite: new THREE.MeshBasicMaterial({ color: 0xffffff }),
+            peaShot: new THREE.MeshBasicMaterial({ color: 0x86efac }),
+            iceShot: new THREE.MeshBasicMaterial({ color: 0x7dd3fc }),
+            sunOrb: new THREE.MeshBasicMaterial({ color: 0xfde047 }),
+            sunGlow: new THREE.MeshBasicMaterial({ color: 0xf59e0b }),
+            hitboxInvis: new THREE.MeshBasicMaterial({ visible: false }),
+            zSkin: new THREE.MeshLambertMaterial({ color: 0x7f9c6b }),
+            zSkinChilled: new THREE.MeshLambertMaterial({ color: 0x38bdf8 }),
+            coneOrange: new THREE.MeshLambertMaterial({ color: 0xf97316 }),
+            bucketMetal: new THREE.MeshLambertMaterial({ color: 0x94a3b8 }),
+            helmetRed: new THREE.MeshLambertMaterial({ color: 0xdc2626 }),
+            poleWood: new THREE.MeshLambertMaterial({ color: 0x92400e }),
+            mowerRed: new THREE.MeshLambertMaterial({ color: 0xef4444 }),
+            tireDark: new THREE.MeshLambertMaterial({ color: 0x1e293b }),
+            blastOrange: new THREE.MeshBasicMaterial({ color: 0xf97316 }),
+            splatGreen: new THREE.MeshBasicMaterial({ color: 0x4ade80 }),
+            splatIce: new THREE.MeshBasicMaterial({ color: 0x38bdf8 }),
+            splatDirt: new THREE.MeshBasicMaterial({ color: 0x5c3d24 })
+        };
+
+        // Game State
+        const game = {
+            phase: 'start',          // 'start' | 'playing' | 'paused' | 'gameover'
+            sun: 150,
+            wave: 0,
+            bestWave: parseInt(localStorage.getItem(BEST_KEY) || '0', 10) || 0,
+            kills: 0,
+            selectedTool: null,      // plant id | 'shovel' | null
+            cooldowns: {},           // plantId -> seconds remaining
+            speedMult: 1,
+            autoSun: false,
+            camIdx: 0,
+            audioEnabled: true,
+            waveActive: false,
+            betweenWaveTimer: 14.0,
+            spawnQueue: [],
+            spawnTimer: 0,
+            skySunTimer: 4.0,
+            elapsed: 0
+        };
+
+        const hudCache = { sun: '', wave: '', rem: '', kills: '', best: '', nextBtn: '' };
+        let lastFrameTime = 0;
+        let needsStaticRender = true;
+
+        // ============================================================================
+        // PROCEDURAL WEB AUDIO SYNTHESIZER
+        // ============================================================================
+        let audioCtx = null;
+
+        function ensureAudio() {
+            if (!game.audioEnabled) return null;
+            try {
+                if (!audioCtx) {
+                    const AC = window.AudioContext || window.webkitAudioContext;
+                    if (AC) audioCtx = new AC();
+                }
+                if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+                return audioCtx;
+            } catch (_) { return null; }
+        }
+
+        function playTone(f0, f1, dur = 0.12, type = 'sine', vol = 0.11, delay = 0) {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            try {
+                const t0 = ctx.currentTime + delay;
+                const osc = ctx.createOscillator();
+                const g = ctx.createGain();
+                osc.type = type;
+                osc.frequency.setValueAtTime(f0, t0);
+                osc.frequency.exponentialRampToValueAtTime(Math.max(30, f1), t0 + dur);
+                g.gain.setValueAtTime(0.001, t0);
+                g.gain.linearRampToValueAtTime(vol, t0 + 0.012);
+                g.gain.exponentialRampToValueAtTime(0.001, t0 + dur + 0.02);
+                osc.connect(g); g.connect(ctx.destination);
+                osc.start(t0); osc.stop(t0 + dur + 0.03);
+            } catch (_) {}
+        }
+
+        const AudioFX = {
+            plant:   () => { playTone(260, 420, 0.09, 'triangle', 0.12); playTone(360, 520, 0.08, 'sine', 0.08, 0.04); },
+            dig:     () => playTone(220, 110, 0.11, 'triangle', 0.11),
+            sun:     () => { playTone(660, 990, 0.1, 'sine', 0.11); playTone(990, 1320, 0.12, 'sine', 0.09, 0.06); },
+            pea:     () => playTone(520, 260, 0.06, 'sine', 0.055),
+            hit:     () => playTone(240, 120, 0.05, 'triangle', 0.06),
+            armor:   () => playTone(680, 420, 0.07, 'square', 0.06),
+            chomp:   () => playTone(160, 95, 0.07, 'sawtooth', 0.05),
+            boom:    () => { playTone(150, 32, 0.38, 'sawtooth', 0.22); playTone(95, 28, 0.42, 'triangle', 0.18, 0.03); },
+            mower:   () => { playTone(140, 220, 0.32, 'sawtooth', 0.14); playTone(220, 180, 0.35, 'sawtooth', 0.12, 0.25); },
+            vault:   () => playTone(320, 740, 0.18, 'sine', 0.11),
+            boss:    () => { playTone(120, 58, 0.45, 'sawtooth', 0.16); playTone(90, 48, 0.5, 'triangle', 0.14, 0.2); },
+            lose:    () => [340, 290, 240, 160].forEach((f, i) => playTone(f, f * 0.85, 0.28, 'sawtooth', 0.13, i * 0.16))
+        };
+
+        // ============================================================================
+        // 3D BACKYARD ENVIRONMENT (House, 5x9 Lawn, Fence, Road, Trees)
+        // ============================================================================
+        function createBackyardEnvironment() {
+            // 1. Bright Sunny Sky Dome Shader
+            const skyGeo = new THREE.SphereGeometry(130, 24, 16);
+            const skyMat = new THREE.ShaderMaterial({
+                side: THREE.BackSide,
+                uniforms: {
+                    topColor: { value: new THREE.Color(0x2563eb) },
+                    horizonColor: { value: new THREE.Color(0xbae6fd) }
+                },
+                vertexShader: `
+                    varying vec3 vWorldPos;
+                    void main() {
+                        vec4 wp = modelMatrix * vec4(position, 1.0);
+                        vWorldPos = wp.xyz;
+                        gl_Position = projectionMatrix * viewMatrix * wp;
+                    }
+                `,
+                fragmentShader: `
+                    uniform vec3 topColor;
+                    uniform vec3 horizonColor;
+                    varying vec3 vWorldPos;
+                    void main() {
+                        float h = max(normalize(vWorldPos).y, 0.0);
+                        gl_FragColor = vec4(mix(horizonColor, topColor, pow(h, 0.52)), 1.0);
+                    }
+                `
+            });
+            scene.add(new THREE.Mesh(skyGeo, skyMat));
+            scene.fog = new THREE.FogExp2(0xcbe8f6, 0.0085);
+
+            // 2. Clean 2-Light Setup (1 HemisphereLight + 1 DirectionalLight, 1024 PCFShadowMap, 0 PointLights)
+            const hemi = new THREE.HemisphereLight(0xf0f9ff, 0x2f5e24, 0.92);
+            scene.add(hemi);
+
+            const sun = new THREE.DirectionalLight(0xfff7dc, 1.4);
+            sun.position.set(14, 26, 16);
+            sun.castShadow = true;
+            sun.shadow.mapSize.width = 1024;
+            sun.shadow.mapSize.height = 1024;
+            sun.shadow.camera.near = 4;
+            sun.shadow.camera.far = 70;
+            const d = 22;
+            sun.shadow.camera.left = -d; sun.shadow.camera.right = d;
+            sun.shadow.camera.top = d; sun.shadow.camera.bottom = -d;
+            sun.shadow.bias = -0.0007;
+            scene.add(sun);
+
+            // 3. Outer Green Meadow Ground
+            const outerGround = new THREE.Mesh(
+                new THREE.PlaneGeometry(140, 120),
+                new THREE.MeshLambertMaterial({ color: 0x3b7a2c })
+            );
+            outerGround.rotation.x = -Math.PI / 2;
+            outerGround.position.y = -0.06;
+            outerGround.receiveShadow = true;
+            scene.add(outerGround);
+
+            // 4. Interactive 5x9 Checkered Lawn Grid
+            tileMeshes = [];
+            const tileGeo = new THREE.BoxGeometry(TILE - 0.04, 0.12, TILE - 0.04);
+            const matLight = new THREE.MeshLambertMaterial({ color: 0x5ab841 });
+            const matDark  = new THREE.MeshLambertMaterial({ color: 0x479e31 });
+
+            for (let r = 0; r < ROWS; r++) {
+                for (let c = 0; c < COLS; c++) {
+                    const tile = new THREE.Mesh(tileGeo, (r + c) % 2 === 0 ? matLight : matDark);
+                    tile.position.set(colToX(c), -0.05, rowToZ(r));
+                    tile.receiveShadow = true;
+                    tile.userData = { row: r, col: c };
+                    scene.add(tile);
+                    tileMeshes.push(tile);
+                }
+            }
+
+            // Hover Placement Highlight Frame
+            hoverHighlight = new THREE.Mesh(
+                new THREE.PlaneGeometry(TILE - 0.14, TILE - 0.14),
+                new THREE.MeshBasicMaterial({ color: 0x4ade80, transparent: true, opacity: 0.45, side: THREE.DoubleSide })
+            );
+            hoverHighlight.rotation.x = -Math.PI / 2;
+            hoverHighlight.position.y = 0.04;
+            hoverHighlight.visible = false;
+            scene.add(hoverHighlight);
+
+            // 5. Suburban House & Porch on the Left (West)
+            const houseMat = new THREE.MeshLambertMaterial({ color: 0xfef3c7 });
+            const roofMat  = new THREE.MeshLambertMaterial({ color: 0x991b1b });
+            const porchMat = new THREE.MeshLambertMaterial({ color: 0x94a3b8 });
+            const doorMat  = new THREE.MeshLambertMaterial({ color: 0x78350f });
+            const winMat   = new THREE.MeshBasicMaterial({ color: 0x7dd3fc });
+
+            const porch = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.24, 12.2), porchMat);
+            porch.position.set(-10.8, 0.12, 0);
+            porch.receiveShadow = true;
+            scene.add(porch);
+
+            const house = new THREE.Mesh(new THREE.BoxGeometry(6.5, 7.6, 15.2), houseMat);
+            house.position.set(-15.5, 3.8, 0);
+            house.castShadow = true;
+            house.receiveShadow = true;
+            scene.add(house);
+
+            const roof = new THREE.Mesh(new THREE.ConeGeometry(11.8, 4.4, 4), roofMat);
+            roof.rotation.y = Math.PI / 4;
+            roof.position.set(-15.5, 9.8, 0);
+            scene.add(roof);
+
+            const door = new THREE.Mesh(new THREE.BoxGeometry(0.18, 3.2, 1.8), doorMat);
+            door.position.set(-12.2, 1.8, 0);
+            scene.add(door);
+
+            [-4.2, 4.2].forEach(wz => {
+                const win = new THREE.Mesh(new THREE.BoxGeometry(0.18, 2.2, 2.4), winMat);
+                win.position.set(-12.2, 4.2, wz);
+                scene.add(win);
+            });
+
+            // 6. Sidewalk & Asphalt Zombie Street on the Right (East)
+            const sidewalk = new THREE.Mesh(
+                new THREE.BoxGeometry(2.2, 0.16, 26),
+                new THREE.MeshLambertMaterial({ color: 0xcbd5e1 })
+            );
+            sidewalk.position.set(10.6, 0.04, 0);
+            sidewalk.receiveShadow = true;
+            scene.add(sidewalk);
+
+            const road = new THREE.Mesh(
+                new THREE.BoxGeometry(7.2, 0.08, 42),
+                new THREE.MeshLambertMaterial({ color: 0x334155 })
+            );
+            road.position.set(15.2, -0.02, 0);
+            road.receiveShadow = true;
+            scene.add(road);
+
+            const dashGeo = new THREE.PlaneGeometry(0.24, 1.8);
+            dashGeo.rotateX(-Math.PI / 2);
+            const dashMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+            for (let z = -16; z <= 16; z += 4) {
+                const dash = new THREE.Mesh(dashGeo, dashMat);
+                dash.position.set(15.2, 0.04, z);
+                scene.add(dash);
+            }
+
+            // 7. Wooden Garden Fence along North & South Lawn Edges
+            const fenceMat = new THREE.MeshLambertMaterial({ color: 0x8a5a36 });
+            const postGeo = new THREE.BoxGeometry(0.22, 1.45, 0.22);
+            const railGeo = new THREE.BoxGeometry(20.6, 0.14, 0.12);
+            [-6.0, 6.0].forEach(fz => {
+                [0.45, 1.05].forEach(fy => {
+                    const r = new THREE.Mesh(railGeo, fenceMat);
+                    r.position.set(0.2, fy, fz);
+                    scene.add(r);
+                });
+                for (let fx = -9.6; fx <= 10.2; fx += 1.65) {
+                    const p = new THREE.Mesh(postGeo, fenceMat);
+                    p.position.set(fx, 0.72, fz);
+                    scene.add(p);
+                }
+            });
+
+            // 8. Decorative Neighborhood Trees & Bushes
+            const trunkMat = new THREE.MeshLambertMaterial({ color: 0x5c3a21 });
+            const treeMat = new THREE.MeshLambertMaterial({ color: 0x1e6b34 });
+            const trunkGeo = new THREE.CylinderGeometry(0.28, 0.38, 2.2, 7);
+            const crownGeo = new THREE.DodecahedronGeometry(1.9, 0);
+
+            [[-9, -11], [-2, -12], [6, -11.5], [12, -12], [-8, 12], [2, 13], [10, 12.5]].forEach(([tx, tz]) => {
+                const tr = new THREE.Mesh(trunkGeo, trunkMat);
+                tr.position.set(tx, 1.1, tz);
+                const cr = new THREE.Mesh(crownGeo, treeMat);
+                cr.position.set(tx, 3.2, tz);
+                scene.add(tr, cr);
+            });
+
+            dynamicGroup = new THREE.Group();
+            scene.add(dynamicGroup);
+        }
+
+        // ============================================================================
+        // 3D LAWN MOWERS (Last Line of Defense on Each Lane)
+        // ============================================================================
+        function createLawnMower(row) {
+            const grp = new THREE.Group();
+            const z = rowToZ(row);
+            grp.position.set(MOWER_X, 0, z);
+
+            const body = new THREE.Mesh(sharedGeo.mowerBody, sharedMat.mowerRed);
+            body.position.y = 0.28; body.castShadow = true;
+            const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.95, 6), sharedMat.bucketMetal);
+            handle.position.set(-0.55, 0.65, 0);
+            handle.rotation.z = 0.65;
+            grp.add(body, handle);
+
+            [[-0.32, -0.44], [0.32, -0.44], [-0.32, 0.44], [0.32, 0.44]].forEach(([wx, wz]) => {
+                const wh = new THREE.Mesh(sharedGeo.mowerWheel, sharedMat.tireDark);
+                wh.position.set(wx, 0.18, wz);
+                grp.add(wh);
+            });
+
+            dynamicGroup.add(grp);
+            return { row, x: MOWER_X, z, group: grp, active: false, used: false };
+        }
+
+        // ============================================================================
+        // 3D PLANT BUILDER & PLACEMENT
+        // ============================================================================
+        function createPlantMesh(typeId) {
+            const grp = new THREE.Group();
+            const pivot = new THREE.Group();
+            grp.add(pivot);
+            let mainMesh = null;
+
+            if (typeId === 'sunflower') {
+                const stem = new THREE.Mesh(sharedGeo.stem, sharedMat.stemGreen);
+                stem.position.y = 0.42;
+                const face = new THREE.Mesh(sharedGeo.sunDisk, sharedMat.sunBrown);
+                face.position.set(0.05, 0.95, 0); face.castShadow = true;
+                pivot.add(stem, face);
+
+                for (let i = 0; i < 10; i++) {
+                    const a = (i / 10) * Math.PI * 2;
+                    const pet = new THREE.Mesh(sharedGeo.petal, sharedMat.sunYellow);
+                    pet.position.set(0.05, 0.95 + Math.cos(a) * 0.48, Math.sin(a) * 0.48);
+                    pet.rotation.x = a;
+                    pet.rotation.y = Math.PI / 2;
+                    pivot.add(pet);
+                }
+                [-0.14, 0.14].forEach(ez => {
+                    const eye = new THREE.Mesh(sharedGeo.pea, sharedMat.eyeBlack);
+                    eye.scale.setScalar(0.35);
+                    eye.position.set(0.13, 1.0, ez);
+                    pivot.add(eye);
+                });
+                mainMesh = face;
+            } else if (typeId === 'peashooter' || typeId === 'snowpea' || typeId === 'repeater') {
+                const headMat = typeId === 'snowpea'
+                    ? sharedMat.iceBlue
+                    : (typeId === 'repeater' ? sharedMat.repeaterGreen : sharedMat.peaGreen);
+
+                const stem = new THREE.Mesh(sharedGeo.stem, sharedMat.stemGreen);
+                stem.position.y = 0.36;
+                const head = new THREE.Mesh(sharedGeo.peaHead, headMat);
+                head.position.set(0, 0.92, 0); head.castShadow = true;
+                const snout = new THREE.Mesh(sharedGeo.peaSnout, headMat);
+                snout.position.set(0.42, 0.92, 0);
+                pivot.add(stem, head, snout);
+
+                // Base leaves
+                for (let i = 0; i < 4; i++) {
+                    const a = (i / 4) * Math.PI * 2 + 0.4;
+                    const lf = new THREE.Mesh(sharedGeo.leaf, sharedMat.stemGreen);
+                    lf.scale.set(1.1, 0.32, 0.65);
+                    lf.position.set(Math.cos(a) * 0.32, 0.08, Math.sin(a) * 0.32);
+                    lf.rotation.y = -a;
+                    pivot.add(lf);
+                }
+                // Eyes
+                [-0.16, 0.16].forEach(ez => {
+                    const eye = new THREE.Mesh(sharedGeo.pea, sharedMat.eyeBlack);
+                    eye.scale.setScalar(0.38);
+                    eye.position.set(0.24, 1.04, ez);
+                    pivot.add(eye);
+                });
+                // Extra spiky back leaves on Repeater or ice crystals on Snow Pea
+                if (typeId === 'repeater' || typeId === 'snowpea') {
+                    [-0.15, 0.15].forEach(oz => {
+                        const crest = new THREE.Mesh(sharedGeo.cone, headMat);
+                        crest.scale.set(0.45, 0.55, 0.45);
+                        crest.position.set(-0.34, 1.02, oz);
+                        crest.rotation.z = 1.1;
+                        pivot.add(crest);
+                    });
+                }
+                mainMesh = head;
+            } else if (typeId === 'wallnut') {
+                const nut = new THREE.Mesh(sharedGeo.wallnut, sharedMat.nutFresh);
+                nut.scale.set(0.95, 1.25, 0.95);
+                nut.position.y = 0.64; nut.castShadow = true;
+                pivot.add(nut);
+
+                [-0.18, 0.18].forEach(ez => {
+                    const w = new THREE.Mesh(sharedGeo.pea, sharedMat.eyeWhite);
+                    w.scale.setScalar(0.62);
+                    w.position.set(0.44, 0.82, ez);
+                    const p = new THREE.Mesh(sharedGeo.pea, sharedMat.eyeBlack);
+                    p.scale.setScalar(0.32);
+                    p.position.set(0.51, 0.82, ez);
+                    pivot.add(w, p);
+                });
+                mainMesh = nut;
+            } else if (typeId === 'cherrybomb') {
+                [-0.3, 0.3].forEach(cz => {
+                    const ch = new THREE.Mesh(sharedGeo.cherry, sharedMat.cherryRed);
+                    ch.position.set(0, 0.38, cz); ch.castShadow = true;
+                    pivot.add(ch);
+                });
+                const stL = new THREE.Mesh(sharedGeo.stem, sharedMat.stemGreen);
+                stL.scale.set(0.5, 0.8, 0.5); stL.position.set(0, 0.82, -0.15); stL.rotation.x = 0.35;
+                const stR = new THREE.Mesh(sharedGeo.stem, sharedMat.stemGreen);
+                stR.scale.set(0.5, 0.8, 0.5); stR.position.set(0, 0.82, 0.15); stR.rotation.x = -0.35;
+                pivot.add(stL, stR);
+                mainMesh = pivot;
+            }
+
+            return { group: grp, pivot, mainMesh };
+        }
+
+        function plantOnTile(row, col, typeId) {
+            const def = PLANT_MAP[typeId];
+            if (!def) return;
+            if (gridPlants[row][col]) return;
+            if (game.sun < def.cost || (game.cooldowns[typeId] || 0) > 0) return;
+
+            game.sun -= def.cost;
+            game.cooldowns[typeId] = def.cd;
+
+            const x = colToX(col);
+            const z = rowToZ(row);
+            const built = createPlantMesh(typeId);
+            built.group.position.set(x, 0.02, z);
+            dynamicGroup.add(built.group);
+
+            const plant = {
+                typeId, row, col, x, z,
+                hp: def.hp, maxHp: def.hp,
+                group: built.group, pivot: built.pivot, mainMesh: built.mainMesh,
+                actionTimer: typeId === 'sunflower' ? 7.0 : (typeId === 'cherrybomb' ? 0.65 : 0.35),
+                secondShotTimer: 0,
+                recoil: 0,
+                phase: Math.random() * Math.PI * 2,
+                alive: true
+            };
+
+            gridPlants[row][col] = plant;
+            plants.push(plant);
+            game.selectedTool = null;
+            hoverHighlight.visible = false;
+
+            AudioFX.plant();
+            spawnBurst(x, 0.25, z, sharedMat.splatDirt, 6, 0.7);
+            syncToolSelectionUI();
+            updateHUD(true);
+        }
+
+        function removePlant(plant, byShovel = false) {
+            if (!plant || !plant.alive) return;
+            plant.alive = false;
+            if (gridPlants[plant.row][plant.col] === plant) {
+                gridPlants[plant.row][plant.col] = null;
+            }
+            dynamicGroup.remove(plant.group);
+            const idx = plants.indexOf(plant);
+            if (idx !== -1) plants.splice(idx, 1);
+
+            if (byShovel) {
+                AudioFX.dig();
+                spawnBurst(plant.x, 0.25, plant.z, sharedMat.splatDirt, 6, 0.7);
+            }
+        }
+
+        // ============================================================================
+        // 3D ZOMBIE BUILDER & ENDLESS WAVE SPAWNER
+        // ============================================================================
+        function createZombieMesh(kind) {
+            const spec = ZOMBIE_TYPES[kind] || ZOMBIE_TYPES.basic;
+            const root = new THREE.Group();
+            const bodyPivot = new THREE.Group();
+            root.add(bodyPivot);
+            bodyPivot.scale.setScalar(spec.scale);
+
+            const coatMat = new THREE.MeshLambertMaterial({ color: spec.coat });
+            const pantsMat = new THREE.MeshLambertMaterial({ color: spec.pants });
+
+            const leftLeg = new THREE.Mesh(sharedGeo.zLeg, pantsMat);
+            leftLeg.position.set(0, 0.34, -0.16);
+            const rightLeg = new THREE.Mesh(sharedGeo.zLeg, pantsMat);
+            rightLeg.position.set(0, 0.34, 0.16);
+
+            const torso = new THREE.Mesh(sharedGeo.zTorso, coatMat);
+            torso.position.y = 1.08; torso.castShadow = true;
+
+            const head = new THREE.Mesh(sharedGeo.zHead, sharedMat.zSkin);
+            head.position.y = 1.82; head.castShadow = true;
+
+            // Zombie Eyes facing Left (-X)
+            [-0.14, 0.14].forEach(ez => {
+                const ew = new THREE.Mesh(sharedGeo.pea, sharedMat.eyeWhite);
+                ew.scale.setScalar(0.45); ew.position.set(-0.27, 1.88, ez);
+                const ep = new THREE.Mesh(sharedGeo.pea, sharedMat.eyeBlack);
+                ep.scale.setScalar(0.24); ep.position.set(-0.31, 1.88, ez);
+                bodyPivot.add(ew, ep);
+            });
+
+            // Outstretched Zombie Arms pointing Left (-X)
+            const leftArm = new THREE.Mesh(sharedGeo.zArm, coatMat);
+            leftArm.rotation.y = Math.PI / 2;
+            leftArm.position.set(-0.36, 1.28, -0.34);
+
+            const rightArm = new THREE.Mesh(sharedGeo.zArm, coatMat);
+            rightArm.rotation.y = Math.PI / 2;
+            rightArm.position.set(-0.36, 1.28, 0.34);
+
+            bodyPivot.add(leftLeg, rightLeg, torso, head, leftArm, rightArm);
+
+            // Armor Hat / Props
+            let armorMesh = null;
+            let poleMesh = null;
+            if (kind === 'cone') {
+                armorMesh = new THREE.Mesh(sharedGeo.cone, sharedMat.coneOrange);
+                armorMesh.position.y = 2.38;
+                bodyPivot.add(armorMesh);
+            } else if (kind === 'bucket') {
+                armorMesh = new THREE.Mesh(sharedGeo.bucket, sharedMat.bucketMetal);
+                armorMesh.position.y = 2.28;
+                bodyPivot.add(armorMesh);
+            } else if (kind === 'allstar') {
+                armorMesh = new THREE.Mesh(sharedGeo.helmet, sharedMat.helmetRed);
+                armorMesh.position.y = 1.92;
+                bodyPivot.add(armorMesh);
+            } else if (kind === 'vaulter') {
+                poleMesh = new THREE.Mesh(sharedGeo.pole, sharedMat.poleWood);
+                poleMesh.rotation.z = Math.PI * 0.42;
+                poleMesh.position.set(-0.65, 1.15, 0.38);
+                bodyPivot.add(poleMesh);
+            } else if (kind === 'boss') {
+                const club = new THREE.Mesh(sharedGeo.club, sharedMat.poleWood);
+                club.rotation.z = 0.6;
+                club.position.set(-0.65, 1.55, 0.45);
+                bodyPivot.add(club);
+            }
+
+            return { root, bodyPivot, head, leftLeg, rightLeg, leftArm, rightArm, armorMesh, poleMesh, coatMat, pantsMat };
+        }
+
+        function spawnZombie(kind, forcedRow = null) {
+            const spec = ZOMBIE_TYPES[kind] || ZOMBIE_TYPES.basic;
+            const row = forcedRow !== null ? forcedRow : Math.floor(Math.random() * ROWS);
+
+            // Smooth endless scaling starting after Wave 5
+            const wScale = 1 + Math.max(0, game.wave - 5) * 0.11;
+            const hp = Math.round(spec.hp * wScale);
+            const armorHp = Math.round(spec.armorHp * wScale);
+
+            const built = createZombieMesh(kind);
+            const x = ZOMBIE_SPAWN_X + Math.random() * 1.4;
+            const z = rowToZ(row);
+            built.root.position.set(x, 0, z);
+            dynamicGroup.add(built.root);
+
+            zombies.push({
+                kind, spec, row, x, z,
+                hp, maxHp: hp,
+                armorHp, maxArmorHp: armorHp,
+                speed: spec.speed * Math.min(1.28, 1 + Math.max(0, game.wave - 6) * 0.012),
+                dps: spec.dps,
+                canVault: !!spec.canVault,
+                vaultTimer: 0,
+                chillTimer: 0,
+                biteAudioTimer: 0,
+                gaitPhase: Math.random() * Math.PI * 2,
+                dead: false,
+                deathTimer: 0,
+                ...built
+            });
+        }
+
+        function buildWaveQueue(waveNum) {
+            // Classic gentle PvZ ramp for Waves 1-4 so the player can build a real Sun economy
+            if (waveNum === 1) return ['basic', 'basic', 'basic'];
+            if (waveNum === 2) return ['basic', 'basic', 'basic', 'basic', 'cone'];
+            if (waveNum === 3) return ['basic', 'basic', 'cone', 'basic', 'basic', 'cone', 'basic'];
+            if (waveNum === 4) return ['basic', 'cone', 'basic', 'vaulter', 'basic', 'cone', 'basic', 'cone', 'basic'];
+
+            const list = [];
+            const isBossWave = (waveNum % 5 === 0);
+            const count = Math.min(44, 6 + Math.floor(waveNum * 2.1));
+
+            for (let i = 0; i < count; i++) {
+                const r = Math.random();
+                if (waveNum >= 8 && r < 0.14) list.push('allstar');
+                else if (waveNum >= 6 && r < 0.28) list.push('bucket');
+                else if (waveNum >= 4 && r < 0.42) list.push('vaulter');
+                else if (r < 0.68) list.push('cone');
+                else list.push('basic');
+            }
+
+            if (isBossWave) {
+                const bossCount = Math.min(3, Math.floor(waveNum / 5));
+                for (let b = 0; b < bossCount; b++) list.push('boss');
+            }
+            return list;
+        }
+
+        function startNextWave() {
+            if (game.waveActive || game.phase !== 'playing') return;
+            game.wave++;
+            game.waveActive = true;
+            game.spawnQueue = buildWaveQueue(game.wave);
+            game.spawnTimer = 0.6;
+
+            if (game.wave % 5 === 0) {
+                AudioFX.boss();
+                showWaveBanner(`👹 BOSS WAVE ${game.wave}: GARGANTUAR INBOUND!`, 'text-rose-400');
+            } else {
+                showWaveBanner(`🌊 Endless Wave ${game.wave} Approaching!`, 'text-emerald-300');
+            }
+            updateHUD(true);
+        }
+
+        // ============================================================================
+        // 3D COLLECTIBLE SUN ORBS, PEAS, CHERRY BOMB & VFX
+        // ============================================================================
+        function spawnSunOrb(x, z, fromSky = true) {
+            const grp = new THREE.Group();
+            const core = new THREE.Mesh(sharedGeo.sunCore, sharedMat.sunOrb);
+            grp.add(core);
+            for (let i = 0; i < 6; i++) {
+                const a = (i / 6) * Math.PI * 2;
+                const ray = new THREE.Mesh(sharedGeo.sunRay, sharedMat.sunGlow);
+                ray.position.set(Math.cos(a) * 0.56, 0, Math.sin(a) * 0.56);
+                ray.rotation.z = -Math.PI / 2;
+                ray.rotation.y = -a;
+                grp.add(ray);
+            }
+            const hitbox = new THREE.Mesh(sharedGeo.sunHitbox, sharedMat.hitboxInvis);
+            grp.add(hitbox);
+
+            const startY = fromSky ? 11.5 : 1.3;
+            const landY = 0.58;
+            grp.position.set(x, startY, z);
+            dynamicGroup.add(grp);
+
+            const sunObj = {
+                group: grp,
+                hitbox,
+                x, y: startY, z,
+                landY,
+                vy: fromSky ? -3.4 : 4.2,
+                vx: fromSky ? 0 : (Math.random() - 0.5) * 1.8,
+                vz: fromSky ? 0 : (Math.random() - 0.5) * 1.4,
+                fromSky,
+                landed: false,
+                collecting: false,
+                life: 14.0
+            };
+            hitbox.userData.sunRef = sunObj;
+            suns.push(sunObj);
+        }
+
+        function collectSun(sunObj) {
+            if (!sunObj || sunObj.collecting) return;
+            sunObj.collecting = true;
+            game.sun += 25;
+            AudioFX.sun();
+            spawnFloatPopup(sunObj.x, sunObj.y + 0.6, sunObj.z, '+25 ☀️', 'text-yellow-300 text-lg');
+            updateHUD(true);
+        }
+
+        function firePea(plant, isIce = false) {
+            const m = new THREE.Mesh(sharedGeo.pea, isIce ? sharedMat.iceShot : sharedMat.peaShot);
+            m.position.set(plant.x + 0.62, 0.94, plant.z);
+            dynamicGroup.add(m);
+            peas.push({
+                mesh: m,
+                row: plant.row,
+                x: plant.x + 0.62,
+                z: plant.z,
+                speed: 11.5,
+                dmg: 30,
+                isIce
+            });
+            plant.recoil = 1.0;
+            AudioFX.pea();
+        }
+
+        function detonateCherryBomb(plant) {
+            AudioFX.boom();
+            spawnBurst(plant.x, 0.6, plant.z, sharedMat.blastOrange, 22, 2.2);
+            spawnFloatPopup(plant.x, 1.8, plant.z, '💥 KABOOM!', 'text-orange-400 text-2xl');
+
+            for (let i = 0; i < zombies.length; i++) {
+                const z = zombies[i];
+                if (z.dead) continue;
+                if (Math.abs(z.row - plant.row) <= 1 && Math.abs(z.x - plant.x) <= TILE * 1.65) {
+                    damageZombie(z, 1400, false);
+                }
+            }
+            removePlant(plant, false);
+        }
+
+        function damageZombie(z, dmg, isIce) {
+            if (z.dead) return;
+            if (isIce) {
+                z.chillTimer = 4.2;
+                z.head.material = sharedMat.zSkinChilled;
+            }
+
+            if (z.armorHp > 0) {
+                z.armorHp -= dmg;
+                AudioFX.armor();
+                if (z.armorHp <= 0) {
+                    const overflow = -z.armorHp;
+                    z.armorHp = 0;
+                    if (z.armorMesh) {
+                        z.bodyPivot.remove(z.armorMesh);
+                        z.armorMesh.position.set(z.x, 2.2, z.z);
+                        dynamicGroup.add(z.armorMesh);
+                        flyingCaps.push({
+                            mesh: z.armorMesh,
+                            vx: 1.5 + Math.random() * 2.0,
+                            vy: 4.5,
+                            vz: (Math.random() - 0.5) * 3.0,
+                            life: 0.9
+                        });
+                        z.armorMesh = null;
+                    }
+                    z.hp -= overflow;
+                }
+            } else {
+                z.hp -= dmg;
+                AudioFX.hit();
+            }
+
+            if (z.hp <= 0) {
+                z.dead = true;
+                z.deathTimer = 0.65;
+                game.kills++;
+                updateHUD(false);
+            }
+        }
+
+        function spawnBurst(x, y, z, mat, count = 8, power = 1.0) {
+            const items = [];
+            for (let i = 0; i < count; i++) {
+                const m = new THREE.Mesh(sharedGeo.spark, mat);
+                m.position.set(x, y, z);
+                dynamicGroup.add(m);
+                const a = Math.random() * Math.PI * 2;
+                const spd = (1.5 + Math.random() * 3.5) * power;
+                items.push({
+                    mesh: m,
+                    vel: new THREE.Vector3(Math.cos(a) * spd, (2.0 + Math.random() * 3.2) * power, Math.sin(a) * spd)
+                });
+            }
+            fxBursts.push({ items, life: 0.55 });
+        }
+
+        function spawnFloatPopup(wx, wy, wz, text, colorCls = 'text-yellow-300 text-lg') {
+            tmpProj.set(wx, wy, wz).project(camera);
+            if (tmpProj.z > 1) return;
+            const sx = (tmpProj.x * 0.5 + 0.5) * window.innerWidth;
+            const sy = (-tmpProj.y * 0.5 + 0.5) * window.innerHeight;
+            const el = document.createElement('div');
+            el.className = `float-pop ${colorCls}`;
+            el.textContent = text;
+            el.style.left = `${sx}px`;
+            el.style.top = `${sy}px`;
+            $('fx-layer').appendChild(el);
+            setTimeout(() => el.remove(), 950);
+        }
+
+        function showWaveBanner(text, colorCls = 'text-emerald-300') {
+            const layer = $('wave-banner-layer');
+            layer.innerHTML = '';
+            const el = document.createElement('div');
+            el.className = `wave-toast hud-panel px-5 py-2 rounded-full text-xs sm:text-sm font-black border border-white/25 whitespace-nowrap ${colorCls}`;
+            el.textContent = text;
+            layer.appendChild(el);
+            setTimeout(() => { if (el.parentNode) el.remove(); }, 2850);
+        }
+
+        // ============================================================================
+        // SIMULATION STEP
+        // ============================================================================
+        function stepSimulation(simDt) {
+            // 1. Seed Packet Cooldowns
+            for (let i = 0; i < PLANTS.length; i++) {
+                const id = PLANTS[i].id;
+                if (game.cooldowns[id] > 0) {
+                    game.cooldowns[id] = Math.max(0, game.cooldowns[id] - simDt);
+                }
+            }
+            updateSeedTrayState();
+
+            // 2. Periodic Falling Sky Sun (~50% slower cadence)
+            game.skySunTimer -= simDt;
+            if (game.skySunTimer <= 0) {
+                game.skySunTimer = 11.0 + Math.random() * 3.6;
+                const rx = colToX(Math.floor(Math.random() * COLS)) + (Math.random() - 0.5) * 0.8;
+                const rz = rowToZ(Math.floor(Math.random() * ROWS)) + (Math.random() - 0.5) * 0.8;
+                spawnSunOrb(rx, rz, true);
+            }
+
+            // 3. Endless Wave Flow & Spawner
+            if (!game.waveActive) {
+                game.betweenWaveTimer -= simDt;
+                if (game.betweenWaveTimer <= 0) startNextWave();
+            } else {
+                if (game.spawnQueue.length > 0) {
+                    game.spawnTimer -= simDt;
+                    if (game.spawnTimer <= 0) {
+                        const nextKind = game.spawnQueue.shift();
+                        spawnZombie(nextKind);
+                        const gap = game.wave === 1 ? 5.2
+                            : (game.wave === 2 ? 4.0
+                            : (game.wave === 3 ? 3.2 : Math.max(0.75, 2.7 - (game.wave - 3) * 0.11)));
+                        game.spawnTimer = nextKind === 'boss' ? 3.2 : gap * (0.8 + Math.random() * 0.4);
+                        updateHUD(false);
+                    }
+                } else if (zombies.filter(z => !z.dead).length === 0) {
+                    // Wave Cleared!
+                    game.waveActive = false;
+                    game.betweenWaveTimer = 8.5;
+
+                    if (game.wave > game.bestWave) {
+                        game.bestWave = game.wave;
+                        localStorage.setItem(BEST_KEY, String(game.bestWave));
+                    }
+
+                    // Every 5th wave cleared: restore 1 used lawn mower + big bonus sun!
+                    // Every 5th wave cleared: restore 1 used lawn mower + modest bonus sun
+                    if (game.wave % 5 === 0) {
+                        game.sun += 25;
+                        const missingMower = mowers.find(m => m.used);
+                        if (missingMower) {
+                            const r = missingMower.row;
+                            mowers[r] = createLawnMower(r);
+                            showWaveBanner(`🎉 Wave ${game.wave} Cleared! +25 ☀️ & 1 Mower Restored!`, 'text-amber-300');
+                        } else {
+                            showWaveBanner(`🎉 Wave ${game.wave} Cleared! +25 ☀️ Bonus!`, 'text-amber-300');
+                        }
+                    } else {
+                        showWaveBanner(`✓ Wave ${game.wave} Cleared!`, 'text-emerald-300');
+                    }
+                    updateHUD(true);
+                }
+            }
+
+            // 4. Update Plants
+            for (let i = plants.length - 1; i >= 0; i--) {
+                const p = plants[i];
+                if (!p.alive) continue;
+                p.phase += simDt * 3.5;
+
+                // Idle organic bob + shoot recoil
+                if (p.recoil > 0) p.recoil = Math.max(0, p.recoil - simDt * 5.0);
+                p.pivot.rotation.z = Math.sin(p.phase) * 0.05 + p.recoil * 0.18;
+
+                if (p.typeId === 'sunflower') {
+                    p.actionTimer -= simDt;
+                    if (p.actionTimer <= 0) {
+                        p.actionTimer = 15.0;
+                        spawnSunOrb(p.x, p.z, false);
+                    }
+                } else if (p.typeId === 'cherrybomb') {
+                    p.actionTimer -= simDt;
+                    const swell = 1 + (1 - Math.max(0, p.actionTimer / 0.65)) * 0.55;
+                    p.pivot.scale.setScalar(swell);
+                    if (p.actionTimer <= 0) {
+                        detonateCherryBomb(p);
+                        continue;
+                    }
+                } else if (p.typeId === 'wallnut') {
+                    const ratio = p.hp / p.maxHp;
+                    p.mainMesh.material = ratio > 0.62 ? sharedMat.nutFresh : (ratio > 0.28 ? sharedMat.nutCracked : sharedMat.nutBroken);
+                } else {
+                    // Shooting plants: Peashooter, Snow Pea, Repeater
+                    const hasThreatInLane = zombies.some(z => !z.dead && z.row === p.row && z.x > p.x - 0.4 && z.x < ZOMBIE_SPAWN_X + 0.5);
+                    if (p.secondShotTimer > 0) {
+                        p.secondShotTimer -= simDt;
+                        if (p.secondShotTimer <= 0 && hasThreatInLane) {
+                            firePea(p, false);
+                        }
+                    }
+                    p.actionTimer -= simDt;
+                    if (p.actionTimer <= 0 && hasThreatInLane) {
+                        firePea(p, p.typeId === 'snowpea');
+                        if (p.typeId === 'repeater') p.secondShotTimer = 0.20;
+                        p.actionTimer = 1.35;
+                    }
+                }
+            }
+
+            // 5. Update Zombies (Walk, Vault, Eat Plants, Trigger Lawn Mowers, Breach House)
+            let activeBoss = null;
+            for (let i = zombies.length - 1; i >= 0; i--) {
+                const z = zombies[i];
+
+                if (z.dead) {
+                    z.deathTimer -= simDt;
+                    z.bodyPivot.rotation.z = THREE.MathUtils.lerp(z.bodyPivot.rotation.z, -Math.PI * 0.5, Math.min(1, simDt * 9));
+                    z.root.position.y -= simDt * 0.4;
+                    if (z.deathTimer <= 0) {
+                        dynamicGroup.remove(z.root);
+                        z.coatMat.dispose();
+                        z.pantsMat.dispose();
+                        zombies.splice(i, 1);
+                    }
+                    continue;
+                }
+
+                if (z.spec.isBoss) activeBoss = z;
+
+                // Chill slow decay
+                if (z.chillTimer > 0) {
+                    z.chillTimer -= simDt;
+                    if (z.chillTimer <= 0) z.head.material = sharedMat.zSkin;
+                }
+                const slowMult = z.chillTimer > 0 ? 0.55 : 1.0;
+
+                // Pole Vaulter Jump Animation
+                if (z.vaultTimer > 0) {
+                    z.vaultTimer -= simDt;
+                    const p = 1 - Math.max(0, z.vaultTimer / 0.55);
+                    z.x -= 3.8 * simDt;
+                    z.root.position.set(z.x, Math.sin(p * Math.PI) * 1.9, z.z);
+                    z.bodyPivot.rotation.z = Math.sin(p * Math.PI) * 0.45;
+                    if (z.vaultTimer <= 0) {
+                        z.root.position.y = 0;
+                        z.bodyPivot.rotation.z = 0;
+                        z.speed = 0.55; // Walks normally after vaulting
+                    }
+                    continue;
+                }
+
+                // Check if colliding with a plant in the same lane
+                let blockingPlant = null;
+                for (let c = COLS - 1; c >= 0; c--) {
+                    const pl = gridPlants[z.row][c];
+                    if (pl && pl.alive && z.x > pl.x - 0.2 && z.x < pl.x + 0.92) {
+                        blockingPlant = pl;
+                        break;
+                    }
+                }
+
+                if (blockingPlant) {
+                    // Pole Vaulter leaps over the first plant!
+                    if (z.canVault) {
+                        z.canVault = false;
+                        z.vaultTimer = 0.55;
+                        if (z.poleMesh) { z.bodyPivot.remove(z.poleMesh); z.poleMesh = null; }
+                        AudioFX.vault();
+                        continue;
+                    }
+
+                    // Eat / smash the blocking plant
+                    blockingPlant.hp -= z.dps * slowMult * simDt;
+                    z.gaitPhase += simDt * 11 * slowMult;
+                    z.bodyPivot.rotation.z = Math.sin(z.gaitPhase) * 0.14;
+                    z.biteAudioTimer -= simDt;
+                    if (z.biteAudioTimer <= 0) {
+                        z.biteAudioTimer = 0.45;
+                        AudioFX.chomp();
+                    }
+                    if (blockingPlant.hp <= 0) {
+                        removePlant(blockingPlant, false);
+                    }
+                } else {
+                    // Shamble left toward the house
+                    const step = z.speed * slowMult * simDt;
+                    z.x -= step;
+                    z.gaitPhase += simDt * (3.8 + z.speed * 3.0) * slowMult;
+                    z.leftLeg.rotation.z = Math.sin(z.gaitPhase) * 0.42;
+                    z.rightLeg.rotation.z = -Math.sin(z.gaitPhase) * 0.42;
+                    z.bodyPivot.rotation.z = Math.sin(z.gaitPhase * 0.5) * 0.06;
+                }
+
+                z.root.position.set(z.x, 0, z.z);
+
+                // Check Lawn Mower trigger
+                const mower = mowers[z.row];
+                if (mower && !mower.used && !mower.active && z.x <= MOWER_X + 0.65) {
+                    mower.active = true;
+                    AudioFX.mower();
+                    showWaveBanner('🚜 LAWN MOWER LAUNCHED!', 'text-rose-300');
+                }
+
+                // House Breach -> Game Over!
+                if (z.x <= HOUSE_BREACH_X) {
+                    triggerGameOver();
+                    return;
+                }
+            }
+
+            // Update Boss HP Bar
+            const bossHud = $('boss-hud');
+            if (activeBoss) {
+                bossHud.classList.remove('hidden');
+                const pct = Math.max(0, Math.round((activeBoss.hp / activeBoss.maxHp) * 100));
+                $('boss-label').textContent = `👹 WAVE ${game.wave} GARGANTUAR BOSS`;
+                $('boss-hp-text').textContent = `${Math.max(0, Math.ceil(activeBoss.hp))} / ${activeBoss.maxHp}`;
+                $('boss-hp-bar').style.width = `${pct}%`;
+            } else {
+                bossHud.classList.add('hidden');
+            }
+
+            // 6. Update Flying Peas
+            for (let i = peas.length - 1; i >= 0; i--) {
+                const p = peas[i];
+                p.x += p.speed * simDt;
+                p.mesh.position.x = p.x;
+
+                let hit = false;
+                for (let j = 0; j < zombies.length; j++) {
+                    const z = zombies[j];
+                    if (z.dead || z.row !== p.row) continue;
+                    if (Math.abs(p.x - z.x) < 0.62) {
+                        damageZombie(z, p.dmg, p.isIce);
+                        spawnBurst(p.x, 0.94, p.z, p.isIce ? sharedMat.splatIce : sharedMat.splatGreen, 4, 0.6);
+                        hit = true;
+                        break;
+                    }
+                }
+
+                if (hit || p.x > ZOMBIE_SPAWN_X + 2.0) {
+                    dynamicGroup.remove(p.mesh);
+                    peas.splice(i, 1);
+                }
+            }
+
+            // 7. Update Active Lawn Mowers
+            for (let r = 0; r < mowers.length; r++) {
+                const m = mowers[r];
+                if (!m || !m.active) continue;
+                m.x += 13.5 * simDt;
+                m.group.position.x = m.x;
+
+                for (let j = 0; j < zombies.length; j++) {
+                    const z = zombies[j];
+                    if (!z.dead && z.row === m.row && Math.abs(z.x - m.x) < 1.1) {
+                        damageZombie(z, 99999, false);
+                    }
+                }
+
+                if (m.x > ZOMBIE_SPAWN_X + 3.0) {
+                    m.active = false;
+                    m.used = true;
+                    dynamicGroup.remove(m.group);
+                }
+            }
+
+            // 8. Update 3D Sun Orbs
+            for (let i = suns.length - 1; i >= 0; i--) {
+                const s = suns[i];
+                s.group.rotation.y += simDt * 2.2;
+
+                if (s.collecting) {
+                    // Fly toward top-left Sun Bank
+                    s.x = THREE.MathUtils.lerp(s.x, -11.5, Math.min(1, simDt * 9));
+                    s.y = THREE.MathUtils.lerp(s.y, 8.5, Math.min(1, simDt * 9));
+                    s.z = THREE.MathUtils.lerp(s.z, -5.5, Math.min(1, simDt * 9));
+                    s.group.position.set(s.x, s.y, s.z);
+                    s.group.scale.multiplyScalar(0.92);
+                    if (s.y > 7.4 || s.group.scale.x < 0.2) {
+                        dynamicGroup.remove(s.group);
+                        suns.splice(i, 1);
+                    }
+                    continue;
+                }
+
+                if (!s.landed) {
+                    if (s.fromSky) {
+                        s.y += s.vy * simDt;
+                    } else {
+                        s.vy -= 11.5 * simDt;
+                        s.x += s.vx * simDt;
+                        s.z += s.vz * simDt;
+                        s.y += s.vy * simDt;
+                    }
+                    if (s.y <= s.landY) {
+                        s.y = s.landY;
+                        s.landed = true;
+                    }
+                    s.group.position.set(s.x, s.y, s.z);
+                } else {
+                    s.group.position.y = s.landY + Math.sin(game.elapsed * 4 + i) * 0.08;
+                    if (game.autoSun) {
+                        collectSun(s);
+                        continue;
+                    }
+                }
+
+                s.life -= simDt;
+                if (s.life <= 0) {
+                    dynamicGroup.remove(s.group);
+                    suns.splice(i, 1);
+                }
+            }
+
+            // 9. Update Flying Armor Caps & Sparks
+            for (let i = flyingCaps.length - 1; i >= 0; i--) {
+                const c = flyingCaps[i];
+                c.life -= simDt;
+                c.vy -= 14 * simDt;
+                c.mesh.position.x += c.vx * simDt;
+                c.mesh.position.y += c.vy * simDt;
+                c.mesh.position.z += c.vz * simDt;
+                c.mesh.rotation.x += simDt * 8;
+                c.mesh.rotation.z += simDt * 6;
+                if (c.life <= 0) {
+                    dynamicGroup.remove(c.mesh);
+                    flyingCaps.splice(i, 1);
+                }
+            }
+
+            for (let i = fxBursts.length - 1; i >= 0; i--) {
+                const b = fxBursts[i];
+                b.life -= simDt;
+                for (let j = 0; j < b.items.length; j++) {
+                    const it = b.items[j];
+                    it.vel.y -= 12 * simDt;
+                    it.mesh.position.addScaledVector(it.vel, simDt);
+                }
+                if (b.life <= 0) {
+                    b.items.forEach(it => dynamicGroup.remove(it.mesh));
+                    fxBursts.splice(i, 1);
+                }
+            }
+
+            updateHUD(false);
+        }
+
+        // ============================================================================
+        // HUD, SEED TRAY & GAME FLOW
+        // ============================================================================
+        function buildSeedTrayUI() {
+            const tray = $('seed-tray');
+            tray.innerHTML = PLANTS.map(p => `
+                <button id="seed-${p.id}" data-plant="${p.id}" title="${p.name} — ${p.desc} (${p.cost} Sun) [${p.key}]"
+                    class="seed-card px-2 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 border-2 border-emerald-400/35 flex flex-col items-center justify-center min-w-[64px] cursor-pointer">
+                    <div id="cd-mask-${p.id}" class="seed-cd-mask" style="height: 0%"></div>
+                    <span class="text-lg leading-none relative z-10">${p.icon}</span>
+                    <span class="text-[10px] font-extrabold text-white mt-1 leading-none relative z-10">${p.name.split(' ')[0]}</span>
+                    <span class="text-[10px] font-mono-num font-black text-amber-300 leading-none mt-0.5 relative z-10">${p.cost} ☀️</span>
+                    <span class="absolute top-0.5 left-1 text-[8px] font-mono-num text-emerald-200/70">${p.key}</span>
+                </button>
+            `).join('');
+
+            tray.querySelectorAll('button').forEach(btn => {
+                btn.addEventListener('click', () => selectTool(btn.dataset.plant));
+            });
+        }
+
+        function selectTool(toolId) {
+            if (game.phase !== 'playing') return;
+            if (toolId !== 'shovel') {
+                const def = PLANT_MAP[toolId];
+                if (!def || game.sun < def.cost || (game.cooldowns[toolId] || 0) > 0) return;
+            }
+            game.selectedTool = (game.selectedTool === toolId) ? null : toolId;
+            if (!game.selectedTool) hoverHighlight.visible = false;
+            syncToolSelectionUI();
+        }
+
+        function syncToolSelectionUI() {
+            PLANTS.forEach(p => {
+                const btn = $(`seed-${p.id}`);
+                if (btn) btn.classList.toggle('seed-card-selected', game.selectedTool === p.id);
+            });
+            $('btn-shovel').classList.toggle('seed-card-selected', game.selectedTool === 'shovel');
+        }
+
+        function updateSeedTrayState() {
+            for (let i = 0; i < PLANTS.length; i++) {
+                const p = PLANTS[i];
+                const btn = $(`seed-${p.id}`);
+                const mask = $(`cd-mask-${p.id}`);
+                if (!btn || !mask) continue;
+
+                const cdRem = game.cooldowns[p.id] || 0;
+                const pct = Math.min(100, (cdRem / p.cd) * 100);
+                mask.style.height = `${pct.toFixed(0)}%`;
+
+                const unaffordable = game.sun < p.cost || cdRem > 0;
+                btn.style.opacity = unaffordable ? '0.52' : '1.0';
+            }
+        }
+
+        function updateHUD(force = false) {
+            const sunStr = String(game.sun);
+            if (force || sunStr !== hudCache.sun) { hudCache.sun = sunStr; $('hud-sun').textContent = sunStr; }
+
+            const waveStr = String(game.wave);
+            if (force || waveStr !== hudCache.wave) { hudCache.wave = waveStr; $('hud-wave').textContent = waveStr; }
+
+            const rem = zombies.filter(z => !z.dead).length + game.spawnQueue.length;
+            const remStr = String(rem);
+            if (force || remStr !== hudCache.rem) { hudCache.rem = remStr; $('hud-remaining').textContent = remStr; }
+
+            const killsStr = String(game.kills);
+            if (force || killsStr !== hudCache.kills) { hudCache.kills = killsStr; $('hud-kills').textContent = killsStr; }
+
+            const bestStr = String(game.bestWave);
+            if (force || bestStr !== hudCache.best) { hudCache.best = bestStr; $('hud-best').textContent = bestStr; }
+
+            const nextBtn = $('btn-next-wave');
+            nextBtn.disabled = game.waveActive || game.phase !== 'playing';
+            const nextLabel = game.waveActive
+                ? `🌊 Wave ${game.wave}`
+                : `▶ Call Wave (${Math.max(0, Math.ceil(game.betweenWaveTimer))}s)`;
+            if (force || nextLabel !== hudCache.nextBtn) {
+                hudCache.nextBtn = nextLabel;
+                nextBtn.textContent = nextLabel;
+            }
+        }
+
+        function resetGameWorld() {
+            while (dynamicGroup.children.length > 0) dynamicGroup.remove(dynamicGroup.children[0]);
+            zombies.forEach(z => { z.coatMat.dispose(); z.pantsMat.dispose(); });
+
+            gridPlants = Array.from({ length: ROWS }, () => Array(COLS).fill(null));
+            plants = [];
+            zombies = [];
+            peas = [];
+            suns = [];
+            fxBursts = [];
+            flyingCaps = [];
+            mowers = [];
+            for (let r = 0; r < ROWS; r++) mowers.push(createLawnMower(r));
+
+            game.sun = 150;
+            game.wave = 0;
+            game.kills = 0;
+            game.selectedTool = null;
+            game.cooldowns = {};
+            game.waveActive = false;
+            game.betweenWaveTimer = 14.0;
+            game.spawnQueue = [];
+            game.skySunTimer = 4.0;
+            hoverHighlight.visible = false;
+            $('boss-hud').classList.add('hidden');
+            Object.keys(hudCache).forEach(k => { hudCache[k] = ''; });
+            syncToolSelectionUI();
+        }
+
+        function startGame() {
+            ensureAudio();
+            resetGameWorld();
+            game.phase = 'playing';
+
+            $('start-overlay').classList.add('hidden');
+            $('pause-overlay').classList.add('hidden');
+            $('gameover-overlay').classList.add('hidden');
+            $('game-hud').classList.remove('hidden');
+            $('bottom-hint').classList.remove('hidden');
+
+            showWaveBanner('🌻 Plant Sunflowers! First wave arrives in 14s...', 'text-amber-300');
+            updateHUD(true);
+            updateSeedTrayState();
+        }
+
+        function triggerGameOver() {
+            game.phase = 'gameover';
+            AudioFX.lose();
+
+            let isNewBest = false;
+            if (game.wave > game.bestWave) {
+                game.bestWave = game.wave;
+                localStorage.setItem(BEST_KEY, String(game.bestWave));
+                isNewBest = true;
+            }
+
+            $('go-subtitle').textContent = `Your garden held out until Endless Wave ${Math.max(1, game.wave)}.`;
+            $('go-new-best').classList.toggle('hidden', !isNewBest);
+            $('go-wave').textContent = Math.max(1, game.wave);
+            $('go-kills').textContent = game.kills;
+            $('go-best').textContent = game.bestWave;
+
+            $('boss-hud').classList.add('hidden');
+            $('gameover-overlay').classList.remove('hidden');
+            needsStaticRender = true;
+        }
+
+        function applyCameraPreset(idx) {
+            game.camIdx = idx % CAM_PRESETS.length;
+            const c = CAM_PRESETS[game.camIdx];
+            camera.position.copy(c.pos);
+            camera.lookAt(c.look);
+            $('btn-cam').textContent = `🎥 ${c.name}`;
+            needsStaticRender = true;
+        }
+
+        // ============================================================================
+        // INPUT & UI WIRING
+        // ============================================================================
+        function setupUI() {
+            buildSeedTrayUI();
+
+            $('btn-start-game').addEventListener('click', startGame);
+            $('btn-play-again').addEventListener('click', startGame);
+            $('btn-restart').addEventListener('click', startGame);
+            $('btn-pause-restart').addEventListener('click', startGame);
+            $('btn-shovel').addEventListener('click', () => selectTool('shovel'));
+            $('btn-next-wave').addEventListener('click', startNextWave);
+
+            $('btn-autosun').addEventListener('click', () => {
+                game.autoSun = !game.autoSun;
+                $('btn-autosun').textContent = game.autoSun ? '🧲 Auto-Sun: ON' : '🧲 Auto-Sun: OFF';
+                $('btn-autosun').classList.toggle('bg-amber-400/25', game.autoSun);
+                $('btn-autosun').classList.toggle('border-amber-400/60', game.autoSun);
+            });
+
+            $('btn-cam').addEventListener('click', () => applyCameraPreset(game.camIdx + 1));
+
+            $('btn-speed').addEventListener('click', () => {
+                game.speedMult = game.speedMult === 1 ? 2 : 1;
+                $('btn-speed').textContent = `${game.speedMult}x`;
+            });
+
+            $('btn-audio').addEventListener('click', () => {
+                game.audioEnabled = !game.audioEnabled;
+                $('btn-audio').textContent = game.audioEnabled ? '🔊' : '🔇';
+            });
+
+            const togglePause = () => {
+                if (game.phase === 'playing') {
+                    game.phase = 'paused';
+                    $('pause-overlay').classList.remove('hidden');
+                } else if (game.phase === 'paused') {
+                    game.phase = 'playing';
+                    $('pause-overlay').classList.add('hidden');
+                }
+            };
+            $('btn-pause').addEventListener('click', togglePause);
+            $('btn-resume').addEventListener('click', togglePause);
+
+            // Keyboard Shortcuts (1-6 Plants, S Shovel, C Camera, P Pause, Esc Cancel)
+            window.addEventListener('keydown', (e) => {
+                if (game.phase !== 'playing' && game.phase !== 'paused') return;
+                const k = e.key.toLowerCase();
+                if (k === 'p') { togglePause(); return; }
+                if (game.phase !== 'playing') return;
+
+                if (k === 'escape') {
+                    game.selectedTool = null;
+                    hoverHighlight.visible = false;
+                    syncToolSelectionUI();
+                } else if (k === 's') {
+                    selectTool('shovel');
+                } else if (k === 'c') {
+                    applyCameraPreset(game.camIdx + 1);
+                } else {
+                    const match = PLANTS.find(p => p.key === k);
+                    if (match) selectTool(match.id);
+                }
+            });
+
+            // 3D Canvas Pointer Raycasting (Sun Collection + Tile Hover + Plant/Dig)
+            const dom = renderer.domElement;
+            dom.addEventListener('contextmenu', (e) => {
+                e.preventDefault();
+                game.selectedTool = null;
+                hoverHighlight.visible = false;
+                syncToolSelectionUI();
+            });
+
+            dom.addEventListener('pointermove', (e) => {
+                if (game.phase !== 'playing' || !game.selectedTool) {
+                    hoverHighlight.visible = false;
+                    return;
+                }
+                pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
+                pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
+                raycaster.setFromCamera(pointer, camera);
+                const hits = raycaster.intersectObjects(tileMeshes, false);
+
+                if (hits.length > 0) {
+                    const { row, col } = hits[0].object.userData;
+                    hoveredTile = { row, col };
+                    hoverHighlight.position.set(colToX(col), 0.04, rowToZ(row));
+                    const occupied = !!gridPlants[row][col];
+                    const valid = game.selectedTool === 'shovel' ? occupied : !occupied;
+                    hoverHighlight.material.color.setHex(valid ? (game.selectedTool === 'shovel' ? 0xfb7185 : 0x4ade80) : 0xef4444);
+                    hoverHighlight.visible = true;
+                } else {
+                    hoveredTile = null;
+                    hoverHighlight.visible = false;
+                }
+            });
+
+            dom.addEventListener('pointerdown', (e) => {
+                if (game.phase !== 'playing' || e.button !== 0) return;
+                ensureAudio();
+                pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
+                pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
+                raycaster.setFromCamera(pointer, camera);
+
+                // 1. Always prioritize clicking 3D Sun Orbs!
+                const activeSunHitboxes = suns.filter(s => !s.collecting).map(s => s.hitbox);
+                if (activeSunHitboxes.length > 0) {
+                    const sunHits = raycaster.intersectObjects(activeSunHitboxes, false);
+                    if (sunHits.length > 0 && sunHits[0].object.userData.sunRef) {
+                        collectSun(sunHits[0].object.userData.sunRef);
+                        return;
+                    }
+                }
+
+                // 2. Plant or Shovel on clicked lawn tile
+                if (!game.selectedTool) return;
+                const tileHits = raycaster.intersectObjects(tileMeshes, false);
+                if (tileHits.length > 0) {
+                    const { row, col } = tileHits[0].object.userData;
+                    if (game.selectedTool === 'shovel') {
+                        const existing = gridPlants[row][col];
+                        if (existing) {
+                            removePlant(existing, true);
+                            game.selectedTool = null;
+                            hoverHighlight.visible = false;
+                            syncToolSelectionUI();
+                        }
+                    } else {
+                        plantOnTile(row, col, game.selectedTool);
+                    }
+                }
+            });
+        }
+
+        // ============================================================================
+        // INITIALIZATION & 60 FPS ANIMATION LOOP (0% IDLE GPU ON MENUS)
+        // ============================================================================
+        function init() {
+            try {
+                const container = $('canvas-container');
+                scene = new THREE.Scene();
+
+                camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.2, 180);
+
+                renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'default' });
+                renderer.setSize(window.innerWidth, window.innerHeight);
+                renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, MAX_DPR));
+                renderer.shadowMap.enabled = true;
+                renderer.shadowMap.type = THREE.PCFShadowMap;
+                container.appendChild(renderer.domElement);
+
+                createBackyardEnvironment();
+                applyCameraPreset(0);
+                setupUI();
+                resetGameWorld();
+                updateHUD(true);
+
+                clock = new THREE.Clock();
+
+                window.addEventListener('resize', () => {
+                    camera.aspect = window.innerWidth / window.innerHeight;
+                    camera.updateProjectionMatrix();
+                    renderer.setSize(window.innerWidth, window.innerHeight);
+                    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, MAX_DPR));
+                    needsStaticRender = true;
+                });
+
+                // Render initial scenic 3D backyard immediately behind the Start overlay
+                renderer.render(scene, camera);
+                needsStaticRender = false;
+
+                requestAnimationFrame(animate);
+            } catch (err) {
+                $('error-message').textContent = err && err.message ? err.message : String(err);
+                $('error-banner').classList.remove('hidden');
+                console.error('PvZ 3D Init Error:', err);
+            }
+        }
+
+        function animate(now = 0) {
+            requestAnimationFrame(animate);
+            if (document.hidden) return;
+            if (now - lastFrameTime < FRAME_INTERVAL) return;
+            lastFrameTime = now;
+
+            const dt = Math.min(clock.getDelta(), 0.05);
+
+            // 0% idle GPU on Start / Pause / Game Over overlays
+            if (game.phase !== 'playing') {
+                if (needsStaticRender) {
+                    renderer.render(scene, camera);
+                    needsStaticRender = false;
+                }
+                return;
+            }
+
+            const simDt = dt * game.speedMult;
+            game.elapsed += simDt;
+
+            stepSimulation(simDt);
+            renderer.render(scene, camera);
+        }
+
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', init);
+        } else {
+            init();
+        }
+    </script>
+</body>
+</html>
