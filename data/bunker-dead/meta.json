@@ -1,0 +1,17 @@
+{
+    "id": "bunker-dead",
+    "title": "Sector 9: Blackout",
+    "category": "Arcade Game",
+    "description": "First-person 3D horror zombie survival shooter set in a pitch-dark procedurally generated underground bunker lit only by flashing red alarm strobes. Manage your battery-limited flashlight and recharge cooldown, start 5 emergency generators while fending off endlessly spawning zombies, and escape via the extraction elevator.",
+    "emoji": "☣️",
+    "accentColor": "#ef4444",
+    "tags": [
+        "Three.js",
+        "Horror",
+        "First-Person",
+        "Shooter",
+        "Procedural",
+        "Web Audio"
+    ],
+    "featured": true
+}
