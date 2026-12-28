@@ -828,6 +828,24 @@
                 "Web Audio"
             ],
             "featured": true
+        },
+        {
+            "id": "frog-pond-sniper",
+            "title": "Frog Pond Sniper",
+            "category": "Arcade Game",
+            "description": "Over-the-back 3D lily pad arcade shooter set on a sunlit pond. Lead fast-moving flies, darting dragonflies, and gleaming golden beetles with a stretchy sticky tongue, chain combos across 90s Rush, Endless, and Zen modes, and avoid swallowing angry yellow-and-black wasps!",
+            "htmlPath": "data/frog-pond-sniper.html",
+            "imagePath": "image/frog-pond-sniper.png",
+            "emoji": "🐸",
+            "accentColor": "#22c55e",
+            "tags": [
+                "Three.js",
+                "Arcade",
+                "Shooter",
+                "Shaders",
+                "Web Audio"
+            ],
+            "featured": true
         }
     ]
 }
