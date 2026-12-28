@@ -1,7 +1,7 @@
 {
     "id": "tower-defense",
     "title": "Tower Defense",
-    "category": "Strategy Game",
+    "category": "Strategy",
     "description": "Defend your base from waves of enemies by strategically placing towers with different abilities in a 3D environment.",
     "emoji": "🏰",
     "accentColor": "#10b981",

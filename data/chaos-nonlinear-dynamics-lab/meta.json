@@ -1,7 +1,7 @@
 {
     "id": "chaos-nonlinear-dynamics-lab",
     "title": "Chaos & Nonlinear Dynamics Lab",
-    "category": "Simulation",
+    "category": "Physics",
     "description": "Interactive lab for exploring chaos theory and nonlinear dynamics through various simulations and experiments.",
     "emoji": "🌀",
     "accentColor": "#ef4444",

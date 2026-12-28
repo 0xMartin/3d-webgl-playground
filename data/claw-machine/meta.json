@@ -1,7 +1,7 @@
 {
     "id": "claw-machine",
     "title": "Claw Machine",
-    "category": "Arcade Game",
+    "category": "Arcade",
     "description": "Try to grab prizes using the claw in a 3D arcade claw machine.",
     "emoji": "🏰",
     "accentColor": "#10b981",

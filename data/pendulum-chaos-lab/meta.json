@@ -1,7 +1,7 @@
 {
     "id": "pendulum-chaos-lab",
     "title": "Pendulum Chaos Lab",
-    "category": "Simulation",
+    "category": "Physics",
     "description": "Physics-based simulation where you experiment with chaotic pendulum systems, magnets, harmonograph, wave or metronome interactions in a virtual lab environment.",
     "emoji": "🪝",
     "accentColor": "#3b82f6",

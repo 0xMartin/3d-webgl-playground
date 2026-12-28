@@ -1,7 +1,7 @@
 {
     "id": "bowling",
     "title": "Bowling",
-    "category": "Arcade Game",
+    "category": "Sports",
     "description": "Enjoy a classic 3D bowling game with realistic physics and interactive elements.",
     "emoji": "🎳",
     "accentColor": "#ef4444",

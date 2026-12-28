@@ -1,7 +1,7 @@
 {
     "id": "penguin",
     "title": "Glacier Penguin Dodge",
-    "category": "Arcade Game",
+    "category": "Arcade",
     "description": "Slide left and right across a floating Arctic glacier to dodge waves of belly-sliding penguins. Features 3 lives, rising speed, near-miss bonuses, and best score tracking.",
     "emoji": "🐧",
     "accentColor": "#38bdf8",
