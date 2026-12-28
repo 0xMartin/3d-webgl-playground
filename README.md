@@ -21,6 +21,9 @@
 
 The playground dynamically loads its entire catalog from `meta.json` and lets you explore projects either inside an interactive **3D Festival Park** or through a fast, classic **HTML Catalog**.
 
+> **Note:** Watch trailer video for a quick overview of the 3D Festival Park experience.
+> [Watch Trailer](https://youtu.be/tervn-VtmI0)
+
 ### 1. Interactive 3D Festival Park (`index.html`)
 
 __This is the main mode of the playground (index.html).__ Spawn outdoors along a procedurally generated mountain promenade where every game and simulation has its own color-themed festival tent, overhead marquee sign, and info board with a preview and description. Walk right into any tent to launch the experience—and return directly outside the same tent when you exit.
