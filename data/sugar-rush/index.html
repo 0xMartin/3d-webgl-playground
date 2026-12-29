@@ -1,0 +1,1807 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sugar Rush 3D — Match-3 Candy Puzzle</title>
+    <script src="../../lib/game_base.js"></script>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@600;800&display=swap" rel="stylesheet">
+
+    <!-- Three.js v0.160.0 ES Modules via CDN Importmap -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
+            }
+        }
+    </script>
+
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            font-family: 'Inter', sans-serif;
+            background-color: #1e122b;
+            color: #f8fafc;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: none;
+        }
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+            cursor: pointer;
+        }
+        .font-mono-num {
+            font-family: 'JetBrains Mono', monospace;
+            font-variant-numeric: tabular-nums;
+        }
+        .glass-candy {
+            background: rgba(24, 14, 38, 0.78);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid rgba(244, 114, 182, 0.28);
+            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
+        }
+        @keyframes calloutFloat {
+            0%   { opacity: 0; transform: translate(-50%, -10%) scale(0.65); }
+            18%  { opacity: 1; transform: translate(-50%, -50%) scale(1.18); }
+            80%  { opacity: 1; transform: translate(-50%, -82%) scale(1.0); }
+            100% { opacity: 0; transform: translate(-50%, -130%) scale(0.92); }
+        }
+        .combo-callout {
+            position: fixed;
+            left: 50%;
+            top: 34%;
+            z-index: 40;
+            pointer-events: none;
+            font-weight: 900;
+            white-space: nowrap;
+            text-shadow: 0 4px 18px rgba(0, 0, 0, 0.8);
+            animation: calloutFloat 1.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+        @keyframes toastPop {
+            0%   { opacity: 0; transform: translate(-50%, 10px) scale(0.88); }
+            15%  { opacity: 1; transform: translate(-50%, 0) scale(1.02); }
+            85%  { opacity: 1; transform: translate(-50%, -4px) scale(1); }
+            100% { opacity: 0; transform: translate(-50%, -22px) scale(0.95); }
+        }
+        .toast-banner {
+            position: fixed;
+            left: 50%;
+            top: 20%;
+            z-index: 45;
+            pointer-events: none;
+            animation: toastPop 1.8s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- 3D WebGL Canvas Container -->
+    <div id="canvas-container"></div>
+
+    <!-- Floating Combo Callouts & Toasts -->
+    <div id="effects-layer" class="fixed inset-0 pointer-events-none z-40 overflow-hidden"></div>
+
+    <!-- Error Banner -->
+    <div id="error-banner" class="hidden fixed inset-x-4 top-4 z-50 max-w-xl mx-auto bg-rose-950/95 border border-rose-500/60 text-rose-100 rounded-2xl p-4 shadow-2xl">
+        <div class="font-bold text-sm mb-1">WebGL Initialization Error</div>
+        <div id="error-message" class="text-xs text-rose-200 font-mono-num break-words"></div>
+    </div>
+
+    <!-- ========================================================================
+         MAIN HUD OVERLAY
+         ======================================================================== -->
+    <div class="fixed inset-0 pointer-events-none z-20 p-3 sm:p-4 flex flex-col justify-between gap-2">
+
+        <!-- TOP ROW -->
+        <div class="flex flex-wrap items-start justify-between gap-2.5">
+
+            <!-- TOP-LEFT: Score, Progress Bar with 3 Star Markers, Moves / Timer, Ice -->
+            <div class="pointer-events-auto glass-candy rounded-2xl p-3 w-72 sm:w-80 border-l-4 border-l-pink-400">
+                <div class="flex items-center justify-between gap-2 mb-2">
+                    <div class="flex items-center gap-2 min-w-0">
+                        <span class="text-xl leading-none">🍬</span>
+                        <div class="min-w-0">
+                            <div class="text-xs font-black uppercase tracking-wider text-white truncate">Sugar Rush 3D</div>
+                            <div id="hud-mode-badge" class="text-[10px] font-bold text-pink-300 truncate">Classic • Level 1</div>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                        <div id="hud-ice-wrap" class="hidden px-2 py-0.5 rounded-lg bg-sky-500/25 border border-sky-400/50 text-[10px] font-black text-sky-200 font-mono-num">
+                            🧊 <span id="hud-ice-left">0</span>
+                        </div>
+                        <div id="hud-moves-box" class="bg-black/50 px-2.5 py-1 rounded-xl border border-white/15 text-center min-w-[60px]">
+                            <div id="hud-moves-lbl" class="text-[8px] uppercase tracking-wider text-pink-300 font-bold leading-none">Moves</div>
+                            <div id="hud-moves-val" class="font-mono-num text-base font-black text-white leading-tight">20</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Score & Combo Row -->
+                <div class="flex items-baseline justify-between mb-1">
+                    <div class="flex items-baseline gap-1.5">
+                        <span class="text-[10px] uppercase tracking-wider text-slate-300 font-bold">Score</span>
+                        <span id="hud-score" class="font-mono-num text-lg font-black text-white">0</span>
+                        <span id="hud-target-text" class="font-mono-num text-[10px] text-slate-400">/ 1,500</span>
+                    </div>
+                    <span id="hud-combo-badge" class="px-2 py-0.5 rounded-full bg-amber-400/20 border border-amber-300/40 text-[10px] font-black text-amber-300 font-mono-num">
+                        x1
+                    </span>
+                </div>
+
+                <!-- Target Progress Bar with 1 / 2 / 3 Star Markers -->
+                <div class="relative h-2.5 w-full bg-black/55 rounded-full overflow-visible border border-white/15 mt-1.5 mb-1">
+                    <div id="hud-score-bar" class="h-full bg-gradient-to-r from-pink-500 via-amber-400 to-yellow-300 rounded-full transition-all duration-200" style="width: 0%;"></div>
+                    <span id="star-m1" class="absolute -top-2 text-[10px] opacity-40 transition" style="left: 50%; transform: translateX(-50%);">⭐</span>
+                    <span id="star-m2" class="absolute -top-2 text-[10px] opacity-40 transition" style="left: 78%; transform: translateX(-50%);">⭐</span>
+                    <span id="star-m3" class="absolute -top-2 text-[10px] opacity-40 transition" style="left: 98%; transform: translateX(-50%);">⭐</span>
+                </div>
+            </div>
+
+            <!-- TOP-RIGHT: Quick Controls (Hint, Camera, Audio, Restart) -->
+            <div class="pointer-events-auto glass-candy rounded-2xl p-1.5 flex flex-wrap items-center justify-end gap-1.5 text-xs">
+                <button id="btn-hint" title="Show Hint (H)" class="px-2.5 py-1.5 rounded-xl bg-amber-400/20 hover:bg-amber-400/35 text-amber-200 border border-amber-400/40 font-bold cursor-pointer transition">
+                    💡 Hint
+                </button>
+                <button id="btn-cam" title="Switch Camera (C)" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/15 font-semibold cursor-pointer transition">
+                    🎥 <span id="cam-label">Front Angled</span>
+                </button>
+                <button id="btn-audio" title="Mute / Unmute (M)" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/15 font-bold cursor-pointer transition">
+                    <span id="audio-icon">🔊</span>
+                </button>
+                <button id="btn-restart" title="Restart (R)" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-pink-200 border border-white/15 font-bold cursor-pointer transition">
+                    ↺
+                </button>
+            </div>
+        </div>
+
+        <!-- BOTTOM ROW: Controls Legend -->
+        <div class="flex justify-center mt-auto">
+            <div class="glass-candy rounded-full px-4 py-1.5 text-[10px] sm:text-[11px] text-slate-200 font-medium text-center">
+                <strong class="text-pink-300">Click or Drag</strong> Swap Adjacent Candies •
+                <strong class="text-amber-300">4 in Line</strong> Striped •
+                <strong class="text-emerald-300">L / T Shape</strong> Wrapped •
+                <strong class="text-sky-300">5 in Line</strong> Color Bomb •
+                <kbd class="px-1 rounded bg-white/15 font-mono-num">H</kbd> Hint •
+                <kbd class="px-1 rounded bg-white/15 font-mono-num">C</kbd> Cam •
+                <kbd class="px-1 rounded bg-white/15 font-mono-num">M</kbd> Mute •
+                <kbd class="px-1 rounded bg-white/15 font-mono-num">R</kbd> Restart
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================================
+         START SCREEN MODAL
+         ======================================================================== -->
+    <div id="start-modal" class="fixed inset-0 z-40 bg-purple-950/75 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="glass-candy rounded-3xl p-6 sm:p-7 max-w-lg w-full border-2 border-pink-400/55 text-center shadow-2xl">
+            <div class="text-5xl mb-2">🍭🍬✨</div>
+            <h1 class="text-3xl sm:text-4xl font-black text-white tracking-tight">Sugar Rush 3D</h1>
+            <p class="text-xs sm:text-sm text-pink-100/85 mt-1.5 leading-relaxed">
+                Swap glossy 3D candies across a frosted Candy Kingdom board! Chain cascades, forge <strong class="text-amber-300">Striped</strong>, <strong class="text-emerald-300">Wrapped</strong>, and <strong class="text-sky-300">Color Bomb</strong> specials, and combine them for massive board-clearing explosions.
+            </p>
+
+            <!-- Mode Selector -->
+            <div class="grid grid-cols-2 gap-2.5 my-5 text-left">
+                <button data-mode="classic" class="mode-btn p-3 rounded-2xl border-2 border-pink-400 bg-pink-500/25 shadow-lg transition cursor-pointer">
+                    <div class="text-sm font-black text-pink-200">⭐ Classic Levels</div>
+                    <div class="text-[10px] text-pink-100/85 mt-1 leading-snug">Progressive target scores, move limits &amp; Sugar Ice tiles to shatter on Level 2+.</div>
+                </button>
+                <button data-mode="timed" class="mode-btn p-3 rounded-2xl border-2 border-white/15 bg-white/5 hover:bg-white/10 transition cursor-pointer">
+                    <div class="text-sm font-black text-amber-300">⏱️ Timed Rush</div>
+                    <div class="text-[10px] text-slate-300 mt-1 leading-snug">90-second arcade score attack with unlimited moves and fast cascades!</div>
+                </button>
+            </div>
+
+            <button id="btn-start" class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-pink-500 via-amber-400 to-yellow-300 hover:from-pink-400 hover:to-yellow-200 text-slate-950 font-black text-sm uppercase tracking-wider shadow-xl cursor-pointer transition">
+                Start Playing!
+            </button>
+        </div>
+    </div>
+
+    <!-- ========================================================================
+         LEVEL COMPLETE / GAME OVER MODAL
+         ======================================================================== -->
+    <div id="end-modal" class="hidden fixed inset-0 z-50 bg-purple-950/82 backdrop-blur-sm flex items-center justify-center p-4">
+        <div id="end-card" class="glass-candy rounded-3xl p-6 max-w-md w-full border-2 border-amber-400/60 text-center shadow-2xl">
+            <div id="end-stars" class="text-4xl mb-2 tracking-widest">⭐⭐⭐</div>
+            <h2 id="end-title" class="text-2xl sm:text-3xl font-black text-white uppercase tracking-tight">Level Complete!</h2>
+            <p id="end-sub" class="text-xs sm:text-sm text-amber-200 font-semibold mt-1">Sweet victory!</p>
+
+            <div class="grid grid-cols-2 gap-2.5 my-5">
+                <div class="rounded-2xl bg-white/5 border border-white/10 p-3">
+                    <div class="text-[9px] uppercase tracking-wider text-slate-400 font-bold">Final Score</div>
+                    <div id="end-score" class="font-mono-num text-xl font-black text-amber-300 mt-0.5">0</div>
+                </div>
+                <div class="rounded-2xl bg-white/5 border border-white/10 p-3">
+                    <div class="text-[9px] uppercase tracking-wider text-slate-400 font-bold">Best Combo</div>
+                    <div id="end-combo" class="font-mono-num text-xl font-black text-pink-300 mt-0.5">x1</div>
+                </div>
+                <div class="rounded-2xl bg-white/5 border border-white/10 p-3">
+                    <div class="text-[9px] uppercase tracking-wider text-slate-400 font-bold">Candies Crushed</div>
+                    <div id="end-crushed" class="font-mono-num text-xl font-black text-emerald-300 mt-0.5">0</div>
+                </div>
+                <div class="rounded-2xl bg-white/5 border border-white/10 p-3">
+                    <div class="text-[9px] uppercase tracking-wider text-slate-400 font-bold">Specials Used</div>
+                    <div id="end-specials" class="font-mono-num text-xl font-black text-sky-300 mt-0.5">0</div>
+                </div>
+            </div>
+
+            <div class="flex gap-2">
+                <button id="btn-end-replay" class="flex-1 py-3 rounded-2xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs uppercase tracking-wider border border-white/15 cursor-pointer transition">
+                    Play Again
+                </button>
+                <button id="btn-end-next" class="flex-[1.5] py-3.5 rounded-2xl bg-gradient-to-r from-pink-500 to-amber-400 hover:from-pink-400 hover:to-amber-300 text-slate-950 font-black text-sm uppercase tracking-wider shadow-xl cursor-pointer transition">
+                    Next Level →
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================================
+         MAIN 3D MATCH-3 CANDY SCRIPT (STRICT FSM + ZERO-OVERLAP RECONCILIATION)
+         ======================================================================== -->
+    <script type="module">
+        import * as THREE from 'three';
+
+        const $ = (id) => document.getElementById(id);
+
+        // ====================================================================
+        // BOARD & CANDY CONSTANTS
+        // ====================================================================
+        const ROWS = 8;
+        const COLS = 8;
+        const CELL_SIZE = 1.08;
+        const CANDY_Z = 0.28;
+
+        const CANDY_TYPES = [
+            { id: 0, name: 'Ruby Berry',       hex: 0xef4444 },
+            { id: 1, name: 'Tangerine Drop',   hex: 0xf97316 },
+            { id: 2, name: 'Lemon Star',       hex: 0xfacc15 },
+            { id: 3, name: 'Emerald Mint',     hex: 0x22c55e },
+            { id: 4, name: 'Sapphire Swirl',   hex: 0x3b82f6 },
+            { id: 5, name: 'Amethyst Gumdrop', hex: 0xa855f7 }
+        ];
+
+        const CAM_PRESETS = [
+            { name: 'Front Angled', pos: [0, -1.65, 12.2], tilt: true },
+            { name: 'Top-Down',     pos: [0, 0.0, 12.8],   tilt: false },
+            { name: 'Dynamic Side', pos: [2.1, -1.9, 11.8], tilt: true }
+        ];
+
+        // ====================================================================
+        // PROCEDURAL WEB AUDIO ENGINE
+        // ====================================================================
+        let audioCtx = null;
+
+        function ensureAudio() {
+            if (!game.audioEnabled) return null;
+            try {
+                if (!audioCtx) {
+                    const AC = window.AudioContext || window.webkitAudioContext;
+                    if (AC) audioCtx = new AC();
+                }
+                if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+                return audioCtx;
+            } catch (_) { return null; }
+        }
+
+        function playSwapPop() {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(340, now);
+            osc.frequency.exponentialRampToValueAtTime(640, now + 0.085);
+            g.gain.setValueAtTime(0.08, now);
+            g.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
+            osc.connect(g); g.connect(ctx.destination);
+            osc.start(now); osc.stop(now + 0.10);
+        }
+
+        function playInvalidThud() {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(165, now);
+            osc.frequency.exponentialRampToValueAtTime(82, now + 0.12);
+            g.gain.setValueAtTime(0.12, now);
+            g.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+            osc.connect(g); g.connect(ctx.destination);
+            osc.start(now); osc.stop(now + 0.15);
+        }
+
+        function playCascadeChime(combo = 1) {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            const scale = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.5];
+            const f = scale[Math.min(scale.length - 1, Math.max(0, combo - 1))];
+            [f, f * 1.5].forEach((freq, i) => {
+                const osc = ctx.createOscillator();
+                const g = ctx.createGain();
+                osc.type = i === 0 ? 'sine' : 'triangle';
+                osc.frequency.setValueAtTime(freq, now + i * 0.03);
+                g.gain.setValueAtTime(i === 0 ? 0.12 : 0.05, now + i * 0.03);
+                g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.03 + 0.24);
+                osc.connect(g); g.connect(ctx.destination);
+                osc.start(now + i * 0.03); osc.stop(now + i * 0.03 + 0.26);
+            });
+        }
+
+        function playLaserZap() {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(1420, now);
+            osc.frequency.exponentialRampToValueAtTime(210, now + 0.22);
+            const lp = ctx.createBiquadFilter();
+            lp.type = 'lowpass';
+            lp.frequency.value = 2400;
+            g.gain.setValueAtTime(0.11, now);
+            g.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+            osc.connect(lp); lp.connect(g); g.connect(ctx.destination);
+            osc.start(now); osc.stop(now + 0.25);
+        }
+
+        function playWrappedBoom() {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(155, now);
+            osc.frequency.exponentialRampToValueAtTime(36, now + 0.28);
+            g.gain.setValueAtTime(0.22, now);
+            g.gain.exponentialRampToValueAtTime(0.001, now + 0.30);
+            osc.connect(g); g.connect(ctx.destination);
+            osc.start(now); osc.stop(now + 0.32);
+        }
+
+        function playIceCrack() {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(2200, now);
+            osc.frequency.exponentialRampToValueAtTime(920, now + 0.08);
+            g.gain.setValueAtTime(0.085, now);
+            g.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+            osc.connect(g); g.connect(ctx.destination);
+            osc.start(now); osc.stop(now + 0.10);
+        }
+
+        function playColorBombChord() {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) => {
+                const osc = ctx.createOscillator();
+                const g = ctx.createGain();
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(f, now + i * 0.045);
+                g.gain.setValueAtTime(0.09, now + i * 0.045);
+                g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.045 + 0.45);
+                osc.connect(g); g.connect(ctx.destination);
+                osc.start(now + i * 0.045); osc.stop(now + i * 0.045 + 0.48);
+            });
+        }
+
+        function playFanfare(win = true) {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            const notes = win ? [523.25, 659.25, 783.99, 1046.5] : [392.0, 349.23, 311.13, 261.63];
+            notes.forEach((f, i) => {
+                const osc = ctx.createOscillator();
+                const g = ctx.createGain();
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(f, now + i * 0.09);
+                g.gain.setValueAtTime(0.11, now + i * 0.09);
+                g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.09 + 0.42);
+                osc.connect(g); g.connect(ctx.destination);
+                osc.start(now + i * 0.09); osc.stop(now + i * 0.09 + 0.45);
+            });
+        }
+
+        // ====================================================================
+        // GLOBAL THREE.JS & STRICT FSM STATE
+        // ====================================================================
+        let scene, camera, renderer, clock;
+        let boardGroup, candyGroup, vfxGroup, cloudsGroup, sparklePoints;
+        let hitPlanes = [];
+        let iceMeshes = [];
+        let selectRing = null;
+        let hintRings = [];
+
+        let candyGeos = [];
+        let candyMats = [];
+        let stripeMat, wrapMat, chocoMat;
+        let nextCandyId = 1;
+
+        const raycaster = new THREE.Raycaster();
+        const pointerNDC = new THREE.Vector2();
+        let mouseParallaxX = 0, mouseParallaxY = 0;
+
+        // Single Source of Truth: 8x8 board[row][col]
+        // Candy object: { id, type, special, row, col, mesh, startPos, targetPos, dropDelay, dropDur, animT, bounce }
+        let board = [];
+        let iceGrid = [];
+        let particles = [];
+        let beams = [];
+        let shockwaves = [];
+
+        const game = {
+            phase: 'start',       // 'start' | 'playing' | 'ended'
+            state: 'IDLE',        // 'IDLE' | 'SWAPPING' | 'REVERTING' | 'CLEARING' | 'DROPPING' | 'SHUFFLING' | 'GAMEOVER'
+            mode: 'classic',      // 'classic' | 'timed'
+            level: 1,
+            score: 0,
+            targetScore: 1500,
+            movesLeft: 20,
+            timeLeft: 90,
+            iceLeft: 0,
+            combo: 0,
+            bestCombo: 1,
+            crushedTotal: 0,
+            specialsUsed: 0,
+            camIdx: 0,
+            audioEnabled: true,
+            idleTimer: 0,
+            elapsed: 0,
+
+            selected: null,       // { r, c }
+            dragStart: null,      // { r, c, x, y }
+            hintPair: null,       // [{ r, c }, { r, c }]
+            swapAnim: null,       // { a, b, t, dur }
+            clearAnim: null,      // { clearKeys, spawns, t, dur }
+            shuffleAnim: null     // { t, dur, doneShuffle }
+        };
+
+        // ====================================================================
+        // COORDINATE HELPERS
+        // ====================================================================
+        function gridToWorld(r, c) {
+            return new THREE.Vector3(
+                (c - (COLS - 1) * 0.5) * CELL_SIZE,
+                ((ROWS - 1) * 0.5 - r) * CELL_SIZE,
+                CANDY_Z
+            );
+        }
+
+        function inBounds(r, c) {
+            return r >= 0 && r < ROWS && c >= 0 && c < COLS;
+        }
+
+        // ====================================================================
+        // SCULPTED 3D CANDY ASSETS & CANDY KINGDOM SCENE
+        // ====================================================================
+        function initCandyAssets() {
+            // 0: Ruby Berry — plump heart/cushion gem
+            const heartShape = new THREE.Shape();
+            heartShape.moveTo(0, -0.32);
+            heartShape.bezierCurveTo(-0.42, -0.05, -0.44, 0.34, -0.18, 0.34);
+            heartShape.bezierCurveTo(-0.04, 0.34, 0, 0.22, 0, 0.18);
+            heartShape.bezierCurveTo(0, 0.22, 0.04, 0.34, 0.18, 0.34);
+            heartShape.bezierCurveTo(0.44, 0.34, 0.42, -0.05, 0, -0.32);
+            const g0 = new THREE.ExtrudeGeometry(heartShape, { depth: 0.18, bevelEnabled: true, bevelThickness: 0.11, bevelSize: 0.08, bevelSegments: 4 });
+            g0.center();
+
+            // 1: Tangerine Drop — rounded oval bonbon
+            const g1 = new THREE.SphereGeometry(0.36, 20, 16);
+            g1.scale(1.12, 0.86, 0.72);
+
+            // 2: Lemon Star — 5-pointed 3D star
+            const starShape = new THREE.Shape();
+            for (let i = 0; i < 10; i++) {
+                const rad = i % 2 === 0 ? 0.38 : 0.18;
+                const a = (i / 10) * Math.PI * 2 + Math.PI / 2;
+                const sx = Math.cos(a) * rad, sy = Math.sin(a) * rad;
+                if (i === 0) starShape.moveTo(sx, sy); else starShape.lineTo(sx, sy);
+            }
+            starShape.closePath();
+            const g2 = new THREE.ExtrudeGeometry(starShape, { depth: 0.16, bevelEnabled: true, bevelThickness: 0.08, bevelSize: 0.05, bevelSegments: 3 });
+            g2.center();
+
+            // 3: Emerald Mint — beveled square jelly cube
+            const sqShape = new THREE.Shape();
+            const s = 0.26, r = 0.08;
+            sqShape.moveTo(-s + r, -s);
+            sqShape.lineTo(s - r, -s); sqShape.quadraticCurveTo(s, -s, s, -s + r);
+            sqShape.lineTo(s, s - r);  sqShape.quadraticCurveTo(s, s, s - r, s);
+            sqShape.lineTo(-s + r, s); sqShape.quadraticCurveTo(-s, s, -s, s - r);
+            sqShape.lineTo(-s, -s + r); sqShape.quadraticCurveTo(-s, -s, -s + r, -s);
+            const g3 = new THREE.ExtrudeGeometry(sqShape, { depth: 0.22, bevelEnabled: true, bevelThickness: 0.09, bevelSize: 0.07, bevelSegments: 4 });
+            g3.center();
+
+            // 4: Sapphire Swirl — glossy candy torus ring
+            const g4 = new THREE.TorusGeometry(0.26, 0.13, 14, 24);
+
+            // 5: Amethyst Gumdrop — faceted diamond drop
+            const g5 = new THREE.OctahedronGeometry(0.36, 0);
+            g5.scale(0.95, 1.12, 0.82);
+
+            candyGeos = [g0, g1, g2, g3, g4, g5];
+
+            candyMats = CANDY_TYPES.map(c => new THREE.MeshPhysicalMaterial({
+                color: c.hex,
+                roughness: 0.14,
+                metalness: 0.04,
+                clearcoat: 1.0,
+                clearcoatRoughness: 0.08,
+                reflectivity: 0.9
+            }));
+
+            stripeMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+            wrapMat = new THREE.MeshPhysicalMaterial({
+                color: 0xffffff,
+                emissive: 0xf472b6,
+                emissiveIntensity: 0.38,
+                transparent: true,
+                opacity: 0.38,
+                roughness: 0.1,
+                clearcoat: 1.0
+            });
+            chocoMat = new THREE.MeshPhysicalMaterial({
+                color: 0x2b170e,
+                roughness: 0.22,
+                clearcoat: 1.0,
+                clearcoatRoughness: 0.12
+            });
+        }
+
+        function createCandyMesh(typeIdx, special = null) {
+            const grp = new THREE.Group();
+
+            if (special === 'color_bomb') {
+                const ball = new THREE.Mesh(new THREE.SphereGeometry(0.38, 18, 14), chocoMat);
+                ball.castShadow = true;
+                grp.add(ball);
+                const sprGeo = new THREE.SphereGeometry(0.055, 6, 6);
+                for (let i = 0; i < 18; i++) {
+                    const phi = Math.acos(1 - 2 * (i + 0.5) / 18);
+                    const theta = Math.PI * (1 + Math.sqrt(5)) * i;
+                    const sp = new THREE.Mesh(sprGeo, new THREE.MeshBasicMaterial({ color: CANDY_TYPES[i % 6].hex }));
+                    sp.position.set(
+                        Math.sin(phi) * Math.cos(theta) * 0.37,
+                        Math.sin(phi) * Math.sin(theta) * 0.37,
+                        Math.cos(phi) * 0.37
+                    );
+                    grp.add(sp);
+                }
+                return grp;
+            }
+
+            const base = new THREE.Mesh(candyGeos[typeIdx], candyMats[typeIdx]);
+            base.castShadow = true;
+            grp.add(base);
+
+            if (special === 'striped_h' || special === 'striped_v') {
+                [-0.14, 0, 0.14].forEach(off => {
+                    const bar = new THREE.Mesh(
+                        special === 'striped_h'
+                            ? new THREE.BoxGeometry(0.76, 0.055, 0.42)
+                            : new THREE.BoxGeometry(0.055, 0.76, 0.42),
+                        stripeMat
+                    );
+                    if (special === 'striped_h') bar.position.y = off;
+                    else bar.position.x = off;
+                    grp.add(bar);
+                });
+            } else if (special === 'wrapped') {
+                const aura = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.84, 0.62), wrapMat);
+                grp.add(aura);
+            }
+
+            return grp;
+        }
+
+        function createCandyEntity(type, special, row, col, startPos = null) {
+            const targetPos = gridToWorld(row, col);
+            const pos = startPos ? startPos.clone() : targetPos.clone();
+            const mesh = createCandyMesh(type, special);
+            mesh.position.copy(pos);
+            candyGroup.add(mesh);
+            return {
+                id: nextCandyId++,
+                type,
+                special,
+                row,
+                col,
+                mesh,
+                startPos: pos.clone(),
+                targetPos: targetPos.clone(),
+                dropDelay: 0,
+                dropDur: 0,
+                animT: 0,
+                bounce: 0
+            };
+        }
+
+        function removeCandyMesh(candy) {
+            if (!candy || !candy.mesh) return;
+            if (candy.mesh.parent) candy.mesh.parent.remove(candy.mesh);
+        }
+
+        function buildScene() {
+            scene = new THREE.Scene();
+
+            camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.1, 120);
+            camera.position.set(0, -1.65, 12.2);
+            camera.lookAt(0, 0, 0);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer.toneMappingExposure = 1.08;
+            $('canvas-container').appendChild(renderer.domElement);
+
+            // Sunlit Pastel Candy Kingdom Sky Dome
+            const skyMat = new THREE.ShaderMaterial({
+                side: THREE.BackSide,
+                depthWrite: false,
+                uniforms: {
+                    uTop: { value: new THREE.Color(0x6366f1) },
+                    uMid: { value: new THREE.Color(0xf472b6) },
+                    uBot: { value: new THREE.Color(0xfef08a) }
+                },
+                vertexShader: `
+                    varying vec3 vPos;
+                    void main() {
+                        vPos = position;
+                        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+                    }
+                `,
+                fragmentShader: `
+                    uniform vec3 uTop;
+                    uniform vec3 uMid;
+                    uniform vec3 uBot;
+                    varying vec3 vPos;
+                    void main() {
+                        float h = normalize(vPos).y * 0.5 + 0.5;
+                        vec3 col = mix(uBot, uMid, smoothstep(0.15, 0.55, h));
+                        col = mix(col, uTop, smoothstep(0.55, 0.95, h));
+                        gl_FragColor = vec4(col, 1.0);
+                    }
+                `
+            });
+            scene.add(new THREE.Mesh(new THREE.SphereGeometry(75, 24, 16), skyMat));
+
+            scene.add(new THREE.HemisphereLight(0xffffff, 0xf9a8d4, 1.1));
+            const dir = new THREE.DirectionalLight(0xfffbeb, 1.45);
+            dir.position.set(5, 9, 12);
+            dir.castShadow = true;
+            dir.shadow.mapSize.set(1024, 1024);
+            scene.add(dir);
+
+            const rimLight = new THREE.PointLight(0x38bdf8, 12, 24);
+            rimLight.position.set(-7, 4, 5);
+            scene.add(rimLight);
+
+            // Drifting Marshmallow Clouds
+            cloudsGroup = new THREE.Group();
+            const cloudMat = new THREE.MeshStandardMaterial({ color: 0xfff1f2, roughness: 0.9 });
+            for (let i = 0; i < 12; i++) {
+                const cg = new THREE.Group();
+                cg.position.set(-22 + Math.random() * 44, -8 + Math.random() * 18, -12 - Math.random() * 12);
+                for (let k = 0; k < 3; k++) {
+                    const puff = new THREE.Mesh(new THREE.SphereGeometry(1.4 + Math.random() * 0.6, 12, 10), cloudMat);
+                    puff.position.set((k - 1) * 1.4, k === 1 ? 0.35 : 0, 0);
+                    cg.add(puff);
+                }
+                cloudsGroup.add(cg);
+            }
+            scene.add(cloudsGroup);
+
+            // Giant Swirled Background Lollipops
+            const stickMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4 });
+            [[-9.5, -5.5, -9, 0xf43f5e], [9.8, -5.0, -10, 0x38bdf8], [-11.5, 2.5, -13, 0xfacc15], [11.2, 3.2, -12, 0xa855f7]].forEach(([lx, ly, lz, col]) => {
+                const lg = new THREE.Group();
+                lg.position.set(lx, ly, lz);
+                lg.rotation.z = (lx < 0 ? 1 : -1) * 0.14;
+                const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 6.5, 8), stickMat);
+                stick.position.y = -3.2;
+                const head = new THREE.Mesh(new THREE.CylinderGeometry(1.85, 1.85, 0.45, 24), new THREE.MeshPhysicalMaterial({ color: col, roughness: 0.18, clearcoat: 1.0 }));
+                head.rotation.x = Math.PI / 2;
+                const swirl = new THREE.Mesh(new THREE.TorusGeometry(1.05, 0.16, 8, 24), stickMat);
+                swirl.position.z = 0.24;
+                lg.add(stick, head, swirl);
+                scene.add(lg);
+            });
+
+            // Floating Sparkle Motes
+            const spGeo = new THREE.BufferGeometry();
+            const spPos = new Float32Array(70 * 3);
+            for (let i = 0; i < 70; i++) {
+                spPos[i * 3] = (Math.random() - 0.5) * 20;
+                spPos[i * 3 + 1] = (Math.random() - 0.5) * 14;
+                spPos[i * 3 + 2] = -3 + Math.random() * 6;
+            }
+            spGeo.setAttribute('position', new THREE.BufferAttribute(spPos, 3));
+            sparklePoints = new THREE.Points(spGeo, new THREE.PointsMaterial({ color: 0xfef08a, size: 0.12, transparent: true, opacity: 0.7 }));
+            scene.add(sparklePoints);
+
+            // 8x8 Frosted Pastel Board + Caramel Wafer Frame (Distinct Z offsets prevent Z-fighting)
+            boardGroup = new THREE.Group();
+            scene.add(boardGroup);
+
+            const frameW = COLS * CELL_SIZE + 0.56;
+            const frameH = ROWS * CELL_SIZE + 0.56;
+            const frame = new THREE.Mesh(
+                new THREE.BoxGeometry(frameW, frameH, 0.36),
+                new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.52, metalness: 0.15 })
+            );
+            frame.position.z = -0.38;
+            frame.receiveShadow = true;
+            boardGroup.add(frame);
+
+            const tileMatA = new THREE.MeshPhysicalMaterial({ color: 0xfdf2f8, transparent: true, opacity: 0.74, roughness: 0.25, clearcoat: 0.5 });
+            const tileMatB = new THREE.MeshPhysicalMaterial({ color: 0xe0e7ff, transparent: true, opacity: 0.74, roughness: 0.25, clearcoat: 0.5 });
+            const iceMat = new THREE.MeshPhysicalMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.25, transparent: true, opacity: 0.55, roughness: 0.12, clearcoat: 1.0 });
+
+            hitPlanes = [];
+            iceMeshes = [];
+            for (let r = 0; r < ROWS; r++) {
+                iceMeshes[r] = [];
+                for (let c = 0; c < COLS; c++) {
+                    const pos = gridToWorld(r, c);
+                    const tile = new THREE.Mesh(new THREE.BoxGeometry(CELL_SIZE - 0.06, CELL_SIZE - 0.06, 0.12), (r + c) % 2 === 0 ? tileMatA : tileMatB);
+                    tile.position.set(pos.x, pos.y, -0.10);
+                    tile.receiveShadow = true;
+                    boardGroup.add(tile);
+
+                    const ice = new THREE.Mesh(new THREE.BoxGeometry(CELL_SIZE - 0.08, CELL_SIZE - 0.08, 0.06), iceMat);
+                    ice.position.set(pos.x, pos.y, 0.02);
+                    ice.visible = false;
+                    boardGroup.add(ice);
+                    iceMeshes[r][c] = ice;
+
+                    const hit = new THREE.Mesh(new THREE.PlaneGeometry(CELL_SIZE, CELL_SIZE), new THREE.MeshBasicMaterial({ visible: false }));
+                    hit.position.set(pos.x, pos.y, CANDY_Z + 0.22);
+                    hit.userData = { r, c };
+                    boardGroup.add(hit);
+                    hitPlanes.push(hit);
+                }
+            }
+
+            selectRing = new THREE.Mesh(
+                new THREE.RingGeometry(0.44, 0.52, 28),
+                new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.92, side: THREE.DoubleSide })
+            );
+            selectRing.position.z = CANDY_Z + 0.36;
+            selectRing.visible = false;
+            boardGroup.add(selectRing);
+
+            for (let i = 0; i < 2; i++) {
+                const hr = new THREE.Mesh(
+                    new THREE.RingGeometry(0.42, 0.50, 24),
+                    new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.85, side: THREE.DoubleSide })
+                );
+                hr.position.z = CANDY_Z + 0.35;
+                hr.visible = false;
+                boardGroup.add(hr);
+                hintRings.push(hr);
+            }
+
+            candyGroup = new THREE.Group();
+            vfxGroup = new THREE.Group();
+            boardGroup.add(candyGroup, vfxGroup);
+        }
+
+        // ====================================================================
+        // MANDATORY BOARD & MESH RECONCILIATION PASS
+        // ====================================================================
+        function reconcileBoardVisuals() {
+            const validMeshes = new Set();
+
+            for (let r = 0; r < ROWS; r++) {
+                for (let c = 0; c < COLS; c++) {
+                    let candy = board[r][c];
+                    if (!candy) {
+                        // Guarantee no empty cell can ever persist
+                        const type = Math.floor(Math.random() * 6);
+                        candy = createCandyEntity(type, null, r, c);
+                        board[r][c] = candy;
+                    }
+                    const exactPos = gridToWorld(r, c);
+                    candy.row = r;
+                    candy.col = c;
+                    candy.startPos.copy(exactPos);
+                    candy.targetPos.copy(exactPos);
+                    candy.dropDelay = 0;
+                    candy.dropDur = 0;
+                    candy.animT = 0;
+                    candy.mesh.position.copy(exactPos);
+                    candy.mesh.scale.set(1, 1, 1);
+                    if (candy.mesh.parent !== candyGroup) {
+                        candyGroup.add(candy.mesh);
+                    }
+                    validMeshes.add(candy.mesh);
+                }
+            }
+
+            // Remove any stray or orphaned meshes from candyGroup
+            for (let i = candyGroup.children.length - 1; i >= 0; i--) {
+                const child = candyGroup.children[i];
+                if (!validMeshes.has(child)) {
+                    candyGroup.remove(child);
+                }
+            }
+        }
+
+        // ====================================================================
+        // BOARD INITIALIZATION & MATCH DETECTION
+        // ====================================================================
+        function initBoard() {
+            while (candyGroup.children.length > 0) candyGroup.remove(candyGroup.children[0]);
+            board = [];
+            iceGrid = [];
+            game.iceLeft = 0;
+
+            for (let r = 0; r < ROWS; r++) {
+                board[r] = [];
+                iceGrid[r] = [];
+                for (let c = 0; c < COLS; c++) {
+                    const hasIce = game.mode === 'classic' && game.level >= 2 &&
+                        r >= 2 && r <= 5 && c >= 2 && c <= 5 &&
+                        ((r + c) % 2 === 0 || game.level >= 3);
+                    iceGrid[r][c] = hasIce ? 1 : 0;
+                    iceMeshes[r][c].visible = hasIce;
+                    if (hasIce) game.iceLeft++;
+
+                    let type;
+                    do {
+                        type = Math.floor(Math.random() * 6);
+                    } while (
+                        (c >= 2 && board[r][c - 1].type === type && board[r][c - 2].type === type) ||
+                        (r >= 2 && board[r - 1][c].type === type && board[r - 2][c].type === type)
+                    );
+
+                    board[r][c] = createCandyEntity(type, null, r, c);
+                }
+            }
+
+            reconcileBoardVisuals();
+            if (!findHintMove()) performShuffleImmediate();
+        }
+
+        function findMatches() {
+            const hRuns = [];
+            const vRuns = [];
+
+            for (let r = 0; r < ROWS; r++) {
+                let c = 0;
+                while (c < COLS) {
+                    const cell = board[r][c];
+                    if (!cell || cell.special === 'color_bomb') { c++; continue; }
+                    let len = 1;
+                    while (c + len < COLS && board[r][c + len] && board[r][c + len].special !== 'color_bomb' && board[r][c + len].type === cell.type) {
+                        len++;
+                    }
+                    if (len >= 3) {
+                        const cells = [];
+                        for (let k = 0; k < len; k++) cells.push({ r, c: c + k });
+                        hRuns.push({ type: cell.type, cells, dir: 'h' });
+                    }
+                    c += len;
+                }
+            }
+
+            for (let c = 0; c < COLS; c++) {
+                let r = 0;
+                while (r < ROWS) {
+                    const cell = board[r][c];
+                    if (!cell || cell.special === 'color_bomb') { r++; continue; }
+                    let len = 1;
+                    while (r + len < ROWS && board[r + len][c] && board[r + len][c].special !== 'color_bomb' && board[r + len][c].type === cell.type) {
+                        len++;
+                    }
+                    if (len >= 3) {
+                        const cells = [];
+                        for (let k = 0; k < len; k++) cells.push({ r: r + k, c });
+                        vRuns.push({ type: cell.type, cells, dir: 'v' });
+                    }
+                    r += len;
+                }
+            }
+
+            return { hRuns, vRuns };
+        }
+
+        // ====================================================================
+        // SWAPPING, SPECIAL COMBOS, CLEARING & GRAVITY
+        // ====================================================================
+        function attemptSwap(a, b) {
+            if (game.phase !== 'playing' || game.state !== 'IDLE') return;
+            if (Math.abs(a.r - b.r) + Math.abs(a.c - b.c) !== 1) return;
+
+            clearHint();
+            game.selected = null;
+            selectRing.visible = false;
+            game.idleTimer = 0;
+
+            playSwapPop();
+            game.state = 'SWAPPING';
+            game.swapAnim = { a, b, t: 0, dur: 0.16 };
+        }
+
+        function onSwapFinished(a, b) {
+            const ca = board[a.r][a.c];
+            const cb = board[b.r][b.c];
+            board[a.r][a.c] = cb;
+            board[b.r][b.c] = ca;
+            cb.row = a.r; cb.col = a.c;
+            ca.row = b.r; ca.col = b.c;
+
+            reconcileBoardVisuals();
+
+            const isSpecialCombo = Boolean(
+                (ca.special && cb.special) ||
+                ca.special === 'color_bomb' ||
+                cb.special === 'color_bomb'
+            );
+            const { hRuns, vRuns } = findMatches();
+
+            if (isSpecialCombo || hRuns.length > 0 || vRuns.length > 0) {
+                if (game.mode === 'classic') game.movesLeft = Math.max(0, game.movesLeft - 1);
+                game.combo = 0;
+                if (isSpecialCombo) {
+                    beginSpecialComboClear(a, b, cb, ca);
+                } else {
+                    beginMatchClear(hRuns, vRuns, b);
+                }
+            } else {
+                // Invalid swap -> revert back
+                board[a.r][a.c] = ca;
+                board[b.r][b.c] = cb;
+                ca.row = a.r; ca.col = a.c;
+                cb.row = b.r; cb.col = b.c;
+                playInvalidThud();
+                game.state = 'REVERTING';
+                game.swapAnim = { a, b, t: 0, dur: 0.16 };
+            }
+        }
+
+        function beginSpecialComboClear(posA, posB, candyAtA, candyAtB) {
+            game.combo = 1;
+            game.specialsUsed += 2;
+            const clearSet = new Set();
+            const key = (r, c) => `${r},${c}`;
+
+            if (candyAtA.special === 'color_bomb' && candyAtB.special === 'color_bomb') {
+                playColorBombChord();
+                showCallout('DIVINE! BOARD CLEAR!', 'text-amber-300 text-3xl sm:text-4xl');
+                for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) clearSet.add(key(r, c));
+            } else if (candyAtA.special === 'color_bomb' || candyAtB.special === 'color_bomb') {
+                const bombPos = candyAtA.special === 'color_bomb' ? posA : posB;
+                const other = candyAtA.special === 'color_bomb' ? candyAtB : candyAtA;
+                const targetType = other.type;
+                playColorBombChord();
+                showCallout('COLOR BOMB!', 'text-sky-300 text-3xl');
+                clearSet.add(key(posA.r, posA.c));
+                clearSet.add(key(posB.r, posB.c));
+                const bPos = gridToWorld(bombPos.r, bombPos.c);
+
+                for (let r = 0; r < ROWS; r++) {
+                    for (let c = 0; c < COLS; c++) {
+                        if (board[r][c] && board[r][c].type === targetType) {
+                            const tPos = gridToWorld(r, c);
+                            spawnEnergyBeam(bPos.x, bPos.y, tPos.x, tPos.y, CANDY_TYPES[targetType].hex);
+                            if (other.special === 'striped_h' || other.special === 'striped_v') {
+                                board[r][c].special = Math.random() < 0.5 ? 'striped_h' : 'striped_v';
+                            } else if (other.special === 'wrapped') {
+                                board[r][c].special = 'wrapped';
+                            }
+                            clearSet.add(key(r, c));
+                        }
+                    }
+                }
+            } else if (candyAtA.special === 'wrapped' && candyAtB.special === 'wrapped') {
+                playWrappedBoom();
+                showCallout('MEGA BLAST!', 'text-pink-300 text-3xl');
+                const p = gridToWorld(posB.r, posB.c);
+                spawnShockwave(p.x, p.y, 0xf472b6, 3.2);
+                for (let dr = -2; dr <= 2; dr++) for (let dc = -2; dc <= 2; dc++) {
+                    if (inBounds(posB.r + dr, posB.c + dc)) clearSet.add(key(posB.r + dr, posB.c + dc));
+                }
+            } else if ((candyAtA.special === 'wrapped' || candyAtB.special === 'wrapped') &&
+                       ((candyAtA.special && candyAtA.special.startsWith('striped')) || (candyAtB.special && candyAtB.special.startsWith('striped')))) {
+                playLaserZap(); playWrappedBoom();
+                showCallout('SUPER CROSS!', 'text-amber-300 text-3xl');
+                for (let d = -1; d <= 1; d++) {
+                    if (inBounds(posB.r + d, 0)) {
+                        spawnLaser(posB.r + d, 0, true);
+                        for (let c = 0; c < COLS; c++) clearSet.add(key(posB.r + d, c));
+                    }
+                    if (inBounds(0, posB.c + d)) {
+                        spawnLaser(0, posB.c + d, false);
+                        for (let r = 0; r < ROWS; r++) clearSet.add(key(r, posB.c + d));
+                    }
+                }
+            } else {
+                // Striped + Striped
+                playLaserZap();
+                showCallout('CROSS BEAM!', 'text-cyan-300 text-3xl');
+                spawnLaser(posB.r, posB.c, true);
+                spawnLaser(posB.r, posB.c, false);
+                for (let c = 0; c < COLS; c++) clearSet.add(key(posB.r, c));
+                for (let r = 0; r < ROWS; r++) clearSet.add(key(r, posB.c));
+            }
+
+            expandChainSpecials(clearSet);
+            startClearingPhase(clearSet, []);
+        }
+
+        function beginMatchClear(hRuns, vRuns, pivotPos = null) {
+            game.combo++;
+            if (game.combo > game.bestCombo) game.bestCombo = game.combo;
+
+            const clearSet = new Set();
+            const spawns = [];
+            const key = (r, c) => `${r},${c}`;
+
+            const usedH = new Set(), usedV = new Set();
+            hRuns.forEach((hr, hi) => {
+                vRuns.forEach((vr, vi) => {
+                    if (hr.type !== vr.type) return;
+                    const inter = hr.cells.find(hc => vr.cells.some(vc => vc.r === hc.r && vc.c === hc.c));
+                    if (inter) {
+                        usedH.add(hi); usedV.add(vi);
+                        spawns.push({ r: inter.r, c: inter.c, type: hr.type, special: 'wrapped' });
+                        hr.cells.forEach(p => clearSet.add(key(p.r, p.c)));
+                        vr.cells.forEach(p => clearSet.add(key(p.r, p.c)));
+                    }
+                });
+            });
+
+            const processRun = (run) => {
+                run.cells.forEach(p => clearSet.add(key(p.r, p.c)));
+                if (run.cells.length >= 4) {
+                    const spot = (pivotPos && run.cells.some(p => p.r === pivotPos.r && p.c === pivotPos.c))
+                        ? pivotPos
+                        : run.cells[Math.floor(run.cells.length / 2)];
+                    const spec = run.cells.length >= 5
+                        ? 'color_bomb'
+                        : (run.dir === 'h' ? 'striped_v' : 'striped_h');
+                    if (!spawns.some(s => s.r === spot.r && s.c === spot.c)) {
+                        spawns.push({ r: spot.r, c: spot.c, type: run.type, special: spec });
+                    }
+                }
+            };
+
+            hRuns.forEach((hr, hi) => { if (!usedH.has(hi)) processRun(hr); });
+            vRuns.forEach((vr, vi) => { if (!usedV.has(vi)) processRun(vr); });
+
+            playCascadeChime(game.combo);
+            if (game.combo >= 2) {
+                const words = ['', '', 'SWEET!', 'TASTY!', 'DELICIOUS!', 'DIVINE!'];
+                const txt = words[Math.min(words.length - 1, game.combo)] + ` x${game.combo}`;
+                showCallout(txt, game.combo >= 4 ? 'text-amber-300 text-3xl sm:text-4xl' : 'text-pink-300 text-2xl sm:text-3xl');
+            }
+
+            expandChainSpecials(clearSet);
+            startClearingPhase(clearSet, spawns);
+        }
+
+        function expandChainSpecials(clearSet) {
+            const queue = Array.from(clearSet);
+            const processed = new Set();
+            const key = (r, c) => `${r},${c}`;
+
+            while (queue.length > 0) {
+                const k = queue.shift();
+                if (processed.has(k)) continue;
+                const [r, c] = k.split(',').map(Number);
+                const cell = board[r][c];
+                if (!cell || !cell.special) continue;
+                processed.add(k);
+                game.specialsUsed++;
+
+                if (cell.special === 'striped_h') {
+                    playLaserZap();
+                    spawnLaser(r, c, true);
+                    for (let cc = 0; cc < COLS; cc++) {
+                        const nk = key(r, cc);
+                        if (!clearSet.has(nk)) { clearSet.add(nk); queue.push(nk); }
+                    }
+                } else if (cell.special === 'striped_v') {
+                    playLaserZap();
+                    spawnLaser(r, c, false);
+                    for (let rr = 0; rr < ROWS; rr++) {
+                        const nk = key(rr, c);
+                        if (!clearSet.has(nk)) { clearSet.add(nk); queue.push(nk); }
+                    }
+                } else if (cell.special === 'wrapped') {
+                    playWrappedBoom();
+                    const p = gridToWorld(r, c);
+                    spawnShockwave(p.x, p.y, CANDY_TYPES[cell.type].hex, 2.0);
+                    for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
+                        if (inBounds(r + dr, c + dc)) {
+                            const nk = key(r + dr, c + dc);
+                            if (!clearSet.has(nk)) { clearSet.add(nk); queue.push(nk); }
+                        }
+                    }
+                }
+            }
+        }
+
+        function startClearingPhase(clearSet, spawns) {
+            game.state = 'CLEARING';
+            game.clearAnim = {
+                clearKeys: Array.from(clearSet),
+                spawns,
+                t: 0,
+                dur: 0.20
+            };
+        }
+
+        function finishClearingPhase() {
+            const { clearKeys, spawns } = game.clearAnim;
+            let clearedCount = 0;
+            let iceCracked = false;
+
+            // Step 1: Remove & dispose every cleared cell's mesh and null out board[r][c]
+            clearKeys.forEach(k => {
+                const [r, c] = k.split(',').map(Number);
+                const cell = board[r][c];
+                if (cell) {
+                    const pos = gridToWorld(r, c);
+                    spawnBurst(pos.x, pos.y, CANDY_TYPES[cell.type].hex, 6);
+                    removeCandyMesh(cell);
+                    board[r][c] = null;
+                    clearedCount++;
+                }
+                if (iceGrid[r][c] === 1) {
+                    iceGrid[r][c] = 0;
+                    iceMeshes[r][c].visible = false;
+                    game.iceLeft = Math.max(0, game.iceLeft - 1);
+                    iceCracked = true;
+                    const pos = gridToWorld(r, c);
+                    spawnBurst(pos.x, pos.y, 0x7dd3fc, 8);
+                }
+            });
+
+            if (iceCracked) playIceCrack();
+
+            // Step 2: Instantiate newly forged special candies into now-empty cells
+            spawns.forEach(sp => {
+                if (board[sp.r][sp.c]) {
+                    removeCandyMesh(board[sp.r][sp.c]);
+                    board[sp.r][sp.c] = null;
+                }
+                const entity = createCandyEntity(sp.type, sp.special, sp.r, sp.c);
+                entity.bounce = 1.0;
+                board[sp.r][sp.c] = entity;
+            });
+
+            game.crushedTotal += clearedCount;
+            game.score += clearedCount * 35 * Math.max(1, game.combo);
+            game.clearAnim = null;
+            updateHUD();
+
+            runGravityAndRefill();
+        }
+
+        // ====================================================================
+        // BULLETPROOF BOTTOM-UP COLUMN GRAVITY & REFILL
+        // ====================================================================
+        function runGravityAndRefill() {
+            const topY = gridToWorld(0, 0).y;
+
+            for (let c = 0; c < COLS; c++) {
+                let writeRow = ROWS - 1;
+
+                // 1. Shift existing candies down to the lowest available rows
+                for (let r = ROWS - 1; r >= 0; r--) {
+                    const candy = board[r][c];
+                    if (candy !== null) {
+                        if (r !== writeRow) {
+                            board[writeRow][c] = candy;
+                            board[r][c] = null;
+                        }
+                        candy.row = writeRow;
+                        candy.col = c;
+                        candy.startPos.copy(candy.mesh.position);
+                        candy.targetPos.copy(gridToWorld(writeRow, c));
+                        const dist = candy.startPos.distanceTo(candy.targetPos);
+                        candy.dropDelay = 0;
+                        candy.dropDur = dist > 0.01 ? Math.min(0.36, 0.14 + dist * 0.032) : 0;
+                        candy.animT = 0;
+                        writeRow--;
+                    }
+                }
+
+                // 2. Spawn fresh candies cleanly above the top edge for remaining empty rows
+                for (let r = writeRow; r >= 0; r--) {
+                    const spawnOffset = writeRow - r + 1;
+                    const targetPos = gridToWorld(r, c);
+                    const startPos = new THREE.Vector3(targetPos.x, topY + spawnOffset * CELL_SIZE, CANDY_Z);
+                    const type = Math.floor(Math.random() * 6);
+                    const newCandy = createCandyEntity(type, null, r, c, startPos);
+                    newCandy.dropDelay = (spawnOffset - 1) * 0.025;
+                    newCandy.dropDur = Math.min(0.44, 0.18 + (startPos.y - targetPos.y) * 0.032);
+                    newCandy.animT = 0;
+                    board[r][c] = newCandy;
+                }
+            }
+
+            game.state = 'DROPPING';
+        }
+
+        // ====================================================================
+        // HINT & DEADLOCK SHUFFLE
+        // ====================================================================
+        function findHintMove() {
+            for (let r = 0; r < ROWS; r++) {
+                for (let c = 0; c < COLS; c++) {
+                    const cur = board[r][c];
+                    if (!cur) continue;
+                    const dirs = [[0, 1], [1, 0]];
+                    for (const [dr, dc] of dirs) {
+                        const nr = r + dr, nc = c + dc;
+                        if (!inBounds(nr, nc) || !board[nr][nc]) continue;
+                        const nb = board[nr][nc];
+                        if ((cur.special && nb.special) || cur.special === 'color_bomb' || nb.special === 'color_bomb') {
+                            return [{ r, c }, { r: nr, c: nc }];
+                        }
+                        board[r][c] = nb; board[nr][nc] = cur;
+                        const { hRuns, vRuns } = findMatches();
+                        board[r][c] = cur; board[nr][nc] = nb;
+                        if (hRuns.length > 0 || vRuns.length > 0) return [{ r, c }, { r: nr, c: nc }];
+                    }
+                }
+            }
+            return null;
+        }
+
+        function showHint() {
+            if (game.phase !== 'playing' || game.state !== 'IDLE') return;
+            const pair = findHintMove();
+            if (!pair) {
+                beginShuffleState();
+                return;
+            }
+            game.hintPair = pair;
+            pair.forEach((p, idx) => {
+                const pos = gridToWorld(p.r, p.c);
+                hintRings[idx].position.set(pos.x, pos.y, CANDY_Z + 0.35);
+                hintRings[idx].visible = true;
+            });
+        }
+
+        function clearHint() {
+            game.hintPair = null;
+            hintRings.forEach(hr => { hr.visible = false; });
+        }
+
+        function beginShuffleState() {
+            game.state = 'SHUFFLING';
+            game.shuffleAnim = { t: 0, dur: 0.36, doneShuffle: false };
+            playSwapPop();
+            showToast('🔀 No moves left — Shuffling board!');
+        }
+
+        function performShuffleImmediate() {
+            const types = [];
+            for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+                if (board[r][c] && !board[r][c].special) types.push(board[r][c].type);
+            }
+            for (let i = types.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [types[i], types[j]] = [types[j], types[i]];
+            }
+            let idx = 0;
+            for (let r = 0; r < ROWS; r++) {
+                for (let c = 0; c < COLS; c++) {
+                    if (board[r][c] && !board[r][c].special) {
+                        const newType = types[idx++];
+                        removeCandyMesh(board[r][c]);
+                        board[r][c] = createCandyEntity(newType, null, r, c);
+                        board[r][c].bounce = 1.0;
+                    }
+                }
+            }
+            reconcileBoardVisuals();
+        }
+
+        // ====================================================================
+        // VFX: BURSTS, LASERS, SHOCKWAVES, ENERGY BEAMS & CALLOUTS
+        // ====================================================================
+        const shardGeo = new THREE.OctahedronGeometry(0.11, 0);
+        function spawnBurst(x, y, colorHex, count = 7) {
+            for (let i = 0; i < count; i++) {
+                const m = new THREE.Mesh(shardGeo, new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 1 }));
+                m.position.set(x, y, CANDY_Z + 0.16);
+                vfxGroup.add(m);
+                const a = Math.random() * Math.PI * 2;
+                const spd = 2.2 + Math.random() * 4.0;
+                particles.push({ mesh: m, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd + 1.5, vz: 1.5 + Math.random() * 2.5, life: 0.55 });
+            }
+        }
+
+        function spawnLaser(r, c, horizontal) {
+            const pos = gridToWorld(r, c);
+            const geo = horizontal ? new THREE.BoxGeometry(COLS * CELL_SIZE, 0.24, 0.24) : new THREE.BoxGeometry(0.24, ROWS * CELL_SIZE, 0.24);
+            const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95 }));
+            m.position.set(horizontal ? 0 : pos.x, horizontal ? pos.y : 0, CANDY_Z + 0.30);
+            vfxGroup.add(m);
+            beams.push({ mesh: m, life: 0.28, maxLife: 0.28 });
+        }
+
+        function spawnEnergyBeam(x1, y1, x2, y2, colorHex) {
+            const len = Math.hypot(x2 - x1, y2 - y1);
+            const m = new THREE.Mesh(
+                new THREE.BoxGeometry(len, 0.12, 0.12),
+                new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.95 })
+            );
+            m.position.set((x1 + x2) * 0.5, (y1 + y2) * 0.5, CANDY_Z + 0.32);
+            m.rotation.z = Math.atan2(y2 - y1, x2 - x1);
+            vfxGroup.add(m);
+            beams.push({ mesh: m, life: 0.35, maxLife: 0.35 });
+        }
+
+        function spawnShockwave(x, y, colorHex, maxScale = 2.2) {
+            const m = new THREE.Mesh(
+                new THREE.RingGeometry(0.35, 0.55, 28),
+                new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.9, side: THREE.DoubleSide })
+            );
+            m.position.set(x, y, CANDY_Z + 0.32);
+            vfxGroup.add(m);
+            shockwaves.push({ mesh: m, age: 0, dur: 0.36, maxScale });
+        }
+
+        function showCallout(text, cls) {
+            const el = document.createElement('div');
+            el.className = `combo-callout ${cls}`;
+            el.textContent = text;
+            el.addEventListener('animationend', () => el.remove(), { once: true });
+            $('effects-layer').appendChild(el);
+        }
+
+        function showToast(text) {
+            const el = document.createElement('div');
+            el.className = 'toast-banner glass-candy rounded-full px-4 py-1.5 text-xs font-black text-amber-200 border border-amber-400/50';
+            el.textContent = text;
+            el.addEventListener('animationend', () => el.remove(), { once: true });
+            $('effects-layer').appendChild(el);
+        }
+
+        // ====================================================================
+        // HUD, LEVEL FLOW & END CONDITIONS
+        // ====================================================================
+        function updateHUD() {
+            $('hud-score').textContent = game.score.toLocaleString();
+            $('hud-target-text').textContent = `/ ${game.targetScore.toLocaleString()}`;
+            $('hud-combo-badge').textContent = `x${Math.max(1, game.combo)}`;
+            $('hud-mode-badge').textContent = game.mode === 'classic'
+                ? `Classic • Level ${game.level}`
+                : 'Timed Rush • 90s';
+
+            if (game.mode === 'classic') {
+                $('hud-moves-lbl').textContent = 'Moves';
+                $('hud-moves-val').textContent = game.movesLeft;
+            } else {
+                $('hud-moves-lbl').textContent = 'Time';
+                $('hud-moves-val').textContent = `${Math.max(0, Math.ceil(game.timeLeft))}s`;
+            }
+
+            $('hud-ice-wrap').classList.toggle('hidden', game.iceLeft <= 0);
+            $('hud-ice-left').textContent = game.iceLeft;
+
+            const pct = Math.min(100, (game.score / Math.max(1, game.targetScore * 1.5)) * 100);
+            $('hud-score-bar').style.width = `${pct}%`;
+            $('star-m1').style.opacity = game.score >= game.targetScore ? '1' : '0.35';
+            $('star-m2').style.opacity = game.score >= game.targetScore * 1.25 ? '1' : '0.35';
+            $('star-m3').style.opacity = game.score >= game.targetScore * 1.5 ? '1' : '0.35';
+        }
+
+        function checkEndCondition() {
+            if (game.mode === 'classic') {
+                const won = game.score >= game.targetScore && game.iceLeft === 0;
+                if (won) endRound(true);
+                else if (game.movesLeft <= 0) endRound(false);
+            }
+        }
+
+        function startRound(levelNum = 1) {
+            ensureAudio();
+            game.phase = 'playing';
+            game.state = 'IDLE';
+            game.level = levelNum;
+            game.score = 0;
+            game.targetScore = game.mode === 'classic' ? 1400 + (levelNum - 1) * 900 : 3500;
+            game.movesLeft = Math.max(14, 22 - Math.floor((levelNum - 1) / 2));
+            game.timeLeft = 90;
+            game.combo = 0;
+            game.bestCombo = 1;
+            game.crushedTotal = 0;
+            game.specialsUsed = 0;
+            game.selected = null;
+            game.dragStart = null;
+            game.swapAnim = null;
+            game.clearAnim = null;
+            game.shuffleAnim = null;
+            game.idleTimer = 0;
+            selectRing.visible = false;
+            clearHint();
+
+            initBoard();
+            updateHUD();
+            $('start-modal').classList.add('hidden');
+            $('end-modal').classList.add('hidden');
+        }
+
+        function endRound(won) {
+            game.phase = 'ended';
+            game.state = 'GAMEOVER';
+            playFanfare(won);
+
+            const stars = !won ? 0 : (game.score >= game.targetScore * 1.5 ? 3 : (game.score >= game.targetScore * 1.25 ? 2 : 1));
+            $('end-stars').textContent = '⭐'.repeat(stars) + '☆'.repeat(3 - stars);
+            $('end-title').textContent = game.mode === 'timed'
+                ? "Time's Up!"
+                : (won ? `Level ${game.level} Complete!` : 'Out of Moves!');
+            $('end-sub').textContent = game.mode === 'timed'
+                ? 'Sweet 90-second sugar rush!'
+                : (won ? 'Deliciously cleared!' : 'Try creating more Striped & Wrapped combos!');
+
+            $('end-score').textContent = game.score.toLocaleString();
+            $('end-combo').textContent = `x${game.bestCombo}`;
+            $('end-crushed').textContent = game.crushedTotal;
+            $('end-specials').textContent = game.specialsUsed;
+
+            $('btn-end-next').classList.toggle('hidden', !(game.mode === 'classic' && won));
+            $('end-modal').classList.remove('hidden');
+        }
+
+        // ====================================================================
+        // INPUT & POINTER CONTROLS
+        // ====================================================================
+        function pickCell(clientX, clientY) {
+            pointerNDC.x = (clientX / window.innerWidth) * 2 - 1;
+            pointerNDC.y = -(clientY / window.innerHeight) * 2 + 1;
+            raycaster.setFromCamera(pointerNDC, camera);
+            const hits = raycaster.intersectObjects(hitPlanes, false);
+            return hits.length > 0 ? hits[0].object.userData : null;
+        }
+
+        function setupEvents() {
+            const container = $('canvas-container');
+
+            container.addEventListener('pointerdown', (e) => {
+                if (game.phase !== 'playing' || game.state !== 'IDLE') return;
+                ensureAudio();
+                const cell = pickCell(e.clientX, e.clientY);
+                if (!cell) return;
+
+                game.dragStart = { r: cell.r, c: cell.c, x: e.clientX, y: e.clientY };
+
+                if (game.selected) {
+                    const dist = Math.abs(game.selected.r - cell.r) + Math.abs(game.selected.c - cell.c);
+                    if (dist === 1) {
+                        attemptSwap(game.selected, cell);
+                        game.dragStart = null;
+                        return;
+                    } else if (dist === 0) {
+                        game.selected = null;
+                        selectRing.visible = false;
+                        return;
+                    }
+                }
+
+                game.selected = cell;
+                const pos = gridToWorld(cell.r, cell.c);
+                selectRing.position.set(pos.x, pos.y, CANDY_Z + 0.36);
+                selectRing.visible = true;
+            });
+
+            window.addEventListener('pointermove', (e) => {
+                mouseParallaxX = (e.clientX / window.innerWidth - 0.5) * 2;
+                mouseParallaxY = (e.clientY / window.innerHeight - 0.5) * 2;
+
+                if (!game.dragStart || game.phase !== 'playing' || game.state !== 'IDLE') return;
+                const dx = e.clientX - game.dragStart.x;
+                const dy = e.clientY - game.dragStart.y;
+                if (Math.hypot(dx, dy) > 26) {
+                    let dr = 0, dc = 0;
+                    if (Math.abs(dx) > Math.abs(dy)) dc = dx > 0 ? 1 : -1;
+                    else dr = dy > 0 ? 1 : -1;
+                    const nr = game.dragStart.r + dr;
+                    const nc = game.dragStart.c + dc;
+                    const from = { r: game.dragStart.r, c: game.dragStart.c };
+                    game.dragStart = null;
+                    if (inBounds(nr, nc)) attemptSwap(from, { r: nr, c: nc });
+                }
+            });
+
+            window.addEventListener('pointerup', () => { game.dragStart = null; });
+
+            document.querySelectorAll('.mode-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    game.mode = btn.dataset.mode;
+                    document.querySelectorAll('.mode-btn').forEach(b => {
+                        const active = b.dataset.mode === game.mode;
+                        b.className = active
+                            ? 'mode-btn p-3 rounded-2xl border-2 border-pink-400 bg-pink-500/25 shadow-lg transition cursor-pointer'
+                            : 'mode-btn p-3 rounded-2xl border-2 border-white/15 bg-white/5 hover:bg-white/10 transition cursor-pointer';
+                    });
+                });
+            });
+
+            $('btn-start').addEventListener('click', () => startRound(1));
+            $('btn-restart').addEventListener('click', () => startRound(game.level));
+            $('btn-end-replay').addEventListener('click', () => startRound(game.level));
+            $('btn-end-next').addEventListener('click', () => startRound(game.level + 1));
+            $('btn-hint').addEventListener('click', showHint);
+
+            $('btn-cam').addEventListener('click', () => {
+                game.camIdx = (game.camIdx + 1) % CAM_PRESETS.length;
+                $('cam-label').textContent = CAM_PRESETS[game.camIdx].name;
+            });
+
+            $('btn-audio').addEventListener('click', () => {
+                game.audioEnabled = !game.audioEnabled;
+                $('audio-icon').textContent = game.audioEnabled ? '🔊' : '🔇';
+            });
+
+            window.addEventListener('keydown', (e) => {
+                if (e.repeat) return;
+                const k = e.key.toLowerCase();
+                if (k === 'h') showHint();
+                else if (k === 'c') {
+                    game.camIdx = (game.camIdx + 1) % CAM_PRESETS.length;
+                    $('cam-label').textContent = CAM_PRESETS[game.camIdx].name;
+                } else if (k === 'm') {
+                    game.audioEnabled = !game.audioEnabled;
+                    $('audio-icon').textContent = game.audioEnabled ? '🔊' : '🔇';
+                } else if (k === 'r' && game.phase !== 'start') {
+                    startRound(game.level);
+                }
+            });
+
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            });
+        }
+
+        // ====================================================================
+        // MAIN ANIMATION LOOP (STRICT dt-DRIVEN FINITE STATE MACHINE)
+        // ====================================================================
+        function animate() {
+            requestAnimationFrame(animate);
+            const dt = Math.min(clock.getDelta(), 0.05);
+            game.elapsed += dt;
+
+            // Drifting clouds & sparkles
+            if (cloudsGroup) {
+                cloudsGroup.children.forEach(c => {
+                    c.position.x += dt * 0.45;
+                    if (c.position.x > 24) c.position.x = -24;
+                });
+            }
+            if (sparklePoints) sparklePoints.rotation.z += dt * 0.03;
+
+            // Smooth camera preset & parallax
+            const cp = CAM_PRESETS[game.camIdx];
+            const tx = cp.pos[0] + (cp.tilt ? mouseParallaxX * 0.72 : 0);
+            const ty = cp.pos[1] + (cp.tilt ? -mouseParallaxY * 0.52 : 0);
+            camera.position.lerp(new THREE.Vector3(tx, ty, cp.pos[2]), Math.min(1, dt * 5));
+            camera.lookAt(0, 0, 0);
+
+            if (game.phase === 'playing') {
+                // Timed Rush countdown
+                if (game.mode === 'timed') {
+                    game.timeLeft -= dt;
+                    if (game.timeLeft <= 0) {
+                        game.timeLeft = 0;
+                        updateHUD();
+                        endRound(true);
+                        return;
+                    }
+                    updateHUD();
+                }
+
+                // --- STRICT FINITE STATE MACHINE ---
+                if (game.state === 'SWAPPING' || game.state === 'REVERTING') {
+                    const sa = game.swapAnim;
+                    sa.t += dt;
+                    const p = Math.min(1, sa.t / sa.dur);
+                    const ease = p * p * (3 - 2 * p);
+                    const posA = gridToWorld(sa.a.r, sa.a.c);
+                    const posB = gridToWorld(sa.b.r, sa.b.c);
+                    const ca = board[sa.a.r][sa.a.c];
+                    const cb = board[sa.b.r][sa.b.c];
+
+                    const f = game.state === 'REVERTING' ? (1 - ease) : ease;
+                    ca.mesh.position.set(THREE.MathUtils.lerp(posA.x, posB.x, f), THREE.MathUtils.lerp(posA.y, posB.y, f), CANDY_Z + Math.sin(p * Math.PI) * 0.25);
+                    cb.mesh.position.set(THREE.MathUtils.lerp(posB.x, posA.x, f), THREE.MathUtils.lerp(posB.y, posA.y, f), CANDY_Z - Math.sin(p * Math.PI) * 0.15);
+
+                    if (p >= 1) {
+                        if (game.state === 'REVERTING') {
+                            reconcileBoardVisuals();
+                            game.state = 'IDLE';
+                        } else {
+                            onSwapFinished(sa.a, sa.b);
+                        }
+                    }
+                } else if (game.state === 'CLEARING') {
+                    const ca = game.clearAnim;
+                    ca.t += dt;
+                    const p = Math.min(1, ca.t / ca.dur);
+                    const sc = Math.max(0.01, 1 - p * p);
+                    ca.clearKeys.forEach(k => {
+                        const [r, c] = k.split(',').map(Number);
+                        const cell = board[r][c];
+                        if (cell && cell.mesh) {
+                            cell.mesh.scale.setScalar(sc);
+                        }
+                    });
+                    if (p >= 1) {
+                        finishClearingPhase();
+                    }
+                } else if (game.state === 'DROPPING') {
+                    let anyStillDropping = false;
+                    for (let r = 0; r < ROWS; r++) {
+                        for (let c = 0; c < COLS; c++) {
+                            const candy = board[r][c];
+                            if (!candy || candy.dropDur <= 0) continue;
+                            candy.animT += dt;
+                            const elapsedDrop = candy.animT - candy.dropDelay;
+                            if (elapsedDrop <= 0) {
+                                anyStillDropping = true;
+                                continue;
+                            }
+                            const p = Math.min(1, elapsedDrop / candy.dropDur);
+                            // Smooth gravity ease-in (quadratic)
+                            const ease = p * p;
+                            candy.mesh.position.lerpVectors(candy.startPos, candy.targetPos, ease);
+                            if (p < 1) {
+                                anyStillDropping = true;
+                            } else {
+                                candy.mesh.position.copy(candy.targetPos);
+                                candy.dropDur = 0;
+                                candy.bounce = 1.0;
+                            }
+                        }
+                    }
+                    if (!anyStillDropping) {
+                        reconcileBoardVisuals();
+                        const { hRuns, vRuns } = findMatches();
+                        if (hRuns.length > 0 || vRuns.length > 0) {
+                            beginMatchClear(hRuns, vRuns);
+                        } else {
+                            game.state = 'IDLE';
+                            if (!findHintMove()) beginShuffleState();
+                            else checkEndCondition();
+                        }
+                    }
+                } else if (game.state === 'SHUFFLING') {
+                    const sh = game.shuffleAnim;
+                    sh.t += dt;
+                    const p = Math.min(1, sh.t / sh.dur);
+                    if (p >= 0.5 && !sh.doneShuffle) {
+                        sh.doneShuffle = true;
+                        performShuffleImmediate();
+                    }
+                    if (p >= 1) {
+                        reconcileBoardVisuals();
+                        game.state = 'IDLE';
+                    }
+                } else if (game.state === 'IDLE') {
+                    game.idleTimer += dt;
+                    if (game.idleTimer > 5.0 && !game.hintPair) showHint();
+                }
+            }
+
+            // Idle candy polish: gentle rotation, selection bob, squash-and-bounce
+            if (game.state !== 'CLEARING') {
+                for (let r = 0; r < ROWS; r++) {
+                    for (let c = 0; c < COLS; c++) {
+                        const candy = board[r]?.[c];
+                        if (!candy) continue;
+                        const isSel = game.state === 'IDLE' && game.selected && game.selected.r === r && game.selected.c === c;
+                        candy.mesh.rotation.y = Math.sin(game.elapsed * 1.8 + r * 0.4 + c * 0.5) * 0.25 + (candy.special === 'color_bomb' ? game.elapsed * 1.4 : 0);
+
+                        if (candy.bounce > 0) {
+                            candy.bounce = Math.max(0, candy.bounce - dt * 5.5);
+                            const sq = Math.sin(candy.bounce * Math.PI) * 0.16;
+                            candy.mesh.scale.set(1 + sq, 1 - sq, 1 + sq);
+                        } else if (isSel) {
+                            const s = 1.12 + Math.sin(game.elapsed * 8) * 0.06;
+                            candy.mesh.scale.setScalar(s);
+                        } else {
+                            candy.mesh.scale.set(1, 1, 1);
+                        }
+                    }
+                }
+            }
+
+            if (selectRing.visible) selectRing.rotation.z += dt * 2.2;
+            hintRings.forEach(hr => {
+                if (hr.visible) hr.scale.setScalar(0.95 + Math.sin(game.elapsed * 6) * 0.12);
+            });
+
+            // Update VFX particles, beams & shockwaves
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.life -= dt;
+                p.vy -= 12.0 * dt;
+                p.mesh.position.x += p.vx * dt;
+                p.mesh.position.y += p.vy * dt;
+                p.mesh.position.z += p.vz * dt;
+                p.mesh.rotation.x += dt * 6;
+                p.mesh.material.opacity = Math.max(0, p.life / 0.55);
+                if (p.life <= 0) {
+                    vfxGroup.remove(p.mesh);
+                    p.mesh.material.dispose();
+                    particles.splice(i, 1);
+                }
+            }
+            for (let i = beams.length - 1; i >= 0; i--) {
+                const b = beams[i];
+                b.life -= dt;
+                b.mesh.material.opacity = Math.max(0, b.life / b.maxLife);
+                if (b.life <= 0) {
+                    vfxGroup.remove(b.mesh);
+                    b.mesh.material.dispose();
+                    beams.splice(i, 1);
+                }
+            }
+            for (let i = shockwaves.length - 1; i >= 0; i--) {
+                const sw = shockwaves[i];
+                sw.age += dt;
+                const t = sw.age / sw.dur;
+                sw.mesh.scale.setScalar(1 + t * sw.maxScale);
+                sw.mesh.material.opacity = Math.max(0, (1 - t) * 0.9);
+                if (t >= 1) {
+                    vfxGroup.remove(sw.mesh);
+                    sw.mesh.material.dispose();
+                    shockwaves.splice(i, 1);
+                }
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        window.addEventListener('load', () => {
+            try {
+                clock = new THREE.Clock();
+                initCandyAssets();
+                buildScene();
+                setupEvents();
+                initBoard();
+                animate();
+            } catch (err) {
+                $('error-message').textContent = err && err.message ? err.message : String(err);
+                $('error-banner').classList.remove('hidden');
+            }
+        });
+    </script>
+</body>
+</html>

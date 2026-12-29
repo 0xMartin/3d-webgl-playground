@@ -1,0 +1,15 @@
+{
+    "id": "sugar-rush",
+    "title": "Sugar Rush 3D",
+    "category": "Puzzle",
+    "description": "Glossy 3D match-3 candy puzzle set in a sunlit Candy Kingdom with floating marshmallow clouds and giant lollipops. Swap six sculpted candies to forge Striped, Wrapped, and Color Bomb combos, shatter Sugar Ice tiles, and play Classic Levels or 90-second Timed Rush with procedural Web Audio.",
+    "emoji": "🍬",
+    "accentColor": "#ec4899",
+    "tags": [
+        "Three.js",
+        "Puzzle",
+        "Match-3",
+        "Web Audio"
+    ],
+    "featured": true
+}

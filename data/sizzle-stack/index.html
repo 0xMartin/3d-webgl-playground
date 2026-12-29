@@ -1,0 +1,2238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sizzle Stack 3D — Burger Kitchen</title>
+    <script src="../../lib/game_base.js"></script>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet">
+
+    <!-- Three.js v0.160.0 ES Modules -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
+            }
+        }
+    </script>
+
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            font-family: 'Inter', sans-serif;
+            background-color: #16110d;
+            color: #f8fafc;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: none;
+        }
+
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+            cursor: default;
+        }
+        #canvas-container.can-grab { cursor: grab; }
+        #canvas-container.dragging { cursor: grabbing; }
+
+        .font-mono-num {
+            font-family: 'JetBrains Mono', monospace;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .glass-panel {
+            background: rgba(20, 15, 11, 0.86);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(251, 191, 36, 0.22);
+            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+        }
+
+        .ticket-paper {
+            background: linear-gradient(180deg, #fffdf5 0%, #fef3c7 100%);
+            color: #1e293b;
+            box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55);
+            border-top: 6px solid #d97706;
+        }
+
+        /* Floating Patty Cook Gauges Layer */
+        #patty-gauges-layer {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 15;
+            overflow: hidden;
+        }
+
+        .patty-gauge {
+            position: absolute;
+            transform: translate(-50%, -100%);
+            background: rgba(15, 12, 10, 0.90);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            border-radius: 10px;
+            padding: 4px 7px;
+            width: 118px;
+            box-shadow: 0 6px 18px rgba(0, 0, 0, 0.65);
+            pointer-events: none;
+        }
+
+        .gauge-track {
+            position: relative;
+            height: 7px;
+            width: 100%;
+            background: rgba(255, 255, 255, 0.14);
+            border-radius: 999px;
+            overflow: visible;
+        }
+
+        .gauge-fill {
+            height: 100%;
+            border-radius: 999px;
+            transition: width 0.06s linear;
+        }
+
+        .gauge-tick {
+            position: absolute;
+            top: -2px;
+            bottom: -2px;
+            width: 2px;
+            background: #ffffff;
+            box-shadow: 0 0 4px #000;
+            border-radius: 2px;
+        }
+
+        @keyframes floatToast {
+            0% { opacity: 0; transform: translate(-50%, 10px) scale(0.9); }
+            15% { opacity: 1; transform: translate(-50%, 0) scale(1.03); }
+            85% { opacity: 1; transform: translate(-50%, -4px) scale(1); }
+            100% { opacity: 0; transform: translate(-50%, -22px) scale(0.95); }
+        }
+        .kitchen-toast {
+            position: fixed;
+            left: 50%;
+            top: 16%;
+            z-index: 45;
+            pointer-events: none;
+            animation: floatToast 1.9s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- 3D Kitchen Canvas Container -->
+    <div id="canvas-container"></div>
+
+    <!-- Projected Floating Dual-Side Cook Progress Bars Over Grilling Patties -->
+    <div id="patty-gauges-layer"></div>
+
+    <!-- Floating Feedback Toasts -->
+    <div id="toast-layer" class="fixed inset-0 pointer-events-none z-45"></div>
+
+    <!-- ========================================================================
+         MAIN KITCHEN HUD
+         ======================================================================== -->
+    <div class="fixed inset-0 pointer-events-none z-20 p-3 sm:p-4 flex flex-col justify-between gap-2">
+
+        <!-- TOP ROW -->
+        <div class="flex items-start justify-between gap-3">
+
+            <!-- TOP-LEFT: Order Ticket Paper -->
+            <div class="pointer-events-auto ticket-paper rounded-2xl p-3 w-56 sm:w-64 shrink-0">
+                <div class="flex items-center justify-between border-b border-amber-900/20 pb-1.5 mb-1.5">
+                    <div>
+                        <div class="text-[9px] font-black uppercase tracking-widest text-amber-800">Order Ticket</div>
+                        <div id="ticket-title" class="text-xs sm:text-sm font-black text-slate-900 leading-tight">Classic Purist</div>
+                    </div>
+                    <div id="ticket-num" class="font-mono-num text-xs font-black px-2 py-0.5 rounded-lg bg-amber-900 text-amber-100">#1/6</div>
+                </div>
+
+                <!-- Requested Meat Doneness Pill -->
+                <div class="flex items-center justify-between bg-amber-950/10 rounded-lg px-2 py-1 mb-2 border border-amber-900/15">
+                    <span class="text-[10px] font-bold text-slate-700">🔥 Meat Temp:</span>
+                    <span id="ticket-doneness" class="text-[10px] font-black uppercase px-1.5 py-0.5 rounded bg-amber-600 text-white">Medium (65%)</span>
+                </div>
+
+                <!-- Layer List (Top to Bottom like a real kitchen ticket!) -->
+                <div class="text-[9px] uppercase tracking-wider font-bold text-slate-500 mb-1 flex justify-between">
+                    <span>Build Bottom → Top</span>
+                    <span id="ticket-progress" class="font-mono-num text-amber-800">0/3</span>
+                </div>
+                <div id="ticket-layers" class="space-y-1 text-[11px] font-bold"></div>
+            </div>
+
+            <!-- TOP-CENTER: Shift Stats & Live Sauce Coverage -->
+            <div class="flex flex-col items-center gap-2">
+                <div class="glass-panel rounded-2xl px-4 py-2 flex items-center gap-4 text-xs">
+                    <div class="text-center">
+                        <div class="text-[9px] uppercase tracking-wider text-amber-300/80 font-bold">Shift</div>
+                        <div id="hud-shift" class="font-mono-num text-sm font-black text-white">Order 1 / 6</div>
+                    </div>
+                    <div class="h-6 w-px bg-white/15"></div>
+                    <div class="text-center">
+                        <div class="text-[9px] uppercase tracking-wider text-emerald-300/80 font-bold">Tips</div>
+                        <div id="hud-tips" class="font-mono-num text-sm font-black text-emerald-300">$0.00</div>
+                    </div>
+                    <div class="h-6 w-px bg-white/15"></div>
+                    <div class="text-center">
+                        <div class="text-[9px] uppercase tracking-wider text-sky-300/80 font-bold">Avg Score</div>
+                        <div id="hud-avg" class="font-mono-num text-sm font-black text-sky-300">--</div>
+                    </div>
+                </div>
+
+                <!-- Live Sauce Pouring Coverage Pill (Visible while pouring) -->
+                <div id="sauce-meter" class="hidden glass-panel rounded-full px-4 py-1.5 flex items-center gap-2.5 border border-amber-400/50 text-xs">
+                    <span id="sauce-meter-label" class="font-extrabold text-amber-200">Pouring Ketchup</span>
+                    <div class="w-24 h-2 bg-black/60 rounded-full overflow-hidden border border-white/15">
+                        <div id="sauce-meter-bar" class="h-full bg-red-500 rounded-full" style="width: 0%;"></div>
+                    </div>
+                    <span id="sauce-meter-pct" class="font-mono-num text-[11px] font-bold text-white">0%</span>
+                </div>
+            </div>
+
+            <!-- TOP-RIGHT: Quick Controls & Serve Button -->
+            <div class="pointer-events-auto flex flex-col items-end gap-2 shrink-0">
+                <div class="glass-panel rounded-2xl p-1.5 flex items-center gap-1.5 text-xs">
+                    <button id="btn-cam" type="button" title="Switch Camera View (C)" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-amber-100 border border-white/10 font-bold cursor-pointer transition">
+                        🎥 <span id="cam-label">Full</span>
+                    </button>
+                    <button id="btn-audio" type="button" title="Toggle Sound" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/10 font-bold cursor-pointer transition">
+                        <span id="audio-icon">🔊</span>
+                    </button>
+                    <button id="btn-restart" type="button" title="Restart Shift (R)" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-rose-200 border border-white/10 font-bold cursor-pointer transition">
+                        ↺
+                    </button>
+                </div>
+
+                <!-- Action Buttons: Clear Plate & Serve Order -->
+                <div class="flex items-center gap-2">
+                    <button id="btn-clear-plate" type="button" title="Discard current burger and rebuild" class="px-3 py-2.5 rounded-xl glass-panel hover:bg-rose-950/80 text-rose-200 border border-rose-400/35 font-bold text-xs cursor-pointer transition">
+                        🗑️ Rebuild
+                    </button>
+                    <button id="btn-serve" type="button" class="px-4 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-400 hover:from-emerald-400 hover:to-teal-300 text-slate-950 font-black text-xs uppercase tracking-wider shadow-xl cursor-pointer transition flex items-center gap-1.5">
+                        <span>🔔</span><span>Serve Order</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- BOTTOM CONTROLS HINT -->
+        <div class="flex justify-center mt-auto">
+            <div class="glass-panel rounded-full px-4 py-1.5 text-[10px] sm:text-[11px] text-amber-100/90 text-center">
+                <strong class="text-amber-300">Drag &amp; Drop</strong> Patties to Grill / Toppings to Plate •
+                <strong class="text-orange-300">Click Patty</strong> on Grill to Flip •
+                <strong class="text-rose-300">Drag Sauce Bottle</strong> Over Top Layer to Pour •
+                <kbd class="px-1 rounded bg-white/15 text-white font-mono-num">C</kbd> Camera •
+                <kbd class="px-1 rounded bg-white/15 text-white font-mono-num">Space</kbd> Serve
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================================
+         START SCREEN MODAL
+         ======================================================================== -->
+    <div id="start-modal" class="fixed inset-0 z-40 bg-black/82 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="glass-panel rounded-3xl p-6 max-w-lg w-full border-2 border-amber-400/45 text-center shadow-2xl">
+            <div class="text-5xl mb-2">🍔🔥👨‍🍳</div>
+            <h1 class="text-3xl sm:text-4xl font-black text-white tracking-tight">Sizzle Stack 3D</h1>
+            <p class="text-xs sm:text-sm text-amber-100/85 mt-2 leading-relaxed">
+                Run a bustling 3D diner counter! Grill juicy patties to each customer's requested temperature, aim your toppings cleanly onto the stack, drizzle thick sauces, and ring the bell to earn top tips across a 6-order shift.
+            </p>
+
+            <div class="grid grid-cols-2 gap-2 my-4 text-left text-[11px]">
+                <div class="rounded-xl bg-white/5 border border-white/10 p-2.5">
+                    <div class="font-extrabold text-orange-300">🔥 Two-Sided Grilling</div>
+                    <div class="text-slate-300 text-[10px] mt-0.5">Watch the live % gauges above each patty and click to flip. Match Rare, Medium, or Well-Done!</div>
+                </div>
+                <div class="rounded-xl bg-white/5 border border-white/10 p-2.5">
+                    <div class="font-extrabold text-emerald-300">🎯 Free-Aim Stacking</div>
+                    <div class="text-slate-300 text-[10px] mt-0.5">No auto-snap! Align each layer with the drop guide—once placed, it locks permanently.</div>
+                </div>
+                <div class="rounded-xl bg-white/5 border border-white/10 p-2.5">
+                    <div class="font-extrabold text-rose-300">🥫 Rear Sauce Shelf</div>
+                    <div class="text-slate-300 text-[10px] mt-0.5">Drag Ketchup, Mustard, or Mayo from the back shelf directly over the top burger layer to pour.</div>
+                </div>
+                <div class="rounded-xl bg-white/5 border border-white/10 p-2.5">
+                    <div class="font-extrabold text-sky-300">⭐ 4-Metric Grading</div>
+                    <div class="text-slate-300 text-[10px] mt-0.5">Judged on Meat Cook, Recipe Order, Stack Straightness &amp; Sauce Quality—plus a full Shift Report!</div>
+                </div>
+            </div>
+
+            <button id="btn-start" type="button" class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-amber-500 via-orange-400 to-yellow-300 hover:from-amber-400 hover:to-yellow-200 text-slate-950 font-black text-sm uppercase tracking-wider shadow-xl cursor-pointer transition">
+                Start Kitchen Shift
+            </button>
+        </div>
+    </div>
+
+    <!-- ========================================================================
+         ORDER EVALUATION SCORECARD MODAL
+         ======================================================================== -->
+    <div id="result-modal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="glass-panel rounded-3xl p-5 sm:p-6 max-w-md w-full border-2 border-amber-400/55 text-center shadow-2xl">
+            <div id="res-stars" class="text-3xl mb-1 tracking-widest">⭐⭐⭐⭐⭐</div>
+            <h2 id="res-headline" class="text-2xl font-black text-white tracking-tight">Order Served!</h2>
+            <p id="res-feedback" class="text-xs text-amber-200/90 font-semibold mt-1 mb-4">Juicy cook and crisp alignment!</p>
+
+            <!-- 4-Metric Breakdown -->
+            <div class="space-y-2 text-left bg-black/40 rounded-2xl p-3.5 border border-white/10 mb-4 text-xs">
+                <div>
+                    <div class="flex justify-between font-bold mb-0.5">
+                        <span class="text-orange-300">🔥 Meat Cook Quality</span>
+                        <span id="sc-cook" class="font-mono-num text-white">95%</span>
+                    </div>
+                    <div class="h-2 bg-white/10 rounded-full overflow-hidden"><div id="bar-cook" class="h-full bg-orange-400 rounded-full" style="width:95%"></div></div>
+                </div>
+                <div>
+                    <div class="flex justify-between font-bold mb-0.5">
+                        <span class="text-sky-300">📋 Recipe &amp; Order Match</span>
+                        <span id="sc-recipe" class="font-mono-num text-white">100%</span>
+                    </div>
+                    <div class="h-2 bg-white/10 rounded-full overflow-hidden"><div id="bar-recipe" class="h-full bg-sky-400 rounded-full" style="width:100%"></div></div>
+                </div>
+                <div>
+                    <div class="flex justify-between font-bold mb-0.5">
+                        <span class="text-emerald-300">📐 Stack Straightness</span>
+                        <span id="sc-stack" class="font-mono-num text-white">92%</span>
+                    </div>
+                    <div class="h-2 bg-white/10 rounded-full overflow-hidden"><div id="bar-stack" class="h-full bg-emerald-400 rounded-full" style="width:92%"></div></div>
+                </div>
+                <div>
+                    <div class="flex justify-between font-bold mb-0.5">
+                        <span class="text-rose-300">🥫 Sauce Quality</span>
+                        <span id="sc-sauce" class="font-mono-num text-white">90%</span>
+                    </div>
+                    <div class="h-2 bg-white/10 rounded-full overflow-hidden"><div id="bar-sauce" class="h-full bg-rose-400 rounded-full" style="width:90%"></div></div>
+                </div>
+
+                <div class="pt-2 mt-2 border-t border-white/15 flex items-center justify-between text-sm">
+                    <span class="font-extrabold text-amber-200">Overall Score: <strong id="sc-total" class="font-mono-num text-white">94%</strong></span>
+                    <span class="font-mono-num font-black text-emerald-300" id="sc-tip">+$5.80 Tip</span>
+                </div>
+            </div>
+
+            <button id="btn-next-order" type="button" class="w-full py-3 rounded-2xl bg-gradient-to-r from-emerald-400 to-teal-300 hover:from-emerald-300 hover:to-teal-200 text-slate-950 font-black text-sm uppercase tracking-wider shadow-lg cursor-pointer transition">
+                Next Order →
+            </button>
+        </div>
+    </div>
+
+    <!-- ========================================================================
+         END OF DAY SHIFT SUMMARY MODAL
+         ======================================================================== -->
+    <div id="day-modal" class="hidden fixed inset-0 z-50 bg-black/86 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="glass-panel rounded-3xl p-5 sm:p-6 max-w-lg w-full max-h-[90vh] overflow-y-auto border-2 border-emerald-400/55 text-center shadow-2xl">
+            <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-400/35 text-emerald-300 text-[10px] font-black uppercase tracking-widest mb-2">
+                <span>🏆</span><span>Shift Complete</span>
+            </div>
+            <h2 class="text-2xl sm:text-3xl font-black text-white tracking-tight">End of Day Report</h2>
+            <div class="flex items-center justify-center gap-4 my-3">
+                <div class="w-16 h-16 rounded-2xl bg-amber-400 text-slate-950 font-black text-4xl flex items-center justify-center shadow-xl" id="day-grade">S</div>
+                <div class="text-left">
+                    <div class="text-xs text-slate-300 font-bold">Total Tips Earned</div>
+                    <div id="day-tips" class="font-mono-num text-2xl font-black text-emerald-300">$34.50</div>
+                    <div class="text-[11px] text-amber-200 font-semibold">Daily Average: <strong id="day-avg" class="font-mono-num">93%</strong></div>
+                </div>
+            </div>
+
+            <!-- 4-Metric Daily Averages -->
+            <div class="grid grid-cols-4 gap-1.5 mb-3 text-[10px]">
+                <div class="rounded-xl bg-white/5 border border-white/10 p-2">
+                    <div class="text-orange-300 font-bold">Cook</div>
+                    <div id="day-avg-cook" class="font-mono-num text-sm font-black text-white mt-0.5">92%</div>
+                </div>
+                <div class="rounded-xl bg-white/5 border border-white/10 p-2">
+                    <div class="text-sky-300 font-bold">Recipe</div>
+                    <div id="day-avg-recipe" class="font-mono-num text-sm font-black text-white mt-0.5">96%</div>
+                </div>
+                <div class="rounded-xl bg-white/5 border border-white/10 p-2">
+                    <div class="text-emerald-300 font-bold">Stack</div>
+                    <div id="day-avg-stack" class="font-mono-num text-sm font-black text-white mt-0.5">90%</div>
+                </div>
+                <div class="rounded-xl bg-white/5 border border-white/10 p-2">
+                    <div class="text-rose-300 font-bold">Sauce</div>
+                    <div id="day-avg-sauce" class="font-mono-num text-sm font-black text-white mt-0.5">94%</div>
+                </div>
+            </div>
+
+            <!-- Per-Order History Table -->
+            <div class="bg-black/45 rounded-2xl p-2.5 border border-white/10 mb-4 text-left">
+                <table class="w-full text-[11px]">
+                    <thead>
+                        <tr class="text-slate-400 border-b border-white/10 text-[10px]">
+                            <th class="py-1 text-left">#</th>
+                            <th class="py-1 text-left">Burger</th>
+                            <th class="py-1 text-right">Score</th>
+                            <th class="py-1 text-right">Tip</th>
+                        </tr>
+                    </thead>
+                    <tbody id="day-history-body" class="divide-y divide-white/5"></tbody>
+                </table>
+            </div>
+
+            <button id="btn-new-shift" type="button" class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-amber-400 to-emerald-400 hover:from-amber-300 hover:to-emerald-300 text-slate-950 font-black text-sm uppercase tracking-wider shadow-xl cursor-pointer transition">
+                ↺ Start New Shift
+            </button>
+        </div>
+    </div>
+
+    <!-- ========================================================================
+         MAIN 3D BURGER KITCHEN SCRIPT
+         ======================================================================== -->
+    <script type="module">
+        import * as THREE from 'three';
+
+        const $ = (id) => document.getElementById(id);
+
+        // ============================================================================
+        // CONSTANTS & LAYOUT COORDINATES (Zero Overlap!)
+        // ============================================================================
+        const COUNTER_Y = 0.0;
+        const GRILL_X = -2.65;
+        const GRILL_Z = -0.15;
+        const GRILL_SURF_Y = 0.24;
+
+        // 4 Flat-Top Grill Slots
+        const GRILL_SPOTS = [
+            { x: GRILL_X - 0.56, z: GRILL_Z - 0.44 },
+            { x: GRILL_X + 0.56, z: GRILL_Z - 0.44 },
+            { x: GRILL_X - 0.56, z: GRILL_Z + 0.46 },
+            { x: GRILL_X + 0.56, z: GRILL_Z + 0.46 }
+        ];
+
+        // Cutting Board & Plate (Center)
+        const BOARD_X = 0.15;
+        const BOARD_Z = 0.35;
+        const PLATE_X = 0.15;
+        const PLATE_Z = 0.35;
+        const PLATE_Y = 0.14;
+
+        // Brass Service Bell on its own dark wood coaster — completely clear of grill & cutting board!
+        const BELL_X = -1.12;
+        const BELL_Z = 1.28;
+
+        // Raw Patty Tray & Trash Can (Left side)
+        const RAW_TRAY_POS = new THREE.Vector3(-2.65, 0.10, 1.28);
+        const TRASH_POS    = new THREE.Vector3(-4.25, 0.0, 0.55);
+
+        // 7 Chilled Prep Trays (Right side, 2 neat rows — completely unobstructed!)
+        const TRAY_SPECS = [
+            { type: 'bottom_bun', label: 'Bottom Bun', x: 1.95, z: -0.25, radius: 0.48, height: 0.16, color: '#e5a95c' },
+            { type: 'top_bun',    label: 'Top Bun',    x: 2.95, z: -0.25, radius: 0.48, height: 0.24, color: '#d98c36' },
+            { type: 'cheese',     label: 'Swiss Cheese', x: 3.95, z: -0.25, radius: 0.46, height: 0.04, color: '#facc15' },
+            { type: 'lettuce',    label: 'Lettuce',    x: 1.75, z:  0.88, radius: 0.50, height: 0.08, color: '#4ade80' },
+            { type: 'tomato',     label: 'Tomato',     x: 2.65, z:  0.88, radius: 0.43, height: 0.06, color: '#ef4444' },
+            { type: 'pickles',    label: 'Pickles',    x: 3.55, z:  0.88, radius: 0.42, height: 0.045, color: '#65a30d' },
+            { type: 'onion',      label: 'Red Onion',  x: 4.45, z:  0.88, radius: 0.42, height: 0.05, color: '#a855f7' }
+        ];
+
+        // 3 Condiment Squeeze Bottles on a RAISED REAR SHELF (z = -1.42) — zero occlusion of trays!
+        const BOTTLE_SPECS = [
+            { type: 'ketchup', label: 'Ketchup', color: 0xdc2626, css: '#ef4444', x: 2.10, z: -1.42 },
+            { type: 'mustard', label: 'Mustard', color: 0xeab308, css: '#facc15', x: 2.95, z: -1.42 },
+            { type: 'mayo',    label: 'Mayo',    color: 0xfef9c3, css: '#fef08a', x: 3.80, z: -1.42 }
+        ];
+
+        const ITEM_META = {
+            bottom_bun: { label: 'Bottom Bun',   emoji: '🥯', height: 0.16, radius: 0.48 },
+            top_bun:    { label: 'Top Bun',      emoji: '🍔', height: 0.24, radius: 0.48 },
+            patty:      { label: 'Beef Patty',   emoji: '🥩', height: 0.13, radius: 0.45 },
+            cheese:     { label: 'Swiss Cheese', emoji: '🧀', height: 0.04, radius: 0.46 },
+            lettuce:    { label: 'Lettuce',      emoji: '🥬', height: 0.08, radius: 0.50 },
+            tomato:     { label: 'Tomato',       emoji: '🍅', height: 0.06, radius: 0.43 },
+            pickles:    { label: 'Pickles',      emoji: '🥒', height: 0.045, radius: 0.42 },
+            onion:      { label: 'Red Onion',    emoji: '🧅', height: 0.05, radius: 0.42 },
+            ketchup:    { label: 'Ketchup',      emoji: '🍅', isSauce: true },
+            mustard:    { label: 'Mustard',      emoji: '🟡', isSauce: true },
+            mayo:       { label: 'Mayo',         emoji: '⚪', isSauce: true }
+        };
+
+        const DONENESS_LEVELS = [
+            { key: 'rare', label: 'Rare',      target: 35, badgeCls: 'bg-rose-600 text-white' },
+            { key: 'med',  label: 'Medium',    target: 65, badgeCls: 'bg-amber-600 text-white' },
+            { key: 'well', label: 'Well-Done', target: 88, badgeCls: 'bg-stone-800 text-amber-200' }
+        ];
+
+        const CAMERAS = [
+            { name: 'Full',  pos: new THREE.Vector3(0.4, 4.75, 4.45),  look: new THREE.Vector3(0.4, 0.25, 0.10) },
+            { name: 'Grill', pos: new THREE.Vector3(-2.3, 3.35, 2.75), look: new THREE.Vector3(-2.5, 0.25, 0.05) },
+            { name: 'Prep',  pos: new THREE.Vector3(1.15, 3.45, 3.20), look: new THREE.Vector3(1.15, 0.35, 0.25) }
+        ];
+
+        // ============================================================================
+        // GLOBAL THREE.JS & GAME STATE
+        // ============================================================================
+        let scene, camera, renderer, clock;
+        let camIdx = 0;
+        const camPosCur = new THREE.Vector3(0.4, 4.75, 4.45);
+        const camLookCur = new THREE.Vector3(0.4, 0.25, 0.10);
+
+        // Groups & interactive targets
+        let burgerGroup = null;
+        let dropGuideGroup = null, dropGuideLine = null, dropGuideRing = null;
+        let sauceStreamMesh = null;
+        let bellDome = null;
+        let pickables = [];       // clickable/draggable static targets (trays, raw tray, bottles, bell)
+        let grillPatties = [];    // active patties on grill { id, mesh, sideMat, topMat, botMat, topCanvas, botCanvas, topTex, botTex, spotIdx, cookTop, cookBot, flipped, targetRotX, curRotX, gaugeEl, ... }
+        let burgerLayers = [];    // permanently locked layers on plate { type, mesh, x, z, yBase, height, radius, sauces: {ketchup:0, mustard:0, mayo:0}, cookTop?, cookBot? }
+        let bottles = [];         // 3D sauce bottle objects
+        let smokeParticles = [];
+        let textures = {};
+
+        // Dragging state
+        const raycaster = new THREE.Raycaster();
+        const pointerNDC = new THREE.Vector2();
+        const dragPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.95);
+        const dragHitPt = new THREE.Vector3();
+
+        const drag = {
+            active: false,
+            pointerId: null,
+            kind: null,           // 'new_topping' | 'new_patty' | 'grill_patty' | 'bottle'
+            type: null,
+            mesh: null,
+            pattyObj: null,
+            bottleObj: null,
+            startX: 0,
+            startY: 0,
+            movedDist: 0,
+            lastSaucePt: null
+        };
+
+        // Shift & Order State
+        const SHIFT_LENGTH = 6;
+        const state = {
+            phase: 'START',       // 'START' | 'PLAYING' | 'ORDER_RESULT' | 'DAY_SUMMARY'
+            audioEnabled: true,
+            orders: [],
+            orderIdx: 0,
+            results: [],
+            totalTips: 0,
+            nextPattyId: 1,
+            elapsed: 0,
+            bellBounce: 0
+        };
+
+        // ============================================================================
+        // PROCEDURAL WEB AUDIO ENGINE (Live Grill Sizzle + Flips + Squirt + Bell)
+        // ============================================================================
+        let audioCtx = null;
+        let sizzleGain = null;
+
+        function ensureAudio() {
+            if (!state.audioEnabled) return null;
+            try {
+                if (!audioCtx) {
+                    const AC = window.AudioContext || window.webkitAudioContext;
+                    if (AC) audioCtx = new AC();
+                }
+                if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+                if (audioCtx && !sizzleGain) {
+                    const len = audioCtx.sampleRate * 2;
+                    const buf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+                    const d = buf.getChannelData(0);
+                    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1);
+                    const src = audioCtx.createBufferSource();
+                    src.buffer = buf;
+                    src.loop = true;
+                    const bp = audioCtx.createBiquadFilter();
+                    bp.type = 'bandpass';
+                    bp.frequency.value = 3400;
+                    bp.Q.value = 0.7;
+                    sizzleGain = audioCtx.createGain();
+                    sizzleGain.gain.value = 0;
+                    src.connect(bp); bp.connect(sizzleGain); sizzleGain.connect(audioCtx.destination);
+                    src.start();
+                }
+                return audioCtx;
+            } catch (_) { return null; }
+        }
+
+        function updateSizzleSound() {
+            if (!audioCtx || !sizzleGain) return;
+            const activeCount = (state.phase === 'PLAYING' && state.audioEnabled)
+                ? grillPatties.filter(p => p.spotIdx !== -1).length
+                : 0;
+            const target = activeCount > 0 ? Math.min(0.085, 0.028 + activeCount * 0.015) : 0;
+            sizzleGain.gain.setTargetAtTime(target, audioCtx.currentTime, 0.12);
+        }
+
+        function playPop(freq = 440) {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(freq, now);
+            osc.frequency.exponentialRampToValueAtTime(freq * 1.45, now + 0.07);
+            g.gain.setValueAtTime(0.07, now);
+            g.gain.exponentialRampToValueAtTime(0.0008, now + 0.08);
+            osc.connect(g); g.connect(ctx.destination);
+            osc.start(now); osc.stop(now + 0.09);
+        }
+
+        function playFlipSplat() {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(210, now);
+            osc.frequency.exponentialRampToValueAtTime(85, now + 0.09);
+            g.gain.setValueAtTime(0.11, now);
+            g.gain.exponentialRampToValueAtTime(0.001, now + 0.10);
+            osc.connect(g); g.connect(ctx.destination);
+            osc.start(now); osc.stop(now + 0.11);
+        }
+
+        function playServiceBell() {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            [1480, 2960, 4440].forEach((f, idx) => {
+                const osc = ctx.createOscillator();
+                const g = ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(f, now);
+                g.gain.setValueAtTime(idx === 0 ? 0.13 : 0.045, now);
+                g.gain.exponentialRampToValueAtTime(0.0006, now + 0.95);
+                osc.connect(g); g.connect(ctx.destination);
+                osc.start(now); osc.stop(now + 1.0);
+            });
+        }
+
+        let squirtCD = 0;
+        function playSauceSquirt() {
+            if (squirtCD > 0) return;
+            squirtCD = 0.12;
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(240 + Math.random() * 60, now);
+            osc.frequency.exponentialRampToValueAtTime(140, now + 0.06);
+            const lp = ctx.createBiquadFilter();
+            lp.type = 'lowpass';
+            lp.frequency.value = 600;
+            g.gain.setValueAtTime(0.035, now);
+            g.gain.exponentialRampToValueAtTime(0.0008, now + 0.07);
+            osc.connect(lp); lp.connect(g); g.connect(ctx.destination);
+            osc.start(now); osc.stop(now + 0.08);
+        }
+
+        // ============================================================================
+        // PROCEDURAL INGREDIENT & COUNTER TEXTURES
+        // ============================================================================
+        function initTextures() {
+            // Wood cutting board texture
+            {
+                const c = document.createElement('canvas');
+                c.width = 256; c.height = 256;
+                const ctx = c.getContext('2d');
+                ctx.fillStyle = '#c89b66';
+                ctx.fillRect(0, 0, 256, 256);
+                for (let i = 0; i < 60; i++) {
+                    ctx.fillStyle = i % 2 === 0 ? 'rgba(130,82,36,0.16)' : 'rgba(255,235,200,0.12)';
+                    ctx.fillRect(0, i * 4.3, 256, 2.5);
+                }
+                const t = new THREE.CanvasTexture(c);
+                t.colorSpace = THREE.SRGBColorSpace;
+                textures.wood = t;
+            }
+
+            // Lettuce leafy veins texture
+            {
+                const c = document.createElement('canvas');
+                c.width = 256; c.height = 256;
+                const ctx = c.getContext('2d');
+                ctx.fillStyle = '#3fb950';
+                ctx.fillRect(0, 0, 256, 256);
+                const rad = ctx.createRadialGradient(128, 128, 10, 128, 128, 128);
+                rad.addColorStop(0, '#bbf7d0');
+                rad.addColorStop(0.45, '#4ade80');
+                rad.addColorStop(1, '#15803d');
+                ctx.fillStyle = rad;
+                ctx.fillRect(0, 0, 256, 256);
+                ctx.strokeStyle = 'rgba(220, 252, 231, 0.55)';
+                ctx.lineWidth = 4;
+                for (let i = 0; i < 10; i++) {
+                    const a = (i / 10) * Math.PI * 2;
+                    ctx.beginPath();
+                    ctx.moveTo(128, 128);
+                    ctx.lineTo(128 + Math.cos(a) * 115, 128 + Math.sin(a) * 115);
+                    ctx.stroke();
+                }
+                const t = new THREE.CanvasTexture(c);
+                t.colorSpace = THREE.SRGBColorSpace;
+                textures.lettuce = t;
+            }
+
+            // Tomato slice with radial seed chambers
+            {
+                const c = document.createElement('canvas');
+                c.width = 256; c.height = 256;
+                const ctx = c.getContext('2d');
+                ctx.fillStyle = '#dc2626';
+                ctx.fillRect(0, 0, 256, 256);
+                ctx.fillStyle = '#ef4444';
+                ctx.beginPath(); ctx.arc(128, 128, 114, 0, Math.PI * 2); ctx.fill();
+                ctx.fillStyle = '#fca5a5';
+                ctx.beginPath(); ctx.arc(128, 128, 22, 0, Math.PI * 2); ctx.fill();
+                for (let i = 0; i < 6; i++) {
+                    const a = (i / 6) * Math.PI * 2;
+                    ctx.save();
+                    ctx.translate(128 + Math.cos(a) * 62, 128 + Math.sin(a) * 62);
+                    ctx.rotate(a);
+                    ctx.fillStyle = '#991b1b';
+                    ctx.beginPath(); ctx.ellipse(0, 0, 32, 18, 0, 0, Math.PI * 2); ctx.fill();
+                    ctx.fillStyle = '#fef08a';
+                    for (let s = -1; s <= 1; s++) {
+                        ctx.beginPath(); ctx.ellipse(s * 10, 0, 4, 2.5, 0, 0, Math.PI * 2); ctx.fill();
+                    }
+                    ctx.restore();
+                }
+                const t = new THREE.CanvasTexture(c);
+                t.colorSpace = THREE.SRGBColorSpace;
+                textures.tomato = t;
+            }
+
+            // Sliced Cucumber Pickle Coin Texture
+            {
+                const c = document.createElement('canvas');
+                c.width = 128; c.height = 128;
+                const ctx = c.getContext('2d');
+                ctx.fillStyle = '#365314';
+                ctx.fillRect(0, 0, 128, 128);
+                ctx.fillStyle = '#84cc16';
+                ctx.beginPath(); ctx.arc(64, 64, 54, 0, Math.PI * 2); ctx.fill();
+                ctx.fillStyle = '#bef264';
+                ctx.beginPath(); ctx.arc(64, 64, 34, 0, Math.PI * 2); ctx.fill();
+                ctx.fillStyle = '#ecfccb';
+                for (let i = 0; i < 8; i++) {
+                    const a = (i / 8) * Math.PI * 2;
+                    ctx.beginPath(); ctx.ellipse(64 + Math.cos(a) * 20, 64 + Math.sin(a) * 20, 5, 2.5, a, 0, Math.PI * 2); ctx.fill();
+                }
+                const t = new THREE.CanvasTexture(c);
+                t.colorSpace = THREE.SRGBColorSpace;
+                textures.pickle = t;
+            }
+        }
+
+        // Dynamic Patty Face Texture Painter (Raw Pink -> Rare -> Medium -> Well-Done -> Charcoal Black!)
+        function getCookColorHex(pct) {
+            const c = new THREE.Color();
+            const raw  = new THREE.Color(0xd96c6c);
+            const rare = new THREE.Color(0xa64e44);
+            const med  = new THREE.Color(0x6e3a20);
+            const well = new THREE.Color(0x3a2011);
+            const burn = new THREE.Color(0x121010);
+
+            if (pct < 35) c.copy(raw).lerp(rare, pct / 35);
+            else if (pct < 65) c.copy(rare).lerp(med, (pct - 35) / 30);
+            else if (pct < 95) c.copy(med).lerp(well, (pct - 65) / 30);
+            else c.copy(well).lerp(burn, Math.min(1, (pct - 95) / 30));
+            return c;
+        }
+
+        function paintPattyFaceCanvas(canvas, pct) {
+            const ctx = canvas.getContext('2d');
+            const col = getCookColorHex(pct);
+            const r = Math.round(col.r * 255);
+            const g = Math.round(col.g * 255);
+            const b = Math.round(col.b * 255);
+
+            ctx.fillStyle = `rgb(${r},${g},${b})`;
+            ctx.fillRect(0, 0, 128, 128);
+
+            // Organic ground beef marbling / char speckles
+            for (let i = 0; i < 90; i++) {
+                const seed = (i * 9301 + 49297) % 233280;
+                const x = (seed % 116) + 6;
+                const y = ((seed * 7) % 116) + 6;
+                const rad = 2 + (i % 4);
+                if (pct < 40) {
+                    ctx.fillStyle = 'rgba(255, 210, 210, 0.25)';
+                } else if (pct < 92) {
+                    ctx.fillStyle = 'rgba(30, 14, 6, 0.24)';
+                } else {
+                    ctx.fillStyle = 'rgba(8, 6, 6, 0.45)';
+                }
+                ctx.beginPath(); ctx.arc(x, y, rad, 0, Math.PI * 2); ctx.fill();
+            }
+
+            // Grill sear lines appear smoothly as patty browns!
+            if (pct > 22) {
+                const searAlpha = Math.min(0.75, (pct - 22) / 70);
+                ctx.strokeStyle = `rgba(18, 9, 4, ${searAlpha})`;
+                ctx.lineWidth = 7;
+                for (let x = 22; x <= 106; x += 28) {
+                    ctx.beginPath();
+                    ctx.moveTo(x, 8);
+                    ctx.lineTo(x, 120);
+                    ctx.stroke();
+                }
+            }
+        }
+
+        // ============================================================================
+        // SCULPTED 3D INGREDIENT FACTORIES (Used BOTH in Prep Trays & On Burger!)
+        // ============================================================================
+        function createSculptedIngredientMesh(type) {
+            const grp = new THREE.Group();
+
+            if (type === 'bottom_bun') {
+                const crustMat = new THREE.MeshStandardMaterial({ color: 0xd99242, roughness: 0.72 });
+                const crumbMat = new THREE.MeshStandardMaterial({ color: 0xfde6be, roughness: 0.85 });
+                const base = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.47, 0.43, 0.16, 22),
+                    [crustMat, crumbMat, crustMat]
+                );
+                base.position.y = 0.08;
+                base.castShadow = true; base.receiveShadow = true;
+                grp.add(base);
+            } else if (type === 'top_bun') {
+                const domeMat = new THREE.MeshStandardMaterial({ color: 0xd4832c, roughness: 0.55 });
+                const crumbMat = new THREE.MeshStandardMaterial({ color: 0xfde6be, roughness: 0.85 });
+                const dome = new THREE.Mesh(new THREE.SphereGeometry(0.48, 22, 14, 0, Math.PI * 2, 0, Math.PI * 0.52), domeMat);
+                dome.scale.set(1, 0.54, 1);
+                dome.castShadow = true; dome.receiveShadow = true;
+                const underside = new THREE.Mesh(new THREE.CircleGeometry(0.47, 22), crumbMat);
+                underside.rotation.x = Math.PI / 2;
+                grp.add(dome, underside);
+
+                // 3D Sesame seeds scattered over crown
+                const seedGeo = new THREE.SphereGeometry(0.022, 6, 5);
+                seedGeo.scale(1.6, 0.6, 0.9);
+                const seedMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.6 });
+                for (let i = 0; i < 16; i++) {
+                    const a = i * 2.39996;
+                    const r = 0.10 + Math.sqrt(i / 16) * 0.31;
+                    const sx = Math.cos(a) * r;
+                    const sz = Math.sin(a) * r;
+                    const sy = Math.sqrt(Math.max(0.01, 0.48 * 0.48 - r * r)) * 0.54 + 0.008;
+                    const seed = new THREE.Mesh(seedGeo, seedMat);
+                    seed.position.set(sx, sy, sz);
+                    seed.rotation.y = a;
+                    grp.add(seed);
+                }
+            } else if (type === 'cheese') {
+                // Real Square Swiss Cheese Slice with Punched Circular Holes (ExtrudeGeometry!)
+                const s = 0.42;
+                const shape = new THREE.Shape();
+                shape.moveTo(-s, -s); shape.lineTo(s, -s);
+                shape.lineTo(s, s);   shape.lineTo(-s, s);
+                shape.closePath();
+
+                const holes = [[-0.18, 0.14, 0.075], [0.16, 0.18, 0.06], [0.05, -0.14, 0.085], [-0.20, -0.18, 0.052], [0.24, -0.05, 0.045]];
+                holes.forEach(([hx, hy, hr]) => {
+                    const p = new THREE.Path();
+                    p.absarc(hx, hy, hr, 0, Math.PI * 2, true);
+                    shape.holes.push(p);
+                });
+                const geo = new THREE.ExtrudeGeometry(shape, { depth: 0.036, bevelEnabled: true, bevelThickness: 0.006, bevelSize: 0.006, bevelSegments: 2 });
+                geo.rotateX(Math.PI / 2);
+                const mat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.42 });
+                const m = new THREE.Mesh(geo, mat);
+                m.position.y = 0.038;
+                m.castShadow = true; m.receiveShadow = true;
+                grp.add(m);
+            } else if (type === 'lettuce') {
+                // Sculpted Ruffled Leafy Lettuce Disc
+                const geo = new THREE.CylinderGeometry(0.50, 0.48, 0.03, 28, 1);
+                const pos = geo.attributes.position;
+                for (let i = 0; i < pos.count; i++) {
+                    const vx = pos.getX(i), vy = pos.getY(i), vz = pos.getZ(i);
+                    const r = Math.hypot(vx, vz);
+                    const a = Math.atan2(vz, vx);
+                    if (r > 0.15) {
+                        const ruffle = Math.sin(a * 9) * 0.042 * (r / 0.50) + Math.cos(a * 5) * 0.022;
+                        const edgeOut = 1 + Math.sin(a * 7) * 0.10;
+                        pos.setXYZ(i, vx * edgeOut, vy + ruffle, vz * edgeOut);
+                    }
+                }
+                geo.computeVertexNormals();
+                const mat = new THREE.MeshStandardMaterial({ map: textures.lettuce, color: 0xffffff, roughness: 0.65, side: THREE.DoubleSide });
+                const m = new THREE.Mesh(geo, mat);
+                m.position.y = 0.045;
+                m.castShadow = true; m.receiveShadow = true;
+                grp.add(m);
+            } else if (type === 'tomato') {
+                const rindMat = new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.35 });
+                const faceMat = new THREE.MeshStandardMaterial({ map: textures.tomato, color: 0xffffff, roughness: 0.3 });
+                const m = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.058, 22), [rindMat, faceMat, faceMat]);
+                m.position.y = 0.03;
+                m.castShadow = true; m.receiveShadow = true;
+                grp.add(m);
+            } else if (type === 'pickles') {
+                // 3 Crisp Round Pickle Coins with dark green skin & seed cross-section
+                const rindMat = new THREE.MeshStandardMaterial({ color: 0x365314, roughness: 0.5 });
+                const faceMat = new THREE.MeshStandardMaterial({ map: textures.pickle, color: 0xffffff, roughness: 0.45 });
+                const coinGeo = new THREE.CylinderGeometry(0.19, 0.19, 0.042, 16);
+                const offsets = [[-0.17, 0.022, -0.11], [0.18, 0.022, -0.08], [0.0, 0.024, 0.17]];
+                offsets.forEach(([ox, oy, oz]) => {
+                    const coin = new THREE.Mesh(coinGeo, [rindMat, faceMat, faceMat]);
+                    coin.position.set(ox, oy, oz);
+                    coin.castShadow = true; coin.receiveShadow = true;
+                    grp.add(coin);
+                });
+            } else if (type === 'onion') {
+                // Concentric Purple & Crisp White Red Onion Rings
+                const outerMat = new THREE.MeshStandardMaterial({ color: 0x7e22ce, roughness: 0.42 });
+                const innerMat = new THREE.MeshStandardMaterial({ color: 0xf3e8ff, roughness: 0.45 });
+                [[0.36, 0.028, outerMat, 0.02, 0.0], [0.27, 0.024, innerMat, -0.03, 0.02], [0.18, 0.024, outerMat, 0.05, -0.03]].forEach(([r, tube, mat, ox, oz]) => {
+                    const ring = new THREE.Mesh(new THREE.TorusGeometry(r, tube, 8, 22), mat);
+                    ring.rotation.x = Math.PI / 2;
+                    ring.position.set(ox, 0.026, oz);
+                    ring.castShadow = true;
+                    grp.add(ring);
+                });
+            }
+
+            return grp;
+        }
+
+        // Creates a dedicated independent Patty object with its OWN cloned CanvasTextures & Materials!
+        function createPattyObject() {
+            const topCanvas = document.createElement('canvas');
+            topCanvas.width = 128; topCanvas.height = 128;
+            const botCanvas = document.createElement('canvas');
+            botCanvas.width = 128; botCanvas.height = 128;
+
+            paintPattyFaceCanvas(topCanvas, 0);
+            paintPattyFaceCanvas(botCanvas, 0);
+
+            const topTex = new THREE.CanvasTexture(topCanvas);
+            topTex.colorSpace = THREE.SRGBColorSpace;
+            const botTex = new THREE.CanvasTexture(botCanvas);
+            botTex.colorSpace = THREE.SRGBColorSpace;
+
+            // IMPORTANT: color: 0xffffff on textured materials prevents double-tinting!
+            const sideMat = new THREE.MeshStandardMaterial({ color: getCookColorHex(0), roughness: 0.78 });
+            const topMat  = new THREE.MeshStandardMaterial({ map: topTex, color: 0xffffff, roughness: 0.72 });
+            const botMat  = new THREE.MeshStandardMaterial({ map: botTex, color: 0xffffff, roughness: 0.72 });
+
+            const geo = new THREE.CylinderGeometry(0.45, 0.45, 0.13, 22);
+            const cyl = new THREE.Mesh(geo, [sideMat, topMat, botMat]);
+            cyl.castShadow = true;
+            cyl.receiveShadow = true;
+
+            const pivot = new THREE.Group();
+            pivot.add(cyl);
+
+            const id = state.nextPattyId++;
+            return {
+                id,
+                mesh: pivot,
+                cyl,
+                sideMat,
+                topMat,
+                botMat,
+                topCanvas,
+                botCanvas,
+                topTex,
+                botTex,
+                spotIdx: -1,
+                cookTop: 0,
+                cookBot: 0,
+                lastPaintedTop: 0,
+                lastPaintedBot: 0,
+                flipped: false,
+                curRotX: 0,
+                targetRotX: 0,
+                smokeTimer: 0,
+                gaugeEl: null
+            };
+        }
+
+        function refreshPattyAppearance(p, force = false) {
+            if (force || Math.abs(p.cookTop - p.lastPaintedTop) >= 1.2) {
+                paintPattyFaceCanvas(p.topCanvas, p.cookTop);
+                p.topTex.needsUpdate = true;
+                p.lastPaintedTop = p.cookTop;
+            }
+            if (force || Math.abs(p.cookBot - p.lastPaintedBot) >= 1.2) {
+                paintPattyFaceCanvas(p.botCanvas, p.cookBot);
+                p.botTex.needsUpdate = true;
+                p.lastPaintedBot = p.cookBot;
+            }
+            const avg = (p.cookTop + p.cookBot) * 0.5;
+            p.sideMat.color.copy(getCookColorHex(avg));
+        }
+
+        // ============================================================================
+        // FLOATING DUAL-SIDE PROGRESS BAR OVER EACH GRILLING PATTY
+        // ============================================================================
+        function createPattyGaugeDOM(patty) {
+            const el = document.createElement('div');
+            el.className = 'patty-gauge';
+            el.innerHTML = `
+                <div class="flex justify-between text-[9px] font-bold mb-0.5 leading-none">
+                    <span class="lbl-t text-slate-300">T</span>
+                    <span class="val-t font-mono-num text-white">0%</span>
+                </div>
+                <div class="gauge-track mb-1">
+                    <div class="gauge-fill fill-t" style="width:0%; background:#f87171;"></div>
+                    <div class="gauge-tick tick-t" style="left:65%;"></div>
+                </div>
+                <div class="flex justify-between text-[9px] font-bold mb-0.5 leading-none">
+                    <span class="lbl-b text-orange-300">🔥 B</span>
+                    <span class="val-b font-mono-num text-white">0%</span>
+                </div>
+                <div class="gauge-track">
+                    <div class="gauge-fill fill-b" style="width:0%; background:#f87171;"></div>
+                    <div class="gauge-tick tick-b" style="left:65%;"></div>
+                </div>
+            `;
+            $('patty-gauges-layer').appendChild(el);
+            patty.gaugeEl = el;
+        }
+
+        function removePattyGaugeDOM(patty) {
+            if (patty && patty.gaugeEl) {
+                patty.gaugeEl.remove();
+                patty.gaugeEl = null;
+            }
+        }
+
+        function getBarColorCSS(pct) {
+            if (pct < 25) return '#f87171';       // raw pink
+            if (pct < 50) return '#fb923c';       // rare orange
+            if (pct < 82) return '#4ade80';       // medium green
+            if (pct < 102) return '#facc15';      // well-done gold
+            return '#44403c';                     // burnt charcoal
+        }
+
+        const projVec = new THREE.Vector3();
+        function updatePattyGauges() {
+            const curOrder = state.orders[state.orderIdx];
+            const targetPct = curOrder ? curOrder.doneness.target : 65;
+
+            for (let i = 0; i < grillPatties.length; i++) {
+                const p = grillPatties[i];
+                if (!p.gaugeEl) continue;
+                const show = (state.phase === 'PLAYING' && p.spotIdx !== -1 && drag.pattyObj !== p);
+                p.gaugeEl.style.display = show ? 'block' : 'none';
+                if (!show) continue;
+
+                projVec.copy(p.mesh.position).add(new THREE.Vector3(0, 0.34, 0));
+                projVec.project(camera);
+                const sx = (projVec.x * 0.5 + 0.5) * window.innerWidth;
+                const sy = (-projVec.y * 0.5 + 0.5) * window.innerHeight;
+                p.gaugeEl.style.left = `${sx}px`;
+                p.gaugeEl.style.top = `${sy}px`;
+
+                const tPct = Math.round(p.cookTop);
+                const bPct = Math.round(p.cookBot);
+                const topIsHot = p.flipped;
+
+                const lblT = p.gaugeEl.querySelector('.lbl-t');
+                const lblB = p.gaugeEl.querySelector('.lbl-b');
+                lblT.textContent = topIsHot ? '🔥 T' : 'T';
+                lblT.className = topIsHot ? 'lbl-t text-orange-300' : 'lbl-t text-slate-300';
+                lblB.textContent = !topIsHot ? '🔥 B' : 'B';
+                lblB.className = !topIsHot ? 'lbl-b text-orange-300' : 'lbl-b text-slate-300';
+
+                p.gaugeEl.querySelector('.val-t').textContent = `${tPct}%`;
+                p.gaugeEl.querySelector('.val-b').textContent = `${bPct}%`;
+
+                const fT = p.gaugeEl.querySelector('.fill-t');
+                const fB = p.gaugeEl.querySelector('.fill-b');
+                fT.style.width = `${Math.min(100, tPct)}%`;
+                fT.style.background = getBarColorCSS(tPct);
+                fB.style.width = `${Math.min(100, bPct)}%`;
+                fB.style.background = getBarColorCSS(bPct);
+
+                const tickLeft = `${Math.min(98, targetPct)}%`;
+                p.gaugeEl.querySelector('.tick-t').style.left = tickLeft;
+                p.gaugeEl.querySelector('.tick-b').style.left = tickLeft;
+            }
+        }
+
+        // ============================================================================
+        // BUILD 3D DINER COUNTER, FLAT-TOP GRILL, TRAYS, REAR SAUCE SHELF & BELL
+        // ============================================================================
+        function buildKitchenScene() {
+            // Balanced warm kitchen lighting across BOTH grill and cutting board!
+            scene.add(new THREE.HemisphereLight(0xfffbeb, 0x3b2a1e, 1.05));
+
+            const keyLight = new THREE.DirectionalLight(0xfff7ed, 1.25);
+            keyLight.position.set(1.5, 9.5, 5.5);
+            keyLight.castShadow = true;
+            keyLight.shadow.mapSize.width = 2048;
+            keyLight.shadow.mapSize.height = 2048;
+            keyLight.shadow.camera.near = 1;
+            keyLight.shadow.camera.far = 22;
+            const d = 6.5;
+            keyLight.shadow.camera.left = -d; keyLight.shadow.camera.right = d;
+            keyLight.shadow.camera.top = d; keyLight.shadow.camera.bottom = -d;
+            keyLight.shadow.bias = -0.0005;
+            scene.add(keyLight);
+
+            // Secondary fill light over grill so patties look identical on grill vs cutting board
+            const grillFill = new THREE.DirectionalLight(0xfff7ed, 0.35);
+            grillFill.position.set(-4, 6, 3);
+            scene.add(grillFill);
+
+            const steelMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.35, metalness: 0.72 });
+            const darkMetalMat = new THREE.MeshStandardMaterial({ color: 0x262930, roughness: 0.55, metalness: 0.65 });
+            const counterMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.65, metalness: 0.25 });
+            const backsplashMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.8 });
+
+            // 1. Wide Stainless Countertop & Diner Backsplash Wall
+            const counter = new THREE.Mesh(new THREE.BoxGeometry(11.6, 0.4, 4.8), counterMat);
+            counter.position.set(0.2, -0.2, 0.05);
+            counter.receiveShadow = true;
+            scene.add(counter);
+
+            const backWall = new THREE.Mesh(new THREE.BoxGeometry(12.2, 5.0, 0.3), backsplashMat);
+            backWall.position.set(0.2, 2.3, -2.15);
+            backWall.receiveShadow = true;
+            scene.add(backWall);
+
+            // Warm Diner Menu Trim Strip
+            const trimStrip = new THREE.Mesh(new THREE.BoxGeometry(12.2, 0.14, 0.36), new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.4 }));
+            trimStrip.position.set(0.2, 1.55, -2.02);
+            scene.add(trimStrip);
+
+            // 2. Flat-Top Sizzle Grill (Left: x = -2.65, z = -0.15)
+            const grillBase = new THREE.Mesh(new THREE.BoxGeometry(2.55, 0.22, 2.05), steelMat);
+            grillBase.position.set(GRILL_X, 0.11, GRILL_Z);
+            grillBase.castShadow = true; grillBase.receiveShadow = true;
+            scene.add(grillBase);
+
+            const grillPlate = new THREE.Mesh(new THREE.BoxGeometry(2.32, 0.04, 1.82), darkMetalMat);
+            grillPlate.position.set(GRILL_X, GRILL_SURF_Y - 0.01, GRILL_Z);
+            grillPlate.receiveShadow = true;
+            scene.add(grillPlate);
+
+            // Subtle glowing heat rings at the 4 grill spots
+            const heatMat = new THREE.MeshBasicMaterial({ color: 0xea580c, transparent: true, opacity: 0.28 });
+            GRILL_SPOTS.forEach(sp => {
+                const ring = new THREE.Mesh(new THREE.RingGeometry(0.32, 0.44, 24), heatMat);
+                ring.rotation.x = -Math.PI / 2;
+                ring.position.set(sp.x, GRILL_SURF_Y + 0.012, sp.z);
+                scene.add(ring);
+            });
+
+            // 3. Chilled Raw Beef Patty Tray (Front-Left: x = -2.65, z = 1.28)
+            const rawTrayGrp = new THREE.Group();
+            rawTrayGrp.position.copy(RAW_TRAY_POS);
+            const rawPan = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.14, 0.88), steelMat);
+            rawPan.position.y = 0.04; rawPan.receiveShadow = true;
+            rawTrayGrp.add(rawPan);
+            const rawDispMat = new THREE.MeshStandardMaterial({ color: 0xd96c6c, roughness: 0.78 });
+            [-0.36, 0.36].forEach(ox => {
+                for (let k = 0; k < 2; k++) {
+                    const p = new THREE.Mesh(new THREE.CylinderGeometry(0.30, 0.30, 0.10, 16), rawDispMat);
+                    p.position.set(ox, 0.12 + k * 0.105, 0);
+                    rawTrayGrp.add(p);
+                }
+            });
+            const rawHit = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.45, 0.95), new THREE.MeshBasicMaterial({ visible: false }));
+            rawHit.position.y = 0.2;
+            rawHit.userData = { pickKind: 'raw_tray' };
+            rawTrayGrp.add(rawHit);
+            pickables.push(rawHit);
+            scene.add(rawTrayGrp);
+
+            // 4. Trash Bin (Far Left: x = -4.25, z = 0.55)
+            const trashCan = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.32, 0.55, 16), new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.6 }));
+            trashCan.position.set(TRASH_POS.x, 0.275, TRASH_POS.z);
+            trashCan.castShadow = true;
+            const trashRim = new THREE.Mesh(new THREE.TorusGeometry(0.38, 0.03, 8, 16), new THREE.MeshStandardMaterial({ color: 0xef4444 }));
+            trashRim.rotation.x = Math.PI / 2;
+            trashRim.position.set(TRASH_POS.x, 0.55, TRASH_POS.z);
+            scene.add(trashCan, trashRim);
+
+            // 5. Wooden Cutting Board & Ceramic Serving Plate (Center: x = 0.15, z = 0.35)
+            const board = new THREE.Mesh(new THREE.BoxGeometry(1.88, 0.08, 1.72), new THREE.MeshStandardMaterial({ map: textures.wood, roughness: 0.72 }));
+            board.position.set(BOARD_X, 0.04, BOARD_Z);
+            board.receiveShadow = true; board.castShadow = true;
+            scene.add(board);
+
+            const plateMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.22 });
+            const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.56, 0.06, 28), plateMat);
+            plate.position.set(PLATE_X, 0.11, PLATE_Z);
+            plate.receiveShadow = true; plate.castShadow = true;
+            scene.add(plate);
+
+            // Burger Stack Root Group
+            burgerGroup = new THREE.Group();
+            scene.add(burgerGroup);
+
+            // Free-Aim Vertical Drop Guide (Shown while dragging toppings over the plate!)
+            dropGuideGroup = new THREE.Group();
+            const lineGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 1.2, 0)]);
+            dropGuideLine = new THREE.Line(lineGeo, new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.85 }));
+            dropGuideRing = new THREE.Mesh(
+                new THREE.RingGeometry(0.18, 0.25, 24),
+                new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide, transparent: true, opacity: 0.85, depthWrite: false })
+            );
+            dropGuideRing.rotation.x = -Math.PI / 2;
+            dropGuideGroup.add(dropGuideLine, dropGuideRing);
+            dropGuideGroup.visible = false;
+            scene.add(dropGuideGroup);
+
+            // 6. Brass Service Bell on its own Wooden Coaster (Cleanly clear of Cutting Board & Grill!)
+            const bellGrp = new THREE.Group();
+            bellGrp.position.set(BELL_X, 0, BELL_Z);
+            const coaster = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.36, 0.05, 18), new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.8 }));
+            coaster.position.y = 0.025;
+            const bellBase = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.26, 0.05, 18), darkMetalMat);
+            bellBase.position.y = 0.075;
+            bellDome = new THREE.Mesh(
+                new THREE.SphereGeometry(0.22, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.52),
+                new THREE.MeshStandardMaterial({ color: 0xfbbf24, roughness: 0.22, metalness: 0.88 })
+            );
+            bellDome.position.y = 0.10;
+            const bellBtn = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.06, 10), darkMetalMat);
+            bellBtn.position.y = 0.33;
+            const bellHit = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.42, 12), new THREE.MeshBasicMaterial({ visible: false }));
+            bellHit.position.y = 0.21;
+            bellHit.userData = { pickKind: 'bell' };
+            bellGrp.add(coaster, bellBase, bellDome, bellBtn, bellHit);
+            pickables.push(bellHit);
+            scene.add(bellGrp);
+
+            // 7. 7 Sculpted 3D Ingredient Prep Trays (Right side, completely unobstructed!)
+            const panGeo = new THREE.BoxGeometry(0.84, 0.13, 0.84);
+            TRAY_SPECS.forEach(spec => {
+                const grp = new THREE.Group();
+                grp.position.set(spec.x, 0, spec.z);
+
+                const pan = new THREE.Mesh(panGeo, steelMat);
+                pan.position.y = 0.065;
+                pan.receiveShadow = true; pan.castShadow = true;
+                grp.add(pan);
+
+                // Stack 2 real sculpted 3D previews inside each tray so player immediately recognizes every ingredient!
+                for (let k = 0; k < 2; k++) {
+                    const preview = createSculptedIngredientMesh(spec.type);
+                    preview.scale.setScalar(0.76);
+                    preview.position.y = 0.13 + k * Math.max(0.055, spec.height * 0.55);
+                    preview.rotation.y = k * 0.7;
+                    grp.add(preview);
+                }
+
+                const hit = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.48, 0.88), new THREE.MeshBasicMaterial({ visible: false }));
+                hit.position.y = 0.24;
+                hit.userData = { pickKind: 'tray', type: spec.type };
+                grp.add(hit);
+                pickables.push(hit);
+                scene.add(grp);
+            });
+
+            // 8. Raised Rear Wooden Condiment Shelf (Behind prep trays at z = -1.42!)
+            const shelf = new THREE.Mesh(new THREE.BoxGeometry(2.85, 0.34, 0.72), new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.78 }));
+            shelf.position.set(2.95, 0.17, -1.42);
+            shelf.receiveShadow = true; shelf.castShadow = true;
+            scene.add(shelf);
+
+            bottles = [];
+            BOTTLE_SPECS.forEach(spec => {
+                const bGrp = new THREE.Group();
+                const homePos = new THREE.Vector3(spec.x, 0.34, spec.z);
+                bGrp.position.copy(homePos);
+
+                const bMat = new THREE.MeshStandardMaterial({ color: spec.color, roughness: 0.32 });
+                const capMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.4 });
+                const body = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.17, 0.62, 16), bMat);
+                body.position.y = 0.31;
+                body.castShadow = true;
+                const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.16, 0.10, 14), capMat);
+                neck.position.y = 0.67;
+                const nozzle = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.18, 12), bMat);
+                nozzle.position.y = 0.80;
+
+                const hit = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.95, 10), new THREE.MeshBasicMaterial({ visible: false }));
+                hit.position.y = 0.47;
+                hit.userData = { pickKind: 'bottle', type: spec.type };
+                bGrp.add(body, neck, nozzle, hit);
+                pickables.push(hit);
+                scene.add(bGrp);
+
+                const obj = { type: spec.type, label: spec.label, color: spec.color, css: spec.css, mesh: bGrp, homePos };
+                hit.userData.bottleObj = obj;
+                bottles.push(obj);
+            });
+
+            // Live 3D Falling Sauce Stream (Thick glossy cylinder visible while pouring!)
+            sauceStreamMesh = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.032, 0.044, 1.0, 10),
+                new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.18 })
+            );
+            sauceStreamMesh.visible = false;
+            scene.add(sauceStreamMesh);
+        }
+
+        // ============================================================================
+        // DIVERSE RANDOMIZED ORDER GENERATOR (6 Unique Archetypes + Meat Doneness)
+        // ============================================================================
+        function generateShiftOrders() {
+            const archetypes = [
+                {
+                    title: 'Minimalist Purist',
+                    layers: ['bottom_bun', 'patty', 'top_bun'],
+                    sauces: []
+                },
+                {
+                    title: 'Onion & Mustard Classic',
+                    layers: ['bottom_bun', 'patty', 'onion', 'top_bun'],
+                    sauces: ['mustard']
+                },
+                {
+                    title: 'Double Smash Deluxe',
+                    layers: ['bottom_bun', 'patty', 'cheese', 'patty', 'lettuce', 'onion', 'top_bun'],
+                    sauces: ['ketchup']
+                },
+                {
+                    title: 'Cheesy Pickle Stack',
+                    layers: ['bottom_bun', 'patty', 'cheese', 'pickles', 'top_bun'],
+                    sauces: ['ketchup', 'mustard']
+                },
+                {
+                    title: 'Crisp Garden Burger',
+                    layers: ['bottom_bun', 'lettuce', 'tomato', 'patty', 'pickles', 'top_bun'],
+                    sauces: ['mayo']
+                },
+                {
+                    title: 'Loaded House Special',
+                    layers: ['bottom_bun', 'lettuce', 'patty', 'cheese', 'tomato', 'onion', 'pickles', 'top_bun'],
+                    sauces: ['ketchup', 'mayo']
+                },
+                {
+                    title: 'Double Beef Purist',
+                    layers: ['bottom_bun', 'patty', 'patty', 'cheese', 'top_bun'],
+                    sauces: ['ketchup']
+                },
+                {
+                    title: 'Swiss Melt Classic',
+                    layers: ['bottom_bun', 'patty', 'cheese', 'tomato', 'top_bun'],
+                    sauces: ['mayo']
+                }
+            ];
+
+            // Shuffle archetypes and pick 6 varied orders, each with a random meat doneness target!
+            for (let i = archetypes.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [archetypes[i], archetypes[j]] = [archetypes[j], archetypes[i]];
+            }
+
+            return archetypes.slice(0, SHIFT_LENGTH).map((arch, idx) => {
+                const doneness = DONENESS_LEVELS[Math.floor(Math.random() * DONENESS_LEVELS.length)];
+                return {
+                    num: idx + 1,
+                    title: arch.title,
+                    layers: [...arch.layers],
+                    sauces: [...arch.sauces],
+                    doneness
+                };
+            });
+        }
+
+        function renderOrderTicket() {
+            const ord = state.orders[state.orderIdx];
+            if (!ord) return;
+
+            $('ticket-title').textContent = ord.title;
+            $('ticket-num').textContent = `#${ord.num}/${SHIFT_LENGTH}`;
+            $('hud-shift').textContent = `Order ${ord.num} / ${SHIFT_LENGTH}`;
+
+            const dn = $('ticket-doneness');
+            dn.textContent = `${ord.doneness.label} (${ord.doneness.target}%)`;
+            dn.className = `text-[10px] font-black uppercase px-1.5 py-0.5 rounded ${ord.doneness.badgeCls}`;
+
+            // Track how many requested items are on the burger so far
+            const placedCounts = {};
+            burgerLayers.forEach(l => { placedCounts[l.type] = (placedCounts[l.type] || 0) + 1; });
+
+            const usedCounts = {};
+            let matchedCount = 0;
+
+            // Display layers from top to bottom (like a real stacked burger!)
+            const rows = [];
+            for (let i = ord.layers.length - 1; i >= 0; i--) {
+                const t = ord.layers[i];
+                const meta = ITEM_META[t];
+                usedCounts[t] = (usedCounts[t] || 0) + 1;
+                const hasIt = (placedCounts[t] || 0) >= usedCounts[t];
+                if (hasIt) matchedCount++;
+                rows.push(`
+                    <div class="flex items-center justify-between px-2 py-0.5 rounded ${hasIt ? 'bg-emerald-500/20 text-emerald-900 line-through opacity-75' : 'bg-white/65 text-slate-800'}">
+                        <span>${meta.emoji} ${meta.label}</span>
+                        <span class="text-[9px] font-mono-num">${hasIt ? '✓' : `#${i + 1}`}</span>
+                    </div>
+                `);
+            }
+
+            // Show required sauces clearly at the bottom of the ticket
+            if (ord.sauces.length > 0) {
+                const sauceTotals = getBurgerSauceTotals();
+                rows.push(`<div class="pt-1 mt-1 border-t border-amber-900/20 text-[9px] uppercase tracking-wider text-amber-800 font-black">Sauces</div>`);
+                ord.sauces.forEach(st => {
+                    const cov = sauceTotals[st] || 0;
+                    const ok = cov >= 0.45;
+                    rows.push(`
+                        <div class="flex items-center justify-between px-2 py-0.5 rounded ${ok ? 'bg-emerald-500/20 text-emerald-900' : 'bg-rose-500/10 text-rose-900'}">
+                            <span>🥫 ${ITEM_META[st].label}</span>
+                            <span class="font-mono-num text-[10px]">${Math.min(100, Math.round(cov * 100))}%</span>
+                        </div>
+                    `);
+                });
+            }
+
+            $('ticket-layers').innerHTML = rows.join('');
+            $('ticket-progress').textContent = `${matchedCount}/${ord.layers.length}`;
+        }
+
+        function getBurgerTopY() {
+            let y = PLATE_Y;
+            for (let i = 0; i < burgerLayers.length; i++) {
+                y += burgerLayers[i].height;
+            }
+            return y;
+        }
+
+        function getBurgerSauceTotals() {
+            const totals = { ketchup: 0, mustard: 0, mayo: 0 };
+            burgerLayers.forEach(l => {
+                totals.ketchup += l.sauces.ketchup;
+                totals.mustard += l.sauces.mustard;
+                totals.mayo    += l.sauces.mayo;
+            });
+            return totals;
+        }
+
+        // ============================================================================
+        // THICK CONTINUOUS 3D SAUCE RIBBONS (Constrained Strictly to Top Burger Layer!)
+        // ============================================================================
+        function tryPourSauceAt(worldPt) {
+            if (burgerLayers.length === 0) {
+                sauceStreamMesh.visible = false;
+                $('sauce-meter').classList.add('hidden');
+                return;
+            }
+
+            const topLayer = burgerLayers[burgerLayers.length - 1];
+            const surfY = topLayer.yBase + topLayer.height;
+            const dx = worldPt.x - topLayer.x;
+            const dz = worldPt.z - topLayer.z;
+            const distFromTopCenter = Math.hypot(dx, dz);
+            const allowedRadius = topLayer.radius * 0.88;
+
+            // Only pour when nozzle is directly over the topmost burger layer surface!
+            if (distFromTopCenter > allowedRadius) {
+                sauceStreamMesh.visible = false;
+                drag.lastSaucePt = null;
+                $('sauce-meter').classList.add('hidden');
+                return;
+            }
+
+            const bObj = drag.bottleObj;
+            const nozzleY = worldPt.y - 0.14;
+            const streamLen = Math.max(0.05, nozzleY - surfY);
+
+            sauceStreamMesh.material.color.setHex(bObj.color);
+            sauceStreamMesh.scale.set(1, streamLen, 1);
+            sauceStreamMesh.position.set(worldPt.x, surfY + streamLen * 0.5, worldPt.z);
+            sauceStreamMesh.visible = true;
+
+            const curPt = new THREE.Vector3(worldPt.x, surfY + 0.014, worldPt.z);
+            const minStep = 0.065;
+
+            if (!drag.lastSaucePt || drag.lastSaucePt.distanceTo(curPt) >= minStep) {
+                const sauceMat = new THREE.MeshStandardMaterial({ color: bObj.color, roughness: 0.16, metalness: 0.05 });
+
+                // Thick flattened splat blob at current nozzle point
+                const splat = new THREE.Mesh(new THREE.SphereGeometry(0.078, 10, 8), sauceMat);
+                splat.scale.set(1.25, 0.28, 1.25);
+                splat.position.copy(curPt);
+                burgerGroup.add(splat);
+
+                // Connect smoothly to previous point with a thick glossy 3D sauce ribbon!
+                if (drag.lastSaucePt) {
+                    const segDir = new THREE.Vector3().subVectors(curPt, drag.lastSaucePt);
+                    const segLen = segDir.length();
+                    if (segLen > 0.01 && segLen < 0.45) {
+                        const rib = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.058, segLen, 8), sauceMat);
+                        rib.position.copy(drag.lastSaucePt).addScaledVector(segDir, 0.5);
+                        rib.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), segDir.normalize());
+                        rib.scale.set(1.2, 1.0, 0.34);
+                        burgerGroup.add(rib);
+                    }
+                }
+
+                drag.lastSaucePt = curPt.clone();
+                topLayer.sauces[bObj.type] = Math.min(1.5, topLayer.sauces[bObj.type] + 0.085);
+                playSauceSquirt();
+                renderOrderTicket();
+            }
+
+            // Live coverage meter HUD
+            const totals = getBurgerSauceTotals();
+            const covPct = Math.min(100, Math.round((totals[bObj.type] || 0) * 100));
+            $('sauce-meter').classList.remove('hidden');
+            $('sauce-meter-label').textContent = `Pouring ${bObj.label}`;
+            $('sauce-meter-bar').style.width = `${covPct}%`;
+            $('sauce-meter-bar').style.background = bObj.css;
+            $('sauce-meter-pct').textContent = `${covPct}%`;
+        }
+
+        // ============================================================================
+        // FREE-AIMING STACKING & PERMANENT LAYER LOCKING
+        // ============================================================================
+        function lockLayerOntoBurger(type, worldX, worldZ, pattyObj = null) {
+            // Clamp gently to serving plate radius so layer stays on plate, but DO NOT auto-center snap!
+            const dx = worldX - PLATE_X;
+            const dz = worldZ - PLATE_Z;
+            const r = Math.hypot(dx, dz);
+            const maxOff = 0.54;
+            let placeX = worldX, placeZ = worldZ;
+            if (r > maxOff) {
+                placeX = PLATE_X + (dx / r) * maxOff;
+                placeZ = PLATE_Z + (dz / r) * maxOff;
+            }
+
+            const yBase = getBurgerTopY();
+            const meta = ITEM_META[type];
+            let mesh;
+
+            if (type === 'patty' && pattyObj) {
+                // REPARENT EXACT PATTY MESH DIRECTLY INTO BURGER STACK — ZERO COLOR/TEXTURE SHIFT!
+                mesh = pattyObj.mesh;
+                mesh.rotation.x = pattyObj.flipped ? Math.PI : 0;
+                mesh.position.set(placeX, yBase + meta.height * 0.5, placeZ);
+                burgerGroup.add(mesh);
+
+                // Remove from active grill list & destroy its floating grill gauge
+                removePattyGaugeDOM(pattyObj);
+                grillPatties = grillPatties.filter(p => p !== pattyObj);
+            } else {
+                mesh = createSculptedIngredientMesh(type);
+                mesh.position.set(placeX, yBase, placeZ);
+                burgerGroup.add(mesh);
+            }
+
+            burgerLayers.push({
+                type,
+                mesh,
+                x: placeX,
+                z: placeZ,
+                yBase,
+                height: meta.height,
+                radius: meta.radius,
+                sauces: { ketchup: 0, mustard: 0, mayo: 0 },
+                cookTop: pattyObj ? pattyObj.cookTop : undefined,
+                cookBot: pattyObj ? pattyObj.cookBot : undefined
+            });
+
+            playPop(type === 'top_bun' ? 580 : 420);
+            renderOrderTicket();
+        }
+
+        function clearCurrentBurger() {
+            while (burgerGroup.children.length > 0) {
+                burgerGroup.remove(burgerGroup.children[0]);
+            }
+            burgerLayers = [];
+            renderOrderTicket();
+        }
+
+        // ============================================================================
+        // 4-METRIC BURGER EVALUATION & BUG-FREE SERVE ORDER
+        // ============================================================================
+        function evaluateServedBurger() {
+            const ord = state.orders[state.orderIdx];
+
+            // 1. Recipe & Order Match (0..100)
+            let recipeScore = 0;
+            if (burgerLayers.length > 0) {
+                const req = ord.layers;
+                const got = burgerLayers.map(l => l.type);
+
+                // Presence match
+                const reqCounts = {}, gotCounts = {};
+                req.forEach(t => reqCounts[t] = (reqCounts[t] || 0) + 1);
+                got.forEach(t => gotCounts[t] = (gotCounts[t] || 0) + 1);
+
+                let matchedItems = 0;
+                Object.keys(reqCounts).forEach(t => {
+                    matchedItems += Math.min(reqCounts[t], gotCounts[t] || 0);
+                });
+                const presenceRatio = matchedItems / Math.max(1, req.length);
+
+                // Extra unwanted items penalty
+                let extras = 0;
+                Object.keys(gotCounts).forEach(t => {
+                    extras += Math.max(0, gotCounts[t] - (reqCounts[t] || 0));
+                });
+
+                // Exact order alignment bonus (longest common positional match)
+                let posMatches = 0;
+                const minLen = Math.min(req.length, got.length);
+                for (let i = 0; i < minLen; i++) {
+                    if (req[i] === got[i]) posMatches++;
+                }
+                const orderRatio = posMatches / Math.max(req.length, got.length);
+
+                recipeScore = Math.round(
+                    THREE.MathUtils.clamp((presenceRatio * 68 + orderRatio * 32) - extras * 14, 0, 100)
+                );
+            }
+
+            // 2. Meat Cook Quality (0..100) against the order's requested doneness!
+            const pattiesOnBurger = burgerLayers.filter(l => l.type === 'patty');
+            const reqPatties = ord.layers.filter(t => t === 'patty').length;
+            let cookScore = 0;
+            let cookNote = '';
+            if (pattiesOnBurger.length === 0) {
+                cookScore = reqPatties === 0 ? 100 : 0;
+                cookNote = 'Missing beef patty!';
+            } else {
+                const target = ord.doneness.target;
+                let sum = 0;
+                let anyRaw = false, anyBurnt = false;
+                pattiesOnBurger.forEach(p => {
+                    const top = p.cookTop || 0;
+                    const bot = p.cookBot || 0;
+                    if (top < 15 || bot < 15) anyRaw = true;
+                    if (top > 104 || bot > 104) anyBurnt = true;
+                    const errTop = Math.abs(top - target);
+                    const errBot = Math.abs(bot - target);
+                    const avgErr = (errTop + errBot) * 0.5;
+                    let s = Math.max(0, 100 - avgErr * 1.45);
+                    if (top < 15 || bot < 15) s *= 0.45;
+                    if (top > 108 || bot > 108) s *= 0.4;
+                    sum += s;
+                });
+                cookScore = Math.round(sum / pattiesOnBurger.length);
+                if (anyRaw) cookNote = 'Under-cooked / raw patty side!';
+                else if (anyBurnt) cookNote = 'Patty was charred too dark!';
+            }
+
+            // 3. Stack Straightness (0..100) — directly driven by manual free-aim placement!
+            let stackScore = 100;
+            if (burgerLayers.length === 0) {
+                stackScore = 0;
+            } else {
+                let offsetSum = 0;
+                for (let i = 0; i < burgerLayers.length; i++) {
+                    const l = burgerLayers[i];
+                    const offCenter = Math.hypot(l.x - PLATE_X, l.z - PLATE_Z);
+                    const offPrev = i > 0 ? Math.hypot(l.x - burgerLayers[i - 1].x, l.z - burgerLayers[i - 1].z) : 0;
+                    offsetSum += offCenter * 0.65 + offPrev * 0.55;
+                }
+                const meanOff = offsetSum / burgerLayers.length;
+                stackScore = Math.round(THREE.MathUtils.clamp(100 - meanOff * 225, 10, 100));
+            }
+
+            // 4. Sauce Quality (0..100)
+            const totals = getBurgerSauceTotals();
+            let sauceScore = 100;
+            const reqSauces = ord.sauces;
+            if (reqSauces.length === 0) {
+                const unwanted = totals.ketchup + totals.mustard + totals.mayo;
+                sauceScore = Math.round(THREE.MathUtils.clamp(100 - unwanted * 85, 0, 100));
+            } else {
+                let sSum = 0;
+                reqSauces.forEach(st => {
+                    const cov = totals[st] || 0;
+                    // Ideal coverage is >= 0.55
+                    sSum += Math.min(100, (cov / 0.58) * 100);
+                });
+                sauceScore = sSum / reqSauces.length;
+                // Deduct for wrong sauces
+                ['ketchup', 'mustard', 'mayo'].forEach(st => {
+                    if (!reqSauces.includes(st) && totals[st] > 0.12) {
+                        sauceScore -= Math.min(35, totals[st] * 40);
+                    }
+                });
+                sauceScore = Math.round(THREE.MathUtils.clamp(sauceScore, 0, 100));
+            }
+
+            const totalScore = Math.round(cookScore * 0.34 + recipeScore * 0.32 + stackScore * 0.20 + sauceScore * 0.14);
+            const stars = totalScore >= 90 ? 5 : (totalScore >= 76 ? 4 : (totalScore >= 60 ? 3 : (totalScore >= 40 ? 2 : 1)));
+            const tip = Number(((totalScore / 100) * 6.5).toFixed(2));
+
+            let feedback = 'Perfection! Your guest loved every bite!';
+            if (cookNote) feedback = cookNote;
+            else if (recipeScore < 75) feedback = 'Some ingredients were missing or out of order.';
+            else if (stackScore < 72) feedback = 'A bit leaning—aim closer to the center!';
+            else if (sauceScore < 70) feedback = 'Check the requested sauces and coverage next time.';
+
+            return {
+                orderNum: ord.num,
+                title: ord.title,
+                cookScore,
+                recipeScore,
+                stackScore,
+                sauceScore,
+                totalScore,
+                stars,
+                tip,
+                feedback
+            };
+        }
+
+        function serveCurrentOrder() {
+            if (state.phase !== 'PLAYING') return;
+            if (burgerLayers.length === 0) {
+                showToast('🍽️ EMPTY PLATE', 'Build the burger on the plate before ringing the bell!');
+                return;
+            }
+
+            cancelActiveDrag();
+            state.bellBounce = 1.0;
+            playServiceBell();
+
+            const res = evaluateServedBurger();
+            state.results.push(res);
+            state.totalTips = Number((state.totalTips + res.tip).toFixed(2));
+            state.phase = 'ORDER_RESULT';
+
+            // Update HUD stats
+            $('hud-tips').textContent = `$${state.totalTips.toFixed(2)}`;
+            const avg = Math.round(state.results.reduce((a, b) => a + b.totalScore, 0) / state.results.length);
+            $('hud-avg').textContent = `${avg}%`;
+
+            // Populate Order Result Modal
+            $('res-stars').textContent = '⭐'.repeat(res.stars) + '☆'.repeat(5 - res.stars);
+            $('res-headline').textContent = res.totalScore >= 88 ? 'Chef’s Special!' : (res.totalScore >= 65 ? 'Tasty Burger!' : 'Needs Practice');
+            $('res-feedback').textContent = res.feedback;
+
+            $('sc-cook').textContent = `${res.cookScore}%`;
+            $('bar-cook').style.width = `${res.cookScore}%`;
+            $('sc-recipe').textContent = `${res.recipeScore}%`;
+            $('bar-recipe').style.width = `${res.recipeScore}%`;
+            $('sc-stack').textContent = `${res.stackScore}%`;
+            $('bar-stack').style.width = `${res.stackScore}%`;
+            $('sc-sauce').textContent = `${res.sauceScore}%`;
+            $('bar-sauce').style.width = `${res.sauceScore}%`;
+            $('sc-total').textContent = `${res.totalScore}%`;
+            $('sc-tip').textContent = `+$${res.tip.toFixed(2)} Tip`;
+
+            $('btn-next-order').textContent = (state.orderIdx + 1 >= SHIFT_LENGTH)
+                ? 'View End of Day Report 🏆'
+                : `Next Order (#${state.orderIdx + 2}/${SHIFT_LENGTH}) →`;
+
+            $('result-modal').classList.remove('hidden');
+        }
+
+        function advanceAfterResult() {
+            $('result-modal').classList.add('hidden');
+            clearCurrentBurger();
+
+            if (state.orderIdx + 1 >= SHIFT_LENGTH) {
+                showEndOfDayReport();
+            } else {
+                state.orderIdx++;
+                state.phase = 'PLAYING';
+                renderOrderTicket();
+                showToast(`📋 ORDER #${state.orderIdx + 1}`, `${state.orders[state.orderIdx].title} — ${state.orders[state.orderIdx].doneness.label}!`);
+            }
+        }
+
+        function showEndOfDayReport() {
+            state.phase = 'DAY_SUMMARY';
+            const n = Math.max(1, state.results.length);
+            const avgTotal  = Math.round(state.results.reduce((a, r) => a + r.totalScore, 0) / n);
+            const avgCook   = Math.round(state.results.reduce((a, r) => a + r.cookScore, 0) / n);
+            const avgRecipe = Math.round(state.results.reduce((a, r) => a + r.recipeScore, 0) / n);
+            const avgStack  = Math.round(state.results.reduce((a, r) => a + r.stackScore, 0) / n);
+            const avgSauce  = Math.round(state.results.reduce((a, r) => a + r.sauceScore, 0) / n);
+
+            const grade = avgTotal >= 92 ? 'S' : (avgTotal >= 82 ? 'A' : (avgTotal >= 70 ? 'B' : (avgTotal >= 55 ? 'C' : 'D')));
+            $('day-grade').textContent = grade;
+            $('day-tips').textContent = `$${state.totalTips.toFixed(2)}`;
+            $('day-avg').textContent = `${avgTotal}%`;
+            $('day-avg-cook').textContent = `${avgCook}%`;
+            $('day-avg-recipe').textContent = `${avgRecipe}%`;
+            $('day-avg-stack').textContent = `${avgStack}%`;
+            $('day-avg-sauce').textContent = `${avgSauce}%`;
+
+            $('day-history-body').innerHTML = state.results.map(r => `
+                <tr>
+                    <td class="py-1 font-mono-num text-slate-400">#${r.orderNum}</td>
+                    <td class="py-1 font-semibold text-white">${r.title}</td>
+                    <td class="py-1 text-right font-mono-num font-bold ${r.totalScore >= 80 ? 'text-emerald-300' : 'text-amber-300'}">${r.totalScore}%</td>
+                    <td class="py-1 text-right font-mono-num text-emerald-300">+$${r.tip.toFixed(2)}</td>
+                </tr>
+            `).join('');
+
+            $('day-modal').classList.remove('hidden');
+        }
+
+        function startNewShift() {
+            cancelActiveDrag();
+            clearCurrentBurger();
+            // Remove all patties from grill
+            grillPatties.forEach(p => {
+                scene.remove(p.mesh);
+                removePattyGaugeDOM(p);
+            });
+            grillPatties = [];
+
+            state.orders = generateShiftOrders();
+            state.orderIdx = 0;
+            state.results = [];
+            state.totalTips = 0;
+            state.phase = 'PLAYING';
+
+            $('hud-tips').textContent = '$0.00';
+            $('hud-avg').textContent = '--';
+            $('start-modal').classList.add('hidden');
+            $('result-modal').classList.add('hidden');
+            $('day-modal').classList.add('hidden');
+
+            renderOrderTicket();
+            showToast('🔥 KITCHEN OPEN!', `Order #1: ${state.orders[0].title} (${state.orders[0].doneness.label})`);
+        }
+
+        function showToast(title, sub) {
+            const el = document.createElement('div');
+            el.className = 'kitchen-toast glass-panel rounded-2xl px-4 py-2 text-center border-2 border-amber-400/65';
+            el.innerHTML = `<div class="text-xs sm:text-sm font-black text-amber-300 uppercase tracking-tight">${title}</div><div class="text-[11px] text-white/90 font-semibold">${sub}</div>`;
+            $('toast-layer').appendChild(el);
+            setTimeout(() => el.remove(), 1950);
+        }
+
+        // ============================================================================
+        // SMOKE PARTICLES ON GRILL
+        // ============================================================================
+        const smokeGeo = new THREE.SphereGeometry(0.08, 6, 5);
+        function spawnGrillSmoke(x, y, z, isBurnt = false) {
+            const mat = new THREE.MeshBasicMaterial({
+                color: isBurnt ? 0x1c1917 : 0xf1f5f9,
+                transparent: true,
+                opacity: isBurnt ? 0.65 : 0.34,
+                depthWrite: false
+            });
+            const m = new THREE.Mesh(smokeGeo, mat);
+            m.position.set(x + (Math.random() - 0.5) * 0.25, y, z + (Math.random() - 0.5) * 0.25);
+            scene.add(m);
+            smokeParticles.push({ mesh: m, vy: 0.65 + Math.random() * 0.4, life: 0.9, maxLife: 0.9 });
+        }
+
+        function updateSmoke(dt) {
+            for (let i = smokeParticles.length - 1; i >= 0; i--) {
+                const s = smokeParticles[i];
+                s.life -= dt;
+                s.mesh.position.y += s.vy * dt;
+                s.mesh.scale.addScalar(dt * 1.4);
+                s.mesh.material.opacity = Math.max(0, (s.life / s.maxLife) * 0.45);
+                if (s.life <= 0) {
+                    scene.remove(s.mesh);
+                    s.mesh.material.dispose();
+                    smokeParticles.splice(i, 1);
+                }
+            }
+        }
+
+        // ============================================================================
+        // DRAG-AND-DROP POINTER ENGINE (Strictly Scoped to WebGL Canvas!)
+        // ============================================================================
+        function setPointerNDC(e) {
+            const rect = renderer.domElement.getBoundingClientRect();
+            pointerNDC.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+            pointerNDC.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+        }
+
+        function findNearestFreeGrillSpot(x, z, ignorePatty = null) {
+            let bestIdx = -1, bestD = 0.78;
+            for (let i = 0; i < GRILL_SPOTS.length; i++) {
+                const occupied = grillPatties.some(p => p !== ignorePatty && p.spotIdx === i);
+                if (occupied) continue;
+                const d = Math.hypot(x - GRILL_SPOTS[i].x, z - GRILL_SPOTS[i].z);
+                if (d < bestD) { bestD = d; bestIdx = i; }
+            }
+            return bestIdx;
+        }
+
+        function cancelActiveDrag() {
+            if (!drag.active) return;
+            if (drag.kind === 'new_topping' && drag.mesh) {
+                scene.remove(drag.mesh);
+            } else if (drag.kind === 'new_patty' && drag.pattyObj) {
+                scene.remove(drag.pattyObj.mesh);
+                removePattyGaugeDOM(drag.pattyObj);
+            } else if (drag.kind === 'grill_patty' && drag.pattyObj && drag.pattyObj.spotIdx !== -1) {
+                const sp = GRILL_SPOTS[drag.pattyObj.spotIdx];
+                drag.pattyObj.mesh.position.set(sp.x, GRILL_SURF_Y + 0.075, sp.z);
+            } else if (drag.kind === 'bottle' && drag.bottleObj) {
+                drag.bottleObj.mesh.position.copy(drag.bottleObj.homePos);
+                drag.bottleObj.mesh.rotation.set(0, 0, 0);
+            }
+
+            drag.active = false;
+            drag.kind = null;
+            drag.mesh = null;
+            drag.pattyObj = null;
+            drag.bottleObj = null;
+            drag.lastSaucePt = null;
+            dropGuideGroup.visible = false;
+            sauceStreamMesh.visible = false;
+            $('sauce-meter').classList.add('hidden');
+            $('canvas-container').classList.remove('dragging');
+        }
+
+        function setupInputEvents() {
+            const canvas = renderer.domElement;
+
+            canvas.addEventListener('pointerdown', (e) => {
+                if (state.phase !== 'PLAYING' || e.button !== 0) return;
+                ensureAudio();
+                setPointerNDC(e);
+                raycaster.setFromCamera(pointerNDC, camera);
+
+                // 1. Check active grill patties first (click to flip, drag to move/plate/trash!)
+                const pattyMeshes = grillPatties.map(p => p.cyl);
+                const pHits = raycaster.intersectObjects(pattyMeshes, false);
+                if (pHits.length > 0) {
+                    const hitCyl = pHits[0].object;
+                    const pObj = grillPatties.find(p => p.cyl === hitCyl);
+                    if (pObj) {
+                        drag.active = true;
+                        drag.pointerId = e.pointerId;
+                        drag.kind = 'grill_patty';
+                        drag.type = 'patty';
+                        drag.pattyObj = pObj;
+                        drag.mesh = pObj.mesh;
+                        drag.startX = e.clientX;
+                        drag.startY = e.clientY;
+                        drag.movedDist = 0;
+                        canvas.setPointerCapture(e.pointerId);
+                        $('canvas-container').classList.add('dragging');
+                        return;
+                    }
+                }
+
+                // 2. Check trays, raw patty tray, bottles, and brass service bell
+                const hits = raycaster.intersectObjects(pickables, false);
+                if (hits.length === 0) return;
+                const ud = hits[0].object.userData;
+
+                if (ud.pickKind === 'bell') {
+                    serveCurrentOrder();
+                    return;
+                }
+
+                if (ud.pickKind === 'raw_tray') {
+                    const pObj = createPattyObject();
+                    pObj.mesh.position.set(RAW_TRAY_POS.x, 0.95, RAW_TRAY_POS.z);
+                    scene.add(pObj.mesh);
+                    drag.active = true;
+                    drag.pointerId = e.pointerId;
+                    drag.kind = 'new_patty';
+                    drag.type = 'patty';
+                    drag.pattyObj = pObj;
+                    drag.mesh = pObj.mesh;
+                    drag.startX = e.clientX;
+                    drag.startY = e.clientY;
+                    drag.movedDist = 0;
+                    canvas.setPointerCapture(e.pointerId);
+                    $('canvas-container').classList.add('dragging');
+                    playPop(340);
+                } else if (ud.pickKind === 'tray') {
+                    const m = createSculptedIngredientMesh(ud.type);
+                    m.position.set(hits[0].point.x, 0.95, hits[0].point.z);
+                    scene.add(m);
+                    drag.active = true;
+                    drag.pointerId = e.pointerId;
+                    drag.kind = 'new_topping';
+                    drag.type = ud.type;
+                    drag.mesh = m;
+                    drag.startX = e.clientX;
+                    drag.startY = e.clientY;
+                    drag.movedDist = 0;
+                    canvas.setPointerCapture(e.pointerId);
+                    $('canvas-container').classList.add('dragging');
+                    playPop(460);
+                } else if (ud.pickKind === 'bottle') {
+                    drag.active = true;
+                    drag.pointerId = e.pointerId;
+                    drag.kind = 'bottle';
+                    drag.type = ud.type;
+                    drag.bottleObj = ud.bottleObj;
+                    drag.mesh = ud.bottleObj.mesh;
+                    drag.lastSaucePt = null;
+                    drag.startX = e.clientX;
+                    drag.startY = e.clientY;
+                    drag.movedDist = 0;
+                    canvas.setPointerCapture(e.pointerId);
+                    $('canvas-container').classList.add('dragging');
+                    playPop(520);
+                }
+            });
+
+            canvas.addEventListener('pointermove', (e) => {
+                setPointerNDC(e);
+                if (!drag.active) {
+                    if (state.phase === 'PLAYING') {
+                        raycaster.setFromCamera(pointerNDC, camera);
+                        const targets = [...pickables, ...grillPatties.map(p => p.cyl)];
+                        const hover = raycaster.intersectObjects(targets, false).length > 0;
+                        $('canvas-container').classList.toggle('can-grab', hover);
+                    }
+                    return;
+                }
+
+                drag.movedDist += Math.hypot(e.movementX || 0, e.movementY || 0);
+                raycaster.setFromCamera(pointerNDC, camera);
+
+                const topY = getBurgerTopY();
+                const hoverY = (drag.kind === 'bottle') ? Math.max(1.15, topY + 0.65) : Math.max(0.88, topY + 0.36);
+                dragPlane.constant = -hoverY;
+
+                if (raycaster.ray.intersectPlane(dragPlane, dragHitPt)) {
+                    const x = THREE.MathUtils.clamp(dragHitPt.x, -4.8, 4.9);
+                    const z = THREE.MathUtils.clamp(dragHitPt.z, -1.8, 2.0);
+
+                    if (drag.kind === 'bottle') {
+                        drag.mesh.position.set(x, hoverY, z);
+                        // Tilt upside-down when hovering near cutting board/burger!
+                        const overPlate = Math.hypot(x - PLATE_X, z - PLATE_Z) < 0.85 && burgerLayers.length > 0;
+                        drag.mesh.rotation.z = THREE.MathUtils.lerp(drag.mesh.rotation.z, overPlate ? Math.PI : 0, 0.28);
+                        if (overPlate) {
+                            tryPourSauceAt(new THREE.Vector3(x, hoverY, z));
+                        } else {
+                            sauceStreamMesh.visible = false;
+                            drag.lastSaucePt = null;
+                            $('sauce-meter').classList.add('hidden');
+                        }
+                    } else {
+                        drag.mesh.position.set(x, hoverY, z);
+
+                        // Show free-aim vertical drop guide whenever hovering over the cutting board/plate!
+                        const overBoard = Math.hypot(x - PLATE_X, z - PLATE_Z) < 0.88;
+                        if (overBoard) {
+                            dropGuideGroup.visible = true;
+                            dropGuideGroup.position.set(x, topY + 0.015, z);
+                            const arr = dropGuideLine.geometry.attributes.position.array;
+                            arr[1] = 0; arr[4] = Math.max(0.1, hoverY - topY);
+                            dropGuideLine.geometry.attributes.position.needsUpdate = true;
+                        } else {
+                            dropGuideGroup.visible = false;
+                        }
+                    }
+                }
+            });
+
+            const onPointerRelease = (e) => {
+                if (!drag.active) return;
+                if (canvas.hasPointerCapture && canvas.hasPointerCapture(drag.pointerId)) {
+                    try { canvas.releasePointerCapture(drag.pointerId); } catch (_) {}
+                }
+
+                const dropX = drag.mesh ? drag.mesh.position.x : 0;
+                const dropZ = drag.mesh ? drag.mesh.position.z : 0;
+                const overPlate = Math.hypot(dropX - PLATE_X, dropZ - PLATE_Z) < 0.85;
+                const overTrash = Math.hypot(dropX - TRASH_POS.x, dropZ - TRASH_POS.z) < 0.72;
+
+                if (drag.kind === 'grill_patty') {
+                    const p = drag.pattyObj;
+                    if (drag.movedDist < 12) {
+                        // Short click on grill patty -> FLIP 180 degrees in 3D!
+                        p.flipped = !p.flipped;
+                        p.targetRotX = p.flipped ? Math.PI : 0;
+                        const sp = GRILL_SPOTS[p.spotIdx];
+                        p.mesh.position.set(sp.x, GRILL_SURF_Y + 0.075, sp.z);
+                        playFlipSplat();
+                    } else if (overTrash) {
+                        scene.remove(p.mesh);
+                        removePattyGaugeDOM(p);
+                        grillPatties = grillPatties.filter(x => x !== p);
+                        playPop(180);
+                        showToast('🗑️ DISCARDED', 'Patty tossed into the trash bin.');
+                    } else if (overPlate) {
+                        lockLayerOntoBurger('patty', dropX, dropZ, p);
+                    } else {
+                        const freeSpot = findNearestFreeGrillSpot(dropX, dropZ, p);
+                        if (freeSpot !== -1) p.spotIdx = freeSpot;
+                        const sp = GRILL_SPOTS[p.spotIdx];
+                        p.mesh.position.set(sp.x, GRILL_SURF_Y + 0.075, sp.z);
+                    }
+                } else if (drag.kind === 'new_patty') {
+                    const p = drag.pattyObj;
+                    const freeSpot = findNearestFreeGrillSpot(dropX, dropZ);
+                    if (freeSpot !== -1) {
+                        p.spotIdx = freeSpot;
+                        const sp = GRILL_SPOTS[freeSpot];
+                        p.mesh.position.set(sp.x, GRILL_SURF_Y + 0.075, sp.z);
+                        grillPatties.push(p);
+                        createPattyGaugeDOM(p);
+                        playFlipSplat();
+                    } else if (overPlate) {
+                        // Allowed to place raw patty on burger (will be graded raw!)
+                        lockLayerOntoBurger('patty', dropX, dropZ, p);
+                    } else {
+                        scene.remove(p.mesh);
+                    }
+                } else if (drag.kind === 'new_topping') {
+                    scene.remove(drag.mesh);
+                    if (overPlate) {
+                        lockLayerOntoBurger(drag.type, dropX, dropZ);
+                    }
+                } else if (drag.kind === 'bottle') {
+                    drag.bottleObj.mesh.position.copy(drag.bottleObj.homePos);
+                    drag.bottleObj.mesh.rotation.set(0, 0, 0);
+                }
+
+                drag.active = false;
+                drag.kind = null;
+                drag.mesh = null;
+                drag.pattyObj = null;
+                drag.bottleObj = null;
+                drag.lastSaucePt = null;
+                dropGuideGroup.visible = false;
+                sauceStreamMesh.visible = false;
+                $('sauce-meter').classList.add('hidden');
+                $('canvas-container').classList.remove('dragging');
+            };
+
+            canvas.addEventListener('pointerup', onPointerRelease);
+            canvas.addEventListener('pointercancel', onPointerRelease);
+
+            // Clean DOM Button Handlers (never blocked!)
+            $('btn-start').addEventListener('click', () => { ensureAudio(); startNewShift(); });
+            $('btn-serve').addEventListener('click', () => { ensureAudio(); serveCurrentOrder(); });
+            $('btn-clear-plate').addEventListener('click', () => {
+                if (state.phase === 'PLAYING') { clearCurrentBurger(); playPop(220); }
+            });
+            $('btn-next-order').addEventListener('click', () => { ensureAudio(); advanceAfterResult(); });
+            $('btn-new-shift').addEventListener('click', () => { ensureAudio(); startNewShift(); });
+            $('btn-restart').addEventListener('click', () => { ensureAudio(); startNewShift(); });
+
+            $('btn-cam').addEventListener('click', () => {
+                camIdx = (camIdx + 1) % CAMERAS.length;
+                $('cam-label').textContent = CAMERAS[camIdx].name;
+            });
+
+            $('btn-audio').addEventListener('click', () => {
+                state.audioEnabled = !state.audioEnabled;
+                $('audio-icon').textContent = state.audioEnabled ? '🔊' : '🔇';
+                updateSizzleSound();
+            });
+
+            window.addEventListener('keydown', (e) => {
+                const k = e.key.toLowerCase();
+                if (k === 'c' && !e.repeat) {
+                    camIdx = (camIdx + 1) % CAMERAS.length;
+                    $('cam-label').textContent = CAMERAS[camIdx].name;
+                } else if (k === 'r' && !e.repeat && state.phase !== 'START') {
+                    startNewShift();
+                } else if (e.code === 'Space' && !e.repeat && state.phase === 'PLAYING') {
+                    e.preventDefault();
+                    serveCurrentOrder();
+                }
+            });
+        }
+
+        // ============================================================================
+        // INITIALIZATION & CONTINUOUS RENDER LOOP
+        // ============================================================================
+        function init() {
+            const container = $('canvas-container');
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x1a130e);
+
+            camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.1, 45);
+            camera.position.copy(camPosCur);
+            camera.lookAt(camLookCur);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer.toneMappingExposure = 1.06;
+            container.appendChild(renderer.domElement);
+
+            clock = new THREE.Clock();
+            initTextures();
+            buildKitchenScene();
+            setupInputEvents();
+
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            });
+
+            animate();
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const dt = Math.min(clock.getDelta(), 0.05);
+            state.elapsed += dt;
+            if (squirtCD > 0) squirtCD -= dt;
+
+            // Smooth camera transitions
+            const targetCam = CAMERAS[camIdx];
+            camPosCur.lerp(targetCam.pos, Math.min(1, dt * 6));
+            camLookCur.lerp(targetCam.look, Math.min(1, dt * 6));
+            camera.position.copy(camPosCur);
+            camera.lookAt(camLookCur);
+
+            // Animate service bell bounce
+            if (state.bellBounce > 0 && bellDome) {
+                state.bellBounce = Math.max(0, state.bellBounce - dt * 5);
+                bellDome.position.y = 0.10 - Math.sin(state.bellBounce * Math.PI) * 0.025;
+            }
+
+            // Grill cooking & live browning ONLY while actively playing
+            if (state.phase === 'PLAYING') {
+                const COOK_RATE = 7.4; // ~9 seconds per side to reach Medium (65%)
+                for (let i = 0; i < grillPatties.length; i++) {
+                    const p = grillPatties[i];
+                    if (drag.pattyObj === p || p.spotIdx === -1) continue;
+
+                    // Smooth 3D flip animation
+                    p.curRotX = THREE.MathUtils.lerp(p.curRotX, p.targetRotX, Math.min(1, dt * 14));
+                    p.mesh.rotation.x = p.curRotX;
+                    const flipArc = Math.sin(Math.min(1, Math.abs(p.targetRotX - p.curRotX) / Math.PI) * Math.PI) * 0.28;
+                    const sp = GRILL_SPOTS[p.spotIdx];
+                    p.mesh.position.set(sp.x, GRILL_SURF_Y + 0.075 + flipArc, sp.z);
+
+                    // Whichever face currently touches the hot flat-top cooks!
+                    if (p.flipped) {
+                        p.cookTop = Math.min(130, p.cookTop + COOK_RATE * dt);
+                    } else {
+                        p.cookBot = Math.min(130, p.cookBot + COOK_RATE * dt);
+                    }
+                    refreshPattyAppearance(p);
+
+                    // Sizzle steam / dark burnt smoke
+                    p.smokeTimer -= dt;
+                    if (p.smokeTimer <= 0) {
+                        const hotSide = p.flipped ? p.cookTop : p.cookBot;
+                        const isBurnt = hotSide > 100;
+                        p.smokeTimer = isBurnt ? 0.14 : 0.34;
+                        spawnGrillSmoke(p.mesh.position.x, p.mesh.position.y + 0.09, p.mesh.position.z, isBurnt);
+                    }
+                }
+            }
+
+            updateSizzleSound();
+            updateSmoke(dt);
+            updatePattyGauges();
+
+            renderer.render(scene, camera);
+        }
+
+        window.addEventListener('load', init);
+    </script>
+</body>
+</html>

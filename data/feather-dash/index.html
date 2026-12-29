@@ -1,0 +1,1320 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Feather Dash 3D — Sky Canyon Arcade</title>
+    <script src="../../lib/game_base.js"></script>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet">
+
+    <!-- Three.js v0.160.0 ES Modules -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
+            }
+        }
+    </script>
+
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            font-family: 'Inter', sans-serif;
+            background-color: #0b192c;
+            color: #f8fafc;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: none;
+        }
+
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+            cursor: pointer;
+        }
+
+        .font-mono-num {
+            font-family: 'JetBrains Mono', monospace;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .sky-glass {
+            background: rgba(11, 23, 40, 0.78);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.16);
+            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+        }
+
+        #flash-overlay {
+            position: fixed;
+            inset: 0;
+            background: #ffffff;
+            opacity: 0;
+            pointer-events: none;
+            z-index: 35;
+            transition: opacity 0.18s ease-out;
+        }
+
+        @keyframes scorePop {
+            0% { transform: scale(1); }
+            35% { transform: scale(1.26); }
+            100% { transform: scale(1); }
+        }
+        .score-pop {
+            animation: scorePop 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+
+        @keyframes floatCallout {
+            0% { opacity: 0; transform: translate(-50%, 8px) scale(0.85); }
+            18% { opacity: 1; transform: translate(-50%, 0) scale(1.05); }
+            82% { opacity: 1; transform: translate(-50%, -10px) scale(1); }
+            100% { opacity: 0; transform: translate(-50%, -28px) scale(0.95); }
+        }
+        .sky-toast {
+            position: fixed;
+            left: 50%;
+            top: 22%;
+            z-index: 42;
+            pointer-events: none;
+            animation: floatCallout 1.35s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- 3D Skyway Viewport -->
+    <div id="canvas-container"></div>
+
+    <!-- Brief Impact Flash Overlay -->
+    <div id="flash-overlay"></div>
+
+    <!-- Floating Bonus Callouts -->
+    <div id="toast-layer" class="fixed inset-0 pointer-events-none z-42"></div>
+
+    <!-- ========================================================================
+         MAIN IN-GAME HUD
+         ======================================================================== -->
+    <div class="fixed inset-0 pointer-events-none z-20 p-3 sm:p-4 flex flex-col justify-between gap-2">
+
+        <!-- TOP ROW -->
+        <div class="flex items-start justify-between gap-2.5">
+
+            <!-- TOP-LEFT: Best Score & Time of Day Indicator -->
+            <div class="pointer-events-auto sky-glass rounded-2xl px-3.5 py-2 flex items-center gap-3 text-xs">
+                <div class="flex items-center gap-2">
+                    <span class="text-xl leading-none">🏆</span>
+                    <div>
+                        <div class="text-[9px] uppercase tracking-widest text-amber-300/85 font-extrabold">Best</div>
+                        <div id="hud-best" class="font-mono-num text-sm font-black text-amber-300 leading-none">0</div>
+                    </div>
+                </div>
+                <div class="h-6 w-px bg-white/15"></div>
+                <div>
+                    <div class="text-[9px] uppercase tracking-widest text-sky-300/85 font-extrabold">Stars</div>
+                    <div id="hud-stars" class="font-mono-num text-sm font-black text-white leading-none">0</div>
+                </div>
+            </div>
+
+            <!-- TOP-CENTER: Big Crisp Arcade Score Counter -->
+            <div class="flex flex-col items-center">
+                <div id="hud-score" class="font-mono-num text-5xl sm:text-6xl font-black text-white drop-shadow-[0_6px_16px_rgba(0,0,0,0.65)] leading-none">
+                    0
+                </div>
+                <div id="ready-hint" class="hidden mt-2 sky-glass rounded-full px-4 py-1 text-xs font-extrabold text-amber-200 border border-amber-400/45 animate-pulse">
+                    Press [Space] or Click to Flap!
+                </div>
+            </div>
+
+            <!-- TOP-RIGHT: Camera, Bird Skin, Pause, Audio, Restart -->
+            <div class="pointer-events-auto sky-glass rounded-2xl p-1.5 flex items-center gap-1.5 text-xs">
+                <button id="btn-cam" type="button" title="Switch 3D Camera Angle (C)" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-sky-200 border border-white/10 font-bold cursor-pointer transition">
+                    🎥 <span id="cam-label" class="hidden sm:inline">3/4 Side</span>
+                </button>
+                <button id="btn-bird" type="button" title="Switch Bird Species (V)" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-amber-200 border border-white/10 font-bold cursor-pointer transition">
+                    🐦 <span id="bird-label" class="hidden md:inline">Finch</span>
+                </button>
+                <button id="btn-pause" type="button" title="Pause / Resume (P)" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/10 font-bold cursor-pointer transition">
+                    <span id="pause-icon">⏸️</span>
+                </button>
+                <button id="btn-audio" type="button" title="Toggle Sound (M)" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/10 font-bold cursor-pointer transition">
+                    <span id="audio-icon">🔊</span>
+                </button>
+                <button id="btn-restart" type="button" title="Restart (R)" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-rose-200 border border-white/10 font-bold cursor-pointer transition">
+                    ↺
+                </button>
+            </div>
+        </div>
+
+        <!-- BOTTOM CONTROLS BAR -->
+        <div class="flex justify-center mt-auto">
+            <div class="sky-glass rounded-full px-4 py-1.5 text-[10px] sm:text-[11px] text-sky-100/90 text-center">
+                <kbd class="px-1.5 rounded bg-white/15 text-white font-mono-num">Space</kbd> / <kbd class="px-1 rounded bg-white/15 text-white font-mono-num">W</kbd> / <strong class="text-amber-300">Click</strong> Flap •
+                <kbd class="px-1 rounded bg-white/15 text-white font-mono-num">C</kbd> Camera (3/4 Side / Chase / First-Person) •
+                <kbd class="px-1 rounded bg-white/15 text-white font-mono-num">V</kbd> Bird •
+                <kbd class="px-1 rounded bg-white/15 text-white font-mono-num">P</kbd> Pause •
+                <kbd class="px-1 rounded bg-white/15 text-white font-mono-num">R</kbd> Retry
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================================
+         PAUSED OVERLAY
+         ======================================================================== -->
+    <div id="pause-modal" class="hidden fixed inset-0 z-35 bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4">
+        <div class="sky-glass rounded-3xl p-6 max-w-xs w-full text-center border-2 border-sky-400/45 shadow-2xl">
+            <div class="text-4xl mb-2">☁️🐦</div>
+            <h2 class="text-xl font-black text-white uppercase tracking-tight">Flight Paused</h2>
+            <p class="text-xs text-sky-200/80 mt-1 mb-4">Catch your breath above the valley.</p>
+            <div class="flex gap-2">
+                <button id="btn-pause-restart" type="button" class="flex-1 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold text-slate-200 cursor-pointer transition">
+                    Restart
+                </button>
+                <button id="btn-pause-resume" type="button" class="flex-[2] py-2.5 rounded-xl bg-sky-400 hover:bg-sky-300 text-slate-950 font-black text-xs uppercase tracking-wider cursor-pointer transition">
+                    Resume
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================================
+         START SCREEN MODAL
+         ======================================================================== -->
+    <div id="start-modal" class="fixed inset-0 z-40 bg-slate-950/74 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="sky-glass rounded-3xl p-6 max-w-lg w-full border-2 border-sky-400/45 text-center shadow-2xl">
+            <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-sky-500/15 border border-sky-400/40 text-sky-300 text-[11px] font-extrabold uppercase tracking-wider mb-2">
+                <span>🪶</span><span>3D Endless Sky Arcade</span>
+            </div>
+            <h1 class="text-3xl sm:text-4xl font-black text-white tracking-tight">Feather Dash 3D</h1>
+            <p class="text-xs sm:text-sm text-slate-200/90 mt-2 leading-relaxed">
+                Soar over a sunlit alpine valley, flap cleanly between towering emerald sky-gates, and snag gleaming <strong class="text-amber-300">Star Rings (+2)</strong> as daylight shifts into golden sunset and twilight!
+            </p>
+
+            <!-- Difficulty Selector -->
+            <div class="mt-4 mb-3">
+                <div class="text-[10px] uppercase tracking-widest text-sky-300/85 font-extrabold mb-1.5">Flight Mode</div>
+                <div class="grid grid-cols-3 gap-1.5 bg-black/45 p-1.5 rounded-2xl border border-white/10 text-xs">
+                    <button data-diff="breeze" class="diff-btn py-2 rounded-xl text-slate-300 hover:bg-white/10 font-bold transition cursor-pointer">
+                        🍃 Breeze
+                    </button>
+                    <button data-diff="classic" class="diff-btn py-2 rounded-xl bg-sky-400 text-slate-950 font-black transition cursor-pointer shadow">
+                        🪶 Classic
+                    </button>
+                    <button data-diff="storm" class="diff-btn py-2 rounded-xl text-slate-300 hover:bg-white/10 font-bold transition cursor-pointer">
+                        ⚡ Gale
+                    </button>
+                </div>
+            </div>
+
+            <!-- Bird Species Selector -->
+            <div class="mb-5">
+                <div class="text-[10px] uppercase tracking-widest text-sky-300/85 font-extrabold mb-1.5">Choose Your Bird</div>
+                <div class="grid grid-cols-3 gap-1.5 bg-black/45 p-1.5 rounded-2xl border border-white/10 text-xs">
+                    <button data-bird="0" class="bird-btn py-2 rounded-xl bg-amber-500/30 border border-amber-400 text-amber-200 font-black transition cursor-pointer">
+                        🟡 Golden Finch
+                    </button>
+                    <button data-bird="1" class="bird-btn py-2 rounded-xl border border-transparent text-slate-300 hover:bg-white/10 font-bold transition cursor-pointer">
+                        🔵 Azure Jay
+                    </button>
+                    <button data-bird="2" class="bird-btn py-2 rounded-xl border border-transparent text-slate-300 hover:bg-white/10 font-bold transition cursor-pointer">
+                        🔴 Red Cardinal
+                    </button>
+                </div>
+            </div>
+
+            <button id="btn-start" type="button" class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-amber-400 via-yellow-300 to-sky-400 hover:from-amber-300 hover:to-sky-300 text-slate-950 font-black text-sm uppercase tracking-wider shadow-xl cursor-pointer transition">
+                Take Flight!
+            </button>
+        </div>
+    </div>
+
+    <!-- ========================================================================
+         GAME OVER SCORECARD MODAL
+         ======================================================================== -->
+    <div id="gameover-modal" class="hidden fixed inset-0 z-50 bg-slate-950/78 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="sky-glass rounded-3xl p-6 max-w-md w-full border-2 border-amber-400/55 text-center shadow-2xl">
+            <div id="go-medal" class="text-5xl mb-1">🥇</div>
+            <div id="go-medal-name" class="text-[10px] font-black uppercase tracking-widest text-amber-300 mb-1">Gold Wings Medal</div>
+            <h2 class="text-2xl sm:text-3xl font-black text-white uppercase tracking-tight">Rough Landing!</h2>
+            <p id="go-sub" class="text-xs text-sky-200/85 font-semibold mt-1">New personal best!</p>
+
+            <div class="grid grid-cols-3 gap-2 my-5">
+                <div class="rounded-2xl bg-white/5 border border-white/10 p-3">
+                    <div class="text-[9px] uppercase tracking-wider text-slate-400 font-bold">Score</div>
+                    <div id="go-score" class="font-mono-num text-xl font-black text-white mt-0.5">24</div>
+                </div>
+                <div class="rounded-2xl bg-white/5 border border-white/10 p-3">
+                    <div class="text-[9px] uppercase tracking-wider text-slate-400 font-bold">Best</div>
+                    <div id="go-best" class="font-mono-num text-xl font-black text-amber-300 mt-0.5">32</div>
+                </div>
+                <div class="rounded-2xl bg-white/5 border border-white/10 p-3">
+                    <div class="text-[9px] uppercase tracking-wider text-slate-400 font-bold">Stars</div>
+                    <div id="go-stars" class="font-mono-num text-xl font-black text-sky-300 mt-0.5">5</div>
+                </div>
+            </div>
+
+            <div class="flex gap-2">
+                <button id="btn-go-menu" type="button" class="flex-1 py-3 rounded-2xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs uppercase tracking-wider border border-white/15 transition cursor-pointer">
+                    Options
+                </button>
+                <button id="btn-go-retry" type="button" class="flex-[2] py-3.5 rounded-2xl bg-gradient-to-r from-amber-400 to-emerald-400 hover:from-amber-300 hover:to-emerald-300 text-slate-950 font-black text-sm uppercase tracking-wider shadow-lg transition cursor-pointer">
+                    ↺ Fly Again [Space / R]
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================================
+         MAIN 3D FEATHER DASH ARCADE SCRIPT
+         ======================================================================== -->
+    <script type="module">
+        import * as THREE from 'three';
+
+        const $ = (id) => document.getElementById(id);
+
+        // ============================================================================
+        // FLIGHT PHYSICS, DIFFICULTY & BIRD SPECIES CONFIGURATIONS
+        // ============================================================================
+        const STORAGE_KEY = 'feather_dash_3d_best_v1';
+        const CEILING_Y = 12.2;
+        const GROUND_Y = 0.55;
+        const BIRD_HIT_R = 0.40;
+        const PIPE_R = 0.92;
+        const PIPE_SPAWN_Z = -68;
+        const PIPE_DESPAWN_Z = 16;
+
+        const DIFFICULTIES = {
+            breeze:  { gravity: 21.5, flapVel: 7.8, speed: 9.2,  gap: 3.75, spacing: 14.5, moveAfter: 16 },
+            classic: { gravity: 26.5, flapVel: 8.6, speed: 11.2, gap: 3.25, spacing: 13.8, moveAfter: 10 },
+            storm:   { gravity: 30.5, flapVel: 9.2, speed: 13.4, gap: 2.90, spacing: 13.2, moveAfter: 5  }
+        };
+
+        const BIRD_SPECIES = [
+            { name: 'Finch',    body: 0xfacc15, belly: 0xfef9c3, wing: 0xd97706, crest: 0xea580c, beak: 0xf97316, feather: 0xfde047 },
+            { name: 'Blue Jay', body: 0x2563eb, belly: 0xf8fafc, wing: 0x1d4ed8, crest: 0x38bdf8, beak: 0x1e293b, feather: 0x60a5fa },
+            { name: 'Cardinal', body: 0xdc2626, belly: 0xfca5a5, wing: 0x991b1b, crest: 0xef4444, beak: 0xf59e0b, feather: 0xf87171 }
+        ];
+
+        const CAM_MODES = [
+            { key: 'side',  label: '3/4 Side' },
+            { key: 'chase', label: 'Chase 3D' },
+            { key: 'fpv',   label: 'First-Person' }
+        ];
+
+        // ============================================================================
+        // GLOBAL THREE.JS & RUNTIME STATE
+        // ============================================================================
+        let scene, camera, renderer, clock;
+        let skyMat, hemiLight, sunLight;
+        let birdGroup = null, birdBody = null, birdWingL = null, birdWingR = null, birdTail = null;
+        let birdMats = {};
+
+        let gates = [];             // { group, z, gapY, gapH, baseGapY, bobAmp, bobSpeed, bobPhase, passed, starMesh, starCollected }
+        let sceneryChunks = [];     // scrolling ground + river + trees + distant hills
+        let clouds = [];
+        let particles = [];
+
+        let pipeTex = null;
+        let pipeMat = null, collarMat = null, brassRingMat = null, starMat = null;
+
+        const camPosCur = new THREE.Vector3(12.2, 6.0, 3.6);
+        const camLookCur = new THREE.Vector3(0, 5.4, -3.5);
+
+        const state = {
+            phase: 'START',         // 'START' | 'READY' | 'PLAYING' | 'PAUSED' | 'DEAD'
+            diffKey: 'classic',
+            birdIdx: 0,
+            camIdx: 0,
+            audioEnabled: true,
+
+            birdY: 5.8,
+            birdVel: 0,
+            birdPitch: 0,
+            birdRoll: 0,
+            wingAngle: 0,
+            wingFlapImpulse: 0,
+
+            score: 0,
+            starsCollected: 0,
+            gatesCleared: 0,
+            bestScore: Number(localStorage.getItem(STORAGE_KEY) || 0),
+            distSinceGate: 0,
+            deadTimer: 0,
+            shakeTimer: 0,
+            elapsed: 0
+        };
+
+        // ============================================================================
+        // PROCEDURAL WEB AUDIO ENGINE
+        // ============================================================================
+        let audioCtx = null;
+
+        function ensureAudio() {
+            if (!state.audioEnabled) return null;
+            try {
+                if (!audioCtx) {
+                    const AC = window.AudioContext || window.webkitAudioContext;
+                    if (AC) audioCtx = new AC();
+                }
+                if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+                return audioCtx;
+            } catch (_) { return null; }
+        }
+
+        function playFlapSound() {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+
+            // Soft feathered whoosh
+            const len = Math.floor(ctx.sampleRate * 0.085);
+            const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+            const d = buf.getChannelData(0);
+            for (let i = 0; i < len; i++) {
+                d[i] = (Math.random() * 2 - 1) * Math.sin((i / len) * Math.PI);
+            }
+            const src = ctx.createBufferSource();
+            src.buffer = buf;
+            const bp = ctx.createBiquadFilter();
+            bp.type = 'bandpass';
+            bp.frequency.setValueAtTime(520, now);
+            bp.frequency.exponentialRampToValueAtTime(1150, now + 0.075);
+            bp.Q.value = 1.4;
+            const g = ctx.createGain();
+            g.gain.value = 0.14;
+            src.connect(bp); bp.connect(g); g.connect(ctx.destination);
+            src.start(now);
+
+            // Subtle buoyant lift pop
+            const osc = ctx.createOscillator();
+            const og = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(240, now);
+            osc.frequency.exponentialRampToValueAtTime(410, now + 0.07);
+            og.gain.setValueAtTime(0.05, now);
+            og.gain.exponentialRampToValueAtTime(0.0008, now + 0.08);
+            osc.connect(og); og.connect(ctx.destination);
+            osc.start(now); osc.stop(now + 0.09);
+        }
+
+        function playGateScoreSound() {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            [587.33, 880.0].forEach((f, idx) => {
+                const osc = ctx.createOscillator();
+                const g = ctx.createGain();
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(f, now + idx * 0.065);
+                g.gain.setValueAtTime(0.085, now + idx * 0.065);
+                g.gain.exponentialRampToValueAtTime(0.0008, now + idx * 0.065 + 0.22);
+                osc.connect(g); g.connect(ctx.destination);
+                osc.start(now + idx * 0.065); osc.stop(now + idx * 0.065 + 0.24);
+            });
+        }
+
+        function playStarPickupSound() {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            [783.99, 1046.5, 1318.5, 1567.98].forEach((f, i) => {
+                const osc = ctx.createOscillator();
+                const g = ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(f, now + i * 0.04);
+                g.gain.setValueAtTime(0.075, now + i * 0.04);
+                g.gain.exponentialRampToValueAtTime(0.0008, now + i * 0.04 + 0.28);
+                osc.connect(g); g.connect(ctx.destination);
+                osc.start(now + i * 0.04); osc.stop(now + i * 0.04 + 0.30);
+            });
+        }
+
+        function playCrashBonk() {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(190, now);
+            osc.frequency.exponentialRampToValueAtTime(48, now + 0.26);
+            const lp = ctx.createBiquadFilter();
+            lp.type = 'lowpass';
+            lp.frequency.value = 580;
+            g.gain.setValueAtTime(0.20, now);
+            g.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+            osc.connect(lp); lp.connect(g); g.connect(ctx.destination);
+            osc.start(now); osc.stop(now + 0.30);
+        }
+
+        // ============================================================================
+        // PROCEDURAL TEXTURES & DYNAMIC SKY (Day -> Sunset -> Twilight)
+        // ============================================================================
+        function createPipeTexture() {
+            const c = document.createElement('canvas');
+            c.width = 256; c.height = 256;
+            const ctx = c.getContext('2d');
+            // Glossy fluted emerald-jade ceramic/metal pipe texture
+            const g = ctx.createLinearGradient(0, 0, 256, 0);
+            g.addColorStop(0.0, '#14532d');
+            g.addColorStop(0.25, '#22c55e');
+            g.addColorStop(0.45, '#4ade80');
+            g.addColorStop(0.7, '#16a34a');
+            g.addColorStop(1.0, '#14532d');
+            ctx.fillStyle = g;
+            ctx.fillRect(0, 0, 256, 256);
+
+            // Subtle architectural panel seams
+            ctx.strokeStyle = 'rgba(0, 0, 0, 0.22)';
+            ctx.lineWidth = 4;
+            for (let y = 32; y < 256; y += 64) {
+                ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(256, y); ctx.stroke();
+            }
+            // Delicate specular highlight bands
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+            ctx.fillRect(92, 0, 20, 256);
+
+            const t = new THREE.CanvasTexture(c);
+            t.wrapS = t.wrapT = THREE.RepeatWrapping;
+            t.repeat.set(1, 3);
+            t.colorSpace = THREE.SRGBColorSpace;
+            return t;
+        }
+
+        const SKY_STAGES = [
+            // 0: Crisp Sunny Day
+            { top: new THREE.Color(0x1d4ed8), mid: new THREE.Color(0x60c5fa), hor: new THREE.Color(0xe0f7fa), fog: new THREE.Color(0xc5ecf7), sun: new THREE.Color(0xfffbeb), sunInt: 1.55 },
+            // 1: Golden Hour Sunset
+            { top: new THREE.Color(0x312e81), mid: new THREE.Color(0xf97316), hor: new THREE.Color(0xfde68a), fog: new THREE.Color(0xfdba74), sun: new THREE.Color(0xffedd5), sunInt: 1.35 },
+            // 2: Starlit Twilight
+            { top: new THREE.Color(0x0f172a), mid: new THREE.Color(0x312e81), hor: new THREE.Color(0x7c3aed), fog: new THREE.Color(0x3b2f63), sun: new THREE.Color(0xc7d2fe), sunInt: 0.95 }
+        ];
+
+        function updateSkyAtmosphere(dt) {
+            // Cycle gently every 18 points: Day -> Sunset -> Twilight -> Day!
+            const phaseVal = (state.score / 18) % SKY_STAGES.length;
+            const i0 = Math.floor(phaseVal) % SKY_STAGES.length;
+            const i1 = (i0 + 1) % SKY_STAGES.length;
+            const frac = phaseVal - Math.floor(phaseVal);
+
+            const s0 = SKY_STAGES[i0];
+            const s1 = SKY_STAGES[i1];
+            const lerpRate = Math.min(1, dt * 1.8);
+
+            const targetTop = s0.top.clone().lerp(s1.top, frac);
+            const targetMid = s0.mid.clone().lerp(s1.mid, frac);
+            const targetHor = s0.hor.clone().lerp(s1.hor, frac);
+            const targetFog = s0.fog.clone().lerp(s1.fog, frac);
+            const targetSun = s0.sun.clone().lerp(s1.sun, frac);
+
+            skyMat.uniforms.uTop.value.lerp(targetTop, lerpRate);
+            skyMat.uniforms.uMid.value.lerp(targetMid, lerpRate);
+            skyMat.uniforms.uHor.value.lerp(targetHor, lerpRate);
+            scene.fog.color.lerp(targetFog, lerpRate);
+            sunLight.color.lerp(targetSun, lerpRate);
+            sunLight.intensity = THREE.MathUtils.lerp(sunLight.intensity, THREE.MathUtils.lerp(s0.sunInt, s1.sunInt, frac), lerpRate);
+        }
+
+        // ============================================================================
+        // BUILD ARTICULATED 3D BIRD
+        // ============================================================================
+        function buildBird() {
+            const sp = BIRD_SPECIES[state.birdIdx];
+            birdGroup = new THREE.Group();
+
+            birdMats.body  = new THREE.MeshStandardMaterial({ color: sp.body, roughness: 0.45 });
+            birdMats.belly = new THREE.MeshStandardMaterial({ color: sp.belly, roughness: 0.55 });
+            birdMats.wing  = new THREE.MeshStandardMaterial({ color: sp.wing, roughness: 0.42 });
+            birdMats.crest = new THREE.MeshStandardMaterial({ color: sp.crest, roughness: 0.45 });
+            birdMats.beak  = new THREE.MeshStandardMaterial({ color: sp.beak, roughness: 0.3 });
+
+            // Plump Aerodynamic Body (faces -Z)
+            birdBody = new THREE.Mesh(new THREE.SphereGeometry(0.46, 18, 14), birdMats.body);
+            birdBody.scale.set(0.92, 0.88, 1.24);
+            birdBody.castShadow = true;
+
+            // Soft Pale Chest Belly
+            const belly = new THREE.Mesh(new THREE.SphereGeometry(0.38, 14, 12), birdMats.belly);
+            belly.scale.set(0.86, 0.78, 1.05);
+            belly.position.set(0, -0.12, -0.10);
+
+            // Crown Crest Feathers
+            const crest = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.34, 6), birdMats.crest);
+            crest.position.set(0, 0.44, -0.12);
+            crest.rotation.x = -0.55;
+
+            // Sculpted Two-Part Beak pointing forward (-Z)
+            const upperBeak = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.36, 8), birdMats.beak);
+            upperBeak.rotation.x = -Math.PI / 2;
+            upperBeak.position.set(0, 0.04, -0.66);
+            const lowerBeak = new THREE.Mesh(new THREE.ConeGeometry(0.10, 0.24, 8), birdMats.beak);
+            lowerBeak.rotation.x = -Math.PI / 2 + 0.18;
+            lowerBeak.position.set(0, -0.06, -0.58);
+
+            // Glossy Cartoon-Crisp Eyes
+            const eyeWhiteMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.15 });
+            const eyePupilMat = new THREE.MeshBasicMaterial({ color: 0x0f172a });
+            [-1, 1].forEach(side => {
+                const eye = new THREE.Mesh(new THREE.SphereGeometry(0.125, 12, 10), eyeWhiteMat);
+                eye.position.set(side * 0.28, 0.16, -0.34);
+                const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.065, 8, 8), eyePupilMat);
+                pupil.position.set(side * 0.35, 0.17, -0.41);
+                birdGroup.add(eye, pupil);
+            });
+
+            // Articulated Flapping Left & Right Wings (pivoted cleanly at shoulders!)
+            const makeWing = (side) => {
+                const pivot = new THREE.Group();
+                pivot.position.set(side * 0.38, 0.06, -0.02);
+
+                const mainFeather = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.09, 0.42), birdMats.wing);
+                mainFeather.position.set(side * 0.32, 0, 0.04);
+                mainFeather.castShadow = true;
+
+                const tipFeather = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.06, 0.26), birdMats.crest);
+                tipFeather.position.set(side * 0.72, 0, 0.08);
+                tipFeather.rotation.y = -side * 0.22;
+
+                pivot.add(mainFeather, tipFeather);
+                return pivot;
+            };
+            birdWingL = makeWing(-1);
+            birdWingR = makeWing(1);
+
+            // Fanned Tail Feathers (+Z)
+            birdTail = new THREE.Group();
+            birdTail.position.set(0, 0.02, 0.52);
+            [-0.28, 0, 0.28].forEach(a => {
+                const tf = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.05, 0.44), birdMats.wing);
+                tf.position.set(Math.sin(a) * 0.14, 0, 0.18);
+                tf.rotation.y = a;
+                birdTail.add(tf);
+            });
+
+            birdGroup.add(birdBody, belly, crest, upperBeak, lowerBeak, birdWingL, birdWingR, birdTail);
+            birdGroup.position.set(0, state.birdY, 0);
+            scene.add(birdGroup);
+        }
+
+        function applyBirdSpecies(idx) {
+            state.birdIdx = idx % BIRD_SPECIES.length;
+            const sp = BIRD_SPECIES[state.birdIdx];
+            if (birdMats.body) {
+                birdMats.body.color.setHex(sp.body);
+                birdMats.belly.color.setHex(sp.belly);
+                birdMats.wing.color.setHex(sp.wing);
+                birdMats.crest.color.setHex(sp.crest);
+                birdMats.beak.color.setHex(sp.beak);
+            }
+            $('bird-label').textContent = sp.name;
+            document.querySelectorAll('.bird-btn').forEach(b => {
+                const active = Number(b.dataset.bird) === state.birdIdx;
+                b.className = active
+                    ? 'bird-btn py-2 rounded-xl bg-amber-500/30 border border-amber-400 text-amber-200 font-black transition cursor-pointer'
+                    : 'bird-btn py-2 rounded-xl border border-transparent text-slate-300 hover:bg-white/10 font-bold transition cursor-pointer';
+            });
+        }
+
+        // ============================================================================
+        // BUILD SCROLLING 3D VALLEY, RIVER, MOUNTAINS & CLOUDS
+        // ============================================================================
+        function buildWorldScenery() {
+            // 1. Shader Sky Dome
+            skyMat = new THREE.ShaderMaterial({
+                side: THREE.BackSide,
+                depthWrite: false,
+                uniforms: {
+                    uTop: { value: SKY_STAGES[0].top.clone() },
+                    uMid: { value: SKY_STAGES[0].mid.clone() },
+                    uHor: { value: SKY_STAGES[0].hor.clone() }
+                },
+                vertexShader: `
+                    varying vec3 vPos;
+                    void main() {
+                        vPos = position;
+                        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+                    }
+                `,
+                fragmentShader: `
+                    uniform vec3 uTop;
+                    uniform vec3 uMid;
+                    uniform vec3 uHor;
+                    varying vec3 vPos;
+                    void main() {
+                        float h = max(normalize(vPos).y, 0.0);
+                        vec3 col = mix(uHor, uMid, pow(h, 0.48));
+                        col = mix(col, uTop, pow(h, 1.25));
+                        gl_FragColor = vec4(col, 1.0);
+                    }
+                `
+            });
+            scene.add(new THREE.Mesh(new THREE.SphereGeometry(180, 24, 16), skyMat));
+            scene.fog = new THREE.FogExp2(0xc5ecf7, 0.0085);
+
+            // Lights
+            hemiLight = new THREE.HemisphereLight(0xf0f9ff, 0x2d5a27, 0.92);
+            scene.add(hemiLight);
+
+            sunLight = new THREE.DirectionalLight(0xfffbeb, 1.55);
+            sunLight.position.set(16, 26, 14);
+            sunLight.castShadow = true;
+            sunLight.shadow.mapSize.width = 2048;
+            sunLight.shadow.mapSize.height = 2048;
+            sunLight.shadow.camera.near = 2;
+            sunLight.shadow.camera.far = 75;
+            const d = 24;
+            sunLight.shadow.camera.left = -d; sunLight.shadow.camera.right = d;
+            sunLight.shadow.camera.top = d; sunLight.shadow.camera.bottom = -d;
+            sunLight.shadow.bias = -0.0005;
+            scene.add(sunLight);
+
+            // Shared Obstacle Materials
+            pipeTex = createPipeTexture();
+            pipeMat = new THREE.MeshStandardMaterial({ map: pipeTex, roughness: 0.34, metalness: 0.14 });
+            collarMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.32, metalness: 0.25 });
+            brassRingMat = new THREE.MeshStandardMaterial({ color: 0xfbbf24, roughness: 0.24, metalness: 0.82 });
+            starMat = new THREE.MeshStandardMaterial({
+                color: 0xfef08a,
+                emissive: 0xf59e0b,
+                emissiveIntensity: 0.55,
+                roughness: 0.18,
+                metalness: 0.72
+            });
+
+            // 2. Seamless Scrolling Valley Terrain Chunks (4 chunks x 36m = 144m loop!)
+            const CHUNK_LEN = 36;
+            const meadowMat = new THREE.MeshStandardMaterial({ color: 0x4ca13d, roughness: 0.92 });
+            const bankMat   = new THREE.MeshStandardMaterial({ color: 0x3b8632, roughness: 0.92 });
+            const riverMat  = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.14, metalness: 0.25 });
+            const trunkMat  = new THREE.MeshLambertMaterial({ color: 0x6b4423 });
+            const pineMat   = new THREE.MeshLambertMaterial({ color: 0x166534 });
+            const hillMat   = new THREE.MeshStandardMaterial({ color: 0x366838, roughness: 0.9, flatShading: true });
+
+            for (let c = 0; c < 4; c++) {
+                const grp = new THREE.Group();
+                grp.position.z = 24 - c * CHUNK_LEN;
+
+                // Valley Meadow Floor
+                const floor = new THREE.Mesh(new THREE.PlaneGeometry(120, CHUNK_LEN), meadowMat);
+                floor.rotation.x = -Math.PI / 2;
+                floor.receiveShadow = true;
+                grp.add(floor);
+
+                // Shimmering Central River Ribbon running directly under the flight path!
+                const river = new THREE.Mesh(new THREE.PlaneGeometry(5.6, CHUNK_LEN), riverMat);
+                river.rotation.x = -Math.PI / 2;
+                river.position.y = 0.025;
+                grp.add(river);
+
+                // Left & Right Raised Meadow Banks & Rolling Canyon Hills
+                [-1, 1].forEach(side => {
+                    const bank = new THREE.Mesh(new THREE.BoxGeometry(10, 0.45, CHUNK_LEN), bankMat);
+                    bank.position.set(side * 7.8, 0.20, 0);
+                    bank.receiveShadow = true;
+                    grp.add(bank);
+
+                    // Distant rolling hills on both flanks (creates awesome parallax!)
+                    for (let h = 0; h < 3; h++) {
+                        const rad = 7 + Math.random() * 6;
+                        const ht  = 6 + Math.random() * 11;
+                        const hill = new THREE.Mesh(new THREE.ConeGeometry(rad, ht, 7), hillMat);
+                        hill.position.set(side * (20 + Math.random() * 24), ht * 0.48, -14 + h * 12 + (Math.random() - 0.5) * 4);
+                        grp.add(hill);
+                    }
+
+                    // Pine trees lining the riverbanks
+                    for (let t = 0; t < 5; t++) {
+                        const tx = side * (5.2 + Math.random() * 11.5);
+                        const tz = -16 + t * 7.2 + (Math.random() - 0.5) * 3;
+                        const sc = 0.75 + Math.random() * 0.65;
+                        const tg = new THREE.Group();
+                        tg.position.set(tx, 0.35, tz);
+                        const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.14 * sc, 0.22 * sc, 1.3 * sc, 6), trunkMat);
+                        tr.position.y = 0.65 * sc;
+                        const c1 = new THREE.Mesh(new THREE.ConeGeometry(1.1 * sc, 2.4 * sc, 7), pineMat);
+                        c1.position.y = 2.0 * sc;
+                        const c2 = new THREE.Mesh(new THREE.ConeGeometry(0.78 * sc, 1.9 * sc, 7), pineMat);
+                        c2.position.y = 3.3 * sc;
+                        tg.add(tr, c1, c2);
+                        grp.add(tg);
+                    }
+                });
+
+                scene.add(grp);
+                sceneryChunks.push({ grp, len: CHUNK_LEN });
+            }
+
+            // 3. Puffy 3D Clouds Floating Above & Around the Canyon
+            const cloudMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.88 });
+            const puffGeo = new THREE.DodecahedronGeometry(1.8, 0);
+            for (let i = 0; i < 18; i++) {
+                const cg = new THREE.Group();
+                const side = i % 2 === 0 ? -1 : 1;
+                cg.position.set(
+                    side * (8 + Math.random() * 28),
+                    11.5 + Math.random() * 9,
+                    -95 + Math.random() * 120
+                );
+                for (let k = 0; k < 3; k++) {
+                    const p = new THREE.Mesh(puffGeo, cloudMat);
+                    p.position.set((k - 1) * 1.6, k === 1 ? 0.5 : 0, 0);
+                    p.scale.set(1.4, 0.65, 1.0);
+                    cg.add(p);
+                }
+                scene.add(cg);
+                clouds.push({ grp: cg, speedMul: 0.35 + Math.random() * 0.25 });
+            }
+        }
+
+        // ============================================================================
+        // OBSTACLE GATES & BONUS GOLDEN STAR RINGS
+        // ============================================================================
+        function spawnGate(zPos) {
+            const cfg = DIFFICULTIES[state.diffKey];
+            const gapH = Math.max(2.65, cfg.gap - Math.min(0.35, state.gatesCleared * 0.008));
+            const minGapY = GROUND_Y + 1.6 + gapH * 0.5;
+            const maxGapY = CEILING_Y - 1.5 - gapH * 0.5;
+            const gapY = THREE.MathUtils.lerp(minGapY, maxGapY, Math.random());
+
+            const grp = new THREE.Group();
+            grp.position.set(0, 0, zPos);
+
+            // Bottom Pillar (from y=0 up to bottomLip)
+            const bottomTopY = gapY - gapH * 0.5;
+            const botHeight = Math.max(0.6, bottomTopY);
+            const botShaft = new THREE.Mesh(new THREE.CylinderGeometry(PIPE_R, PIPE_R * 1.04, botHeight, 18), pipeMat);
+            botShaft.position.y = botHeight * 0.5;
+            botShaft.castShadow = true; botShaft.receiveShadow = true;
+
+            const botCollar = new THREE.Mesh(new THREE.CylinderGeometry(PIPE_R + 0.16, PIPE_R + 0.14, 0.55, 18), collarMat);
+            botCollar.position.y = bottomTopY - 0.275;
+            botCollar.castShadow = true;
+
+            const botBrass = new THREE.Mesh(new THREE.TorusGeometry(PIPE_R + 0.15, 0.055, 8, 22), brassRingMat);
+            botBrass.rotation.x = Math.PI / 2;
+            botBrass.position.y = bottomTopY - 0.03;
+
+            // Top Pillar (from topLip up to sky height y=24)
+            const topBotY = gapY + gapH * 0.5;
+            const topHeight = Math.max(1.0, 24 - topBotY);
+            const topShaft = new THREE.Mesh(new THREE.CylinderGeometry(PIPE_R * 1.04, PIPE_R, topHeight, 18), pipeMat);
+            topShaft.position.y = topBotY + topHeight * 0.5;
+            topShaft.castShadow = true; topShaft.receiveShadow = true;
+
+            const topCollar = new THREE.Mesh(new THREE.CylinderGeometry(PIPE_R + 0.14, PIPE_R + 0.16, 0.55, 18), collarMat);
+            topCollar.position.y = topBotY + 0.275;
+            topCollar.castShadow = true;
+
+            const topBrass = new THREE.Mesh(new THREE.TorusGeometry(PIPE_R + 0.15, 0.055, 8, 22), brassRingMat);
+            topBrass.rotation.x = Math.PI / 2;
+            topBrass.position.y = topBotY + 0.03;
+
+            grp.add(botShaft, botCollar, botBrass, topShaft, topCollar, topBrass);
+
+            // Bonus Golden Star Ring inside 42% of gaps!
+            let starMesh = null;
+            if (Math.random() < 0.42) {
+                starMesh = new THREE.Group();
+                const ring = new THREE.Mesh(new THREE.TorusGeometry(0.46, 0.075, 10, 20), starMat);
+                const gem  = new THREE.Mesh(new THREE.OctahedronGeometry(0.24, 0), starMat);
+                starMesh.add(ring, gem);
+                starMesh.position.set(0, gapY, 0);
+                grp.add(starMesh);
+            }
+
+            // Gentle vertical oscillation on later gates for escalating 3D challenge!
+            const moving = state.gatesCleared >= cfg.moveAfter && Math.random() < 0.48;
+            const bobAmp = moving ? (0.75 + Math.random() * 0.55) : 0;
+
+            scene.add(grp);
+            gates.push({
+                group: grp,
+                z: zPos,
+                gapY,
+                baseGapY: gapY,
+                gapH,
+                bobAmp,
+                bobSpeed: 1.5 + Math.random() * 0.9,
+                bobPhase: Math.random() * Math.PI * 2,
+                passed: false,
+                starMesh,
+                starCollected: false
+            });
+        }
+
+        function clearAllGates() {
+            gates.forEach(g => scene.remove(g.group));
+            gates = [];
+        }
+
+        // ============================================================================
+        // FEATHER & SPARKLE PARTICLES + CALLOUTS
+        // ============================================================================
+        const featherGeo = new THREE.SphereGeometry(0.085, 6, 5);
+        featherGeo.scale(1.6, 0.35, 0.85);
+
+        function spawnFeathers(y, z, colorHex, count = 6, burstSpeed = 2.6) {
+            for (let i = 0; i < count; i++) {
+                const m = new THREE.Mesh(featherGeo, new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 1 }));
+                m.position.set((Math.random() - 0.5) * 0.35, y + (Math.random() - 0.5) * 0.25, z + 0.15);
+                scene.add(m);
+                const a = Math.random() * Math.PI * 2;
+                particles.push({
+                    mesh: m,
+                    vel: new THREE.Vector3(Math.cos(a) * burstSpeed, 0.8 + Math.random() * burstSpeed, 1.5 + Math.random() * 2.5),
+                    rotVel: (Math.random() - 0.5) * 10,
+                    life: 0.65 + Math.random() * 0.35,
+                    maxLife: 0.95
+                });
+            }
+        }
+
+        function updateParticles(dt) {
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.life -= dt;
+                p.vel.y -= 4.2 * dt;
+                p.mesh.position.addScaledVector(p.vel, dt);
+                p.mesh.rotation.z += p.rotVel * dt;
+                p.mesh.rotation.x += p.rotVel * 0.6 * dt;
+                p.mesh.material.opacity = Math.max(0, p.life / p.maxLife);
+                if (p.life <= 0) {
+                    scene.remove(p.mesh);
+                    p.mesh.material.dispose();
+                    particles.splice(i, 1);
+                }
+            }
+        }
+
+        function showCallout(text, colorCls = 'text-amber-200 border-amber-400/65') {
+            const el = document.createElement('div');
+            el.className = `sky-toast sky-glass rounded-full px-4 py-1 text-xs sm:text-sm font-black border-2 ${colorCls}`;
+            el.textContent = text;
+            $('toast-layer').appendChild(el);
+            setTimeout(() => el.remove(), 1400);
+        }
+
+        // ============================================================================
+        // GAME FLOW, FLAP ACTION, COLLISION & MEDALS
+        // ============================================================================
+        function triggerFlap() {
+            ensureAudio();
+            if (state.phase === 'READY') {
+                state.phase = 'PLAYING';
+                $('ready-hint').classList.add('hidden');
+            }
+            if (state.phase !== 'PLAYING') return;
+
+            const cfg = DIFFICULTIES[state.diffKey];
+            state.birdVel = cfg.flapVel;
+            state.wingFlapImpulse = 1.0;
+            playFlapSound();
+            spawnFeathers(state.birdY - 0.1, 0.1, BIRD_SPECIES[state.birdIdx].feather, 3, 1.4);
+        }
+
+        function addScore(points) {
+            state.score += points;
+            const el = $('hud-score');
+            el.textContent = state.score;
+            el.classList.remove('score-pop');
+            void el.offsetWidth;
+            el.classList.add('score-pop');
+
+            if (state.score > state.bestScore) {
+                state.bestScore = state.score;
+                localStorage.setItem(STORAGE_KEY, String(state.bestScore));
+                $('hud-best').textContent = state.bestScore;
+            }
+        }
+
+        function resetToReady(openStartModal = false) {
+            clearAllGates();
+            state.birdY = 5.8;
+            state.birdVel = 0;
+            state.birdPitch = 0;
+            state.birdRoll = 0;
+            state.wingAngle = 0;
+            state.wingFlapImpulse = 0;
+            state.score = 0;
+            state.starsCollected = 0;
+            state.gatesCleared = 0;
+            state.distSinceGate = 0;
+            state.deadTimer = 0;
+            state.shakeTimer = 0;
+
+            $('hud-score').textContent = '0';
+            $('hud-stars').textContent = '0';
+            $('hud-best').textContent = state.bestScore;
+            $('gameover-modal').classList.add('hidden');
+            $('pause-modal').classList.add('hidden');
+            $('pause-icon').textContent = '⏸️';
+
+            // Pre-populate 4 distant scenic gates ahead so the horizon looks alive immediately!
+            const cfg = DIFFICULTIES[state.diffKey];
+            for (let i = 0; i < 4; i++) {
+                spawnGate(-24 - i * cfg.spacing);
+            }
+
+            if (openStartModal) {
+                state.phase = 'START';
+                $('start-modal').classList.remove('hidden');
+                $('ready-hint').classList.add('hidden');
+            } else {
+                state.phase = 'READY';
+                $('start-modal').classList.add('hidden');
+                $('ready-hint').classList.remove('hidden');
+            }
+        }
+
+        function triggerCrash() {
+            if (state.phase === 'DEAD') return;
+            state.phase = 'DEAD';
+            state.deadTimer = 0;
+            state.shakeTimer = 0.35;
+            state.birdVel = Math.max(2.5, state.birdVel * 0.3);
+
+            playCrashBonk();
+            spawnFeathers(state.birdY, 0, BIRD_SPECIES[state.birdIdx].feather, 18, 4.2);
+
+            const fl = $('flash-overlay');
+            fl.style.opacity = '0.78';
+            setTimeout(() => { fl.style.opacity = '0'; }, 120);
+
+            // Show Game Over Modal after brief dramatic tumble
+            setTimeout(() => {
+                if (state.phase !== 'DEAD') return;
+                let medal = '🪶', medalName = 'Fledgling Flyer';
+                if (state.score >= 50)      { medal = '💎'; medalName = 'Platinum Sky Ace'; }
+                else if (state.score >= 30) { medal = '🥇'; medalName = 'Gold Wings Medal'; }
+                else if (state.score >= 15) { medal = '🥈'; medalName = 'Silver Glider Medal'; }
+                else if (state.score >= 5)  { medal = '🥉'; medalName = 'Bronze Feather Medal'; }
+
+                $('go-medal').textContent = medal;
+                $('go-medal-name').textContent = medalName;
+                $('go-score').textContent = state.score;
+                $('go-best').textContent = state.bestScore;
+                $('go-stars').textContent = state.starsCollected;
+                $('go-sub').textContent = (state.score > 0 && state.score >= state.bestScore)
+                    ? 'New Personal Best Flight!'
+                    : `Cleared ${state.gatesCleared} sky gate${state.gatesCleared === 1 ? '' : 's'}!`;
+
+                $('gameover-modal').classList.remove('hidden');
+            }, 520);
+        }
+
+        function togglePause() {
+            if (state.phase === 'PLAYING') {
+                state.phase = 'PAUSED';
+                $('pause-modal').classList.remove('hidden');
+                $('pause-icon').textContent = '▶️';
+            } else if (state.phase === 'PAUSED') {
+                state.phase = 'PLAYING';
+                $('pause-modal').classList.add('hidden');
+                $('pause-icon').textContent = '⏸️';
+            }
+        }
+
+        function cycleCamera() {
+            state.camIdx = (state.camIdx + 1) % CAM_MODES.length;
+            $('cam-label').textContent = CAM_MODES[state.camIdx].label;
+            // In First-Person view, hide the bird body center so only wings & sky are visible cleanly
+            const isFpv = CAM_MODES[state.camIdx].key === 'fpv';
+            if (birdBody) birdBody.visible = !isFpv;
+            if (birdTail) birdTail.visible = !isFpv;
+        }
+
+        // ============================================================================
+        // EVENTS & INPUT WIRING
+        // ============================================================================
+        function setupEvents() {
+            const canvas = renderer.domElement;
+
+            canvas.addEventListener('pointerdown', (e) => {
+                if (e.button !== 0) return;
+                if (state.phase === 'READY' || state.phase === 'PLAYING') {
+                    triggerFlap();
+                }
+            });
+
+            window.addEventListener('keydown', (e) => {
+                const k = e.key.toLowerCase();
+                if (e.repeat) return;
+
+                if (k === 'c') { cycleCamera(); return; }
+                if (k === 'v') { applyBirdSpecies(state.birdIdx + 1); return; }
+                if (k === 'm') {
+                    state.audioEnabled = !state.audioEnabled;
+                    $('audio-icon').textContent = state.audioEnabled ? '🔊' : '🔇';
+                    return;
+                }
+                if (k === 'p' && (state.phase === 'PLAYING' || state.phase === 'PAUSED')) {
+                    togglePause();
+                    return;
+                }
+                if (k === 'r' && state.phase !== 'START') {
+                    resetToReady(false);
+                    return;
+                }
+
+                if (e.code === 'Space' || k === 'w' || e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    if (state.phase === 'READY' || state.phase === 'PLAYING') {
+                        triggerFlap();
+                    } else if (state.phase === 'DEAD' && !$('gameover-modal').classList.contains('hidden')) {
+                        resetToReady(false);
+                    } else if (state.phase === 'START') {
+                        ensureAudio();
+                        resetToReady(false);
+                    }
+                }
+            });
+
+            document.querySelectorAll('.diff-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    state.diffKey = btn.dataset.diff;
+                    document.querySelectorAll('.diff-btn').forEach(b => {
+                        const active = b.dataset.diff === state.diffKey;
+                        b.className = active
+                            ? 'diff-btn py-2 rounded-xl bg-sky-400 text-slate-950 font-black transition cursor-pointer shadow'
+                            : 'diff-btn py-2 rounded-xl text-slate-300 hover:bg-white/10 font-bold transition cursor-pointer';
+                    });
+                });
+            });
+
+            document.querySelectorAll('.bird-btn').forEach(btn => {
+                btn.addEventListener('click', () => applyBirdSpecies(Number(btn.dataset.bird)));
+            });
+
+            $('btn-start').addEventListener('click', () => { ensureAudio(); resetToReady(false); });
+            $('btn-go-retry').addEventListener('click', () => { ensureAudio(); resetToReady(false); });
+            $('btn-go-menu').addEventListener('click', () => resetToReady(true));
+            $('btn-restart').addEventListener('click', () => { ensureAudio(); resetToReady(false); });
+            $('btn-pause').addEventListener('click', togglePause);
+            $('btn-pause-resume').addEventListener('click', togglePause);
+            $('btn-pause-restart').addEventListener('click', () => { ensureAudio(); resetToReady(false); });
+            $('btn-cam').addEventListener('click', cycleCamera);
+            $('btn-bird').addEventListener('click', () => applyBirdSpecies(state.birdIdx + 1));
+            $('btn-audio').addEventListener('click', () => {
+                state.audioEnabled = !state.audioEnabled;
+                $('audio-icon').textContent = state.audioEnabled ? '🔊' : '🔇';
+            });
+        }
+
+        // ============================================================================
+        // INITIALIZATION & 60 FPS RENDER LOOP
+        // ============================================================================
+        function init() {
+            const container = $('canvas-container');
+            scene = new THREE.Scene();
+
+            camera = new THREE.PerspectiveCamera(52, window.innerWidth / window.innerHeight, 0.15, 260);
+            camera.position.copy(camPosCur);
+            camera.lookAt(camLookCur);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer.toneMappingExposure = 1.06;
+            container.appendChild(renderer.domElement);
+
+            clock = new THREE.Clock();
+            buildWorldScenery();
+            buildBird();
+            setupEvents();
+            resetToReady(true);
+
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            });
+
+            animate();
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const dt = Math.min(clock.getDelta(), 0.05);
+            state.elapsed += dt;
+
+            const cfg = DIFFICULTIES[state.diffKey];
+            const scrollSpeed = (state.phase === 'PLAYING')
+                ? (cfg.speed + Math.min(3.5, state.gatesCleared * 0.06))
+                : ((state.phase === 'START' || state.phase === 'READY') ? cfg.speed * 0.45 : 0);
+
+            // 1. Scroll Valley Terrain & Clouds continuously for rich 3D flight sensation
+            if (scrollSpeed > 0) {
+                sceneryChunks.forEach(ch => {
+                    ch.grp.position.z += scrollSpeed * dt;
+                    if (ch.grp.position.z > 42) {
+                        ch.grp.position.z -= ch.len * sceneryChunks.length;
+                    }
+                });
+                clouds.forEach(cl => {
+                    cl.grp.position.z += scrollSpeed * cl.speedMul * dt;
+                    if (cl.grp.position.z > 28) cl.grp.position.z -= 125;
+                });
+            }
+
+            // 2. Bird Flight Physics & Flap Animation
+            if (state.phase === 'START' || state.phase === 'READY') {
+                state.birdY = 5.8 + Math.sin(state.elapsed * 3.4) * 0.42;
+                state.birdPitch = Math.cos(state.elapsed * 3.4) * 0.14;
+                state.birdRoll = Math.sin(state.elapsed * 1.7) * 0.08;
+                state.wingAngle = Math.sin(state.elapsed * 11.5) * 0.65;
+            } else if (state.phase === 'PLAYING') {
+                state.birdVel -= cfg.gravity * dt;
+                state.birdY += state.birdVel * dt;
+
+                // Soft ceiling clamp so bird can't fly over the top of gates
+                if (state.birdY > CEILING_Y) {
+                    state.birdY = CEILING_Y;
+                    state.birdVel = Math.min(0, state.birdVel);
+                }
+
+                // Nose pitches up enthusiastically on flap, tilts smoothly downward when diving
+                const targetPitch = THREE.MathUtils.clamp(state.birdVel * 0.085, -1.15, 0.58);
+                state.birdPitch = THREE.MathUtils.lerp(state.birdPitch, targetPitch, Math.min(1, dt * 12));
+                state.birdRoll = THREE.MathUtils.lerp(state.birdRoll, 0, Math.min(1, dt * 8));
+
+                // Snappy wingbeat on flap impulse, gentle glide posture while falling
+                if (state.wingFlapImpulse > 0) {
+                    state.wingFlapImpulse = Math.max(0, state.wingFlapImpulse - dt * 4.5);
+                    state.wingAngle = Math.sin(state.wingFlapImpulse * Math.PI * 1.5) * 0.95;
+                } else {
+                    state.wingAngle = THREE.MathUtils.lerp(state.wingAngle, 0.18 + Math.sin(state.elapsed * 9) * 0.12, Math.min(1, dt * 10));
+                }
+
+                // Ground river splash collision
+                if (state.birdY <= GROUND_Y) {
+                    state.birdY = GROUND_Y;
+                    triggerCrash();
+                }
+
+                // Advance Obstacle Gates, Star Ring Collection & Collision Check
+                let furthestZ = 0;
+                for (let i = gates.length - 1; i >= 0; i--) {
+                    const g = gates[i];
+                    g.z += scrollSpeed * dt;
+                    g.group.position.z = g.z;
+
+                    // Gentle vertical bobbing on advanced gates
+                    if (g.bobAmp > 0) {
+                        const offsetY = Math.sin(state.elapsed * g.bobSpeed + g.bobPhase) * g.bobAmp;
+                        g.group.position.y = offsetY;
+                        g.gapY = g.baseGapY + offsetY;
+                    }
+
+                    if (g.starMesh && !g.starCollected) {
+                        g.starMesh.rotation.y += dt * 3.2;
+                        // Check star ring pickup
+                        if (Math.abs(g.z) < 0.95 && Math.abs(state.birdY - g.gapY) < 0.95) {
+                            g.starCollected = true;
+                            g.starMesh.visible = false;
+                            state.starsCollected++;
+                            $('hud-stars').textContent = state.starsCollected;
+                            addScore(2);
+                            playStarPickupSound();
+                            spawnFeathers(state.birdY, 0, 0xfef08a, 10, 3.0);
+                            showCallout('⭐ +2 STAR RING!', 'text-yellow-200 border-yellow-400/75');
+                        }
+                    }
+
+                    // Score +1 cleanly when passing gate center
+                    if (!g.passed && g.z > 0.6) {
+                        g.passed = true;
+                        state.gatesCleared++;
+                        addScore(1);
+                        playGateScoreSound();
+                    }
+
+                    // Fair cylinder-vs-sphere gate collision when bird overlaps gate Z slice
+                    if (Math.abs(g.z) < (PIPE_R + BIRD_HIT_R * 0.72)) {
+                        const botLip = g.gapY - g.gapH * 0.5;
+                        const topLip = g.gapY + g.gapH * 0.5;
+                        if (state.birdY - BIRD_HIT_R < botLip || state.birdY + BIRD_HIT_R > topLip) {
+                            triggerCrash();
+                            break;
+                        }
+                    }
+
+                    if (g.z < furthestZ) furthestZ = g.z;
+                    if (g.z > PIPE_DESPAWN_Z) {
+                        scene.remove(g.group);
+                        gates.splice(i, 1);
+                    }
+                }
+
+                // Spawn new gate ahead whenever furthest gate moves close enough
+                if (gates.length < 6 && furthestZ > PIPE_SPAWN_Z + cfg.spacing) {
+                    spawnGate(furthestZ - cfg.spacing);
+                }
+            } else if (state.phase === 'DEAD') {
+                state.deadTimer += dt;
+                state.birdVel -= 26 * dt;
+                state.birdY = Math.max(GROUND_Y, state.birdY + state.birdVel * dt);
+                if (state.birdY > GROUND_Y) {
+                    state.birdPitch -= dt * 5.5;
+                    state.birdRoll += dt * 7.5;
+                }
+            }
+
+            // Apply Bird Transform & Flapping Wings
+            if (birdGroup) {
+                birdGroup.position.set(0, state.birdY, 0);
+                birdGroup.rotation.set(state.birdPitch, 0, state.birdRoll);
+                birdWingL.rotation.z = -state.wingAngle;
+                birdWingR.rotation.z =  state.wingAngle;
+                birdTail.rotation.x = -state.birdPitch * 0.35;
+            }
+
+            // 3. Smooth 3D Camera Modes (3/4 Side | Behind Chase | First-Person) + Impact Shake
+            const camMode = CAM_MODES[state.camIdx].key;
+            let goalPos, goalLook;
+            if (camMode === 'side') {
+                goalPos  = new THREE.Vector3(12.2, 5.4 + (state.birdY - 5.5) * 0.24, 3.4);
+                goalLook = new THREE.Vector3(0, 5.1 + (state.birdY - 5.5) * 0.18, -3.8);
+            } else if (camMode === 'chase') {
+                goalPos  = new THREE.Vector3(0, THREE.MathUtils.clamp(state.birdY + 1.45, 2.2, 13.5), 6.2);
+                goalLook = new THREE.Vector3(0, state.birdY - 0.15, -14.0);
+            } else {
+                // First-Person Bird Cockpit View
+                goalPos  = new THREE.Vector3(0, state.birdY + 0.16, -0.35);
+                goalLook = new THREE.Vector3(0, state.birdY + Math.sin(state.birdPitch) * 6.5, -14.0);
+            }
+
+            const camLerp = camMode === 'fpv' ? Math.min(1, dt * 22) : Math.min(1, dt * 8);
+            camPosCur.lerp(goalPos, camLerp);
+            camLookCur.lerp(goalLook, camLerp);
+
+            let shakeX = 0, shakeY = 0;
+            if (state.shakeTimer > 0) {
+                state.shakeTimer = Math.max(0, state.shakeTimer - dt);
+                const mag = state.shakeTimer * 0.85;
+                shakeX = (Math.random() - 0.5) * mag;
+                shakeY = (Math.random() - 0.5) * mag;
+            }
+            camera.position.set(camPosCur.x + shakeX, camPosCur.y + shakeY, camPosCur.z);
+            camera.lookAt(camLookCur);
+
+            updateSkyAtmosphere(dt);
+            updateParticles(dt);
+            renderer.render(scene, camera);
+        }
+
+        window.addEventListener('load', init);
+    </script>
+</body>
+</html>
