@@ -60,6 +60,7 @@
         "data/claw-machine",
         "data/bunker-dead",
         "data/sugar-rush",
-        "data/sizzle-stack"
+        "data/sizzle-stack",
+        "data/meadow-snake"
     ]
 }

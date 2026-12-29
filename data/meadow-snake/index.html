@@ -1,0 +1,2023 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Meadow Viper 3D — Realistic Nature Snake</title>
+    <script src="../../lib/fps_limiter.js"></script>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet">
+
+    <!-- Three.js v0.160.0 ES Modules & OrbitControls -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            font-family: 'Inter', sans-serif;
+            background-color: #0d1f14;
+            color: #f8fafc;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: none;
+        }
+
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+            cursor: grab;
+        }
+        #canvas-container:active {
+            cursor: grabbing;
+        }
+
+        .font-mono-num {
+            font-family: 'JetBrains Mono', monospace;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .forest-glass {
+            background: rgba(11, 24, 16, 0.80);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(134, 239, 172, 0.22);
+            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.48);
+        }
+
+        @keyframes popToast {
+            0% { opacity: 0; transform: translate(-50%, 10px) scale(0.86); }
+            16% { opacity: 1; transform: translate(-50%, 0) scale(1.04); }
+            84% { opacity: 1; transform: translate(-50%, -4px) scale(1); }
+            100% { opacity: 0; transform: translate(-50%, -22px) scale(0.95); }
+        }
+        .nature-toast {
+            position: fixed;
+            left: 50%;
+            top: 15%;
+            z-index: 45;
+            pointer-events: none;
+            animation: popToast 1.6s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- 3D Woodland Clearing Viewport -->
+    <div id="canvas-container"></div>
+
+    <!-- Floating Score / Bonus Toasts -->
+    <div id="toast-layer" class="fixed inset-0 pointer-events-none z-45"></div>
+
+    <!-- ========================================================================
+         MAIN IN-GAME HUD
+         ======================================================================== -->
+    <div class="fixed inset-0 pointer-events-none z-20 p-3 sm:p-4 flex flex-col justify-between gap-2">
+
+        <!-- TOP ROW -->
+        <div class="flex flex-wrap items-start justify-between gap-2.5">
+
+            <!-- TOP-LEFT: Score, Length & Best -->
+            <div class="pointer-events-auto forest-glass rounded-2xl px-4 py-2.5 flex items-center gap-4 border-l-4 border-l-emerald-400">
+                <div class="flex items-center gap-2.5">
+                    <span class="text-2xl leading-none">🐍</span>
+                    <div>
+                        <div class="text-[9px] uppercase tracking-widest text-emerald-300/85 font-extrabold">Score</div>
+                        <div id="hud-score" class="font-mono-num text-xl font-black text-white leading-none">0</div>
+                    </div>
+                </div>
+                <div class="h-7 w-px bg-white/15"></div>
+                <div>
+                    <div class="text-[9px] uppercase tracking-widest text-lime-300/85 font-extrabold">Apples</div>
+                    <div id="hud-apples" class="font-mono-num text-base font-black text-lime-300 leading-none">0</div>
+                </div>
+                <div class="h-7 w-px bg-white/15"></div>
+                <div>
+                    <div class="text-[9px] uppercase tracking-widest text-amber-300/85 font-extrabold">Best</div>
+                    <div id="hud-best" class="font-mono-num text-base font-black text-amber-300 leading-none">0</div>
+                </div>
+            </div>
+
+            <!-- TOP-CENTER: Golden Apple Bonus Timer (when active) -->
+            <div id="golden-banner" class="hidden forest-glass rounded-full px-4 py-1.5 border border-amber-400/60 flex items-center gap-2.5 text-xs">
+                <span class="text-base leading-none">🍏✨</span>
+                <span class="font-black text-amber-200">Golden Apple!</span>
+                <div class="w-20 h-2 bg-black/55 rounded-full overflow-hidden border border-white/15">
+                    <div id="golden-bar" class="h-full bg-gradient-to-r from-amber-400 to-yellow-200 rounded-full" style="width: 100%;"></div>
+                </div>
+            </div>
+
+            <!-- TOP-RIGHT: Utility Controls -->
+            <div class="pointer-events-auto forest-glass rounded-2xl p-1.5 flex items-center gap-1.5 text-xs ml-auto">
+                <button id="btn-skin" type="button" title="Cycle Snake Species (V)" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-emerald-200 border border-white/10 font-bold cursor-pointer transition">
+                    🦎 <span id="skin-label">Forest Viper</span>
+                </button>
+                <button id="btn-reset-cam" type="button" title="Reset Overhead Camera (C)" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-sky-200 border border-white/10 font-bold cursor-pointer transition">
+                    🎥 Reset
+                </button>
+                <button id="btn-pause" type="button" title="Pause / Resume (P)" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-amber-200 border border-white/10 font-bold cursor-pointer transition">
+                    <span id="pause-icon">⏸️</span>
+                </button>
+                <button id="btn-audio" type="button" title="Toggle Nature & SFX Audio (M)" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/10 font-bold cursor-pointer transition">
+                    <span id="audio-icon">🔊</span>
+                </button>
+                <button id="btn-restart" type="button" title="Restart Game (R)" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-rose-200 border border-white/10 font-bold cursor-pointer transition">
+                    ↺
+                </button>
+            </div>
+        </div>
+
+        <!-- BOTTOM CONTROLS LEGEND -->
+        <div class="flex justify-center mt-auto">
+            <div class="forest-glass rounded-full px-4 py-1.5 text-[10px] sm:text-[11px] text-emerald-100/90 text-center">
+                <kbd class="px-1 rounded bg-white/15 text-white font-mono-num">WASD</kbd> / <kbd class="px-1 rounded bg-white/15 text-white font-mono-num">Arrows</kbd> Steer (Camera-Aligned) •
+                <strong class="text-sky-300">Drag Mouse</strong> Free Orbit •
+                <strong class="text-amber-300">Scroll</strong> Zoom •
+                <kbd class="px-1 rounded bg-white/15 text-white font-mono-num">C</kbd> Reset View •
+                <kbd class="px-1 rounded bg-white/15 text-white font-mono-num">P</kbd> Pause •
+                <kbd class="px-1 rounded bg-white/15 text-white font-mono-num">V</kbd> Skin
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================================
+         PAUSED OVERLAY
+         ======================================================================== -->
+    <div id="pause-modal" class="hidden fixed inset-0 z-35 bg-black/55 backdrop-blur-[2px] flex items-center justify-center p-4">
+        <div class="forest-glass rounded-3xl p-6 max-w-xs w-full text-center border-2 border-emerald-400/45 shadow-2xl">
+            <div class="text-4xl mb-2">🌿🐍</div>
+            <h2 class="text-xl font-black text-white uppercase tracking-tight">Paused</h2>
+            <p class="text-xs text-emerald-100/80 mt-1 mb-4">You can still orbit and admire the meadow!</p>
+            <div class="flex gap-2">
+                <button id="btn-pause-restart" type="button" class="flex-1 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold text-slate-200 cursor-pointer transition">
+                    Restart
+                </button>
+                <button id="btn-pause-resume" type="button" class="flex-[2] py-2.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-black text-xs uppercase tracking-wider cursor-pointer transition">
+                    Resume
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================================
+         START SCREEN MODAL
+         ======================================================================== -->
+    <div id="start-modal" class="fixed inset-0 z-40 bg-slate-950/76 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="forest-glass rounded-3xl p-6 max-w-lg w-full border-2 border-emerald-400/45 text-center shadow-2xl">
+            <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-400/40 text-emerald-300 text-[11px] font-extrabold uppercase tracking-wider mb-2.5">
+                <span>🌿</span><span>3D Woodland Grid Arcade</span>
+            </div>
+            <h1 class="text-3xl sm:text-4xl font-black text-white tracking-tight">Meadow Viper 3D</h1>
+            <p class="text-xs sm:text-sm text-emerald-100/85 mt-2 leading-relaxed">
+                Guide a realistic, scaled 3D serpent across a sunlit forest clearing to feast on crisp orchard apples. Drag freely to orbit from above while woodland birds soar overhead and hop through the grass!
+            </p>
+
+            <!-- Speed Difficulty Selector -->
+            <div class="mt-4 mb-3">
+                <div class="text-[10px] uppercase tracking-widest text-emerald-300/80 font-extrabold mb-1.5">Slither Pace</div>
+                <div class="grid grid-cols-3 gap-1.5 bg-black/45 p-1.5 rounded-2xl border border-white/10 text-xs">
+                    <button data-speed="calm" class="speed-btn py-2 rounded-xl text-slate-300 hover:bg-white/10 font-bold transition cursor-pointer">
+                        🌿 Relaxed
+                    </button>
+                    <button data-speed="classic" class="speed-btn py-2 rounded-xl bg-emerald-400 text-slate-950 font-black transition cursor-pointer shadow">
+                        🐍 Classic
+                    </button>
+                    <button data-speed="viper" class="speed-btn py-2 rounded-xl text-slate-300 hover:bg-white/10 font-bold transition cursor-pointer">
+                        ⚡ Viper
+                    </button>
+                </div>
+            </div>
+
+            <!-- Species Skin Selector -->
+            <div class="mb-5">
+                <div class="text-[10px] uppercase tracking-widest text-emerald-300/80 font-extrabold mb-1.5">Serpent Pattern</div>
+                <div class="grid grid-cols-3 gap-1.5 bg-black/45 p-1.5 rounded-2xl border border-white/10 text-xs">
+                    <button data-skin="0" class="skin-btn py-2 rounded-xl bg-emerald-500/30 border border-emerald-400 text-emerald-200 font-black transition cursor-pointer">
+                        Forest Viper
+                    </button>
+                    <button data-skin="1" class="skin-btn py-2 rounded-xl border border-transparent text-slate-300 hover:bg-white/10 font-bold transition cursor-pointer">
+                        Emerald Boa
+                    </button>
+                    <button data-skin="2" class="skin-btn py-2 rounded-xl border border-transparent text-slate-300 hover:bg-white/10 font-bold transition cursor-pointer">
+                        Diamondback
+                    </button>
+                </div>
+            </div>
+
+            <button id="btn-start" type="button" class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-emerald-400 via-lime-400 to-amber-300 hover:from-emerald-300 hover:to-amber-200 text-slate-950 font-black text-sm uppercase tracking-wider shadow-xl cursor-pointer transition">
+                Slither Into the Meadow
+            </button>
+        </div>
+    </div>
+
+    <!-- ========================================================================
+         GAME OVER MODAL
+         ======================================================================== -->
+    <div id="gameover-modal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="forest-glass rounded-3xl p-6 max-w-md w-full border-2 border-amber-400/55 text-center shadow-2xl">
+            <div id="go-icon" class="text-5xl mb-2">🍎🐍</div>
+            <h2 id="go-title" class="text-2xl sm:text-3xl font-black text-white uppercase tracking-tight">Trail Ended!</h2>
+            <p id="go-reason" class="text-xs sm:text-sm text-amber-200 font-semibold mt-1">Bumped into the clearing log fence.</p>
+
+            <div class="grid grid-cols-3 gap-2 my-5">
+                <div class="rounded-2xl bg-white/5 border border-white/10 p-3">
+                    <div class="text-[9px] uppercase tracking-wider text-slate-400 font-bold">Score</div>
+                    <div id="go-score" class="font-mono-num text-xl font-black text-white mt-0.5">140</div>
+                </div>
+                <div class="rounded-2xl bg-white/5 border border-white/10 p-3">
+                    <div class="text-[9px] uppercase tracking-wider text-slate-400 font-bold">Apples</div>
+                    <div id="go-apples" class="font-mono-num text-xl font-black text-lime-300 mt-0.5">12</div>
+                </div>
+                <div class="rounded-2xl bg-white/5 border border-white/10 p-3">
+                    <div class="text-[9px] uppercase tracking-wider text-slate-400 font-bold">Best</div>
+                    <div id="go-best" class="font-mono-num text-xl font-black text-amber-300 mt-0.5">240</div>
+                </div>
+            </div>
+
+            <div class="flex gap-2">
+                <button id="btn-go-menu" type="button" class="flex-1 py-3 rounded-2xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs uppercase tracking-wider border border-white/15 transition cursor-pointer">
+                    Options
+                </button>
+                <button id="btn-go-retry" type="button" class="flex-[2] py-3.5 rounded-2xl bg-gradient-to-r from-emerald-400 to-lime-300 hover:from-emerald-300 hover:to-lime-200 text-slate-950 font-black text-sm uppercase tracking-wider shadow-lg transition cursor-pointer">
+                    ↺ Play Again [R]
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================================
+         MAIN 3D REALISTIC NATURE SNAKE SCRIPT
+         ======================================================================== -->
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+        const $ = (id) => document.getElementById(id);
+
+        // ============================================================================
+        // GRID, SPEED & REALISTIC SERPENT SPECIES CONFIGURATIONS
+        // ============================================================================
+        const GRID_N = 17;                  // 17 x 17 classic grid clearing
+        const CELL_SIZE = 1.0;
+        const HALF_BOARD = (GRID_N * CELL_SIZE) * 0.5;
+        const STORAGE_KEY = 'meadow_viper_3d_best_v1';
+
+        const SPEED_MODES = {
+            calm:    { baseStep: 0.215, minStep: 0.135, accelPerApple: 0.0020 },
+            classic: { baseStep: 0.165, minStep: 0.095, accelPerApple: 0.0024 },
+            viper:   { baseStep: 0.125, minStep: 0.072, accelPerApple: 0.0025 }
+        };
+
+        const SNAKE_SKINS = [
+            {
+                name: 'Forest Viper',
+                base: '#4c6b36',
+                dark: '#1c2b14',
+                accent: '#8eab59',
+                belly: '#c7c293',
+                eyeHex: '#f59e0b',
+                headHex: 0x3b5728
+            },
+            {
+                name: 'Emerald Boa',
+                base: '#15803d',
+                dark: '#064e3b',
+                accent: '#bef264',
+                belly: '#dcfce7',
+                eyeHex: '#fbbf24',
+                headHex: 0x166534
+            },
+            {
+                name: 'Diamondback',
+                base: '#a88454',
+                dark: '#3b2412',
+                accent: '#e5d0a8',
+                belly: '#e7dec8',
+                eyeHex: '#ea580c',
+                headHex: 0x7c5a33
+            }
+        ];
+
+        // ============================================================================
+        // THREE.JS & GAMEPLAY GLOBALS
+        // ============================================================================
+        let scene, camera, renderer, controls, clock;
+        let cloudsGroup = null;
+        let pollenPoints = null;
+
+        // Snake 3D objects (continuous dynamic tapered tube + sculpted head + flicking tongue)
+        let snakeBodyMesh = null;
+        let snakeBodyGeo = null;
+        let snakeBodyMat = null;
+        let snakeHeadGroup = null;
+        let snakeHeadMat = null;
+        let snakeTongue = null;
+        let snakeEyeMat = null;
+
+        // Pre-allocated tube topology for ultra-smooth zero-GC 60 FPS slithering
+        const TUBE_LENGTH_SEGS = 96;
+        const TUBE_RADIAL_SEGS = 12;
+
+        // Apples & Effects
+        let appleMesh = null, appleShadow = null;
+        let goldenAppleMesh = null, goldenShadow = null;
+        let particles = [];
+        let birds = [];
+
+        // Procedural Textures
+        let skinTextures = [];
+        let scaleBumpTex = null;
+        let appleSkinTex = null;
+        let goldAppleTex = null;
+
+        // Audio
+        let audioCtx = null;
+        let birdChirpTimer = 2.6;
+
+        // Classic Grid Snake State
+        const state = {
+            phase: 'START',         // 'START' | 'PLAYING' | 'PAUSED' | 'GAMEOVER'
+            speedKey: 'classic',
+            skinIdx: 0,
+            audioEnabled: true,
+
+            score: 0,
+            applesEaten: 0,
+            bestScore: Number(localStorage.getItem(STORAGE_KEY) || 0),
+            elapsed: 0,
+
+            // Grid coordinates: gx, gz in [0 .. GRID_N-1]
+            cells: [],              // index 0 = head, index len-1 = tail
+            prevCells: [],          // previous tick cells for continuous spline interpolation
+            dir: { x: 1, z: 0 },    // current grid direction
+            inputQueue: [],         // buffered turns (max 2)
+            moveAccum: 0,
+            stepDuration: 0.165,
+            ateThisTick: false,
+
+            appleCell: { x: 12, z: 8 },
+            goldenCell: null,
+            goldenTimer: 0,
+            goldenDuration: 10.5,
+            tonguePhase: 0,
+            eatPulse: 0
+        };
+
+        // ============================================================================
+        // COORDINATE & TERRAIN HEIGHT HELPERS
+        // ============================================================================
+        function gridToWorld(gx, gz) {
+            return {
+                x: (gx - (GRID_N - 1) * 0.5) * CELL_SIZE,
+                z: (gz - (GRID_N - 1) * 0.5) * CELL_SIZE
+            };
+        }
+
+        function getTerrainHeight(x, z) {
+            // Strictly flat inside & right around the 17x17 meadow clearing so the snake hugs y=0 cleanly
+            const distFromEdge = Math.max(Math.abs(x) - (HALF_BOARD + 1.4), Math.abs(z) - (HALF_BOARD + 1.4));
+            if (distFromEdge <= 0) return 0;
+
+            const mask = THREE.MathUtils.smoothstep(distFromEdge, 0, 9.5);
+            const hills =
+                Math.sin(x * 0.11 + 0.6) * Math.cos(z * 0.10) * 2.2 +
+                Math.sin(x * 0.055 - z * 0.065) * 2.8 +
+                Math.cos(x * 0.21 + z * 0.17) * 0.55;
+
+            const outerRidge = THREE.MathUtils.smoothstep(distFromEdge, 14, 34) * (8.5 + Math.abs(Math.sin(x * 0.07 + z * 0.06)) * 6.5);
+            return Math.max(0, (hills + 1.6) * mask + outerRidge);
+        }
+
+        // ============================================================================
+        // PROCEDURAL WEB AUDIO ENGINE (Crunch, Birdsong, Golden Chime, Thud)
+        // ============================================================================
+        function ensureAudio() {
+            if (!state.audioEnabled) return null;
+            try {
+                if (!audioCtx) {
+                    const AC = window.AudioContext || window.webkitAudioContext;
+                    if (AC) audioCtx = new AC();
+                }
+                if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+                return audioCtx;
+            } catch (_) { return null; }
+        }
+
+        function playAppleCrunch(isGolden = false) {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+
+            // Crisp filtered noise crunch (2 quick bites)
+            [0, 0.075].forEach((off, idx) => {
+                const len = Math.floor(ctx.sampleRate * 0.065);
+                const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+                const d = buf.getChannelData(0);
+                for (let i = 0; i < len; i++) {
+                    d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (len * 0.35));
+                }
+                const src = ctx.createBufferSource();
+                src.buffer = buf;
+                const bp = ctx.createBiquadFilter();
+                bp.type = 'bandpass';
+                bp.frequency.value = idx === 0 ? 1900 : 2500;
+                bp.Q.value = 1.4;
+                const g = ctx.createGain();
+                g.gain.value = 0.16;
+                src.connect(bp); bp.connect(g); g.connect(ctx.destination);
+                src.start(now + off);
+            });
+
+            if (isGolden) {
+                [587.3, 880, 1174.6, 1568].forEach((f, i) => {
+                    const osc = ctx.createOscillator();
+                    const g = ctx.createGain();
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(f, now + i * 0.045);
+                    g.gain.setValueAtTime(0.075, now + i * 0.045);
+                    g.gain.exponentialRampToValueAtTime(0.0008, now + i * 0.045 + 0.32);
+                    osc.connect(g); g.connect(ctx.destination);
+                    osc.start(now + i * 0.045); osc.stop(now + i * 0.045 + 0.35);
+                });
+            }
+        }
+
+        function playTurnRustle() {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            const len = Math.floor(ctx.sampleRate * 0.045);
+            const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+            const d = buf.getChannelData(0);
+            for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.sin((i / len) * Math.PI);
+            const src = ctx.createBufferSource();
+            src.buffer = buf;
+            const hp = ctx.createBiquadFilter();
+            hp.type = 'highpass';
+            hp.frequency.value = 2600;
+            const g = ctx.createGain();
+            g.gain.value = 0.025;
+            src.connect(hp); hp.connect(g); g.connect(ctx.destination);
+            src.start(now);
+        }
+
+        function playBirdChirp() {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            const notes = Math.random() < 0.55 ? 2 : 3;
+            const baseFreq = 2600 + Math.random() * 1150;
+            for (let i = 0; i < notes; i++) {
+                const t0 = now + i * (0.09 + Math.random() * 0.035);
+                const osc = ctx.createOscillator();
+                const g = ctx.createGain();
+                osc.type = 'sine';
+                const f0 = baseFreq * (1 + i * 0.08);
+                osc.frequency.setValueAtTime(f0, t0);
+                osc.frequency.exponentialRampToValueAtTime(f0 * (1.24 + Math.random() * 0.14), t0 + 0.045);
+                osc.frequency.exponentialRampToValueAtTime(f0 * 0.92, t0 + 0.09);
+                g.gain.setValueAtTime(0.0005, t0);
+                g.gain.linearRampToValueAtTime(0.024, t0 + 0.015);
+                g.gain.exponentialRampToValueAtTime(0.0005, t0 + 0.10);
+                osc.connect(g); g.connect(ctx.destination);
+                osc.start(t0); osc.stop(t0 + 0.11);
+            }
+        }
+
+        function playBumpThud() {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(145, now);
+            osc.frequency.exponentialRampToValueAtTime(42, now + 0.24);
+            g.gain.setValueAtTime(0.18, now);
+            g.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+            osc.connect(g); g.connect(ctx.destination);
+            osc.start(now); osc.stop(now + 0.28);
+        }
+
+        // ============================================================================
+        // REALISTIC PROCEDURAL TEXTURES (Overlapping Scales + Bump Map + Meadow + Apple)
+        // ============================================================================
+        function createSnakeScaleTextures() {
+            // 1. Shared High-Detail Overlapping Hex/Diamond Scale Bump Map
+            {
+                const c = document.createElement('canvas');
+                c.width = 512; c.height = 512;
+                const ctx = c.getContext('2d');
+                ctx.fillStyle = '#202020';
+                ctx.fillRect(0, 0, 512, 512);
+
+                const cols = 16;
+                const rows = 20;
+                const cw = 512 / cols;
+                const ch = 512 / rows;
+
+                for (let r = -1; r <= rows + 1; r++) {
+                    const xOff = (r % 2) * (cw * 0.5);
+                    for (let col = -1; col <= cols + 1; col++) {
+                        const cx = col * cw + xOff;
+                        const cy = r * ch;
+                        const grad = ctx.createRadialGradient(cx, cy - ch * 0.15, cw * 0.08, cx, cy, cw * 0.65);
+                        grad.addColorStop(0.0, '#ffffff');
+                        grad.addColorStop(0.68, '#a6a6a6');
+                        grad.addColorStop(1.0, '#181818');
+
+                        ctx.fillStyle = grad;
+                        ctx.beginPath();
+                        ctx.moveTo(cx, cy - ch * 0.62);
+                        ctx.quadraticCurveTo(cx + cw * 0.54, cy, cx, cy + ch * 0.62);
+                        ctx.quadraticCurveTo(cx - cw * 0.54, cy, cx, cy - ch * 0.62);
+                        ctx.closePath();
+                        ctx.fill();
+                    }
+                }
+                scaleBumpTex = new THREE.CanvasTexture(c);
+                scaleBumpTex.wrapS = scaleBumpTex.wrapT = THREE.RepeatWrapping;
+                scaleBumpTex.repeat.set(1, 5.5);
+            }
+
+            // 2. Species Albedo Scale Textures (Dorsal diamondback/saddle markings + pale ventral belly!)
+            skinTextures = SNAKE_SKINS.map(skin => {
+                const c = document.createElement('canvas');
+                c.width = 512; c.height = 512;
+                const ctx = c.getContext('2d');
+
+                ctx.fillStyle = skin.base;
+                ctx.fillRect(0, 0, 512, 512);
+
+                // U axis wraps circumference: u ~ 0.5 is top dorsal ridge, u near 0 or 1 is pale underside belly!
+                const bellyGradL = ctx.createLinearGradient(0, 0, 120, 0);
+                bellyGradL.addColorStop(0, skin.belly);
+                bellyGradL.addColorStop(1, 'rgba(0,0,0,0)');
+                ctx.fillStyle = bellyGradL;
+                ctx.fillRect(0, 0, 120, 512);
+
+                const bellyGradR = ctx.createLinearGradient(392, 0, 512, 0);
+                bellyGradR.addColorStop(0, 'rgba(0,0,0,0)');
+                bellyGradR.addColorStop(1, skin.belly);
+                ctx.fillStyle = bellyGradR;
+                ctx.fillRect(392, 0, 120, 512);
+
+                // Organic dorsal diamond / saddle markings running down V axis
+                for (let y = 0; y < 512; y += 64) {
+                    const cy = y + 32;
+                    // Outer dark diamond border
+                    ctx.fillStyle = skin.dark;
+                    ctx.beginPath();
+                    ctx.moveTo(256, cy - 28);
+                    ctx.lineTo(356, cy);
+                    ctx.lineTo(256, cy + 28);
+                    ctx.lineTo(156, cy);
+                    ctx.closePath();
+                    ctx.fill();
+
+                    // Inner accent diamond core
+                    ctx.fillStyle = skin.accent;
+                    ctx.beginPath();
+                    ctx.moveTo(256, cy - 15);
+                    ctx.lineTo(308, cy);
+                    ctx.lineTo(256, cy + 15);
+                    ctx.lineTo(204, cy);
+                    ctx.closePath();
+                    ctx.fill();
+
+                    // Lateral side blotches
+                    ctx.fillStyle = skin.dark;
+                    ctx.beginPath(); ctx.ellipse(122, cy + 32, 22, 12, 0, 0, Math.PI * 2); ctx.fill();
+                    ctx.beginPath(); ctx.ellipse(390, cy + 32, 22, 12, 0, 0, Math.PI * 2); ctx.fill();
+                }
+
+                // Overlay fine individual scale outlines & specular ridge highlights
+                const cols = 16;
+                const rows = 20;
+                const cw = 512 / cols;
+                const ch = 512 / rows;
+                ctx.lineWidth = 1.6;
+                for (let r = -1; r <= rows + 1; r++) {
+                    const xOff = (r % 2) * (cw * 0.5);
+                    for (let col = -1; col <= cols + 1; col++) {
+                        const cx = col * cw + xOff;
+                        const cy = r * ch;
+                        ctx.strokeStyle = 'rgba(0, 0, 0, 0.34)';
+                        ctx.beginPath();
+                        ctx.moveTo(cx, cy - ch * 0.58);
+                        ctx.quadraticCurveTo(cx + cw * 0.5, cy, cx, cy + ch * 0.58);
+                        ctx.quadraticCurveTo(cx - cw * 0.5, cy, cx, cy - ch * 0.58);
+                        ctx.closePath();
+                        ctx.stroke();
+
+                        ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+                        ctx.beginPath();
+                        ctx.ellipse(cx, cy - ch * 0.12, cw * 0.18, ch * 0.12, 0, 0, Math.PI * 2);
+                        ctx.fill();
+                    }
+                }
+
+                const t = new THREE.CanvasTexture(c);
+                t.wrapS = t.wrapT = THREE.RepeatWrapping;
+                t.repeat.set(1, 5.5);
+                t.colorSpace = THREE.SRGBColorSpace;
+                return t;
+            });
+
+            // 3. Crisp Orchard Apple Skin & Golden Apple Textures
+            const makeAppleTex = (baseHex, blushHex, speckHex) => {
+                const c = document.createElement('canvas');
+                c.width = 256; c.height = 256;
+                const ctx = c.getContext('2d');
+                const g = ctx.createLinearGradient(0, 0, 0, 256);
+                g.addColorStop(0, blushHex);
+                g.addColorStop(0.5, baseHex);
+                g.addColorStop(1, blushHex);
+                ctx.fillStyle = g;
+                ctx.fillRect(0, 0, 256, 256);
+                // Vertical subtle apple striping & tiny orchard speckles
+                for (let i = 0; i < 90; i++) {
+                    ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+                    ctx.fillRect(Math.random() * 256, 0, 2 + Math.random() * 4, 256);
+                }
+                ctx.fillStyle = speckHex;
+                for (let i = 0; i < 160; i++) {
+                    ctx.beginPath();
+                    ctx.arc(Math.random() * 256, Math.random() * 256, 1.2 + Math.random() * 1.4, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+                const t = new THREE.CanvasTexture(c);
+                t.colorSpace = THREE.SRGBColorSpace;
+                return t;
+            };
+            appleSkinTex = makeAppleTex('#dc2626', '#991b1b', 'rgba(254, 240, 138, 0.45)');
+            goldAppleTex = makeAppleTex('#facc15', '#d97706', 'rgba(255, 255, 255, 0.65)');
+        }
+
+        function createReptileEyeTexture(irisHex) {
+            const c = document.createElement('canvas');
+            c.width = 128; c.height = 128;
+            const ctx = c.getContext('2d');
+            const g = ctx.createRadialGradient(64, 64, 8, 64, 64, 62);
+            g.addColorStop(0, '#fef08a');
+            g.addColorStop(0.55, irisHex);
+            g.addColorStop(1, '#451a03');
+            ctx.fillStyle = g;
+            ctx.fillRect(0, 0, 128, 128);
+
+            // Sharp Vertical Reptilian Slit Pupil
+            ctx.fillStyle = '#050505';
+            ctx.beginPath();
+            ctx.ellipse(64, 64, 9, 44, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Specular glossy catchlight dot
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+            ctx.beginPath();
+            ctx.arc(52, 46, 7, 0, Math.PI * 2);
+            ctx.fill();
+
+            const t = new THREE.CanvasTexture(c);
+            t.colorSpace = THREE.SRGBColorSpace;
+            return t;
+        }
+
+        function createMeadowGridTexture() {
+            // Subtle natural sunlit grass checkerboard for the 17x17 playfield
+            const c = document.createElement('canvas');
+            c.width = 1024; c.height = 1024;
+            const ctx = c.getContext('2d');
+            const cellPx = 1024 / GRID_N;
+
+            for (let gz = 0; gz < GRID_N; gz++) {
+                for (let gx = 0; gx < GRID_N; gx++) {
+                    const even = (gx + gz) % 2 === 0;
+                    ctx.fillStyle = even ? '#4b8c3b' : '#417c33';
+                    ctx.fillRect(gx * cellPx, gz * cellPx, cellPx + 0.6, cellPx + 0.6);
+                }
+            }
+            // Organic grass blades & clover speckles so it looks like living turf, not plastic!
+            for (let i = 0; i < 12000; i++) {
+                const x = Math.random() * 1024;
+                const y = Math.random() * 1024;
+                const bright = Math.random() < 0.5;
+                ctx.fillStyle = bright ? 'rgba(134, 210, 92, 0.24)' : 'rgba(25, 58, 22, 0.20)';
+                ctx.fillRect(x, y, 2 + Math.random() * 3, 2 + Math.random() * 4);
+            }
+            // Very delicate natural turf line hints
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.045)';
+            ctx.lineWidth = 1;
+            for (let i = 0; i <= GRID_N; i++) {
+                const p = i * cellPx;
+                ctx.beginPath(); ctx.moveTo(p, 0); ctx.lineTo(p, 1024); ctx.stroke();
+                ctx.beginPath(); ctx.moveTo(0, p); ctx.lineTo(1024, p); ctx.stroke();
+            }
+
+            const t = new THREE.CanvasTexture(c);
+            t.colorSpace = THREE.SRGBColorSpace;
+            t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+            return t;
+        }
+
+        // ============================================================================
+        // BUILD REALISTIC 3D SNAKE (Dynamic Tapered Scale Tube + Sculpted Head)
+        // ============================================================================
+        function buildRealisticSnake() {
+            const skin = SNAKE_SKINS[state.skinIdx];
+
+            // Pre-allocate seamless tubular geometry (TUBE_LENGTH_SEGS rings x TUBE_RADIAL_SEGS+1 vertices)
+            const ringVerts = TUBE_RADIAL_SEGS + 1;
+            const totalVerts = (TUBE_LENGTH_SEGS + 1) * ringVerts;
+            const positions = new Float32Array(totalVerts * 3);
+            const normals   = new Float32Array(totalVerts * 3);
+            const uvs       = new Float32Array(totalVerts * 2);
+            const indices   = [];
+
+            for (let i = 0; i <= TUBE_LENGTH_SEGS; i++) {
+                const v = i / TUBE_LENGTH_SEGS;
+                for (let j = 0; j <= TUBE_RADIAL_SEGS; j++) {
+                    const u = j / TUBE_RADIAL_SEGS;
+                    const idx = i * ringVerts + j;
+                    uvs[idx * 2]     = u;
+                    uvs[idx * 2 + 1] = v;
+                }
+            }
+
+            for (let i = 0; i < TUBE_LENGTH_SEGS; i++) {
+                for (let j = 0; j < TUBE_RADIAL_SEGS; j++) {
+                    const a = i * ringVerts + j;
+                    const b = (i + 1) * ringVerts + j;
+                    const c = (i + 1) * ringVerts + (j + 1);
+                    const d = i * ringVerts + (j + 1);
+                    indices.push(a, d, b);
+                    indices.push(b, d, c);
+                }
+            }
+
+            snakeBodyGeo = new THREE.BufferGeometry();
+            snakeBodyGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+            snakeBodyGeo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+            snakeBodyGeo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+            snakeBodyGeo.setIndex(indices);
+
+            snakeBodyMat = new THREE.MeshStandardMaterial({
+                map: skinTextures[state.skinIdx],
+                bumpMap: scaleBumpTex,
+                bumpScale: 0.045,
+                roughness: 0.34,
+                metalness: 0.08
+            });
+
+            snakeBodyMesh = new THREE.Mesh(snakeBodyGeo, snakeBodyMat);
+            snakeBodyMesh.castShadow = true;
+            snakeBodyMesh.receiveShadow = true;
+            snakeBodyMesh.frustumCulled = false;
+            scene.add(snakeBodyMesh);
+
+            // Sculpted Realistic Viper Head (positioned & oriented along forward tangent)
+            snakeHeadGroup = new THREE.Group();
+
+            snakeHeadMat = new THREE.MeshStandardMaterial({
+                map: skinTextures[state.skinIdx],
+                bumpMap: scaleBumpTex,
+                bumpScale: 0.032,
+                color: 0xffffff,
+                roughness: 0.32,
+                metalness: 0.08
+            });
+
+            // Triangular wedge cranium (broad jaw muscles tapering to rounded snout!)
+            const cranium = new THREE.Mesh(new THREE.SphereGeometry(0.32, 16, 12), snakeHeadMat);
+            cranium.scale.set(1.02, 0.56, 1.48);
+            cranium.position.set(0, 0.02, 0.08);
+            cranium.castShadow = true;
+
+            const snout = new THREE.Mesh(new THREE.SphereGeometry(0.22, 14, 10), snakeHeadMat);
+            snout.scale.set(0.95, 0.52, 1.25);
+            snout.position.set(0, -0.01, 0.34);
+            snout.castShadow = true;
+
+            // Subtle muscular jaw cheeks
+            [-0.19, 0.19].forEach(jx => {
+                const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.18, 10, 8), snakeHeadMat);
+                cheek.scale.set(0.85, 0.62, 1.15);
+                cheek.position.set(jx, -0.01, -0.04);
+                snakeHeadGroup.add(cheek);
+            });
+
+            // Brow ridges & Glossy Reptilian Eyes with vertical slit pupils!
+            snakeEyeMat = new THREE.MeshStandardMaterial({
+                map: createReptileEyeTexture(skin.eyeHex),
+                roughness: 0.10,
+                metalness: 0.12
+            });
+            const browMat = snakeHeadMat;
+            [-1, 1].forEach(side => {
+                const eye = new THREE.Mesh(new THREE.SphereGeometry(0.082, 12, 10), snakeEyeMat);
+                eye.position.set(side * 0.20, 0.085, 0.24);
+                eye.rotation.y = side > 0 ? -0.45 : (-Math.PI + 0.45);
+                const brow = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.04, 0.22), browMat);
+                brow.position.set(side * 0.19, 0.145, 0.23);
+                brow.rotation.y = side * 0.18;
+                brow.rotation.z = -side * 0.22;
+                snakeHeadGroup.add(eye, brow);
+            });
+
+            // Tiny nostrils on snout tip
+            const nostrilMat = new THREE.MeshBasicMaterial({ color: 0x0b0f0a });
+            [-0.075, 0.075].forEach(nx => {
+                const n = new THREE.Mesh(new THREE.SphereGeometry(0.018, 6, 5), nostrilMat);
+                n.position.set(nx, 0.045, 0.54);
+                snakeHeadGroup.add(n);
+            });
+
+            // Animated Forked Crimson Tongue!
+            snakeTongue = new THREE.Group();
+            const tongueMat = new THREE.MeshStandardMaterial({ color: 0xe11d48, roughness: 0.28 });
+            const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.02, 0.28, 6), tongueMat);
+            stem.rotation.x = Math.PI / 2;
+            stem.position.set(0, 0, 0.14);
+            const forkL = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.012, 0.14, 5), tongueMat);
+            forkL.rotation.x = Math.PI / 2; forkL.rotation.z = 0.42;
+            forkL.position.set(-0.032, 0, 0.32);
+            const forkR = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.012, 0.14, 5), tongueMat);
+            forkR.rotation.x = Math.PI / 2; forkR.rotation.z = -0.42;
+            forkR.position.set(0.032, 0, 0.32);
+            snakeTongue.add(stem, forkL, forkR);
+            snakeTongue.position.set(0, -0.02, 0.50);
+            snakeHeadGroup.add(cranium, snout, snakeTongue);
+
+            scene.add(snakeHeadGroup);
+        }
+
+        function applySnakeSkin(idx) {
+            state.skinIdx = idx % SNAKE_SKINS.length;
+            const skin = SNAKE_SKINS[state.skinIdx];
+            if (snakeBodyMat) {
+                snakeBodyMat.map = skinTextures[state.skinIdx];
+                snakeBodyMat.needsUpdate = true;
+            }
+            if (snakeHeadMat) {
+                snakeHeadMat.map = skinTextures[state.skinIdx];
+                snakeHeadMat.needsUpdate = true;
+            }
+            if (snakeEyeMat) {
+                snakeEyeMat.map = createReptileEyeTexture(skin.eyeHex);
+                snakeEyeMat.needsUpdate = true;
+            }
+            $('skin-label').textContent = skin.name;
+            document.querySelectorAll('.skin-btn').forEach(b => {
+                const active = Number(b.dataset.skin) === state.skinIdx;
+                b.className = active
+                    ? 'skin-btn py-2 rounded-xl bg-emerald-500/30 border border-emerald-400 text-emerald-200 font-black transition cursor-pointer'
+                    : 'skin-btn py-2 rounded-xl border border-transparent text-slate-300 hover:bg-white/10 font-bold transition cursor-pointer';
+            });
+        }
+
+        // Updates the continuous tapered 3D reptile mesh every frame along the interpolated grid spine!
+        const tmpPts = [];
+        const upVec = new THREE.Vector3(0, 1, 0);
+        const tangentVec = new THREE.Vector3();
+        const rightVec = new THREE.Vector3();
+        const normalVec = new THREE.Vector3();
+
+        function updateSnakeGeometry(alpha) {
+            if (state.cells.length < 2) return;
+
+            // Build smooth interpolated spine control points from head (0) to tail (end)
+            tmpPts.length = 0;
+            const n = state.cells.length;
+            for (let i = 0; i < n; i++) {
+                const cur = state.cells[i];
+                const prev = state.prevCells[Math.min(i, state.prevCells.length - 1)] || cur;
+                const wCur = gridToWorld(cur.x, cur.z);
+                const wPrev = gridToWorld(prev.x, prev.z);
+                const x = THREE.MathUtils.lerp(wPrev.x, wCur.x, alpha);
+                const z = THREE.MathUtils.lerp(wPrev.z, wCur.z, alpha);
+                tmpPts.push(new THREE.Vector3(x, 0.20, z));
+            }
+            // Smooth retracting tail tip when snake didn't just grow
+            if (!state.ateThisTick && state.prevCells.length >= n) {
+                const lastPrev = state.prevCells[state.prevCells.length - 1];
+                const lastCur  = state.cells[n - 1];
+                if (lastPrev.x !== lastCur.x || lastPrev.z !== lastCur.z) {
+                    const wP = gridToWorld(lastPrev.x, lastPrev.z);
+                    const wC = gridToWorld(lastCur.x, lastCur.z);
+                    tmpPts.push(new THREE.Vector3(
+                        THREE.MathUtils.lerp(wP.x, wC.x, alpha),
+                        0.12,
+                        THREE.MathUtils.lerp(wP.z, wC.z, alpha)
+                    ));
+                }
+            }
+
+            const curve = new THREE.CatmullRomCurve3(tmpPts, false, 'centripetal', 0.45);
+            const totalLen = Math.max(2.0, curve.getLength());
+
+            // Adjust texture V-repeat proportionally to current snake length so scales NEVER stretch!
+            const repeatV = Math.max(2.5, totalLen * 1.15);
+            snakeBodyMat.map.repeat.set(1, repeatV);
+            scaleBumpTex.repeat.set(1, repeatV);
+
+            const posAttr = snakeBodyGeo.attributes.position;
+            const normAttr = snakeBodyGeo.attributes.normal;
+            const ringVerts = TUBE_RADIAL_SEGS + 1;
+
+            const spineCenters = new Array(TUBE_LENGTH_SEGS + 1);
+            const spineTangents = new Array(TUBE_LENGTH_SEGS + 1);
+
+            for (let i = 0; i <= TUBE_LENGTH_SEGS; i++) {
+                const t = i / TUBE_LENGTH_SEGS; // 0 = head neck, 1 = tail tip
+                const pt = curve.getPoint(t);
+                const tan = curve.getTangent(t).normalize();
+
+                // Subtle lifelike sinusoidal lateral undulation damped near head & tail tip
+                const waveEnv = Math.sin(t * Math.PI) * Math.min(1, t * 5.0);
+                const latX = -tan.z;
+                const latZ =  tan.x;
+                const slither = Math.sin(t * totalLen * 2.1 - state.elapsed * 9.5) * 0.085 * waveEnv;
+
+                pt.x += latX * slither;
+                pt.z += latZ * slither;
+                spineCenters[i] = pt;
+                spineTangents[i] = tan;
+            }
+
+            // Build vertex rings with anatomical snake cross-section (slightly flattened belly resting on grass!)
+            for (let i = 0; i <= TUBE_LENGTH_SEGS; i++) {
+                const t = i / TUBE_LENGTH_SEGS;
+                const center = spineCenters[i];
+                tangentVec.copy(spineTangents[i]);
+                rightVec.crossVectors(upVec, tangentVec);
+                if (rightVec.lengthSq() < 0.0001) rightVec.set(1, 0, 0);
+                rightVec.normalize();
+
+                // Anatomical thickness profile: slender neck -> muscular body -> smooth tapered tail tip!
+                let radius;
+                if (t < 0.07) {
+                    radius = THREE.MathUtils.lerp(0.18, 0.27, t / 0.07);
+                } else if (t < 0.72) {
+                    radius = 0.27 - (t - 0.07) * 0.05;
+                } else {
+                    const tailF = (t - 0.72) / 0.28;
+                    radius = 0.2375 * Math.pow(1 - tailF, 0.78) + 0.015;
+                }
+
+                // Subtle travelling digestion bulge right after eating an apple!
+                if (state.eatPulse > 0) {
+                    const bulgeT = (1 - state.eatPulse) * 0.45 + 0.06;
+                    const distB = Math.abs(t - bulgeT);
+                    if (distB < 0.09) {
+                        radius += Math.cos((distB / 0.09) * Math.PI * 0.5) * 0.075 * state.eatPulse;
+                    }
+                }
+
+                // Keep belly resting flush on the meadow ground (y >= 0.025)
+                const bellyFlat = 0.74;
+                const centerY = Math.max(radius * bellyFlat + 0.015, 0.02);
+
+                for (let j = 0; j <= TUBE_RADIAL_SEGS; j++) {
+                    // Angle 0 & 2*PI = bottom belly, PI = top dorsal ridge (aligns with texture!)
+                    const theta = (j / TUBE_RADIAL_SEGS) * Math.PI * 2;
+                    const sinT = Math.sin(theta);
+                    const cosT = Math.cos(theta);
+
+                    const localR = sinT * radius;
+                    const localY = -cosT * radius * (cosT > 0 ? bellyFlat : 0.92);
+
+                    const vx = center.x + rightVec.x * localR;
+                    const vy = centerY + localY;
+                    const vz = center.z + rightVec.z * localR;
+
+                    const vIdx = i * ringVerts + j;
+                    posAttr.setXYZ(vIdx, vx, vy, vz);
+
+                    normalVec.set(
+                        rightVec.x * sinT,
+                        -cosT,
+                        rightVec.z * sinT
+                    ).normalize();
+                    normAttr.setXYZ(vIdx, normalVec.x, normalVec.y, normalVec.z);
+                }
+            }
+
+            posAttr.needsUpdate = true;
+            normAttr.needsUpdate = true;
+
+            // Position & aim sculpted Viper Head cleanly at spine start (facing forward along -tangent)
+            const headPos = spineCenters[0];
+            const headForward = spineTangents[0].clone().negate();
+            const headYaw = Math.atan2(headForward.x, headForward.z);
+            snakeHeadGroup.position.set(headPos.x, 0.22, headPos.z);
+            snakeHeadGroup.rotation.set(0, headYaw, 0);
+        }
+
+        // ============================================================================
+        // BUILD SCULPTED ORCHARD APPLES (Regular Crimson & Bonus Golden)
+        // ============================================================================
+        function createSculptedApple(isGolden = false) {
+            const grp = new THREE.Group();
+
+            // Realistic dimpled apple profile via LatheGeometry
+            const pts = [
+                new THREE.Vector2(0.00, 0.05),
+                new THREE.Vector2(0.14, 0.00),
+                new THREE.Vector2(0.30, 0.08),
+                new THREE.Vector2(0.36, 0.26),
+                new THREE.Vector2(0.34, 0.44),
+                new THREE.Vector2(0.22, 0.56),
+                new THREE.Vector2(0.08, 0.56),
+                new THREE.Vector2(0.00, 0.47)
+            ];
+            const bodyGeo = new THREE.LatheGeometry(pts, 20);
+            const bodyMat = new THREE.MeshStandardMaterial({
+                map: isGolden ? goldAppleTex : appleSkinTex,
+                roughness: isGolden ? 0.16 : 0.22,
+                metalness: isGolden ? 0.65 : 0.04,
+                emissive: isGolden ? 0xb45309 : 0x3b0808,
+                emissiveIntensity: isGolden ? 0.35 : 0.12
+            });
+            const body = new THREE.Mesh(bodyGeo, bodyMat);
+            body.castShadow = true;
+            body.receiveShadow = true;
+
+            // Curved Woody Stem
+            const stem = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.018, 0.026, 0.22, 7),
+                new THREE.MeshStandardMaterial({ color: 0x4b2e19, roughness: 0.9 })
+            );
+            stem.position.set(0.02, 0.58, 0);
+            stem.rotation.z = -0.22;
+
+            // Fresh Green Orchard Leaf
+            const leaf = new THREE.Mesh(
+                new THREE.SphereGeometry(0.11, 8, 6),
+                new THREE.MeshStandardMaterial({ color: isGolden ? 0x84cc16 : 0x22c55e, roughness: 0.5 })
+            );
+            leaf.scale.set(1.3, 0.22, 0.72);
+            leaf.position.set(0.12, 0.62, 0.04);
+            leaf.rotation.set(0.25, 0.4, 0.35);
+
+            grp.add(body, stem, leaf);
+            return grp;
+        }
+
+        function buildApples() {
+            appleMesh = createSculptedApple(false);
+            scene.add(appleMesh);
+
+            const shadowMat = new THREE.MeshBasicMaterial({ color: 0x0a1a0d, transparent: true, opacity: 0.38, depthWrite: false });
+            appleShadow = new THREE.Mesh(new THREE.CircleGeometry(0.36, 18), shadowMat);
+            appleShadow.rotation.x = -Math.PI / 2;
+            appleShadow.position.y = 0.015;
+            scene.add(appleShadow);
+
+            goldenAppleMesh = createSculptedApple(true);
+            goldenAppleMesh.visible = false;
+            scene.add(goldenAppleMesh);
+
+            goldenShadow = new THREE.Mesh(
+                new THREE.CircleGeometry(0.42, 18),
+                new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.32, depthWrite: false })
+            );
+            goldenShadow.rotation.x = -Math.PI / 2;
+            goldenShadow.position.y = 0.016;
+            goldenShadow.visible = false;
+            scene.add(goldenShadow);
+        }
+
+        // ============================================================================
+        // BUILD LUSH WOODLAND MEADOW, LOG BORDER, INSTANCED TREES & WILDLIFE BIRDS
+        // ============================================================================
+        function buildNatureEnvironment() {
+            // 1. Crisp Sunlit Sky Gradient Dome
+            const skyMat = new THREE.ShaderMaterial({
+                side: THREE.BackSide,
+                depthWrite: false,
+                uniforms: {
+                    uTop: { value: new THREE.Color(0x1e64c8) },
+                    uMid: { value: new THREE.Color(0x88d4fb) },
+                    uHor: { value: new THREE.Color(0xeef9dc) }
+                },
+                vertexShader: `
+                    varying vec3 vPos;
+                    void main() {
+                        vPos = position;
+                        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+                    }
+                `,
+                fragmentShader: `
+                    uniform vec3 uTop;
+                    uniform vec3 uMid;
+                    uniform vec3 uHor;
+                    varying vec3 vPos;
+                    void main() {
+                        float h = max(normalize(vPos).y, 0.0);
+                        vec3 col = mix(uHor, uMid, pow(h, 0.45));
+                        col = mix(col, uTop, pow(h, 1.25));
+                        gl_FragColor = vec4(col, 1.0);
+                    }
+                `
+            });
+            scene.add(new THREE.Mesh(new THREE.SphereGeometry(160, 24, 16), skyMat));
+            scene.fog = new THREE.FogExp2(0xd6eedb, 0.0105);
+
+            // Warm Natural Daylight
+            scene.add(new THREE.HemisphereLight(0xf0f9ff, 0x2c5228, 0.92));
+
+            const sun = new THREE.DirectionalLight(0xfff8dc, 1.48);
+            sun.position.set(16, 26, 14);
+            sun.castShadow = true;
+            sun.shadow.mapSize.width = 2048;
+            sun.shadow.mapSize.height = 2048;
+            sun.shadow.camera.near = 2;
+            sun.shadow.camera.far = 75;
+            const d = 18;
+            sun.shadow.camera.left = -d; sun.shadow.camera.right = d;
+            sun.shadow.camera.top = d; sun.shadow.camera.bottom = -d;
+            sun.shadow.bias = -0.0005;
+            scene.add(sun);
+
+            // 2. Rolling Surrounding Woodland Terrain (Flat 0.0 around clearing, gentle hills outside)
+            const tGeo = new THREE.PlaneGeometry(140, 140, 84, 84);
+            tGeo.rotateX(-Math.PI / 2);
+            const pos = tGeo.attributes.position;
+            const cols = new Float32Array(pos.count * 3);
+            const cGrassA = new THREE.Color(0x3f7d32);
+            const cGrassB = new THREE.Color(0x54933d);
+            const cHill   = new THREE.Color(0x305d29);
+            const cRock   = new THREE.Color(0x64748b);
+            const tmpC = new THREE.Color();
+
+            for (let i = 0; i < pos.count; i++) {
+                const vx = pos.getX(i), vz = pos.getZ(i);
+                const vy = getTerrainHeight(vx, vz);
+                pos.setXYZ(i, vx, vy - 0.02, vz);
+
+                if (vy > 7.5) tmpC.copy(cHill).lerp(cRock, Math.min(1, (vy - 7.5) / 6));
+                else if (vy > 1.4) tmpC.copy(cGrassA).lerp(cHill, Math.min(1, (vy - 1.4) / 6));
+                else {
+                    const n = 0.5 + 0.5 * Math.sin(vx * 0.24) * Math.cos(vz * 0.24);
+                    tmpC.copy(cGrassA).lerp(cGrassB, n);
+                }
+                cols[i * 3] = tmpC.r; cols[i * 3 + 1] = tmpC.g; cols[i * 3 + 2] = tmpC.b;
+            }
+            tGeo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+            tGeo.computeVertexNormals();
+            const terrain = new THREE.Mesh(tGeo, new THREE.MeshLambertMaterial({ vertexColors: true }));
+            terrain.receiveShadow = true;
+            scene.add(terrain);
+
+            // 3. Natural Sunlit Turf Clearing Grid (17x17, sitting cleanly at y = 0.004)
+            const boardMesh = new THREE.Mesh(
+                new THREE.PlaneGeometry(GRID_N * CELL_SIZE, GRID_N * CELL_SIZE),
+                new THREE.MeshStandardMaterial({ map: createMeadowGridTexture(), roughness: 0.92, metalness: 0.02 })
+            );
+            boardMesh.rotation.x = -Math.PI / 2;
+            boardMesh.position.y = 0.004;
+            boardMesh.receiveShadow = true;
+            scene.add(boardMesh);
+
+            // 4. Rustic Mossy Fallen-Log Clearing Border (Unmistakable Playfield Boundary!)
+            const logMat = new THREE.MeshStandardMaterial({ color: 0x6b4423, roughness: 0.92 });
+            const endMat = new THREE.MeshStandardMaterial({ color: 0xb98c58, roughness: 0.85 });
+            const mossMat = new THREE.MeshStandardMaterial({ color: 0x4d7c0f, roughness: 0.95 });
+            const borderLen = GRID_N * CELL_SIZE + 0.85;
+            const logR = 0.28;
+            const off = HALF_BOARD + logR * 0.82;
+
+            const addLogBorder = (x, z, rotY) => {
+                const m = new THREE.Mesh(new THREE.CylinderGeometry(logR, logR * 1.05, borderLen, 10), [logMat, endMat, endMat]);
+                m.rotation.z = Math.PI / 2;
+                m.rotation.y = rotY;
+                m.position.set(x, logR * 0.65, z);
+                m.castShadow = true; m.receiveShadow = true;
+                scene.add(m);
+            };
+            addLogBorder(0, -off, 0);
+            addLogBorder(0,  off, 0);
+            addLogBorder(-off, 0, Math.PI / 2);
+            addLogBorder( off, 0, Math.PI / 2);
+
+            // Corner mossy stone boulders & cute red toadstools framing the clearing corners
+            const stoneMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.88, flatShading: true });
+            const capMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.4 });
+            const stemMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.8 });
+            [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([sx, sz]) => {
+                const cx = sx * (HALF_BOARD + 0.52);
+                const cz = sz * (HALF_BOARD + 0.52);
+                const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.55, 0), stoneMat);
+                rock.position.set(cx, 0.28, cz);
+                rock.scale.set(1.2, 0.72, 1.1);
+                rock.castShadow = true;
+                scene.add(rock);
+
+                // Little mushroom pair by each corner rock
+                const mush = new THREE.Group();
+                mush.position.set(cx + sx * 0.55, 0, cz + sz * 0.25);
+                const st = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.07, 0.20, 7), stemMat);
+                st.position.y = 0.10;
+                const cp = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), capMat);
+                cp.position.y = 0.18;
+                mush.add(st, cp);
+                scene.add(mush);
+            });
+
+            // 5. Lush Instanced Woodland Forest, Rocks, Ferns & Wildflowers outside the clearing
+            const pines = [], leafs = [], rocks = [], flowers = [], ferns = [];
+            for (let x = -54; x <= 54; x += 4.2) {
+                for (let z = -54; z <= 54; z += 4.2) {
+                    const px = x + (Math.random() - 0.5) * 3.1;
+                    const pz = z + (Math.random() - 0.5) * 3.1;
+                    const edgeD = Math.max(Math.abs(px) - (HALF_BOARD + 1.8), Math.abs(pz) - (HALF_BOARD + 1.8));
+                    if (edgeD < 0.4) continue;
+
+                    const py = getTerrainHeight(px, pz);
+                    const roll = Math.random();
+                    if (edgeD > 2.4 && roll < 0.24) {
+                        pines.push({ x: px, y: py, z: pz, rot: Math.random() * 6.28, s: 0.75 + Math.random() * 0.95 });
+                    } else if (edgeD > 2.8 && roll < 0.40) {
+                        leafs.push({ x: px, y: py, z: pz, rot: Math.random() * 6.28, s: 0.75 + Math.random() * 0.8, col: Math.floor(Math.random() * 5) });
+                    } else if (roll < 0.49) {
+                        rocks.push({ x: px, y: py, z: pz, rot: Math.random() * 6.28, s: 0.45 + Math.random() * 0.85 });
+                    } else if (roll < 0.68 && py < 4.5) {
+                        ferns.push({ x: px, y: py, z: pz, rot: Math.random() * 6.28, s: 0.6 + Math.random() * 0.7 });
+                    } else if (roll < 0.90 && py < 5.5) {
+                        for (let f = 0; f < 3; f++) {
+                            const fx = px + (Math.random() - 0.5) * 2.2;
+                            const fz = pz + (Math.random() - 0.5) * 2.2;
+                            if (Math.max(Math.abs(fx), Math.abs(fz)) < HALF_BOARD + 1.1) continue;
+                            flowers.push({ x: fx, y: getTerrainHeight(fx, fz), z: fz, s: 0.65 + Math.random() * 0.6, col: Math.floor(Math.random() * 5) });
+                        }
+                    }
+                }
+            }
+
+            const dummy = new THREE.Object3D();
+            const tmpCol = new THREE.Color();
+            const trunkMat = new THREE.MeshLambertMaterial({ color: 0x5c3a21 });
+            const pineMat1 = new THREE.MeshLambertMaterial({ color: 0x166534 });
+            const pineMat2 = new THREE.MeshLambertMaterial({ color: 0x15803d });
+            const leafMat  = new THREE.MeshLambertMaterial({ color: 0xffffff });
+            const leafPal  = [0x3ea846, 0x4fb840, 0x2f8f3c, 0x65a30d, 0xd97706];
+            const flowerPal = [0xfef08a, 0xffffff, 0xf9a8d4, 0x93c5fd, 0xfb923c];
+
+            if (pines.length > 0) {
+                const trGeo = new THREE.CylinderGeometry(0.18, 0.30, 2.0, 6); trGeo.translate(0, 1.0, 0);
+                const c1Geo = new THREE.ConeGeometry(1.65, 2.8, 7); c1Geo.translate(0, 2.6, 0);
+                const c2Geo = new THREE.ConeGeometry(1.18, 2.2, 7); c2Geo.translate(0, 4.2, 0);
+                const mTr = new THREE.InstancedMesh(trGeo, trunkMat, pines.length);
+                const mC1 = new THREE.InstancedMesh(c1Geo, pineMat1, pines.length);
+                const mC2 = new THREE.InstancedMesh(c2Geo, pineMat2, pines.length);
+                mC1.castShadow = true; mC2.castShadow = true;
+                pines.forEach((p, i) => {
+                    dummy.position.set(p.x, p.y, p.z); dummy.rotation.set(0, p.rot, 0); dummy.scale.setScalar(p.s); dummy.updateMatrix();
+                    mTr.setMatrixAt(i, dummy.matrix); mC1.setMatrixAt(i, dummy.matrix); mC2.setMatrixAt(i, dummy.matrix);
+                });
+                scene.add(mTr, mC1, mC2);
+            }
+
+            if (leafs.length > 0) {
+                const trGeo = new THREE.CylinderGeometry(0.16, 0.28, 2.1, 6); trGeo.translate(0, 1.05, 0);
+                const crGeo = new THREE.DodecahedronGeometry(1.65, 1); crGeo.translate(0, 3.3, 0);
+                const mTr = new THREE.InstancedMesh(trGeo, trunkMat, leafs.length);
+                const mCr = new THREE.InstancedMesh(crGeo, leafMat, leafs.length);
+                mCr.castShadow = true;
+                leafs.forEach((p, i) => {
+                    dummy.position.set(p.x, p.y, p.z); dummy.rotation.set(0, p.rot, 0); dummy.scale.setScalar(p.s); dummy.updateMatrix();
+                    mTr.setMatrixAt(i, dummy.matrix); mCr.setMatrixAt(i, dummy.matrix);
+                    tmpCol.setHex(leafPal[p.col]); mCr.setColorAt(i, tmpCol);
+                });
+                if (mCr.instanceColor) mCr.instanceColor.needsUpdate = true;
+                scene.add(mTr, mCr);
+            }
+
+            if (rocks.length > 0) {
+                const rGeo = new THREE.DodecahedronGeometry(0.7, 0);
+                const mR = new THREE.InstancedMesh(rGeo, stoneMat, rocks.length);
+                rocks.forEach((r, i) => {
+                    dummy.position.set(r.x, r.y + r.s * 0.2, r.z); dummy.rotation.set(0.3, r.rot, 0.2); dummy.scale.set(r.s * 1.25, r.s * 0.65, r.s); dummy.updateMatrix();
+                    mR.setMatrixAt(i, dummy.matrix);
+                });
+                scene.add(mR);
+            }
+
+            if (ferns.length > 0) {
+                const fGeo = new THREE.ConeGeometry(0.55, 0.55, 5); fGeo.translate(0, 0.25, 0);
+                const mF = new THREE.InstancedMesh(fGeo, mossMat, ferns.length);
+                ferns.forEach((f, i) => {
+                    dummy.position.set(f.x, f.y, f.z); dummy.rotation.set(0, f.rot, 0); dummy.scale.set(f.s, f.s * 0.75, f.s); dummy.updateMatrix();
+                    mF.setMatrixAt(i, dummy.matrix);
+                });
+                scene.add(mF);
+            }
+
+            if (flowers.length > 0) {
+                const flGeo = new THREE.SphereGeometry(0.14, 6, 5);
+                const mFl = new THREE.InstancedMesh(flGeo, new THREE.MeshBasicMaterial({ color: 0xffffff }), flowers.length);
+                flowers.forEach((f, i) => {
+                    dummy.position.set(f.x, f.y + 0.14, f.z); dummy.rotation.set(0, 0, 0); dummy.scale.setScalar(f.s); dummy.updateMatrix();
+                    mFl.setMatrixAt(i, dummy.matrix);
+                    tmpCol.setHex(flowerPal[f.col]); mFl.setColorAt(i, tmpCol);
+                });
+                if (mFl.instanceColor) mFl.instanceColor.needsUpdate = true;
+                scene.add(mFl);
+            }
+
+            // 6. Soft Drifting Clouds & Floating Sunlit Pollen Motes
+            cloudsGroup = new THREE.Group();
+            const cMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85 });
+            const puffGeo = new THREE.DodecahedronGeometry(3.4, 0);
+            for (let i = 0; i < 16; i++) {
+                const cg = new THREE.Group();
+                cg.position.set(-65 + Math.random() * 130, 26 + Math.random() * 10, -55 + Math.random() * 110);
+                for (let k = 0; k < 3; k++) {
+                    const p = new THREE.Mesh(puffGeo, cMat);
+                    p.position.set((k - 1) * 3.1, k === 1 ? 0.75 : 0, 0);
+                    p.scale.set(1.45, 0.55, 0.95);
+                    cg.add(p);
+                }
+                cloudsGroup.add(cg);
+            }
+            scene.add(cloudsGroup);
+
+            const pGeo = new THREE.BufferGeometry();
+            const pPos = new Float32Array(70 * 3);
+            for (let i = 0; i < 70; i++) {
+                pPos[i * 3]     = (Math.random() - 0.5) * 32;
+                pPos[i * 3 + 1] = 0.6 + Math.random() * 5.5;
+                pPos[i * 3 + 2] = (Math.random() - 0.5) * 32;
+            }
+            pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
+            pollenPoints = new THREE.Points(pGeo, new THREE.PointsMaterial({ color: 0xfef9c3, size: 0.12, transparent: true, opacity: 0.6 }));
+            scene.add(pollenPoints);
+
+            // 7. Woodland Birds (Flying overhead + Hopping/Walking around the clearing!)
+            buildWoodlandBirds();
+        }
+
+        function buildWoodlandBirds() {
+            const bodyGeo = new THREE.SphereGeometry(0.16, 8, 6); bodyGeo.scale(0.85, 0.82, 1.38);
+            const headGeo = new THREE.SphereGeometry(0.10, 7, 6);
+            const beakGeo = new THREE.ConeGeometry(0.036, 0.12, 5); beakGeo.rotateX(Math.PI / 2);
+            const wingGeo = new THREE.BoxGeometry(0.36, 0.025, 0.15); wingGeo.translate(0.17, 0, 0);
+            const tailGeo = new THREE.BoxGeometry(0.12, 0.025, 0.20);
+            const legGeo  = new THREE.CylinderGeometry(0.012, 0.012, 0.15, 5);
+
+            const beakMat = new THREE.MeshLambertMaterial({ color: 0xf59e0b });
+            const legMat  = new THREE.MeshLambertMaterial({ color: 0x78350f });
+            const palettes = [
+                { body: 0x38bdf8, breast: 0xe0f2fe }, // Bluebird
+                { body: 0x78350f, breast: 0xea580c }, // Robin
+                { body: 0xfacc15, breast: 0xfef08a }, // Goldfinch
+                { body: 0x94a3b8, breast: 0xf1f5f9 }, // Wagtail
+                { body: 0xef4444, breast: 0xfca5a5 }  // Cardinal
+            ];
+
+            for (let i = 0; i < 16; i++) {
+                const pal = palettes[i % palettes.length];
+                const bodyMat = new THREE.MeshLambertMaterial({ color: pal.body });
+                const breastMat = new THREE.MeshLambertMaterial({ color: pal.breast });
+
+                const grp = new THREE.Group();
+                const body = new THREE.Mesh(bodyGeo, bodyMat);
+                const breast = new THREE.Mesh(new THREE.SphereGeometry(0.13, 7, 6), breastMat);
+                breast.position.set(0, -0.04, 0.06);
+                const head = new THREE.Mesh(headGeo, bodyMat); head.position.set(0, 0.10, 0.17);
+                const beak = new THREE.Mesh(beakGeo, beakMat); beak.position.set(0, 0.09, 0.28);
+                const tail = new THREE.Mesh(tailGeo, bodyMat); tail.position.set(0, 0.03, -0.25); tail.rotation.x = 0.22;
+                const wingL = new THREE.Mesh(wingGeo, bodyMat); wingL.position.set(-0.09, 0.04, 0.02); wingL.scale.x = -1;
+                const wingR = new THREE.Mesh(wingGeo, bodyMat); wingR.position.set(0.09, 0.04, 0.02);
+                const legL = new THREE.Mesh(legGeo, legMat); legL.position.set(-0.05, -0.14, 0);
+                const legR = new THREE.Mesh(legGeo, legMat); legR.position.set(0.05, -0.14, 0);
+
+                grp.add(body, breast, head, beak, tail, wingL, wingR, legL, legR);
+                grp.castShadow = true;
+                scene.add(grp);
+
+                const isWalker = i < 7;
+                const ang = (i / 16) * Math.PI * 2;
+                const rad = isWalker ? (HALF_BOARD + 2.4 + Math.random() * 4.5) : (8 + Math.random() * 14);
+                const bx = Math.cos(ang) * rad;
+                const bz = Math.sin(ang) * rad;
+                const by = isWalker ? (getTerrainHeight(bx, bz) + 0.18) : (4.8 + Math.random() * 5.2);
+                grp.position.set(bx, by, bz);
+
+                birds.push({
+                    group: grp, wingL, wingR,
+                    mode: isWalker ? 'walk' : 'fly',
+                    x: bx, y: by, z: bz,
+                    targetY: by,
+                    heading: Math.random() * Math.PI * 2,
+                    speed: isWalker ? (0.95 + Math.random() * 0.65) : (4.6 + Math.random() * 2.4),
+                    phase: Math.random() * Math.PI * 2,
+                    stateTimer: 2.5 + Math.random() * 5,
+                    turnBias: (Math.random() - 0.5) * 0.75
+                });
+            }
+        }
+
+        function updateBirds(dt) {
+            // Peaceful periodic birdsong
+            if (state.audioEnabled) {
+                birdChirpTimer -= dt;
+                if (birdChirpTimer <= 0) {
+                    birdChirpTimer = 2.8 + Math.random() * 4.5;
+                    playBirdChirp();
+                }
+            }
+
+            const headWorld = state.cells.length > 0 ? gridToWorld(state.cells[0].x, state.cells[0].z) : { x: 0, z: 0 };
+
+            for (let i = 0; i < birds.length; i++) {
+                const b = birds[i];
+                b.stateTimer -= dt;
+
+                if (b.mode === 'walk') {
+                    // Hop & peck around the grassy meadow outside the log fence!
+                    const distSnake = Math.hypot(b.x - headWorld.x, b.z - headWorld.z);
+                    if (distSnake < 3.4) {
+                        // Startled by the snake -> flutter up into flight!
+                        b.mode = 'fly';
+                        b.targetY = 5.2 + Math.random() * 4.5;
+                        b.speed = 5.4 + Math.random() * 2.0;
+                        b.heading = Math.atan2(b.x - headWorld.x, b.z - headWorld.z);
+                        b.stateTimer = 5 + Math.random() * 5;
+                        playBirdChirp();
+                    } else {
+                        if (b.stateTimer <= 0) {
+                            b.stateTimer = 2.0 + Math.random() * 3.5;
+                            b.heading += (Math.random() - 0.5) * 2.4;
+                            // Occasionally take off for a short flight
+                            if (Math.random() < 0.22) {
+                                b.mode = 'fly';
+                                b.targetY = 4.5 + Math.random() * 4.5;
+                                b.speed = 4.8 + Math.random() * 2.0;
+                                continue;
+                            }
+                        }
+                        let nx = b.x + Math.sin(b.heading) * b.speed * dt;
+                        let nz = b.z + Math.cos(b.heading) * b.speed * dt;
+
+                        // Keep walking birds cleanly outside the snake's log clearing & inside the meadow rim
+                        const insideClearing = Math.abs(nx) < HALF_BOARD + 1.3 && Math.abs(nz) < HALF_BOARD + 1.3;
+                        const tooFar = Math.hypot(nx, nz) > 22;
+                        if (insideClearing || tooFar) {
+                            b.heading += Math.PI * 0.75;
+                        } else {
+                            b.x = nx; b.z = nz;
+                        }
+
+                        b.phase += dt * 11.5;
+                        const hop = Math.abs(Math.sin(b.phase)) * 0.14;
+                        b.y = getTerrainHeight(b.x, b.z) + 0.18 + hop;
+                        b.wingL.rotation.z = THREE.MathUtils.lerp(b.wingL.rotation.z, -0.32, dt * 8);
+                        b.wingR.rotation.z = THREE.MathUtils.lerp(b.wingR.rotation.z,  0.32, dt * 8);
+                        b.group.rotation.z = 0;
+                    }
+                } else {
+                    // Soaring & banking across the clearing and treetops
+                    b.heading += b.turnBias * dt;
+                    if (Math.hypot(b.x, b.z) > 26) {
+                        const backAng = Math.atan2(-b.x, -b.z);
+                        let diff = backAng - b.heading;
+                        while (diff > Math.PI) diff -= Math.PI * 2;
+                        while (diff < -Math.PI) diff += Math.PI * 2;
+                        b.heading += diff * dt * 1.6;
+                    }
+
+                    b.x += Math.sin(b.heading) * b.speed * dt;
+                    b.z += Math.cos(b.heading) * b.speed * dt;
+                    b.y = THREE.MathUtils.lerp(b.y, b.targetY + Math.sin(state.elapsed * 1.6 + i) * 0.45, Math.min(1, dt * 2.0));
+                    b.phase += dt * 14.5;
+                    const flap = Math.sin(b.phase) * 0.68;
+                    b.wingL.rotation.z = flap;
+                    b.wingR.rotation.z = -flap;
+                    b.group.rotation.z = -b.turnBias * 0.35;
+
+                    if (b.stateTimer <= 0) {
+                        b.stateTimer = 4.5 + Math.random() * 5.5;
+                        b.turnBias = (Math.random() - 0.5) * 0.85;
+                        const outsideClearing = Math.abs(b.x) > HALF_BOARD + 1.8 || Math.abs(b.z) > HALF_BOARD + 1.8;
+                        if (outsideClearing && Math.hypot(b.x, b.z) < 19 && Math.random() < 0.28) {
+                            b.mode = 'walk';
+                            b.speed = 0.95 + Math.random() * 0.55;
+                        }
+                    }
+                }
+
+                b.group.position.set(b.x, b.y, b.z);
+                b.group.rotation.y = b.heading;
+            }
+        }
+
+        // ============================================================================
+        // JUICE PARTICLES & TOASTS
+        // ============================================================================
+        const pGeo = new THREE.SphereGeometry(0.055, 6, 5);
+        function spawnBurst(x, y, z, colorHex, count = 12) {
+            for (let i = 0; i < count; i++) {
+                const m = new THREE.Mesh(pGeo, new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 1 }));
+                m.position.set(x, y, z);
+                scene.add(m);
+                const a = Math.random() * Math.PI * 2;
+                const spd = 1.1 + Math.random() * 2.4;
+                particles.push({
+                    mesh: m,
+                    vel: new THREE.Vector3(Math.cos(a) * spd, 1.4 + Math.random() * 2.2, Math.sin(a) * spd),
+                    life: 0.45 + Math.random() * 0.25,
+                    maxLife: 0.65
+                });
+            }
+        }
+
+        function updateParticles(dt) {
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.life -= dt;
+                p.vel.y -= 6.8 * dt;
+                p.mesh.position.addScaledVector(p.vel, dt);
+                p.mesh.material.opacity = Math.max(0, p.life / p.maxLife);
+                if (p.life <= 0) {
+                    scene.remove(p.mesh);
+                    p.mesh.material.dispose();
+                    particles.splice(i, 1);
+                }
+            }
+        }
+
+        function showToast(text, cls = 'text-amber-200 border-amber-400/65') {
+            const el = document.createElement('div');
+            el.className = `nature-toast forest-glass rounded-full px-4 py-1.5 text-xs sm:text-sm font-black border-2 ${cls}`;
+            el.textContent = text;
+            $('toast-layer').appendChild(el);
+            setTimeout(() => el.remove(), 1650);
+        }
+
+        // ============================================================================
+        // CLASSIC GRID SNAKE LOGIC & APPLE SPAWNING
+        // ============================================================================
+        function isCellOccupied(gx, gz) {
+            for (let i = 0; i < state.cells.length; i++) {
+                if (state.cells[i].x === gx && state.cells[i].z === gz) return true;
+            }
+            if (state.appleCell && state.appleCell.x === gx && state.appleCell.z === gz) return true;
+            if (state.goldenCell && state.goldenCell.x === gx && state.goldenCell.z === gz) return true;
+            return false;
+        }
+
+        function pickFreeCell() {
+            const free = [];
+            for (let z = 0; z < GRID_N; z++) {
+                for (let x = 0; x < GRID_N; x++) {
+                    if (!isCellOccupied(x, z)) free.push({ x, z });
+                }
+            }
+            if (free.length === 0) return null;
+            return free[Math.floor(Math.random() * free.length)];
+        }
+
+        function placeAppleAt(cell, isGolden = false) {
+            const w = gridToWorld(cell.x, cell.z);
+            if (isGolden) {
+                state.goldenCell = cell;
+                state.goldenTimer = state.goldenDuration;
+                goldenAppleMesh.position.set(w.x, 0.05, w.z);
+                goldenShadow.position.set(w.x, 0.016, w.z);
+                goldenAppleMesh.visible = true;
+                goldenShadow.visible = true;
+                $('golden-banner').classList.remove('hidden');
+            } else {
+                state.appleCell = cell;
+                appleMesh.position.set(w.x, 0.05, w.z);
+                appleShadow.position.set(w.x, 0.015, w.z);
+                appleMesh.visible = true;
+                appleShadow.visible = true;
+            }
+        }
+
+        function clearGoldenApple() {
+            state.goldenCell = null;
+            state.goldenTimer = 0;
+            goldenAppleMesh.visible = false;
+            goldenShadow.visible = false;
+            $('golden-banner').classList.add('hidden');
+        }
+
+        function resetGame(startImmediately = true) {
+            const cfg = SPEED_MODES[state.speedKey];
+            const mid = Math.floor(GRID_N / 2);
+
+            state.cells = [
+                { x: mid,     z: mid },
+                { x: mid - 1, z: mid },
+                { x: mid - 2, z: mid },
+                { x: mid - 3, z: mid }
+            ];
+            state.prevCells = state.cells.map(c => ({ ...c }));
+            state.dir = { x: 1, z: 0 };
+            state.inputQueue = [];
+            state.moveAccum = 0;
+            state.stepDuration = cfg.baseStep;
+            state.ateThisTick = false;
+            state.score = 0;
+            state.applesEaten = 0;
+            state.eatPulse = 0;
+
+            clearGoldenApple();
+            state.appleCell = null;
+            const firstApple = pickFreeCell() || { x: mid + 4, z: mid };
+            placeAppleAt(firstApple, false);
+
+            updateSnakeGeometry(1.0);
+            updateHUD();
+
+            $('gameover-modal').classList.add('hidden');
+            $('pause-modal').classList.add('hidden');
+            if (startImmediately) {
+                $('start-modal').classList.add('hidden');
+                state.phase = 'PLAYING';
+            }
+        }
+
+        function stepSnakeTick() {
+            // Pull next valid buffered turn from input queue
+            while (state.inputQueue.length > 0) {
+                const cand = state.inputQueue.shift();
+                if (cand.x !== -state.dir.x || cand.z !== -state.dir.z) {
+                    if (cand.x !== state.dir.x || cand.z !== state.dir.z) {
+                        state.dir = cand;
+                        playTurnRustle();
+                    }
+                    break;
+                }
+            }
+
+            const head = state.cells[0];
+            const nx = head.x + state.dir.x;
+            const nz = head.z + state.dir.z;
+
+            // 1. Check Log Clearing Boundary Collision
+            if (nx < 0 || nx >= GRID_N || nz < 0 || nz >= GRID_N) {
+                triggerGameOver('Bumped into the rustic log border!');
+                return;
+            }
+
+            const ateRegular = state.appleCell && nx === state.appleCell.x && nz === state.appleCell.z;
+            const ateGolden  = state.goldenCell && nx === state.goldenCell.x && nz === state.goldenCell.z;
+            const willGrow = ateRegular || ateGolden;
+
+            // 2. Check Self-Collision (tail cell vacates unless snake grows this tick)
+            const checkLen = willGrow ? state.cells.length : state.cells.length - 1;
+            for (let i = 0; i < checkLen; i++) {
+                if (state.cells[i].x === nx && state.cells[i].z === nz) {
+                    triggerGameOver('Tangled into your own coils!');
+                    return;
+                }
+            }
+
+            // Snapshot previous cells for smooth spline interpolation
+            state.prevCells = state.cells.map(c => ({ ...c }));
+            state.cells.unshift({ x: nx, z: nz });
+            if (!willGrow) {
+                state.cells.pop();
+            }
+            state.ateThisTick = willGrow;
+
+            // 3. Handle Apple Consumption
+            if (ateRegular) {
+                const w = gridToWorld(nx, nz);
+                state.applesEaten++;
+                state.score += 10;
+                state.eatPulse = 1.0;
+                playAppleCrunch(false);
+                spawnBurst(w.x, 0.35, w.z, 0xef4444, 12);
+
+                const cfg = SPEED_MODES[state.speedKey];
+                state.stepDuration = Math.max(cfg.minStep, cfg.baseStep - state.applesEaten * cfg.accelPerApple);
+
+                const nextCell = pickFreeCell();
+                if (!nextCell) {
+                    triggerGameOver('You filled the entire meadow! Legend!', true);
+                    return;
+                }
+                placeAppleAt(nextCell, false);
+
+                // Every 5th apple, spawn a bonus Golden Apple if none active!
+                if (state.applesEaten % 5 === 0 && !state.goldenCell) {
+                    const gCell = pickFreeCell();
+                    if (gCell) {
+                        placeAppleAt(gCell, true);
+                        showToast('✨ GOLDEN APPLE APPEARED! (+30)');
+                    }
+                }
+            }
+
+            if (ateGolden) {
+                const w = gridToWorld(nx, nz);
+                state.applesEaten++;
+                state.score += 30;
+                state.eatPulse = 1.0;
+                clearGoldenApple();
+                playAppleCrunch(true);
+                spawnBurst(w.x, 0.42, w.z, 0xfacc15, 22);
+                showToast('🍏 +30 GOLDEN BONUS!', 'text-yellow-200 border-yellow-400/75');
+            }
+
+            if (state.score > state.bestScore) {
+                state.bestScore = state.score;
+                localStorage.setItem(STORAGE_KEY, String(state.bestScore));
+            }
+            updateHUD();
+        }
+
+        function triggerGameOver(reason, won = false) {
+            state.phase = 'GAMEOVER';
+            playBumpThud();
+            $('go-icon').textContent = won ? '🏆🐍' : '🍎🐍';
+            $('go-title').textContent = won ? 'Meadow Master!' : 'Trail Ended!';
+            $('go-reason').textContent = reason;
+            $('go-score').textContent = state.score;
+            $('go-apples').textContent = state.applesEaten;
+            $('go-best').textContent = state.bestScore;
+            $('gameover-modal').classList.remove('hidden');
+        }
+
+        function updateHUD() {
+            $('hud-score').textContent = state.score;
+            $('hud-apples').textContent = state.applesEaten;
+            $('hud-best').textContent = state.bestScore;
+        }
+
+        // ============================================================================
+        // CAMERA-ALIGNED CARDINAL STEERING (Intuitive from ANY Free-Orbit Angle!)
+        // ============================================================================
+        const camForward = new THREE.Vector3();
+        function queueScreenRelativeDirection(screenCmd) {
+            // Compute camera's horizontal forward direction on XZ plane and snap to nearest cardinal grid axis
+            camera.getWorldDirection(camForward);
+            camForward.y = 0;
+            if (camForward.lengthSq() < 0.0001) camForward.set(0, 0, -1);
+            camForward.normalize();
+
+            let upDir;
+            if (Math.abs(camForward.z) >= Math.abs(camForward.x)) {
+                upDir = camForward.z < 0 ? { x: 0, z: -1 } : { x: 0, z: 1 };
+            } else {
+                upDir = camForward.x > 0 ? { x: 1, z: 0 } : { x: -1, z: 0 };
+            }
+            // Right is 90 degrees clockwise from upDir on XZ plane: (x, z) -> (-z, x)
+            const rightDir = { x: -upDir.z, z: upDir.x };
+
+            let target;
+            if (screenCmd === 'up')         target = upDir;
+            else if (screenCmd === 'down')  target = { x: -upDir.x, z: -upDir.z };
+            else if (screenCmd === 'right') target = rightDir;
+            else                            target = { x: -rightDir.x, z: -rightDir.z };
+
+            const lastQueued = state.inputQueue.length > 0
+                ? state.inputQueue[state.inputQueue.length - 1]
+                : state.dir;
+
+            // Block 180-degree self-reversal & duplicate consecutive directions
+            if (target.x === -lastQueued.x && target.z === -lastQueued.z) return;
+            if (target.x === lastQueued.x && target.z === lastQueued.z) return;
+
+            if (state.inputQueue.length < 2) {
+                state.inputQueue.push(target);
+            } else {
+                state.inputQueue[1] = target;
+            }
+        }
+
+        function resetCameraView() {
+            camera.position.set(0, 17.5, 13.5);
+            controls.target.set(0, 0, 0);
+            controls.update();
+        }
+
+        function togglePause() {
+            if (state.phase === 'PLAYING') {
+                state.phase = 'PAUSED';
+                $('pause-modal').classList.remove('hidden');
+                $('pause-icon').textContent = '▶️';
+            } else if (state.phase === 'PAUSED') {
+                state.phase = 'PLAYING';
+                $('pause-modal').classList.add('hidden');
+                $('pause-icon').textContent = '⏸️';
+            }
+        }
+
+        // ============================================================================
+        // EVENTS & UI WIRING
+        // ============================================================================
+        function setupEvents() {
+            window.addEventListener('keydown', (e) => {
+                const k = e.key.toLowerCase();
+
+                if (k === 'c' && !e.repeat) { resetCameraView(); return; }
+                if (k === 'v' && !e.repeat) { applySnakeSkin(state.skinIdx + 1); return; }
+                if (k === 'm' && !e.repeat) {
+                    state.audioEnabled = !state.audioEnabled;
+                    $('audio-icon').textContent = state.audioEnabled ? '🔊' : '🔇';
+                    return;
+                }
+                if ((k === 'p' || e.code === 'Space') && !e.repeat && (state.phase === 'PLAYING' || state.phase === 'PAUSED')) {
+                    e.preventDefault();
+                    togglePause();
+                    return;
+                }
+                if (k === 'r' && !e.repeat && state.phase !== 'START') {
+                    ensureAudio();
+                    resetGame(true);
+                    return;
+                }
+
+                if (state.phase !== 'PLAYING') return;
+                ensureAudio();
+
+                if (k === 'w' || e.key === 'ArrowUp')         { e.preventDefault(); queueScreenRelativeDirection('up'); }
+                else if (k === 's' || e.key === 'ArrowDown')  { e.preventDefault(); queueScreenRelativeDirection('down'); }
+                else if (k === 'a' || e.key === 'ArrowLeft')  { e.preventDefault(); queueScreenRelativeDirection('left'); }
+                else if (k === 'd' || e.key === 'ArrowRight') { e.preventDefault(); queueScreenRelativeDirection('right'); }
+            });
+
+            document.querySelectorAll('.speed-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    state.speedKey = btn.dataset.speed;
+                    document.querySelectorAll('.speed-btn').forEach(b => {
+                        const active = b.dataset.speed === state.speedKey;
+                        b.className = active
+                            ? 'speed-btn py-2 rounded-xl bg-emerald-400 text-slate-950 font-black transition cursor-pointer shadow'
+                            : 'speed-btn py-2 rounded-xl text-slate-300 hover:bg-white/10 font-bold transition cursor-pointer';
+                    });
+                });
+            });
+
+            document.querySelectorAll('.skin-btn').forEach(btn => {
+                btn.addEventListener('click', () => applySnakeSkin(Number(btn.dataset.skin)));
+            });
+
+            $('btn-start').addEventListener('click', () => { ensureAudio(); resetGame(true); });
+            $('btn-go-retry').addEventListener('click', () => { ensureAudio(); resetGame(true); });
+            $('btn-go-menu').addEventListener('click', () => {
+                $('gameover-modal').classList.add('hidden');
+                $('start-modal').classList.remove('hidden');
+                state.phase = 'START';
+            });
+            $('btn-restart').addEventListener('click', () => { ensureAudio(); resetGame(true); });
+            $('btn-pause').addEventListener('click', togglePause);
+            $('btn-pause-resume').addEventListener('click', togglePause);
+            $('btn-pause-restart').addEventListener('click', () => { ensureAudio(); resetGame(true); });
+            $('btn-reset-cam').addEventListener('click', resetCameraView);
+            $('btn-skin').addEventListener('click', () => applySnakeSkin(state.skinIdx + 1));
+            $('btn-audio').addEventListener('click', () => {
+                state.audioEnabled = !state.audioEnabled;
+                $('audio-icon').textContent = state.audioEnabled ? '🔊' : '🔇';
+            });
+        }
+
+        // ============================================================================
+        // INITIALIZATION & 60 FPS RENDER LOOP
+        // ============================================================================
+        function init() {
+            const container = $('canvas-container');
+            scene = new THREE.Scene();
+
+            camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.2, 240);
+            camera.position.set(0, 17.5, 13.5);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer.toneMappingExposure = 1.06;
+            container.appendChild(renderer.domElement);
+
+            // Smooth Free-Orbit Overhead Controls
+            controls = new OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.07;
+            controls.enablePan = false;
+            controls.minDistance = 8.5;
+            controls.maxDistance = 36.0;
+            controls.minPolarAngle = 0.14;      // Nearly straight top-down
+            controls.maxPolarAngle = 1.12;      // Low scenic angled overhead (stays above ground!)
+            controls.target.set(0, 0, 0);
+            controls.update();
+
+            clock = new THREE.Clock();
+            createSnakeScaleTextures();
+            buildNatureEnvironment();
+            buildRealisticSnake();
+            buildApples();
+            setupEvents();
+
+            resetGame(false);
+
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            });
+
+            animate();
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const dt = Math.min(clock.getDelta(), 0.05);
+            state.elapsed += dt;
+
+            // Gentle orbit preview on start screen
+            controls.autoRotate = (state.phase === 'START');
+            controls.autoRotateSpeed = 0.65;
+            controls.update();
+
+            // Snake Tick & Continuous Smooth Slithering Interpolation
+            if (state.phase === 'PLAYING') {
+                state.moveAccum += dt;
+                while (state.moveAccum >= state.stepDuration && state.phase === 'PLAYING') {
+                    state.moveAccum -= state.stepDuration;
+                    stepSnakeTick();
+                }
+
+                if (state.eatPulse > 0) state.eatPulse = Math.max(0, state.eatPulse - dt * 1.1);
+
+                // Golden Apple countdown
+                if (state.goldenCell) {
+                    state.goldenTimer -= dt;
+                    const pct = Math.max(0, (state.goldenTimer / state.goldenDuration) * 100);
+                    $('golden-bar').style.width = `${pct.toFixed(1)}%`;
+                    if (state.goldenTimer <= 0) clearGoldenApple();
+                }
+
+                const alpha = THREE.MathUtils.clamp(state.moveAccum / state.stepDuration, 0, 1);
+                updateSnakeGeometry(alpha);
+            } else {
+                // Keep subtle breathing & scale shimmer on start/pause screen
+                updateSnakeGeometry(1.0);
+            }
+
+            // Periodic realistic forked tongue flick (flicks faster when near an apple!)
+            if (snakeTongue && state.cells.length > 0) {
+                const head = state.cells[0];
+                const dApple = state.appleCell ? Math.hypot(head.x - state.appleCell.x, head.z - state.appleCell.z) : 99;
+                const flickCycle = (state.elapsed * (dApple < 3.5 ? 2.4 : 1.0)) % 2.6;
+                if (flickCycle < 0.34) {
+                    const f = Math.sin((flickCycle / 0.34) * Math.PI);
+                    snakeTongue.visible = true;
+                    snakeTongue.scale.set(1, 1, 0.3 + f * 0.9);
+                    snakeTongue.rotation.x = Math.sin(state.elapsed * 55) * 0.25;
+                } else {
+                    snakeTongue.visible = false;
+                }
+            }
+
+            // Crisp floating apple bob & rotation
+            if (appleMesh && appleMesh.visible) {
+                appleMesh.position.y = 0.06 + Math.sin(state.elapsed * 3.0) * 0.045;
+                appleMesh.rotation.y += dt * 1.25;
+            }
+            if (goldenAppleMesh && goldenAppleMesh.visible) {
+                goldenAppleMesh.position.y = 0.08 + Math.sin(state.elapsed * 4.5) * 0.07;
+                goldenAppleMesh.rotation.y += dt * 2.4;
+            }
+
+            // Living Woodland Atmosphere (Birds, Clouds, Pollen, Crunch Particles)
+            updateBirds(dt);
+            updateParticles(dt);
+
+            if (cloudsGroup) {
+                cloudsGroup.children.forEach(c => {
+                    c.position.x += dt * 0.45;
+                    if (c.position.x > 68) c.position.x = -68;
+                });
+            }
+            if (pollenPoints) {
+                pollenPoints.rotation.y += dt * 0.03;
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        window.addEventListener('load', init);
+    </script>
+</body>
+</html>

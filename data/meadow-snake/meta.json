@@ -1,0 +1,16 @@
+{
+    "id": "meadow-snake",
+    "title": "Meadow Viper 3D",
+    "category": "Arcade",
+    "description": "Classic grid-based 3D snake set in a sunlit woodland clearing with a free-orbit overhead camera. Guide a realistically scaled serpent with procedural bump-mapped skin, slit-pupil eyes, and a flicking forked tongue to eat crisp orchard and golden apples while woodland birds soar overhead and hop through the grass.",
+    "emoji": "🐍",
+    "accentColor": "#22c55e",
+    "tags": [
+        "Three.js",
+        "Arcade",
+        "Snake",
+        "Nature",
+        "Web Audio"
+    ],
+    "featured": true
+}
