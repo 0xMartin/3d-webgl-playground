@@ -1,0 +1,2830 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Nutfall 3D — Squirrels vs. Ground Squirrels</title>
+    <script src="../../lib/fps_limiter.js"></script>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet">
+
+    <!-- Three.js v0.160.0 ES Modules -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
+            }
+        }
+    </script>
+
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            font-family: 'Inter', sans-serif;
+            background-color: #0b1610;
+            color: #f8fafc;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: none;
+        }
+
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+            cursor: crosshair;
+        }
+        #canvas-container.locked { cursor: none; }
+
+        .font-mono-num {
+            font-family: 'JetBrains Mono', monospace;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .tac-glass {
+            background: rgba(11, 18, 15, 0.80);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
+        }
+
+        /* Dynamic Over-The-Shoulder Tactical Crosshair */
+        #crosshair {
+            position: fixed;
+            left: 50%;
+            top: 50%;
+            transform: translate(-50%, -50%);
+            pointer-events: none;
+            z-index: 22;
+        }
+        .ch-line {
+            position: absolute;
+            background: rgba(255, 255, 255, 0.92);
+            box-shadow: 0 0 3px rgba(0, 0, 0, 0.9);
+            transition: transform 0.06s ease-out;
+        }
+        .ch-top    { width: 2px; height: 9px; left: -1px; top: -16px; }
+        .ch-bot    { width: 2px; height: 9px; left: -1px; top: 7px; }
+        .ch-left   { width: 9px; height: 2px; top: -1px; left: -16px; }
+        .ch-right  { width: 9px; height: 2px; top: -1px; left: 7px; }
+        .ch-dot    { width: 3px; height: 3px; border-radius: 50%; left: -1.5px; top: -1.5px; background: #fbbf24; position: absolute; }
+
+        /* Hitmarker X */
+        #hitmarker {
+            position: fixed;
+            left: 50%;
+            top: 50%;
+            transform: translate(-50%, -50%) scale(1);
+            pointer-events: none;
+            z-index: 23;
+            opacity: 0;
+            transition: opacity 0.08s ease-out;
+        }
+        .hm-arm {
+            position: absolute;
+            width: 11px;
+            height: 2.5px;
+            border-radius: 2px;
+            background: #ffffff;
+            box-shadow: 0 0 4px rgba(0, 0, 0, 0.95);
+            left: -5.5px;
+            top: -1.25px;
+        }
+        #hitmarker.kill .hm-arm { background: #ef4444; width: 14px; left: -7px; }
+
+        /* Damage Vignette & Sniper Scope Overlay */
+        #damage-vignette {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 16;
+            background: radial-gradient(circle, transparent 48%, rgba(220, 38, 38, 0.62) 100%);
+            opacity: 0;
+            transition: opacity 0.14s ease-out;
+        }
+
+        /* Unit Overhead Health Badges Layer */
+        #unit-bars-layer {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 14;
+            overflow: hidden;
+        }
+        .unit-tag {
+            position: absolute;
+            transform: translate(-50%, -100%);
+            pointer-events: none;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 2px;
+        }
+        .unit-hp-track {
+            width: 38px;
+            height: 4px;
+            background: rgba(0, 0, 0, 0.72);
+            border-radius: 99px;
+            overflow: hidden;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+        }
+        .unit-hp-fill {
+            height: 100%;
+            border-radius: 99px;
+        }
+
+        @keyframes killSlide {
+            0% { opacity: 0; transform: translateX(18px); }
+            12% { opacity: 1; transform: translateX(0); }
+            85% { opacity: 1; transform: translateX(0); }
+            100% { opacity: 0; transform: translateX(12px); }
+        }
+        .kill-item {
+            animation: killSlide 3.8s ease forwards;
+        }
+
+        .weapon-slot {
+            transition: transform 0.12s ease, border-color 0.12s ease, background-color 0.12s ease;
+        }
+        .weapon-slot.active {
+            background: rgba(251, 191, 36, 0.22);
+            border-color: #fbbf24;
+            transform: translateY(-2px);
+        }
+    </style>
+</head>
+<body>
+
+    <!-- 3D Park Battlefield Viewport -->
+    <div id="canvas-container"></div>
+
+    <!-- Projected Overhead HP Bars for Nearby Units -->
+    <div id="unit-bars-layer"></div>
+
+    <!-- Damage Red Vignette -->
+    <div id="damage-vignette"></div>
+
+    <!-- Dynamic OTS Crosshair & Hitmarker -->
+    <div id="crosshair" class="hidden">
+        <div class="ch-line ch-top" id="ch-t"></div>
+        <div class="ch-line ch-bot" id="ch-b"></div>
+        <div class="ch-line ch-left" id="ch-l"></div>
+        <div class="ch-line ch-right" id="ch-r"></div>
+        <div class="ch-dot"></div>
+    </div>
+    <div id="hitmarker">
+        <div class="hm-arm" style="transform: rotate(45deg) translate(9px, 0);"></div>
+        <div class="hm-arm" style="transform: rotate(135deg) translate(9px, 0);"></div>
+        <div class="hm-arm" style="transform: rotate(225deg) translate(9px, 0);"></div>
+        <div class="hm-arm" style="transform: rotate(315deg) translate(9px, 0);"></div>
+    </div>
+
+    <!-- ========================================================================
+         MAIN TACTICAL BATTLE HUD
+         ======================================================================== -->
+    <div id="battle-hud" class="hidden fixed inset-0 pointer-events-none z-20 p-3 sm:p-4 flex flex-col justify-between">
+
+        <!-- TOP ROW -->
+        <div class="flex items-start justify-between gap-3">
+
+            <!-- TOP-LEFT: Tactical Park Minimap Radar -->
+            <div class="tac-glass rounded-2xl p-1.5 hidden sm:block">
+                <canvas id="minimap" width="144" height="144" class="block rounded-xl bg-slate-950/80"></canvas>
+                <div class="flex justify-between text-[9px] font-bold text-slate-300 px-1 pt-1">
+                    <span class="text-orange-400">● Squirrels</span>
+                    <span class="text-amber-300">● Ground Sq.</span>
+                </div>
+            </div>
+
+            <!-- TOP-CENTER: Team Scoreboard & Match Progress -->
+            <div class="flex flex-col items-center gap-1.5 mx-auto">
+                <div class="tac-glass rounded-2xl px-4 py-2 flex items-center gap-4">
+                    <div class="flex items-center gap-2">
+                        <span class="text-xl leading-none">🐿️</span>
+                        <div class="text-left">
+                            <div class="text-[9px] font-black uppercase tracking-wider text-orange-400">Squirrels</div>
+                            <div id="score-squirrel" class="font-mono-num text-xl font-black text-white leading-none">0</div>
+                        </div>
+                    </div>
+
+                    <div class="flex flex-col items-center px-2 border-x border-white/15">
+                        <div class="text-[9px] uppercase tracking-widest text-slate-400 font-bold">First to 25</div>
+                        <div id="hud-timer" class="font-mono-num text-xs font-extrabold text-emerald-300">00:00</div>
+                    </div>
+
+                    <div class="flex items-center gap-2">
+                        <div class="text-right">
+                            <div class="text-[9px] font-black uppercase tracking-wider text-amber-300">Ground Sq.</div>
+                            <div id="score-gopher" class="font-mono-num text-xl font-black text-white leading-none">0</div>
+                        </div>
+                        <span class="text-xl leading-none">🦫</span>
+                    </div>
+                </div>
+
+                <!-- Pointer Lock Click Reminder -->
+                <div id="lock-banner" class="hidden tac-glass rounded-full px-3.5 py-1 text-[11px] font-extrabold text-amber-200 border border-amber-400/50 animate-pulse">
+                    Click battlefield to lock mouse &amp; aim (ESC to pause)
+                </div>
+
+                <!-- Incoming Enemy Grenade Warning -->
+                <div id="grenade-warning" class="hidden tac-glass rounded-full px-4 py-1.5 border-2 border-rose-500 bg-rose-950/80 text-xs font-black text-rose-200 uppercase tracking-wider animate-pulse shadow-lg">
+                    💣⚠️ Incoming Grenade! Move!
+                </div>
+
+                <!-- Respawn Countdown Banner -->
+                <div id="respawn-banner" class="hidden tac-glass rounded-2xl px-5 py-2 border-2 border-rose-500/60 text-center">
+                    <div class="text-xs font-black text-rose-300 uppercase">Knocked Out!</div>
+                    <div id="respawn-text" class="text-[11px] text-white font-bold">Respawning in 3.0s...</div>
+                </div>
+            </div>
+
+            <!-- TOP-RIGHT: Kill Feed & Quick Buttons -->
+            <div class="flex flex-col items-end gap-2">
+                <div class="pointer-events-auto tac-glass rounded-2xl p-1.5 flex items-center gap-1.5 text-xs">
+                    <span id="hud-kda" class="px-2 py-1 rounded-lg bg-white/5 font-mono-num text-[11px] font-bold text-slate-200">0 K / 0 D</span>
+                    <button id="btn-audio" type="button" title="Toggle Audio (M)" class="px-2.5 py-1 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/10 font-bold cursor-pointer">
+                        <span id="audio-icon">🔊</span>
+                    </button>
+                    <button id="btn-menu" type="button" title="Switch Team / Menu" class="px-2.5 py-1 rounded-xl bg-white/10 hover:bg-white/20 text-amber-200 border border-white/10 font-bold cursor-pointer">
+                        ☰
+                    </button>
+                </div>
+
+                <!-- Live Kill Feed -->
+                <div id="kill-feed" class="flex flex-col items-end gap-1 w-56 sm:w-64"></div>
+            </div>
+        </div>
+
+        <!-- BOTTOM ROW: Health, Weapon Loadout & Ammo -->
+        <div class="flex items-end justify-between gap-3 mt-auto">
+
+            <!-- BOTTOM-LEFT: Player Health & Team Badge -->
+            <div class="tac-glass rounded-2xl p-3 w-52 sm:w-60">
+                <div class="flex items-center justify-between text-xs mb-1.5">
+                    <span id="hud-team-badge" class="font-black text-orange-300 uppercase tracking-tight">🐿️ Squirrel Ops</span>
+                    <span id="hud-hp-num" class="font-mono-num font-black text-white">100 HP</span>
+                </div>
+                <div class="h-3 w-full bg-black/65 rounded-full overflow-hidden border border-white/15">
+                    <div id="hud-hp-bar" class="h-full bg-gradient-to-r from-emerald-500 to-lime-400 rounded-full transition-all duration-100" style="width: 100%;"></div>
+                </div>
+                <div class="flex justify-between text-[10px] text-slate-400 font-semibold mt-1.5">
+                    <span>[Shift] Sprint</span>
+                    <span>[Space] Jump</span>
+                    <span>[G] Grenade</span>
+                </div>
+            </div>
+
+            <!-- BOTTOM-CENTER: Weapon Bar (1/2/3, Q, Scroll, or Click) -->
+            <div class="pointer-events-auto hidden md:flex items-center gap-1.5 tac-glass rounded-2xl p-1.5 text-[10px]">
+                <button type="button" data-w="0" class="weapon-slot active px-3 py-1.5 rounded-xl border border-white/10 text-center min-w-[92px] cursor-pointer">
+                    <div class="font-black text-white">[1] ACORN-47</div>
+                    <div class="text-slate-400">Assault Rifle</div>
+                </button>
+                <button type="button" data-w="1" class="weapon-slot px-3 py-1.5 rounded-xl border border-white/10 text-center min-w-[92px] cursor-pointer">
+                    <div class="font-black text-white">[2] NUT-12</div>
+                    <div class="text-slate-400">Tactical Shotgun</div>
+                </button>
+                <button type="button" data-w="2" class="weapon-slot px-3 py-1.5 rounded-xl border border-white/10 text-center min-w-[92px] cursor-pointer">
+                    <div class="font-black text-white">[3] PINE-700</div>
+                    <div class="text-slate-400">Marksman Rifle</div>
+                </button>
+                <div class="px-2 text-[9px] font-bold text-slate-400 border-l border-white/10">Swap<br><span class="text-amber-300">[Q]</span></div>
+            </div>
+
+            <!-- BOTTOM-RIGHT: Ammo & Grenade Counter -->
+            <div class="tac-glass rounded-2xl px-4 py-2.5 text-right min-w-[165px]">
+                <div id="hud-weapon-name" class="text-[10px] font-black uppercase tracking-wider text-amber-300">ACORN-47 Rifle</div>
+                <div class="flex items-baseline justify-end gap-1.5 mt-0.5">
+                    <span id="hud-ammo" class="font-mono-num text-3xl font-black text-white leading-none">30</span>
+                    <span id="hud-ammo-max" class="font-mono-num text-sm font-bold text-slate-400">/ 30</span>
+                </div>
+                <div class="flex items-center justify-end gap-2 mt-1 text-[10px] font-bold">
+                    <span id="hud-reload-hint" class="text-slate-400">[R] Reload</span>
+                    <span class="text-white/25">•</span>
+                    <span id="hud-grenade" class="text-emerald-300">💣 Ready [G]</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================================
+         TEAM SELECTION & START MODAL
+         ======================================================================== -->
+    <div id="start-modal" class="fixed inset-0 z-40 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="tac-glass rounded-3xl p-6 max-w-xl w-full border-2 border-amber-400/45 text-center shadow-2xl">
+            <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/15 border border-amber-400/40 text-amber-300 text-[11px] font-extrabold uppercase tracking-wider mb-2">
+                <span>🎯</span><span>Over-The-Shoulder 3D Park Warfare</span>
+            </div>
+            <h1 class="text-3xl sm:text-4xl font-black text-white tracking-tight">Nutfall 3D</h1>
+            <p class="text-xs sm:text-sm text-slate-300 mt-1.5 leading-relaxed">
+                Modern tactical woodland combat: <strong class="text-orange-300">Squirrels</strong> vs. <strong class="text-amber-300">Ground Squirrels</strong>! Fight across rolling grassy hills, giant park oaks, fallen mossy logs, and a sparkling creek to reach 25 eliminations.
+            </p>
+
+            <!-- Choose Your Faction -->
+            <div class="text-[10px] uppercase tracking-widest text-slate-400 font-extrabold mt-4 mb-2">Choose Your Team</div>
+            <div class="grid grid-cols-2 gap-3 mb-4">
+                <button id="pick-squirrel" type="button" class="team-pick-btn rounded-2xl p-3.5 text-left border-2 border-orange-400 bg-orange-500/20 cursor-pointer transition shadow-lg">
+                    <div class="flex items-center justify-between mb-1">
+                        <span class="text-3xl">🐿️</span>
+                        <span class="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-orange-500 text-slate-950">West Oak</span>
+                    </div>
+                    <div class="text-base font-black text-white">Squirrels</div>
+                    <div class="text-[11px] text-orange-100/80 mt-0.5">Russet-furred Acorn Vanguard with fluffy tails &amp; high-agility park leaps.</div>
+                </button>
+
+                <button id="pick-gopher" type="button" class="team-pick-btn rounded-2xl p-3.5 text-left border-2 border-white/15 bg-white/5 hover:bg-white/10 cursor-pointer transition">
+                    <div class="flex items-center justify-between mb-1">
+                        <span class="text-3xl">🦫</span>
+                        <span class="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-amber-400 text-slate-950">East Burrow</span>
+                    </div>
+                    <div class="text-base font-black text-white">Ground Squirrels</div>
+                    <div class="text-[11px] text-amber-100/80 mt-0.5">Golden-tan Burrow Ops with desert tactical goggles &amp; fierce firepower.</div>
+                </button>
+            </div>
+
+            <div class="grid grid-cols-4 gap-1.5 text-[10px] bg-black/40 rounded-2xl p-2.5 border border-white/10 mb-5 text-slate-300">
+                <div><strong class="text-white">WASD</strong><br>Move &amp; Strafe</div>
+                <div><strong class="text-amber-300">LMB / RMB</strong><br>Shoot / ADS</div>
+                <div><strong class="text-sky-300">1-3 / Q / Scroll</strong><br>Switch Weapons</div>
+                <div><strong class="text-emerald-300">G / R / Space</strong><br>Grenade/Reload/Jump</div>
+            </div>
+
+            <button id="btn-deploy" type="button" class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-orange-500 via-amber-400 to-lime-400 hover:from-orange-400 hover:to-lime-300 text-slate-950 font-black text-sm uppercase tracking-wider shadow-xl cursor-pointer transition">
+                Deploy Into the Park!
+            </button>
+        </div>
+    </div>
+
+    <!-- ========================================================================
+         MATCH VICTORY / DEFEAT MODAL
+         ======================================================================== -->
+    <div id="gameover-modal" class="hidden fixed inset-0 z-50 bg-slate-950/84 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="tac-glass rounded-3xl p-6 max-w-md w-full border-2 border-amber-400/55 text-center shadow-2xl">
+            <div id="go-icon" class="text-5xl mb-2">🏆🐿️</div>
+            <h2 id="go-title" class="text-2xl sm:text-3xl font-black text-white uppercase tracking-tight">Victory!</h2>
+            <p id="go-sub" class="text-xs sm:text-sm text-amber-200 font-semibold mt-1">Squirrels secured the park!</p>
+
+            <div class="grid grid-cols-3 gap-2 my-5">
+                <div class="rounded-2xl bg-white/5 border border-white/10 p-3">
+                    <div class="text-[9px] uppercase tracking-wider text-slate-400 font-bold">Your Kills</div>
+                    <div id="go-kills" class="font-mono-num text-xl font-black text-emerald-300 mt-0.5">12</div>
+                </div>
+                <div class="rounded-2xl bg-white/5 border border-white/10 p-3">
+                    <div class="text-[9px] uppercase tracking-wider text-slate-400 font-bold">Deaths</div>
+                    <div id="go-deaths" class="font-mono-num text-xl font-black text-rose-300 mt-0.5">3</div>
+                </div>
+                <div class="rounded-2xl bg-white/5 border border-white/10 p-3">
+                    <div class="text-[9px] uppercase tracking-wider text-slate-400 font-bold">Final Score</div>
+                    <div id="go-score" class="font-mono-num text-xl font-black text-amber-300 mt-0.5">25 - 18</div>
+                </div>
+            </div>
+
+            <div class="flex gap-2">
+                <button id="btn-go-team" type="button" class="flex-1 py-3 rounded-2xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs uppercase tracking-wider border border-white/15 cursor-pointer transition">
+                    Switch Team
+                </button>
+                <button id="btn-go-rematch" type="button" class="flex-[2] py-3.5 rounded-2xl bg-gradient-to-r from-amber-400 to-emerald-400 hover:from-amber-300 hover:to-emerald-300 text-slate-950 font-black text-sm uppercase tracking-wider shadow-lg cursor-pointer transition">
+                    ↺ Rematch
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================================
+         MAIN 3D PARK SHOOTER SCRIPT
+         ======================================================================== -->
+    <script type="module">
+        import * as THREE from 'three';
+
+        const $ = (id) => document.getElementById(id);
+
+        // ============================================================================
+        // BATTLEFIELD, WEAPONS & TEAM CONSTANTS
+        // ============================================================================
+        const ARENA_HALF = 52;
+        const WATER_Y = -0.18;
+        const TARGET_SCORE = 25;
+        const TEAM_SIZE = 6; // 6 vs 6 active woodland skirmish!
+
+        const TEAMS = {
+            squirrel: {
+                id: 'squirrel',
+                name: 'Squirrels',
+                short: 'SQ',
+                emoji: '🐿️',
+                spawnX: -36,
+                cssColor: '#fb923c',
+                furMain: 0xc2541d,
+                furBelly: 0xfde6c4,
+                helmet: 0x3f6212,
+                vest: 0x7c2d12,
+                tracer: 0xff8c42
+            },
+            gopher: {
+                id: 'gopher',
+                name: 'Ground Squirrels',
+                short: 'GS',
+                emoji: '🦫',
+                spawnX: 36,
+                cssColor: '#fde047',
+                furMain: 0xb68d4c,
+                furBelly: 0xf5e8c7,
+                helmet: 0x854d0e,
+                vest: 0x365314,
+                tracer: 0x38bdf8
+            }
+        };
+
+        const WEAPONS = [
+            {
+                name: 'ACORN-47 Rifle',
+                auto: true,
+                fireRate: 0.115,
+                damage: 24,
+                pellets: 1,
+                spread: 0.016,
+                adsSpread: 0.005,
+                magSize: 30,
+                reloadTime: 1.45,
+                fovAds: 45,
+                recoilPitch: 0.018,
+                range: 95,
+                gunColor: 0x27272a
+            },
+            {
+                name: 'NUT-12 Shotgun',
+                auto: false,
+                fireRate: 0.72,
+                damage: 16,
+                pellets: 7,
+                spread: 0.072,
+                adsSpread: 0.048,
+                magSize: 6,
+                reloadTime: 1.75,
+                fovAds: 52,
+                recoilPitch: 0.055,
+                range: 42,
+                gunColor: 0x3f3f46
+            },
+            {
+                name: 'PINE-700 Marksman',
+                auto: false,
+                fireRate: 0.85,
+                damage: 78,
+                pellets: 1,
+                spread: 0.025,
+                adsSpread: 0.001,
+                magSize: 5,
+                reloadTime: 1.85,
+                fovAds: 26,
+                recoilPitch: 0.065,
+                range: 135,
+                gunColor: 0x1e293b
+            }
+        ];
+
+        const BOT_NAMES = {
+            squirrel: ['Captain Chestnut', 'Sgt. Hazel', 'Acorn Ace', 'Rusty Tail', 'Oak Recon', 'Twig Sniper'],
+            gopher:   ['Major Burrow', 'Cpl. Prairie', 'Dusty Whisker', 'Tunnel Viper', 'Sand Scout', 'Clover Tank']
+        };
+
+        // ============================================================================
+        // GLOBAL THREE.JS & RUNTIME STATE
+        // ============================================================================
+        let scene, camera, renderer, clock;
+        let terrainMesh = null;
+        let grassMat = null, waterMat = null;
+        let cloudsGroup = null;
+        let parkBirds = [];
+
+        // World Obstacles & Walkable Logs/Bridges
+        let solidCylinders = [];    // { x, z, r, h } for giant trees, stumps, rocks
+        let fallenLogs = [];        // { x, z, yaw, halfLen, r, y } (walkable & shootable cover!)
+        let worldShootMeshes = [];  // static meshes for bullet raycast occlusion
+
+        // Combatants, Projectiles & FX
+        let units = [];             // player + 11 AI bots
+        let playerUnit = null;
+        let unitHitMeshes = [];
+        let tracers = [];
+        let grenades = [];
+        let particles = [];
+
+        // Camera & Input
+        const raycaster = new THREE.Raycaster();
+        const keys = { w: false, s: false, a: false, d: false, shift: false, space: false };
+        let pointerLocked = false;
+        let isFiring = false;
+        let isADS = false;
+        let recoilOffsetPitch = 0;
+        let camPosCur = new THREE.Vector3(-36, 3, 4);
+        let camLookCur = new THREE.Vector3(0, 2, 0);
+
+        const state = {
+            phase: 'MENU',          // 'MENU' | 'PLAYING' | 'GAMEOVER'
+            playerTeam: 'squirrel',
+            audioEnabled: true,
+            scores: { squirrel: 0, gopher: 0 },
+            playerKills: 0,
+            playerDeaths: 0,
+            matchTime: 0,
+            elapsed: 0,
+
+            // Weapon runtime state for player
+            weaponIdx: 0,
+            ammo: [30, 6, 5],
+            fireCD: 0,
+            reloading: false,
+            reloadTimer: 0,
+            grenadeCD: 0,
+
+            crosshairBloom: 0,
+            hitmarkerTimer: 0,
+            damageFlash: 0,
+            minimapAccum: 0,
+            birdChirpCD: 3.5
+        };
+
+        // ============================================================================
+        // PARK TERRAIN HEIGHTMAP & WINDING CREEK GEOMETRY
+        // ============================================================================
+        function getRiverCenterX(z) {
+            return Math.sin(z * 0.055) * 8.5 + Math.cos(z * 0.025) * 2.5;
+        }
+
+        function getTerrainHeight(x, z) {
+            // Gentle rolling park hills + shallow meandering central creek!
+            const hills =
+                Math.sin(x * 0.052 + 0.4) * Math.cos(z * 0.048 - 0.3) * 2.35 +
+                Math.sin(x * 0.028 - z * 0.032) * 1.85 +
+                Math.cos(x * 0.11 + z * 0.09) * 0.42;
+
+            // Keep spawn plateaus comfortable
+            const baseH = 0.85 + hills * 0.82;
+
+            // Carve winding park stream running north-south through the center
+            const rDist = Math.abs(x - getRiverCenterX(z));
+            const riverCarve = (1.0 - THREE.MathUtils.smoothstep(rDist, 2.2, 8.2));
+            const riverFloor = -0.78 + Math.min(0.4, rDist * 0.08);
+
+            let h = THREE.MathUtils.lerp(baseH, riverFloor, riverCarve);
+
+            // Soft raised earth rim outside the playable arena
+            const edgeDist = Math.max(Math.abs(x) - ARENA_HALF, Math.abs(z) - ARENA_HALF);
+            if (edgeDist > 0) {
+                h += THREE.MathUtils.smoothstep(edgeDist, 0, 18) * 6.5;
+            }
+            return h;
+        }
+
+        // Returns ground height including standing on top of the wooden bridge or giant fallen logs!
+        function getWalkableHeight(x, z, curY) {
+            let h = getTerrainHeight(x, z);
+
+            // Central Wooden Park Footbridge at z in [-3.0, 3.0] spanning the stream
+            const bridgeCenterX = getRiverCenterX(0);
+            if (Math.abs(z) < 2.55 && Math.abs(x - bridgeCenterX) < 6.8) {
+                const arch = Math.cos(((x - bridgeCenterX) / 6.8) * Math.PI * 0.5) * 0.85;
+                const bridgeY = 0.35 + arch;
+                if (curY >= bridgeY - 0.75) h = Math.max(h, bridgeY);
+            }
+
+            // Walkable giant fallen logs (including North & South log creek crossings!)
+            for (let i = 0; i < fallenLogs.length; i++) {
+                const lg = fallenLogs[i];
+                const dx = x - lg.x;
+                const dz = z - lg.z;
+                const c = Math.cos(lg.yaw);
+                const s = Math.sin(lg.yaw);
+                const lx = dx * c - dz * s;
+                const lz = dx * s + dz * c;
+                if (Math.abs(lx) < lg.halfLen && Math.abs(lz) < lg.r * 1.05) {
+                    const topY = lg.y + lg.r * 0.92;
+                    if (curY >= topY - 0.85) {
+                        h = Math.max(h, topY);
+                    }
+                }
+            }
+            return h;
+        }
+
+        // ============================================================================
+        // PROCEDURAL WEB AUDIO ENGINE (Rifle, Shotgun, Sniper, Grenade, Splashes, Birds)
+        // ============================================================================
+        let audioCtx = null;
+        let noiseBuf = null;
+
+        function ensureAudio() {
+            if (!state.audioEnabled) return null;
+            try {
+                if (!audioCtx) {
+                    const AC = window.AudioContext || window.webkitAudioContext;
+                    if (AC) audioCtx = new AC();
+                }
+                if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+                if (audioCtx && !noiseBuf) {
+                    const len = audioCtx.sampleRate * 1.5;
+                    noiseBuf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+                    const d = noiseBuf.getChannelData(0);
+                    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+                }
+                return audioCtx;
+            } catch (_) { return null; }
+        }
+
+        function playGunshot(weaponIdx, volume = 1.0) {
+            const ctx = ensureAudio();
+            if (!ctx || !noiseBuf || volume < 0.04) return;
+            const now = ctx.currentTime;
+            const v = Math.min(1, volume);
+
+            // Sharp ballistic crack (filtered noise burst)
+            const src = ctx.createBufferSource();
+            src.buffer = noiseBuf;
+            const bp = ctx.createBiquadFilter();
+            bp.type = weaponIdx === 1 ? 'lowpass' : 'bandpass';
+            bp.frequency.setValueAtTime(weaponIdx === 1 ? 1400 : (weaponIdx === 2 ? 2200 : 1800), now);
+            bp.frequency.exponentialRampToValueAtTime(320, now + (weaponIdx === 1 ? 0.22 : 0.13));
+            const ng = ctx.createGain();
+            const dur = weaponIdx === 1 ? 0.24 : (weaponIdx === 2 ? 0.28 : 0.13);
+            ng.gain.setValueAtTime((weaponIdx === 1 ? 0.28 : 0.18) * v, now);
+            ng.gain.exponentialRampToValueAtTime(0.001, now + dur);
+            src.connect(bp); bp.connect(ng); ng.connect(ctx.destination);
+            src.start(now, Math.random() * 0.8, dur + 0.02);
+
+            // Low-end breech punch
+            const osc = ctx.createOscillator();
+            const og = ctx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(weaponIdx === 1 ? 130 : (weaponIdx === 2 ? 190 : 165), now);
+            osc.frequency.exponentialRampToValueAtTime(38, now + 0.11);
+            og.gain.setValueAtTime(0.22 * v, now);
+            og.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+            osc.connect(og); og.connect(ctx.destination);
+            osc.start(now); osc.stop(now + 0.13);
+        }
+
+        function playExplosionSound(volume = 1.0) {
+            const ctx = ensureAudio();
+            if (!ctx || !noiseBuf) return;
+            const now = ctx.currentTime;
+            const v = Math.min(1, volume);
+
+            const src = ctx.createBufferSource();
+            src.buffer = noiseBuf;
+            const lp = ctx.createBiquadFilter();
+            lp.type = 'lowpass';
+            lp.frequency.setValueAtTime(750, now);
+            lp.frequency.exponentialRampToValueAtTime(95, now + 0.72);
+            const g = ctx.createGain();
+            g.gain.setValueAtTime(0.38 * v, now);
+            g.gain.exponentialRampToValueAtTime(0.001, now + 0.78);
+            src.connect(lp); lp.connect(g); g.connect(ctx.destination);
+            src.start(now, 0, 0.82);
+
+            const sub = ctx.createOscillator();
+            const sg = ctx.createGain();
+            sub.type = 'sine';
+            sub.frequency.setValueAtTime(90, now);
+            sub.frequency.exponentialRampToValueAtTime(24, now + 0.55);
+            sg.gain.setValueAtTime(0.35 * v, now);
+            sg.gain.exponentialRampToValueAtTime(0.001, now + 0.58);
+            sub.connect(sg); sg.connect(ctx.destination);
+            sub.start(now); sub.stop(now + 0.60);
+        }
+
+        function playHitTick(isKill = false) {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = isKill ? 'triangle' : 'sine';
+            osc.frequency.setValueAtTime(isKill ? 1280 : 940, now);
+            osc.frequency.exponentialRampToValueAtTime(isKill ? 1760 : 620, now + (isKill ? 0.11 : 0.05));
+            g.gain.setValueAtTime(isKill ? 0.14 : 0.09, now);
+            g.gain.exponentialRampToValueAtTime(0.001, now + (isKill ? 0.13 : 0.06));
+            osc.connect(g); g.connect(ctx.destination);
+            osc.start(now); osc.stop(now + 0.14);
+        }
+
+        function playReloadClick() {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            [0, 0.18].forEach((off, i) => {
+                const osc = ctx.createOscillator();
+                const g = ctx.createGain();
+                osc.type = 'square';
+                osc.frequency.setValueAtTime(i === 0 ? 520 : 860, now + off);
+                g.gain.setValueAtTime(0.04, now + off);
+                g.gain.exponentialRampToValueAtTime(0.001, now + off + 0.045);
+                osc.connect(g); g.connect(ctx.destination);
+                osc.start(now + off); osc.stop(now + off + 0.05);
+            });
+        }
+
+        function playWaterSplash() {
+            const ctx = ensureAudio();
+            if (!ctx || !noiseBuf) return;
+            const now = ctx.currentTime;
+            const src = ctx.createBufferSource();
+            src.buffer = noiseBuf;
+            const bp = ctx.createBiquadFilter();
+            bp.type = 'bandpass';
+            bp.frequency.setValueAtTime(1400, now);
+            bp.Q.value = 1.2;
+            const g = ctx.createGain();
+            g.gain.setValueAtTime(0.08, now);
+            g.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+            src.connect(bp); bp.connect(g); g.connect(ctx.destination);
+            src.start(now, Math.random() * 0.5, 0.16);
+        }
+
+        function playParkBird() {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            const base = 2700 + Math.random() * 1100;
+            [0, 0.11].forEach((off, idx) => {
+                const osc = ctx.createOscillator();
+                const g = ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(base * (1 + idx * 0.1), now + off);
+                osc.frequency.exponentialRampToValueAtTime(base * 1.32, now + off + 0.045);
+                osc.frequency.exponentialRampToValueAtTime(base * 0.92, now + off + 0.09);
+                g.gain.setValueAtTime(0.0005, now + off);
+                g.gain.linearRampToValueAtTime(0.018, now + off + 0.015);
+                g.gain.exponentialRampToValueAtTime(0.0005, now + off + 0.095);
+                osc.connect(g); g.connect(ctx.destination);
+                osc.start(now + off); osc.stop(now + off + 0.10);
+            });
+        }
+
+        // ============================================================================
+        // BUILD LUSH 3D PARK BATTLEFIELD (Uneven Terrain, Creek, Giant Trees, Wind Grass!)
+        // ============================================================================
+        function createBarkTexture() {
+            const c = document.createElement('canvas');
+            c.width = 256; c.height = 256;
+            const ctx = c.getContext('2d');
+            ctx.fillStyle = '#5c3c24';
+            ctx.fillRect(0, 0, 256, 256);
+            for (let i = 0; i < 160; i++) {
+                ctx.fillStyle = i % 2 === 0 ? 'rgba(35,20,10,0.38)' : 'rgba(130,96,64,0.25)';
+                ctx.fillRect(Math.random() * 256, 0, 2 + Math.random() * 6, 256);
+            }
+            const t = new THREE.CanvasTexture(c);
+            t.wrapS = t.wrapT = THREE.RepeatWrapping;
+            t.repeat.set(2, 3);
+            t.colorSpace = THREE.SRGBColorSpace;
+            return t;
+        }
+
+        function buildParkBattlefield() {
+            solidCylinders = [];
+            fallenLogs = [];
+            worldShootMeshes = [];
+
+            // 1. Golden Afternoon Sky Dome & Sunlit Mist
+            const skyMat = new THREE.ShaderMaterial({
+                side: THREE.BackSide,
+                depthWrite: false,
+                uniforms: {
+                    uTop: { value: new THREE.Color(0x1e60b8) },
+                    uMid: { value: new THREE.Color(0x88d4fa) },
+                    uHor: { value: new THREE.Color(0xf6f1d4) }
+                },
+                vertexShader: `
+                    varying vec3 vPos;
+                    void main() {
+                        vPos = position;
+                        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+                    }
+                `,
+                fragmentShader: `
+                    uniform vec3 uTop;
+                    uniform vec3 uMid;
+                    uniform vec3 uHor;
+                    varying vec3 vPos;
+                    void main() {
+                        float h = max(normalize(vPos).y, 0.0);
+                        vec3 col = mix(uHor, uMid, pow(h, 0.45));
+                        col = mix(col, uTop, pow(h, 1.25));
+                        gl_FragColor = vec4(col, 1.0);
+                    }
+                `
+            });
+            scene.add(new THREE.Mesh(new THREE.SphereGeometry(220, 24, 16), skyMat));
+            scene.fog = new THREE.FogExp2(0xd9ebd9, 0.0082);
+
+            scene.add(new THREE.HemisphereLight(0xf0f9ff, 0x2f5328, 0.92));
+
+            const sun = new THREE.DirectionalLight(0xfff6d6, 1.52);
+            sun.position.set(28, 42, 22);
+            sun.castShadow = true;
+            sun.shadow.mapSize.width = 2048;
+            sun.shadow.mapSize.height = 2048;
+            sun.shadow.camera.near = 4;
+            sun.shadow.camera.far = 145;
+            const d = 58;
+            sun.shadow.camera.left = -d; sun.shadow.camera.right = d;
+            sun.shadow.camera.top = d; sun.shadow.camera.bottom = -d;
+            sun.shadow.bias = -0.0006;
+            scene.add(sun);
+
+            // 2. Uneven Vertex-Colored Park Terrain (Grass, Sandy Creek Bed, Mossy Hills)
+            const tGeo = new THREE.PlaneGeometry(160, 160, 112, 112);
+            tGeo.rotateX(-Math.PI / 2);
+            const pos = tGeo.attributes.position;
+            const cols = new Float32Array(pos.count * 3);
+            const cGrassA = new THREE.Color(0x458b36);
+            const cGrassB = new THREE.Color(0x5ea342);
+            const cSand   = new THREE.Color(0xbca275);
+            const cMud    = new THREE.Color(0x7c694a);
+            const cHill   = new THREE.Color(0x35692c);
+            const tmpC = new THREE.Color();
+
+            for (let i = 0; i < pos.count; i++) {
+                const vx = pos.getX(i), vz = pos.getZ(i);
+                const vy = getTerrainHeight(vx, vz);
+                pos.setXYZ(i, vx, vy, vz);
+
+                if (vy < WATER_Y + 0.22) {
+                    tmpC.copy(cMud).lerp(cSand, THREE.MathUtils.clamp((vy - (WATER_Y - 0.5)) / 0.75, 0, 1));
+                } else if (vy > 3.2) {
+                    tmpC.copy(cGrassA).lerp(cHill, Math.min(1, (vy - 3.2) / 3.5));
+                } else {
+                    const n = 0.5 + 0.5 * Math.sin(vx * 0.16) * Math.cos(vz * 0.16);
+                    tmpC.copy(cGrassA).lerp(cGrassB, n);
+                }
+                cols[i * 3] = tmpC.r; cols[i * 3 + 1] = tmpC.g; cols[i * 3 + 2] = tmpC.b;
+            }
+            tGeo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+            tGeo.computeVertexNormals();
+            terrainMesh = new THREE.Mesh(tGeo, new THREE.MeshLambertMaterial({ vertexColors: true }));
+            terrainMesh.receiveShadow = true;
+            scene.add(terrainMesh);
+            worldShootMeshes.push(terrainMesh);
+
+            // 3. Animated Shimmering Park Creek Water (Custom ShaderMaterial!)
+            waterMat = new THREE.ShaderMaterial({
+                transparent: true,
+                depthWrite: false,
+                uniforms: {
+                    uTime: { value: 0 },
+                    uFogColor: { value: scene.fog.color },
+                    uFogDensity: { value: scene.fog.density }
+                },
+                vertexShader: `
+                    varying vec3 vWorldPos;
+                    varying float vFogDepth;
+                    void main() {
+                        vec4 wp = modelMatrix * vec4(position, 1.0);
+                        vWorldPos = wp.xyz;
+                        vec4 mv = viewMatrix * wp;
+                        vFogDepth = -mv.z;
+                        gl_Position = projectionMatrix * mv;
+                    }
+                `,
+                fragmentShader: `
+                    uniform float uTime;
+                    uniform vec3 uFogColor;
+                    uniform float uFogDensity;
+                    varying vec3 vWorldPos;
+                    varying float vFogDepth;
+                    void main() {
+                        float w1 = sin(vWorldPos.z * 1.45 - uTime * 2.6 + sin(vWorldPos.x * 1.2) * 1.5);
+                        float w2 = cos(vWorldPos.x * 2.1 + vWorldPos.z * 0.85 - uTime * 1.9);
+                        float ripple = (w1 + w2) * 0.25 + 0.5;
+                        vec3 deepCol = vec3(0.09, 0.38, 0.52);
+                        vec3 skyCol  = vec3(0.42, 0.78, 0.92);
+                        vec3 col = mix(deepCol, skyCol, ripple * 0.55 + 0.25);
+                        float glint = smoothstep(0.84, 0.98, ripple);
+                        col += vec3(0.85, 0.95, 1.0) * glint * 0.45;
+                        float fogFactor = 1.0 - exp(-uFogDensity * uFogDensity * vFogDepth * vFogDepth);
+                        col = mix(col, uFogColor, clamp(fogFactor, 0.0, 1.0));
+                        gl_FragColor = vec4(col, 0.76);
+                    }
+                `
+            });
+            const waterPlane = new THREE.Mesh(new THREE.PlaneGeometry(34, 150), waterMat);
+            waterPlane.rotation.x = -Math.PI / 2;
+            waterPlane.position.set(0, WATER_Y, 0);
+            scene.add(waterPlane);
+
+            const barkTex = createBarkTexture();
+            const barkMat = new THREE.MeshStandardMaterial({ map: barkTex, roughness: 0.92 });
+            const woodMat = new THREE.MeshStandardMaterial({ color: 0x8b5a2b, roughness: 0.85 });
+            const darkWoodMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.88 });
+            const foliageMatA = new THREE.MeshStandardMaterial({ color: 0x2d6a30, roughness: 0.86 });
+            const foliageMatB = new THREE.MeshStandardMaterial({ color: 0x3b8434, roughness: 0.86 });
+            const pineMat = new THREE.MeshStandardMaterial({ color: 0x1a5328, roughness: 0.88 });
+            const rockMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.86, flatShading: true });
+
+            // 4. Sturdy Wooden Park Footbridge Crossing the Central Creek (z = 0)
+            const bridgeX = getRiverCenterX(0);
+            const bridgeGrp = new THREE.Group();
+            for (let i = -7; i <= 7; i++) {
+                const px = bridgeX + i * 0.92;
+                const arch = Math.cos(((px - bridgeX) / 6.8) * Math.PI * 0.5) * 0.85;
+                const py = 0.30 + arch;
+                const plank = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.14, 4.9), woodMat);
+                plank.position.set(px, py, 0);
+                plank.castShadow = true; plank.receiveShadow = true;
+                bridgeGrp.add(plank);
+                worldShootMeshes.push(plank);
+            }
+            // Bridge side posts & low rails (great tactical cover!)
+            [-2.35, 2.35].forEach(rz => {
+                [-5.5, -2.75, 0, 2.75, 5.5].forEach(ox => {
+                    const px = bridgeX + ox;
+                    const arch = Math.cos((ox / 6.8) * Math.PI * 0.5) * 0.85;
+                    const post = new THREE.Mesh(new THREE.BoxGeometry(0.22, 1.15, 0.22), darkWoodMat);
+                    post.position.set(px, 0.82 + arch, rz);
+                    post.castShadow = true;
+                    bridgeGrp.add(post);
+                });
+                const rail = new THREE.Mesh(new THREE.BoxGeometry(11.6, 0.14, 0.16), darkWoodMat);
+                rail.position.set(bridgeX, 1.38, rz);
+                bridgeGrp.add(rail);
+            });
+            scene.add(bridgeGrp);
+
+            // 5. Giant Hero Park Trees (Massive Oak & Pine Trunks — Squirrel Scale!)
+            const addGiantTree = (tx, tz, scale, isPine = false) => {
+                const ty = getTerrainHeight(tx, tz);
+                if (ty < WATER_Y + 0.15) return;
+                const tg = new THREE.Group();
+                tg.position.set(tx, ty - 0.15, tz);
+
+                const trunkR = (isPine ? 0.72 : 1.05) * scale;
+                const trunkH = (isPine ? 9.5 : 8.2) * scale;
+                const trunk = new THREE.Mesh(new THREE.CylinderGeometry(trunkR * 0.62, trunkR * 1.18, trunkH, 10), barkMat);
+                trunk.position.y = trunkH * 0.5;
+                trunk.castShadow = true; trunk.receiveShadow = true;
+                tg.add(trunk);
+                worldShootMeshes.push(trunk);
+
+                // Flared surface roots at trunk base (authentic giant tree look!)
+                for (let k = 0; k < 4; k++) {
+                    const a = (k / 4) * Math.PI * 2 + scale;
+                    const root = new THREE.Mesh(new THREE.CylinderGeometry(trunkR * 0.22, trunkR * 0.44, trunkR * 2.2, 6), barkMat);
+                    root.position.set(Math.cos(a) * trunkR * 0.85, trunkR * 0.35, Math.sin(a) * trunkR * 0.85);
+                    root.rotation.z = Math.cos(a) * 0.9;
+                    root.rotation.x = -Math.sin(a) * 0.9;
+                    tg.add(root);
+                }
+
+                if (isPine) {
+                    const c1 = new THREE.Mesh(new THREE.ConeGeometry(4.2 * scale, 7.5 * scale, 8), pineMat);
+                    c1.position.y = trunkH * 0.78; c1.castShadow = true;
+                    const c2 = new THREE.Mesh(new THREE.ConeGeometry(3.2 * scale, 6.2 * scale, 8), pineMat);
+                    c2.position.y = trunkH * 1.18; c2.castShadow = true;
+                    const c3 = new THREE.Mesh(new THREE.ConeGeometry(2.0 * scale, 4.5 * scale, 8), pineMat);
+                    c3.position.y = trunkH * 1.52;
+                    tg.add(c1, c2, c3);
+                } else {
+                    // Lush multi-clustered Oak canopy towering overhead
+                    const offsets = [[0, 1.0, 0, 4.5], [2.4, 0.88, 1.4, 3.2], [-2.5, 0.90, -1.2, 3.3], [0.6, 0.92, -2.5, 3.0], [-1.2, 0.95, 2.4, 2.9]];
+                    offsets.forEach(([ox, oy, oz, rad], idx) => {
+                        const puff = new THREE.Mesh(new THREE.DodecahedronGeometry(rad * scale, 1), idx % 2 === 0 ? foliageMatA : foliageMatB);
+                        puff.position.set(ox * scale, trunkH * oy + rad * 0.35 * scale, oz * scale);
+                        puff.scale.y = 0.72;
+                        puff.castShadow = true;
+                        tg.add(puff);
+                    });
+                }
+
+                scene.add(tg);
+                solidCylinders.push({ x: tx, z: tz, r: trunkR * 1.12, h: trunkH });
+            };
+
+            // Strategic Hero Trees inside the park battlefield (clear of spawn points & bridge)
+            const heroTrees = [
+                [-22, -16, 1.35, false], [-24, 15, 1.25, true], [-14, -30, 1.15, false], [-15, 28, 1.20, false],
+                [ 22, -15, 1.30, false], [ 24, 16, 1.25, true], [ 16, -29, 1.15, true],  [ 14, 29, 1.20, false],
+                [-32, -28, 1.40, true],  [-33, 26, 1.35, false],[ 33, -27, 1.35, false], [ 32, 27, 1.40, true],
+                [-14, -6,  1.05, true],  [ 15,  7, 1.05, true], [-42, 0, 1.50, false],   [ 42, 0, 1.50, false]
+            ];
+            heroTrees.forEach(([x, z, s, p]) => addGiantTree(x, z, s, p));
+
+            // Dense Perimeter Forest Framing the Park
+            for (let i = 0; i < 42; i++) {
+                const a = (i / 42) * Math.PI * 2;
+                const rad = 57 + (i % 3) * 6;
+                const px = Math.cos(a) * rad;
+                const pz = Math.sin(a) * rad;
+                addGiantTree(px, pz, 1.15 + (i % 4) * 0.2, i % 2 === 0);
+            }
+
+            // 6. Mossy Fallen Logs (Cover + Walkable North/South Creek Crossings!)
+            const addFallenLog = (lx, lz, len, r, yaw, forceY = null) => {
+                const ty = forceY !== null ? forceY : getTerrainHeight(lx, lz);
+                const endMat = new THREE.MeshStandardMaterial({ color: 0xc29560, roughness: 0.85 });
+                const log = new THREE.Mesh(
+                    new THREE.CylinderGeometry(r * 0.92, r * 1.05, len, 12),
+                    [barkMat, endMat, endMat]
+                );
+                log.rotation.z = Math.PI / 2;
+                log.rotation.y = yaw;
+                log.position.set(lx, ty + r * 0.65, lz);
+                log.castShadow = true; log.receiveShadow = true;
+                scene.add(log);
+                worldShootMeshes.push(log);
+                fallenLogs.push({ x: lx, z: lz, yaw, halfLen: len * 0.5, r, y: ty + r * 0.65 });
+            };
+
+            // North & South Giant Fallen Log Bridges crossing the stream!
+            addFallenLog(getRiverCenterX(-23), -23, 13.5, 0.82,  0.08, 0.12);
+            addFallenLog(getRiverCenterX( 23),  23, 13.5, 0.82, -0.10, 0.12);
+
+            // Tactical Battlefield Cover Logs on both banks!
+            const coverLogs = [
+                [-18,  4, 6.8, 0.58,  1.25], [-19, -9, 6.2, 0.55, -1.15],
+                [ 18, -4, 6.8, 0.58, -1.20], [ 19,  9, 6.2, 0.55,  1.15],
+                [-28,  0, 7.2, 0.62,  1.52], [ 28,  0, 7.2, 0.62,  1.52],
+                [-10, 16, 5.5, 0.52,  0.45], [ 11, -17, 5.5, 0.52, -0.45],
+                [-28,-16, 5.8, 0.55,  0.65], [ 28, 16, 5.8, 0.55,  0.65]
+            ];
+            coverLogs.forEach(([x, z, len, r, yaw]) => addFallenLog(x, z, len, r, yaw));
+
+            // 7. Park Benches, Giant Stumps & Boulders
+            const addStump = (sx, sz, r) => {
+                const ty = getTerrainHeight(sx, sz);
+                if (ty < WATER_Y + 0.1) return;
+                const endMat = new THREE.MeshStandardMaterial({ color: 0xc29560, roughness: 0.85 });
+                const m = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.9, r * 1.15, 1.05, 12), [barkMat, endMat, endMat]);
+                m.position.set(sx, ty + 0.45, sz);
+                m.castShadow = true; m.receiveShadow = true;
+                scene.add(m);
+                worldShootMeshes.push(m);
+                solidCylinders.push({ x: sx, z: sz, r: r * 1.05, h: 1.1 });
+            };
+            [[-12, -13, 0.95], [12, 13, 0.95], [-26, 9, 1.05], [26, -9, 1.05], [-34, -8, 0.9], [34, 8, 0.9]].forEach(s => addStump(...s));
+
+            // Giant Park Benches (epic squirrel-scale cover!)
+            const addParkBench = (bx, bz, yaw) => {
+                const ty = getTerrainHeight(bx, bz);
+                const bg = new THREE.Group();
+                bg.position.set(bx, ty, bz);
+                bg.rotation.y = yaw;
+                const seat = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.18, 1.0), woodMat);
+                seat.position.y = 0.95; seat.castShadow = true; seat.receiveShadow = true;
+                const back = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.78, 0.16), woodMat);
+                back.position.set(0, 1.55, -0.46); back.rotation.x = -0.15; back.castShadow = true;
+                const ironMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5, metalness: 0.6 });
+                [-1.65, 1.65].forEach(lx => {
+                    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.95, 0.85), ironMat);
+                    leg.position.set(lx, 0.475, 0);
+                    bg.add(leg);
+                });
+                bg.add(seat, back);
+                scene.add(bg);
+                worldShootMeshes.push(seat, back);
+                solidCylinders.push({ x: bx, z: bz, r: 1.25, h: 1.9 });
+            };
+            addParkBench(-12, 8, 0.9);
+            addParkBench( 12, -8, -2.2);
+            addParkBench(-25, -24, 0.4);
+            addParkBench( 25,  24, -2.7);
+
+            // Mossy Park Boulders
+            const boulders = [[-9, -20, 1.2], [9, 20, 1.25], [-21, 21, 1.4], [21, -21, 1.35], [-38, 14, 1.5], [38, -14, 1.5], [-16, 1, 1.1], [16, -1, 1.1]];
+            boulders.forEach(([rx, rz, rs]) => {
+                const ry = getTerrainHeight(rx, rz);
+                const m = new THREE.Mesh(new THREE.DodecahedronGeometry(rs, 0), rockMat);
+                m.position.set(rx, ry + rs * 0.42, rz);
+                m.scale.set(1.25, 0.78, 1.05);
+                m.castShadow = true; m.receiveShadow = true;
+                scene.add(m);
+                worldShootMeshes.push(m);
+                solidCylinders.push({ x: rx, z: rz, r: rs * 1.1, h: rs * 1.2 });
+            });
+
+            // Faction Camp Banners (West Acorn Vanguard vs East Burrow Ops)
+            const addTeamFlag = (fx, fz, hex) => {
+                const fy = getTerrainHeight(fx, fz);
+                const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 6.2, 8), darkWoodMat);
+                pole.position.set(fx, fy + 3.1, fz);
+                const flag = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.2, 0.08), new THREE.MeshStandardMaterial({ color: hex, roughness: 0.6 }));
+                flag.position.set(fx + 1.1, fy + 5.4, fz);
+                scene.add(pole, flag);
+            };
+            addTeamFlag(-41, 0, 0xf97316);
+            addTeamFlag( 41, 0, 0xfacc15);
+
+            // 8. WIND-BLOWN SWAYING GRASS (4,200 Instanced Crossed Grass Tufts with Custom Vertex Shader!)
+            buildWindGrassField();
+
+            // 9. Puffy Clouds & Ambient Park Birds Overhead
+            cloudsGroup = new THREE.Group();
+            const cMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.86 });
+            const puffGeo = new THREE.DodecahedronGeometry(4.5, 0);
+            for (let i = 0; i < 16; i++) {
+                const cg = new THREE.Group();
+                cg.position.set(-90 + Math.random() * 180, 36 + Math.random() * 12, -80 + Math.random() * 160);
+                for (let k = 0; k < 3; k++) {
+                    const p = new THREE.Mesh(puffGeo, cMat);
+                    p.position.set((k - 1) * 4.2, k === 1 ? 0.9 : 0, 0);
+                    p.scale.set(1.5, 0.55, 1.0);
+                    cg.add(p);
+                }
+                cloudsGroup.add(cg);
+            }
+            scene.add(cloudsGroup);
+
+            // Circling Park Birds
+            const wingGeo = new THREE.BoxGeometry(0.55, 0.04, 0.22);
+            wingGeo.translate(0.26, 0, 0);
+            const birdMat = new THREE.MeshLambertMaterial({ color: 0x1e293b });
+            for (let i = 0; i < 10; i++) {
+                const bg = new THREE.Group();
+                const bBody = new THREE.Mesh(new THREE.SphereGeometry(0.16, 6, 5), birdMat);
+                const wL = new THREE.Mesh(wingGeo, birdMat); wL.scale.x = -1;
+                const wR = new THREE.Mesh(wingGeo, birdMat);
+                bg.add(bBody, wL, wR);
+                scene.add(bg);
+                parkBirds.push({
+                    grp: bg, wL, wR,
+                    angle: Math.random() * Math.PI * 2,
+                    rad: 18 + Math.random() * 34,
+                    y: 14 + Math.random() * 11,
+                    speed: 0.22 + Math.random() * 0.16,
+                    phase: Math.random() * 6.28
+                });
+            }
+        }
+
+        function buildWindGrassField() {
+            // Crossed double-blade tuft geometry so grass looks lush from every angle!
+            const positions = [];
+            const uvs = [];
+            const indices = [];
+            const addBlade = (ang, w, h) => {
+                const base = positions.length / 3;
+                const c = Math.cos(ang), s = Math.sin(ang);
+                positions.push(-w * c, 0, -w * s); uvs.push(0, 0);
+                positions.push( w * c, 0,  w * s); uvs.push(1, 0);
+                positions.push( 0,     h,  0);     uvs.push(0.5, 1);
+                indices.push(base, base + 1, base + 2);
+            };
+            addBlade(0, 0.16, 0.62);
+            addBlade(Math.PI / 3, 0.15, 0.56);
+            addBlade(-Math.PI / 3, 0.15, 0.58);
+
+            const tuftGeo = new THREE.BufferGeometry();
+            tuftGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+            tuftGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+            tuftGeo.setIndex(indices);
+
+            grassMat = new THREE.ShaderMaterial({
+                side: THREE.DoubleSide,
+                uniforms: {
+                    uTime: { value: 0 },
+                    uFogColor: { value: scene.fog.color },
+                    uFogDensity: { value: scene.fog.density }
+                },
+                vertexShader: `
+                    uniform float uTime;
+                    varying float vHeight;
+                    varying float vFogDepth;
+                    varying vec3 vColor;
+                    void main() {
+                        vHeight = uv.y;
+                        #ifdef USE_INSTANCING_COLOR
+                            vColor = instanceColor;
+                        #else
+                            vColor = vec3(0.32, 0.62, 0.24);
+                        #endif
+
+                        vec4 worldBase = modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+                        vec3 localPos = position;
+
+                        // Traveling wind gust waves swaying blade tips smoothly!
+                        float gust = sin(uTime * 2.3 + worldBase.x * 0.22 + worldBase.z * 0.16)
+                                   + cos(uTime * 3.7 + worldBase.x * 0.45 - worldBase.z * 0.32) * 0.35;
+                        float bend = uv.y * uv.y * 0.24;
+                        localPos.x += gust * bend;
+                        localPos.z += gust * bend * 0.55;
+
+                        vec4 mvPos = modelViewMatrix * instanceMatrix * vec4(localPos, 1.0);
+                        vFogDepth = -mvPos.z;
+                        gl_Position = projectionMatrix * mvPos;
+                    }
+                `,
+                fragmentShader: `
+                    uniform vec3 uFogColor;
+                    uniform float uFogDensity;
+                    varying float vHeight;
+                    varying float vFogDepth;
+                    varying vec3 vColor;
+                    void main() {
+                        vec3 rootCol = vColor * 0.58;
+                        vec3 tipCol  = vColor * 1.28 + vec3(0.08, 0.12, 0.02);
+                        vec3 col = mix(rootCol, tipCol, vHeight);
+                        float fogFactor = 1.0 - exp(-uFogDensity * uFogDensity * vFogDepth * vFogDepth);
+                        col = mix(col, uFogColor, clamp(fogFactor, 0.0, 1.0));
+                        gl_FragColor = vec4(col, 1.0);
+                    }
+                `
+            });
+
+            const GRASS_COUNT = 4200;
+            const inst = new THREE.InstancedMesh(tuftGeo, grassMat, GRASS_COUNT);
+            const dummy = new THREE.Object3D();
+            const cTmp = new THREE.Color();
+            const grassShades = [0x3f8a32, 0x529e3a, 0x65a30d, 0x35752a, 0x7cb342];
+
+            let placed = 0;
+            for (let tries = 0; tries < 9000 && placed < GRASS_COUNT; tries++) {
+                const gx = (Math.random() - 0.5) * 108;
+                const gz = (Math.random() - 0.5) * 108;
+                const gy = getTerrainHeight(gx, gz);
+                if (gy < WATER_Y + 0.18) continue; // Keep out of water channel!
+                dummy.position.set(gx, gy - 0.04, gz);
+                dummy.rotation.set(0, Math.random() * Math.PI * 2, 0);
+                const sc = 0.75 + Math.random() * 0.95;
+                dummy.scale.set(sc, sc * (0.85 + Math.random() * 0.5), sc);
+                dummy.updateMatrix();
+                inst.setMatrixAt(placed, dummy.matrix);
+                cTmp.setHex(grassShades[placed % grassShades.length]);
+                inst.setColorAt(placed, cTmp);
+                placed++;
+            }
+            inst.count = placed;
+            inst.instanceMatrix.needsUpdate = true;
+            if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+            scene.add(inst);
+        }
+
+        // ============================================================================
+        // SCULPTED 3D SQUIRREL & GROUND SQUIRREL CHARACTER MODELS + MODERN GUNS
+        // ============================================================================
+        function createRodentSoldierMesh(teamId, isPlayer = false) {
+            const t = TEAMS[teamId];
+            const isSquirrel = (teamId === 'squirrel');
+            const root = new THREE.Group();
+
+            const furMat    = new THREE.MeshStandardMaterial({ color: t.furMain, roughness: 0.78 });
+            const bellyMat  = new THREE.MeshStandardMaterial({ color: t.furBelly, roughness: 0.85 });
+            const helmMat   = new THREE.MeshStandardMaterial({ color: t.helmet, roughness: 0.52 });
+            const vestMat   = new THREE.MeshStandardMaterial({ color: t.vest, roughness: 0.75 });
+            const darkMat   = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.45, metalness: 0.5 });
+            const gunMat    = new THREE.MeshStandardMaterial({ color: 0x27272a, roughness: 0.35, metalness: 0.72 });
+            const goggleMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.15, metalness: 0.8 });
+
+            const bodyPivot = new THREE.Group();
+            root.add(bodyPivot);
+
+            // Sturdy Hind Legs (animated during running!)
+            const legGeo = new THREE.CapsuleGeometry(0.11, 0.28, 5, 8);
+            const legL = new THREE.Mesh(legGeo, furMat); legL.position.set(-0.18, 0.26, 0); legL.castShadow = true;
+            const legR = new THREE.Mesh(legGeo, furMat); legR.position.set( 0.18, 0.26, 0); legR.castShadow = true;
+
+            // Torso + Cream Belly + Tactical Combat Vest
+            const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.28, 0.42, 8, 12), furMat);
+            torso.position.set(0, 0.76, 0);
+            torso.castShadow = true;
+
+            const belly = new THREE.Mesh(new THREE.SphereGeometry(0.23, 10, 8), bellyMat);
+            belly.scale.set(0.9, 1.35, 0.65);
+            belly.position.set(0, 0.74, -0.14);
+
+            const vest = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.46, 0.44), vestMat);
+            vest.position.set(0, 0.78, 0.01);
+            vest.castShadow = true;
+
+            // Distinct Sculpted Head, Snout, Ears & Tactical Helmet
+            const headGrp = new THREE.Group();
+            headGrp.position.set(0, 1.24, -0.02);
+
+            const skull = new THREE.Mesh(new THREE.SphereGeometry(0.26, 12, 10), furMat);
+            skull.scale.set(1.0, 0.94, 1.12);
+            skull.castShadow = true;
+
+            const snout = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8), bellyMat);
+            snout.position.set(0, -0.04, -0.24);
+            const nose = new THREE.Mesh(new THREE.SphereGeometry(0.045, 7, 6), darkMat);
+            nose.position.set(0, -0.01, -0.35);
+
+            // Bright Expressive Rodent Eyes
+            const eyeMat = new THREE.MeshBasicMaterial({ color: 0x09090b });
+            [-0.14, 0.14].forEach(ex => {
+                const e = new THREE.Mesh(new THREE.SphereGeometry(0.052, 8, 6), eyeMat);
+                e.position.set(ex, 0.05, -0.20);
+                headGrp.add(e);
+            });
+
+            // Species-Specific Ears: Tufted Pointy Ears for Squirrels vs Round Short Ears for Ground Squirrels!
+            [-0.18, 0.18].forEach(ex => {
+                const ear = isSquirrel
+                    ? new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.22, 7), furMat)
+                    : new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 6), furMat);
+                ear.position.set(ex, isSquirrel ? 0.26 : 0.18, 0.02);
+                headGrp.add(ear);
+            });
+
+            // Modern Tactical Combat Helmet + Goggles on Helmet!
+            const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.285, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.56), helmMat);
+            helmet.position.set(0, 0.04, 0.01);
+            helmet.castShadow = true;
+            const goggleBand = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.10, 0.12), goggleMat);
+            goggleBand.position.set(0, 0.13, -0.22);
+            headGrp.add(skull, snout, nose, helmet, goggleBand);
+
+            // Iconic Species Tail (+Z back)!
+            const tailPivot = new THREE.Group();
+            tailPivot.position.set(0, 0.52, 0.25);
+            if (isSquirrel) {
+                // Big Signature Fluffy S-Curved Bushy Squirrel Tail!
+                const t1 = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8), furMat);
+                t1.scale.set(0.85, 1.3, 0.95); t1.position.set(0, 0.18, 0.18); t1.castShadow = true;
+                const t2 = new THREE.Mesh(new THREE.SphereGeometry(0.28, 10, 8), furMat);
+                t2.scale.set(0.95, 1.45, 1.0); t2.position.set(0, 0.56, 0.30); t2.castShadow = true;
+                const t3 = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8), bellyMat);
+                t3.scale.set(0.88, 1.15, 1.1); t3.position.set(0, 0.92, 0.16); t3.castShadow = true;
+                tailPivot.add(t1, t2, t3);
+            } else {
+                // Ground Squirrel (Sysel): Slim, Shorter Alert Tail!
+                const st = new THREE.Mesh(new THREE.CapsuleGeometry(0.085, 0.44, 6, 8), furMat);
+                st.rotation.x = 0.72;
+                st.position.set(0, 0.14, 0.22);
+                st.castShadow = true;
+                tailPivot.add(st);
+            }
+
+            // Right Shoulder Weapon Arm + Modern Firearm + Muzzle Flash!
+            const gunPivot = new THREE.Group();
+            gunPivot.position.set(0.32, 0.88, -0.14);
+
+            const armR = new THREE.Mesh(new THREE.CapsuleGeometry(0.085, 0.26, 5, 7), furMat);
+            armR.rotation.x = Math.PI / 2;
+            armR.position.set(0, -0.04, -0.14);
+
+            const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.15, 0.58), gunMat);
+            receiver.position.set(0, 0, -0.34);
+            receiver.castShadow = true;
+
+            const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.032, 0.52, 8), darkMat);
+            barrel.rotation.x = Math.PI / 2;
+            barrel.position.set(0, 0.02, -0.78);
+
+            const mag = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.24, 0.12), darkMat);
+            mag.position.set(0, -0.15, -0.38);
+            mag.rotation.x = 0.25;
+
+            const scope = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.042, 0.24, 8), darkMat);
+            scope.rotation.x = Math.PI / 2;
+            scope.position.set(0, 0.12, -0.32);
+
+            const muzzleTip = new THREE.Object3D();
+            muzzleTip.position.set(0, 0.02, -1.06);
+
+            const muzzleFlash = new THREE.Mesh(
+                new THREE.DodecahedronGeometry(0.18, 0),
+                new THREE.MeshBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.92 })
+            );
+            muzzleFlash.position.copy(muzzleTip.position);
+            muzzleFlash.visible = false;
+
+            const flashLight = isPlayer ? new THREE.PointLight(0xffb703, 0, 7, 2) : null;
+            if (flashLight) {
+                flashLight.position.copy(muzzleTip.position);
+                gunPivot.add(flashLight);
+            }
+
+            gunPivot.add(armR, receiver, barrel, mag, scope, muzzleTip, muzzleFlash);
+
+            // Left Support Arm reaching across to hold rifle handguard
+            const armL = new THREE.Mesh(new THREE.CapsuleGeometry(0.08, 0.28, 5, 7), furMat);
+            armL.position.set(-0.24, 0.84, -0.22);
+            armL.rotation.set(1.25, 0, -0.45);
+
+            // Generous Raycast Hitbox for crisp FPS shooting!
+            const hitBox = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.44, 0.44, 1.62, 10),
+                new THREE.MeshBasicMaterial({ visible: false })
+            );
+            hitBox.position.set(0, 0.82, 0);
+
+            bodyPivot.add(legL, legR, torso, belly, vest, headGrp, tailPivot, gunPivot, armL, hitBox);
+            scene.add(root);
+
+            return {
+                root, bodyPivot, legL, legR, headGrp, tailPivot, gunPivot,
+                muzzleTip, muzzleFlash, flashLight, hitBox, barrel, scope,
+                furMat
+            };
+        }
+
+        // ============================================================================
+        // SPAWN COMBATANTS (Player + 11 AI Teammates & Enemies)
+        // ============================================================================
+        function getSpawnPoint(teamId, slotIdx) {
+            const baseX = TEAMS[teamId].spawnX;
+            for (let tries = 0; tries < 20; tries++) {
+                const x = baseX + (Math.random() - 0.5) * 14;
+                const z = (slotIdx - 2.5) * 8.5 + (Math.random() - 0.5) * 6;
+                const blocked = solidCylinders.some(c => Math.hypot(x - c.x, z - c.z) < c.r + 1.2);
+                if (!blocked) {
+                    return { x, y: getTerrainHeight(x, z), z };
+                }
+            }
+            return { x: baseX, y: getTerrainHeight(baseX, 0), z: (slotIdx - 2.5) * 6 };
+        }
+
+        function createUnitOverheadDOM(u) {
+            if (u.isPlayer) return null;
+            const el = document.createElement('div');
+            el.className = 'unit-tag';
+            const isAlly = (u.team === state.playerTeam);
+            const barCol = isAlly ? '#38bdf8' : '#ef4444';
+            el.innerHTML = `
+                <div class="text-[9px] font-black drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)] ${isAlly ? 'text-sky-300' : 'text-rose-300'}">${u.name}</div>
+                <div class="unit-hp-track"><div class="unit-hp-fill" style="width:100%; background:${barCol};"></div></div>
+            `;
+            $('unit-bars-layer').appendChild(el);
+            return el;
+        }
+
+        function buildMatchUnits() {
+            // Clear existing units
+            units.forEach(u => {
+                scene.remove(u.model.root);
+                if (u.barEl) u.barEl.remove();
+            });
+            units = [];
+            unitHitMeshes = [];
+
+            const spawnTeam = (teamId) => {
+                for (let i = 0; i < TEAM_SIZE; i++) {
+                    const isPlayer = (teamId === state.playerTeam && i === 0);
+                    const sp = getSpawnPoint(teamId, i);
+                    const model = createRodentSoldierMesh(teamId, isPlayer);
+                    const initialYaw = (teamId === 'squirrel') ? -Math.PI / 2 : Math.PI / 2;
+
+                    const u = {
+                        id: units.length,
+                        team: teamId,
+                        isPlayer,
+                        name: isPlayer ? 'YOU' : BOT_NAMES[teamId][i % BOT_NAMES[teamId].length],
+                        slotIdx: i,
+                        model,
+
+                        x: sp.x, y: sp.y, z: sp.z,
+                        vx: 0, vy: 0, vz: 0,
+                        yaw: initialYaw,
+                        pitch: 0,
+                        onGround: true,
+
+                        hp: 100,
+                        maxHp: 100,
+                        alive: true,
+                        respawnTimer: 0,
+                        lastHurtTime: -99,
+                        hitFlashTimer: 0,
+                        flashTimer: 0,
+                        runPhase: Math.random() * 6.28,
+                        stepCD: 0,
+
+                        // Upgraded Tactical AI Brain (FSM: PATROL / ENGAGE / FLANK / COVER / EVADE)
+                        aiWeaponIdx: i % 3 === 1 ? 1 : (i % 3 === 2 ? 2 : 0),
+                        aiState: 'PATROL',
+                        aiTargetId: -1,
+                        aiHasLOS: false,
+                        aiLosCD: Math.random() * 0.25,
+                        aiFireCD: 0.5 + Math.random() * 0.7,
+                        aiBurstLeft: 3,
+                        aiGrenadeCD: 5.5 + Math.random() * 8.5,
+                        aiGoalX: (Math.random() - 0.5) * 16,
+                        aiGoalZ: (Math.random() - 0.5) * 44,
+                        aiCoverX: 0,
+                        aiCoverZ: 0,
+                        aiRepathCD: 1.2 + Math.random() * 2.0,
+                        aiStrafeDir: Math.random() < 0.5 ? 1 : -1,
+                        aiJumpCD: 0,
+                        aiStuckTimer: 0,
+                        aiLastCheckX: sp.x,
+                        aiLastCheckZ: sp.z,
+                        barEl: null
+                    };
+                    // Match bot's 3D barrel/scope silhouette to its weapon role!
+                    if (!isPlayer) {
+                        model.barrel.scale.set(1, u.aiWeaponIdx === 2 ? 1.45 : (u.aiWeaponIdx === 1 ? 0.85 : 1.0), 1);
+                        model.scope.visible = (u.aiWeaponIdx !== 1);
+                    }
+                    u.barEl = createUnitOverheadDOM(u);
+                    model.hitBox.userData = { unit: u };
+                    if (!isPlayer) unitHitMeshes.push(model.hitBox);
+                    model.root.position.set(u.x, u.y, u.z);
+                    model.root.rotation.y = u.yaw;
+
+                    units.push(u);
+                    if (isPlayer) playerUnit = u;
+                }
+            };
+
+            spawnTeam('squirrel');
+            spawnTeam('gopher');
+        }
+
+        function respawnUnit(u) {
+            const sp = getSpawnPoint(u.team, u.slotIdx);
+            u.x = sp.x; u.y = sp.y; u.z = sp.z;
+            u.vx = u.vy = u.vz = 0;
+            u.hp = u.maxHp;
+            u.alive = true;
+            u.onGround = true;
+            u.yaw = (u.team === 'squirrel') ? -Math.PI / 2 : Math.PI / 2;
+            u.pitch = 0;
+            u.model.bodyPivot.rotation.set(0, 0, 0);
+            u.model.root.visible = true;
+            u.model.hitBox.visible = true;
+            u.aiState = 'PATROL';
+            u.aiHasLOS = false;
+            u.aiGrenadeCD = 6.0 + Math.random() * 7.0;
+            u.aiBurstLeft = 3;
+
+            if (u.isPlayer) {
+                state.ammo = WEAPONS.map(w => w.magSize);
+                state.reloading = false;
+                $('respawn-banner').classList.add('hidden');
+                updateWeaponHUD();
+            }
+        }
+
+        // ============================================================================
+        // COMBAT: TRACERS, BALLISTICS, DAMAGE, GRENADES & PARTICLES
+        // ============================================================================
+        const pGeo = new THREE.SphereGeometry(0.08, 6, 5);
+        function spawnParticles(pos, colorHex, count = 8, speed = 3.5, upward = 2.2) {
+            for (let i = 0; i < count; i++) {
+                const m = new THREE.Mesh(pGeo, new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 1 }));
+                m.position.copy(pos);
+                scene.add(m);
+                const a = Math.random() * Math.PI * 2;
+                const spd = (0.4 + Math.random() * 0.8) * speed;
+                particles.push({
+                    mesh: m,
+                    vel: new THREE.Vector3(Math.cos(a) * spd, upward * (0.4 + Math.random() * 0.9), Math.sin(a) * spd),
+                    life: 0.35 + Math.random() * 0.3,
+                    maxLife: 0.65,
+                    scaleGrowth: 0.4
+                });
+            }
+        }
+
+        function spawnTracer(startPt, endPt, colorHex) {
+            const dir = new THREE.Vector3().subVectors(endPt, startPt);
+            const len = Math.min(dir.length(), 130);
+            if (len < 0.2) return;
+            const geo = new THREE.CylinderGeometry(0.024, 0.024, len, 5);
+            geo.rotateX(Math.PI / 2);
+            const mat = new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.88 });
+            const m = new THREE.Mesh(geo, mat);
+            m.position.copy(startPt).addScaledVector(dir.normalize(), len * 0.5);
+            m.lookAt(endPt);
+            scene.add(m);
+            tracers.push({ mesh: m, life: 0.085, maxLife: 0.085 });
+        }
+
+        function addKillFeed(killer, victim, weaponLabel) {
+            const el = document.createElement('div');
+            el.className = 'kill-item tac-glass rounded-xl px-2.5 py-1 text-[10px] font-bold flex items-center gap-1.5 border border-white/10';
+            const kCol = killer.team === 'squirrel' ? 'text-orange-300' : 'text-amber-200';
+            const vCol = victim.team === 'squirrel' ? 'text-orange-300' : 'text-amber-200';
+            el.innerHTML = `<span class="${kCol}">${killer.name}</span><span class="text-slate-400">[${weaponLabel}]</span><span class="${vCol}">${victim.name}</span>`;
+            const feed = $('kill-feed');
+            feed.prepend(el);
+            while (feed.children.length > 5) feed.lastChild.remove();
+            setTimeout(() => el.remove(), 3900);
+        }
+
+        function damageUnit(victim, amount, attacker, weaponLabel) {
+            if (!victim.alive || state.phase !== 'PLAYING') return;
+            victim.hp -= amount;
+            victim.lastHurtTime = state.elapsed;
+            victim.hitFlashTimer = 0.14;
+
+            if (attacker && attacker.isPlayer) {
+                const isKill = victim.hp <= 0;
+                playHitTick(isKill);
+                state.hitmarkerTimer = isKill ? 0.24 : 0.14;
+                const hm = $('hitmarker');
+                hm.classList.toggle('kill', isKill);
+                hm.style.opacity = '1';
+            }
+
+            if (victim.isPlayer) {
+                state.damageFlash = 0.9;
+                $('damage-vignette').style.opacity = '0.85';
+            }
+
+            if (victim.hp <= 0) {
+                victim.hp = 0;
+                victim.alive = false;
+                victim.respawnTimer = victim.isPlayer ? 3.2 : 4.2;
+                victim.model.bodyPivot.rotation.x = Math.PI * 0.48;
+                victim.model.hitBox.visible = false;
+
+                spawnParticles(new THREE.Vector3(victim.x, victim.y + 0.9, victim.z), TEAMS[victim.team].furMain, 14, 4.2, 3.0);
+
+                if (attacker) {
+                    state.scores[attacker.team]++;
+                    if (attacker.isPlayer) state.playerKills++;
+                    if (victim.isPlayer) state.playerDeaths++;
+                    addKillFeed(attacker, victim, weaponLabel);
+                    updateScoreHUD();
+
+                    if (state.scores[attacker.team] >= TARGET_SCORE) {
+                        endMatch(attacker.team);
+                    }
+                }
+
+                if (victim.isPlayer) {
+                    $('respawn-banner').classList.remove('hidden');
+                }
+            }
+        }
+
+        function fireWeaponFromUnit(shooter, wIdx, aimTargetPt = null) {
+            const w = WEAPONS[wIdx];
+            const muzzlePos = new THREE.Vector3();
+            shooter.model.muzzleTip.getWorldPosition(muzzlePos);
+
+            // Show brief muzzle flash
+            shooter.model.muzzleFlash.visible = true;
+            shooter.flashTimer = 0.055;
+            if (shooter.model.flashLight) shooter.model.flashLight.intensity = 10;
+
+            // Spatialized gunshot volume based on distance to player
+            const distToPlayer = playerUnit ? Math.hypot(shooter.x - playerUnit.x, shooter.z - playerUnit.z) : 0;
+            const vol = shooter.isPlayer ? 1.0 : Math.max(0, 1 - distToPlayer / 68) * 0.65;
+            playGunshot(wIdx, vol);
+
+            // Determine exact aim point for player via center-screen raycast (perfect OTS alignment!)
+            let baseTarget = aimTargetPt;
+            if (shooter.isPlayer && !baseTarget) {
+                raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+                raycaster.far = w.range;
+                const enemyHits = units
+                    .filter(u => u.alive && u.team !== shooter.team)
+                    .map(u => u.model.hitBox);
+                const allTargets = [...enemyHits, ...worldShootMeshes];
+                const cHits = raycaster.intersectObjects(allTargets, false);
+                if (cHits.length > 0 && cHits[0].distance > 2.2) {
+                    baseTarget = cHits[0].point.clone();
+                } else {
+                    baseTarget = camera.position.clone().addScaledVector(raycaster.ray.direction, w.range);
+                }
+            }
+
+            const baseDir = new THREE.Vector3().subVectors(baseTarget, muzzlePos).normalize();
+            const spread = shooter.isPlayer ? (isADS ? w.adsSpread : w.spread) : (w.spread * 2.1);
+
+            const enemyHitboxes = units
+                .filter(u => u.alive && u.team !== shooter.team)
+                .map(u => u.model.hitBox);
+            const allSolids = [...enemyHitboxes, ...worldShootMeshes];
+
+            for (let p = 0; p < w.pellets; p++) {
+                const dir = baseDir.clone();
+                dir.x += (Math.random() - 0.5) * spread * 2;
+                dir.y += (Math.random() - 0.5) * spread * 2;
+                dir.z += (Math.random() - 0.5) * spread * 2;
+                dir.normalize();
+
+                raycaster.set(muzzlePos, dir);
+                raycaster.far = w.range;
+                const hits = raycaster.intersectObjects(allSolids, false);
+
+                if (hits.length > 0) {
+                    const hit = hits[0];
+                    spawnTracer(muzzlePos, hit.point, TEAMS[shooter.team].tracer);
+                    const hitUnit = hit.object.userData && hit.object.userData.unit;
+                    if (hitUnit && hitUnit.alive && hitUnit.team !== shooter.team) {
+                        const isHeadshot = (hit.point.y - hitUnit.y) > 1.15;
+                        const dmg = Math.round(w.damage * (isHeadshot ? 1.5 : 1.0));
+                        damageUnit(hitUnit, dmg, shooter, isHeadshot ? `${w.name.split(' ')[0]} 🎯` : w.name.split(' ')[0]);
+                        spawnParticles(hit.point, 0xfef08a, 4, 2.6, 1.5);
+                    } else {
+                        spawnParticles(hit.point, 0xc2b280, 4, 2.4, 1.8);
+                    }
+                } else {
+                    const farPt = muzzlePos.clone().addScaledVector(dir, w.range);
+                    spawnTracer(muzzlePos, farPt, TEAMS[shooter.team].tracer);
+                }
+            }
+        }
+
+        function spawnAcornGrenade(owner, startPos, velVec, fuseSec = 1.85) {
+            const grp = new THREE.Group();
+            const nut = new THREE.Mesh(new THREE.SphereGeometry(0.18, 10, 8), new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.6 }));
+            const cap = new THREE.Mesh(new THREE.SphereGeometry(0.20, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.48), new THREE.MeshStandardMaterial({ color: 0x365314, roughness: 0.8 }));
+            cap.position.y = 0.04;
+            const isEnemyToPlayer = owner.team !== state.playerTeam;
+            const blinkMat = new THREE.MeshBasicMaterial({ color: isEnemyToPlayer ? 0xff2244 : 0x38bdf8 });
+            const blink = new THREE.Mesh(new THREE.SphereGeometry(0.075, 6, 6), blinkMat);
+            blink.position.y = 0.24;
+            grp.add(nut, cap, blink);
+            grp.position.copy(startPos);
+            scene.add(grp);
+
+            // Subtle translucent blast-warning ring on ground beneath grenade!
+            const ringMat = new THREE.MeshBasicMaterial({
+                color: isEnemyToPlayer ? 0xef4444 : 0x38bdf8,
+                transparent: true,
+                opacity: 0.35,
+                side: THREE.DoubleSide,
+                depthWrite: false
+            });
+            const ring = new THREE.Mesh(new THREE.RingGeometry(0.35, 0.55, 20), ringMat);
+            ring.rotation.x = -Math.PI / 2;
+            ring.position.set(startPos.x, getTerrainHeight(startPos.x, startPos.z) + 0.08, startPos.z);
+            scene.add(ring);
+
+            grenades.push({
+                mesh: grp,
+                blink,
+                ring,
+                owner,
+                vel: velVec.clone(),
+                fuse: fuseSec,
+                maxFuse: fuseSec
+            });
+
+            const distP = playerUnit ? startPos.distanceTo(new THREE.Vector3(playerUnit.x, playerUnit.y, playerUnit.z)) : 0;
+            if (owner.isPlayer || distP < 26) playReloadClick();
+        }
+
+        function throwAcornGrenade() {
+            if (!playerUnit || !playerUnit.alive || state.grenadeCD > 0) return;
+            state.grenadeCD = 6.5;
+
+            const dir = new THREE.Vector3();
+            camera.getWorldDirection(dir);
+            const start = new THREE.Vector3(playerUnit.x, playerUnit.y + 1.35, playerUnit.z).addScaledVector(dir, 0.7);
+            const vel = dir.multiplyScalar(19.5).add(new THREE.Vector3(0, 5.5, 0));
+            spawnAcornGrenade(playerUnit, start, vel, 1.75);
+        }
+
+        function throwBotAcornGrenade(bot, targetPos) {
+            const start = new THREE.Vector3(bot.x, bot.y + 1.35, bot.z);
+            const dx = (targetPos.x + (Math.random() - 0.5) * 2.4) - start.x;
+            const dz = (targetPos.z + (Math.random() - 0.5) * 2.4) - start.z;
+            const dy = (targetPos.y + 0.35) - start.y;
+            const horizDist = Math.hypot(dx, dz);
+
+            // Exact ballistic parabola to lob cleanly over fallen logs & low cover!
+            const flightT = THREE.MathUtils.clamp(horizDist / 14.5, 0.75, 1.45);
+            const vx = dx / flightT;
+            const vz = dz / flightT;
+            const vy = (dy + 0.5 * 18.5 * flightT * flightT) / flightT;
+
+            spawnAcornGrenade(bot, start, new THREE.Vector3(vx, Math.min(16.5, vy), vz), flightT + 0.58);
+        }
+
+        function updateGrenades(dt) {
+            let dangerNearPlayer = false;
+
+            for (let i = grenades.length - 1; i >= 0; i--) {
+                const g = grenades[i];
+                g.fuse -= dt;
+                g.vel.y -= 18.5 * dt;
+                g.mesh.position.addScaledVector(g.vel, dt);
+                g.mesh.rotation.x += dt * 9;
+                g.mesh.rotation.z += dt * 7;
+
+                const gx = g.mesh.position.x, gz = g.mesh.position.z;
+                const groundY = getTerrainHeight(gx, gz);
+                const gy = groundY + 0.18;
+                if (g.mesh.position.y < gy) {
+                    g.mesh.position.y = gy;
+                    g.vel.y = Math.abs(g.vel.y) * 0.42;
+                    g.vel.x *= 0.68;
+                    g.vel.z *= 0.68;
+                }
+
+                // Pulse LED & expand warning ring as detonation nears
+                const pulseFreq = g.fuse < 0.65 ? 28 : 10;
+                g.blink.scale.setScalar(0.85 + Math.sin(state.elapsed * pulseFreq) * 0.45);
+                if (g.ring) {
+                    const prog = 1 - Math.max(0, g.fuse / g.maxFuse);
+                    g.ring.position.set(gx, Math.max(WATER_Y + 0.05, groundY + 0.07), gz);
+                    const sc = 0.8 + prog * 2.2;
+                    g.ring.scale.setScalar(sc);
+                    g.ring.material.opacity = 0.22 + prog * 0.45;
+                }
+
+                if (playerUnit && playerUnit.alive && g.owner.team !== playerUnit.team) {
+                    const dp = Math.hypot(playerUnit.x - gx, playerUnit.z - gz);
+                    if (dp < 9.2) dangerNearPlayer = true;
+                }
+
+                if (g.fuse <= 0) {
+                    const pos = g.mesh.position.clone();
+                    scene.remove(g.mesh);
+                    if (g.ring) {
+                        scene.remove(g.ring);
+                        g.ring.geometry.dispose();
+                        g.ring.material.dispose();
+                    }
+                    grenades.splice(i, 1);
+
+                    const distP = playerUnit ? pos.distanceTo(new THREE.Vector3(playerUnit.x, playerUnit.y, playerUnit.z)) : 0;
+                    playExplosionSound(Math.max(0.25, 1 - distP / 75));
+                    spawnParticles(pos, 0xf97316, 22, 7.5, 5.5);
+                    spawnParticles(pos, 0xfef08a, 14, 5.5, 4.2);
+                    spawnParticles(pos, 0x475569, 14, 4.2, 3.8);
+
+                    // Splash damage to enemy team in 7.5m radius
+                    units.forEach(u => {
+                        if (!u.alive || u.team === g.owner.team) return;
+                        const d = Math.hypot(u.x - pos.x, u.z - pos.z);
+                        if (d < 7.5) {
+                            const dmg = Math.round(115 * (1 - d / 8.2));
+                            damageUnit(u, dmg, g.owner, 'ACORN 💣');
+                        }
+                    });
+                }
+            }
+
+            const gw = $('grenade-warning');
+            if (gw) gw.classList.toggle('hidden', !dangerNearPlayer || state.phase !== 'PLAYING');
+        }
+
+        // ============================================================================
+        // PLAYER & AI MOVEMENT, OBSTACLE COLLISIONS & TACTICAL BRAIN
+        // ============================================================================
+        function resolveSolidCollisions(u) {
+            u.x = THREE.MathUtils.clamp(u.x, -ARENA_HALF, ARENA_HALF);
+            u.z = THREE.MathUtils.clamp(u.z, -ARENA_HALF, ARENA_HALF);
+
+            for (let i = 0; i < solidCylinders.length; i++) {
+                const c = solidCylinders[i];
+                const dx = u.x - c.x;
+                const dz = u.z - c.z;
+                const minDist = c.r + 0.45;
+                const d = Math.hypot(dx, dz);
+                if (d < minDist && d > 0.001) {
+                    u.x = c.x + (dx / d) * minDist;
+                    u.z = c.z + (dz / d) * minDist;
+                }
+            }
+
+            // Side push-out for fallen logs ONLY if unit is below log top (so you can jump right onto logs!)
+            for (let i = 0; i < fallenLogs.length; i++) {
+                const lg = fallenLogs[i];
+                if (u.y >= lg.y + lg.r * 0.45) continue;
+                const dx = u.x - lg.x;
+                const dz = u.z - lg.z;
+                const c = Math.cos(lg.yaw), s = Math.sin(lg.yaw);
+                const lx = dx * c - dz * s;
+                const lz = dx * s + dz * c;
+                const padR = lg.r + 0.42;
+                if (Math.abs(lx) < lg.halfLen + 0.3 && Math.abs(lz) < padR) {
+                    const pushZ = (lz >= 0 ? padR : -padR) - lz;
+                    u.x += pushZ * s;
+                    u.z += pushZ * c;
+                }
+            }
+        }
+
+        function updatePlayerController(dt) {
+            const u = playerUnit;
+            if (!u || !u.alive) return;
+
+            // Movement vector relative to player's over-the-shoulder yaw
+            const moveF = (keys.w ? 1 : 0) - (keys.s ? 1 : 0);
+            const moveR = (keys.d ? 1 : 0) - (keys.a ? 1 : 0);
+            const isMoving = (moveF !== 0 || moveR !== 0);
+            const inWater = (u.y < WATER_Y + 0.05);
+
+            const baseSpeed = isADS ? 5.2 : (keys.shift && moveF > 0 ? 11.4 : 8.2);
+            const speed = inWater ? baseSpeed * 0.72 : baseSpeed;
+
+            if (isMoving) {
+                const fwdX = -Math.sin(u.yaw);
+                const fwdZ = -Math.cos(u.yaw);
+                const rgtX =  Math.cos(u.yaw);
+                const rgtZ = -Math.sin(u.yaw);
+                let dx = fwdX * moveF + rgtX * moveR;
+                let dz = fwdZ * moveF + rgtZ * moveR;
+                const len = Math.hypot(dx, dz) || 1;
+                u.x += (dx / len) * speed * dt;
+                u.z += (dz / len) * speed * dt;
+                u.runPhase += dt * (keys.shift ? 16 : 12);
+
+                if (inWater) {
+                    u.stepCD -= dt;
+                    if (u.stepCD <= 0) {
+                        u.stepCD = 0.28;
+                        playWaterSplash();
+                        spawnParticles(new THREE.Vector3(u.x, WATER_Y + 0.05, u.z), 0xbae6fd, 4, 1.8, 1.4);
+                    }
+                }
+            }
+
+            // Jump & Gravity (agile woodland rodents!)
+            if (keys.space && u.onGround) {
+                u.vy = 8.4;
+                u.onGround = false;
+            }
+            u.vy -= 21.5 * dt;
+            u.y += u.vy * dt;
+
+            resolveSolidCollisions(u);
+            const groundY = getWalkableHeight(u.x, u.z, u.y);
+            if (u.y <= groundY) {
+                u.y = groundY;
+                u.vy = 0;
+                u.onGround = true;
+            } else {
+                u.onGround = false;
+            }
+
+            // Passive HP regeneration after 4.5s out of combat
+            if (u.hp < u.maxHp && (state.elapsed - u.lastHurtTime) > 4.5) {
+                u.hp = Math.min(u.maxHp, u.hp + 14 * dt);
+            }
+
+            // Weapon Firing & Reloading
+            if (state.fireCD > 0) state.fireCD -= dt;
+            if (state.grenadeCD > 0) state.grenadeCD = Math.max(0, state.grenadeCD - dt);
+
+            if (state.reloading) {
+                state.reloadTimer -= dt;
+                if (state.reloadTimer <= 0) {
+                    state.reloading = false;
+                    state.ammo[state.weaponIdx] = WEAPONS[state.weaponIdx].magSize;
+                    playReloadClick();
+                    updateWeaponHUD();
+                }
+            } else if (isFiring && pointerLocked && state.fireCD <= 0) {
+                const w = WEAPONS[state.weaponIdx];
+                if (state.ammo[state.weaponIdx] > 0) {
+                    state.ammo[state.weaponIdx]--;
+                    state.fireCD = w.fireRate;
+                    recoilOffsetPitch += w.recoilPitch;
+                    state.crosshairBloom = Math.min(18, state.crosshairBloom + (w.pellets > 1 ? 10 : 5));
+                    fireWeaponFromUnit(u, state.weaponIdx);
+                    if (!w.auto) isFiring = false;
+                    updateWeaponHUD();
+                    if (state.ammo[state.weaponIdx] === 0) startReload();
+                } else {
+                    startReload();
+                }
+            }
+
+            // Smooth recoil recovery
+            recoilOffsetPitch = THREE.MathUtils.lerp(recoilOffsetPitch, 0, Math.min(1, dt * 11));
+        }
+
+        function checkBotLineOfSight(bot, target) {
+            const origin = new THREE.Vector3(bot.x, bot.y + 1.15, bot.z);
+            const dest   = new THREE.Vector3(target.x, target.y + 1.0, target.z);
+            const dir = dest.clone().sub(origin);
+            const dist = dir.length();
+            if (dist < 0.8) return true;
+            dir.divideScalar(dist);
+            raycaster.set(origin, dir);
+            raycaster.far = dist - 0.55;
+            const hits = raycaster.intersectObjects(worldShootMeshes, false);
+            return hits.length === 0;
+        }
+
+        function findNearestCoverPoint(bot, threat) {
+            let bestX = bot.x, bestZ = bot.z, bestScore = Infinity;
+            for (let i = 0; i < solidCylinders.length; i++) {
+                const c = solidCylinders[i];
+                if (c.r < 0.75) continue;
+                const dBot = Math.hypot(c.x - bot.x, c.z - bot.z);
+                if (dBot > 24 || dBot < 1.2) continue;
+
+                // Position directly opposite the threat behind the tree trunk / boulder!
+                const awayX = c.x - threat.x;
+                const awayZ = c.z - threat.z;
+                const awayLen = Math.hypot(awayX, awayZ) || 1;
+                const hideX = c.x + (awayX / awayLen) * (c.r + 1.15);
+                const hideZ = c.z + (awayZ / awayLen) * (c.r + 1.15);
+                if (Math.abs(hideX) > ARENA_HALF - 2 || Math.abs(hideZ) > ARENA_HALF - 2) continue;
+
+                const dHide = Math.hypot(hideX - bot.x, hideZ - bot.z);
+                if (dHide < bestScore) {
+                    bestScore = dHide;
+                    bestX = hideX;
+                    bestZ = hideZ;
+                }
+            }
+            return { x: bestX, z: bestZ, found: bestScore < Infinity };
+        }
+
+        function updateAIBot(u, dt) {
+            if (!u.alive) return;
+
+            // Passive out-of-combat health regen for bots hiding behind cover!
+            if (u.hp < u.maxHp && (state.elapsed - u.lastHurtTime) > 4.2) {
+                u.hp = Math.min(u.maxHp, u.hp + 11 * dt);
+            }
+
+            if (u.aiGrenadeCD > 0) u.aiGrenadeCD -= dt;
+            if (u.aiJumpCD > 0) u.aiJumpCD -= dt;
+
+            // 1. Highest priority: EVADE incoming enemy grenades!
+            let evadeGrenade = null;
+            let closestGDist = 8.8;
+            for (let i = 0; i < grenades.length; i++) {
+                const g = grenades[i];
+                if (g.owner.team === u.team) continue;
+                const d = Math.hypot(g.mesh.position.x - u.x, g.mesh.position.z - u.z);
+                if (d < closestGDist) { closestGDist = d; evadeGrenade = g; }
+            }
+
+            // 2. Smart Target Acquisition (prefers visible & wounded/closer enemies)
+            let target = null, bestScore = Infinity, bestDist = Infinity;
+            for (let i = 0; i < units.length; i++) {
+                const other = units[i];
+                if (!other.alive || other.team === u.team) continue;
+                const d = Math.hypot(other.x - u.x, other.z - u.z);
+                const score = d + (other.hp * 0.12);
+                if (score < bestScore) { bestScore = score; bestDist = d; target = other; }
+            }
+
+            // Throttled Line-of-Sight raycast (~4.5 Hz per bot)
+            u.aiLosCD -= dt;
+            if (target && u.aiLosCD <= 0) {
+                u.aiLosCD = 0.20 + Math.random() * 0.08;
+                u.aiHasLOS = (bestDist < WEAPONS[u.aiWeaponIdx].range + 6) && checkBotLineOfSight(u, target);
+            } else if (!target) {
+                u.aiHasLOS = false;
+            }
+
+            // Role-based optimal engagement ranges
+            const optDist = u.aiWeaponIdx === 1 ? 13 : (u.aiWeaponIdx === 2 ? 40 : 24);
+            const maxEngage = u.aiWeaponIdx === 1 ? 22 : (u.aiWeaponIdx === 2 ? 68 : 44);
+
+            // 3. Finite State Machine Transition
+            if (evadeGrenade) {
+                u.aiState = 'EVADE';
+            } else if (u.hp < 38 && target && bestDist < 42) {
+                if (u.aiState !== 'COVER') {
+                    const cov = findNearestCoverPoint(u, target);
+                    u.aiCoverX = cov.found ? cov.x : (TEAMS[u.team].spawnX * 0.75);
+                    u.aiCoverZ = cov.found ? cov.z : u.z;
+                    u.aiState = 'COVER';
+                }
+            } else if (u.aiState === 'COVER' && u.hp < 74 && (state.elapsed - u.lastHurtTime) < 6.0) {
+                // Keep recovering behind cover briefly
+            } else if (target && bestDist < maxEngage) {
+                u.aiState = u.aiHasLOS ? 'ENGAGE' : 'FLANK';
+            } else {
+                u.aiState = 'PATROL';
+            }
+
+            let moveX = 0, moveZ = 0;
+            let sprintMul = 1.0;
+
+            if (u.aiState === 'EVADE' && evadeGrenade) {
+                // Sprint away from the grenade blast zone!
+                moveX = u.x - evadeGrenade.mesh.position.x;
+                moveZ = u.z - evadeGrenade.mesh.position.z;
+                sprintMul = 1.28;
+                if (u.onGround && u.aiJumpCD <= 0 && closestGDist < 5.5) {
+                    u.vy = 7.4; u.onGround = false; u.aiJumpCD = 1.4;
+                }
+            } else if (u.aiState === 'COVER') {
+                const dx = u.aiCoverX - u.x;
+                const dz = u.aiCoverZ - u.z;
+                const dCov = Math.hypot(dx, dz);
+                if (dCov > 1.1) {
+                    moveX = dx / dCov;
+                    moveZ = dz / dCov;
+                    sprintMul = 1.22;
+                }
+                // Still peek & return fire if enemy pushes around our cover!
+                if (target && u.aiHasLOS) {
+                    const aimYaw = Math.atan2(-(target.x - u.x), -(target.z - u.z));
+                    let diff = aimYaw - u.yaw;
+                    while (diff > Math.PI) diff -= Math.PI * 2;
+                    while (diff < -Math.PI) diff += Math.PI * 2;
+                    u.yaw += diff * Math.min(1, dt * 8.0);
+                    u.aiFireCD -= dt;
+                    if (u.aiFireCD <= 0 && Math.abs(diff) < 0.32) {
+                        u.aiFireCD = WEAPONS[u.aiWeaponIdx].fireRate * 2.4;
+                        fireWeaponFromUnit(u, u.aiWeaponIdx, new THREE.Vector3(target.x, target.y + 0.9, target.z));
+                    }
+                }
+            } else if (u.aiState === 'ENGAGE' && target) {
+                // Aim smoothly toward enemy with vertical pitch tracking!
+                const aimYaw = Math.atan2(-(target.x - u.x), -(target.z - u.z));
+                let diff = aimYaw - u.yaw;
+                while (diff > Math.PI) diff -= Math.PI * 2;
+                while (diff < -Math.PI) diff += Math.PI * 2;
+                u.yaw += diff * Math.min(1, dt * 8.5);
+                const dyAim = (target.y + 0.9) - (u.y + 1.0);
+                u.pitch = THREE.MathUtils.lerp(u.pitch, Math.atan2(dyAim, Math.max(1, bestDist)), Math.min(1, dt * 8));
+
+                // Periodically switch strafe direction so bots aren't sitting ducks
+                u.aiRepathCD -= dt;
+                if (u.aiRepathCD <= 0) {
+                    u.aiRepathCD = 1.1 + Math.random() * 1.4;
+                    u.aiStrafeDir = -u.aiStrafeDir;
+                }
+
+                const strafeAng = u.yaw + u.aiStrafeDir * (Math.PI * 0.5);
+                moveX = -Math.sin(strafeAng);
+                moveZ = -Math.cos(strafeAng);
+
+                // Maintain optimal weapon distance (shotgunners push in, snipers back up!)
+                if (bestDist > optDist * 1.15) {
+                    moveX += -Math.sin(u.yaw) * 0.78;
+                    moveZ += -Math.cos(u.yaw) * 0.78;
+                } else if (bestDist < optDist * 0.55 && u.aiWeaponIdx === 2) {
+                    moveX += Math.sin(u.yaw) * 0.75;
+                    moveZ += Math.cos(u.yaw) * 0.75;
+                }
+
+                // Smart Acorn Grenade Throw when enemy is mid-range (9-25m) or clustered!
+                if (u.aiGrenadeCD <= 0 && bestDist >= 9.0 && bestDist <= 25.5 && Math.abs(diff) < 0.45) {
+                    let clusterCount = 0;
+                    for (let k = 0; k < units.length; k++) {
+                        if (units[k].alive && units[k].team !== u.team && Math.hypot(units[k].x - target.x, units[k].z - target.z) < 6.0) {
+                            clusterCount++;
+                        }
+                    }
+                    if (clusterCount >= 2 || Math.random() < 0.045) {
+                        u.aiGrenadeCD = 11.5 + Math.random() * 7.5;
+                        throwBotAcornGrenade(u, new THREE.Vector3(target.x, target.y, target.z));
+                    }
+                }
+
+                // Controlled burst fire with slight target lead!
+                u.aiFireCD -= dt;
+                if (u.aiFireCD <= 0 && Math.abs(diff) < 0.28 && bestDist < WEAPONS[u.aiWeaponIdx].range) {
+                    const w = WEAPONS[u.aiWeaponIdx];
+                    const spreadAmt = u.aiWeaponIdx === 2 ? 0.55 : 0.95;
+                    const aimPt = new THREE.Vector3(
+                        target.x + (Math.random() - 0.5) * spreadAmt,
+                        target.y + 0.92 + (Math.random() - 0.5) * 0.45,
+                        target.z + (Math.random() - 0.5) * spreadAmt
+                    );
+                    fireWeaponFromUnit(u, u.aiWeaponIdx, aimPt);
+
+                    if (u.aiWeaponIdx === 0) {
+                        u.aiBurstLeft--;
+                        if (u.aiBurstLeft <= 0) {
+                            u.aiBurstLeft = 3 + Math.floor(Math.random() * 3);
+                            u.aiFireCD = 0.65 + Math.random() * 0.45;
+                        } else {
+                            u.aiFireCD = w.fireRate * 1.45;
+                        }
+                    } else {
+                        u.aiFireCD = w.fireRate * 1.35 + Math.random() * 0.35;
+                    }
+                }
+            } else if (u.aiState === 'FLANK' && target) {
+                // Enemy is behind a tree, log, or hill -> Flank sideways OR lob an Acorn Grenade over cover!!
+                if (u.aiGrenadeCD <= 0 && bestDist >= 8.5 && bestDist <= 26.0) {
+                    u.aiGrenadeCD = 11.0 + Math.random() * 7.0;
+                    throwBotAcornGrenade(u, new THREE.Vector3(target.x, target.y, target.z));
+                }
+
+                const toX = target.x - u.x;
+                const toZ = target.z - u.z;
+                const len = Math.hypot(toX, toZ) || 1;
+                const flankPerpX = (-toZ / len) * u.aiStrafeDir;
+                const flankPerpZ = ( toX / len) * u.aiStrafeDir;
+                moveX = (toX / len) * 0.65 + flankPerpX * 0.85;
+                moveZ = (toZ / len) * 0.65 + flankPerpZ * 0.85;
+                sprintMul = 1.12;
+
+                const goalYaw = Math.atan2(-moveX, -moveZ);
+                let diff = goalYaw - u.yaw;
+                while (diff > Math.PI) diff -= Math.PI * 2;
+                while (diff < -Math.PI) diff += Math.PI * 2;
+                u.yaw += diff * Math.min(1, dt * 6.5);
+            } else {
+                // PATROL: Push strategically across the park bridge, fallen logs, or high ground
+                u.aiRepathCD -= dt;
+                const dGoal = Math.hypot(u.aiGoalX - u.x, u.aiGoalZ - u.z);
+                if (u.aiRepathCD <= 0 || dGoal < 2.5) {
+                    u.aiRepathCD = 3.2 + Math.random() * 3.0;
+                    if (target && Math.random() < 0.7) {
+                        // Cross via Bridge (z~0) or North/South fallen logs (z~±23) if across the creek
+                        const acrossCreek = (u.x < getRiverCenterX(u.z) - 4 && target.x > getRiverCenterX(target.z) + 4)
+                                         || (u.x > getRiverCenterX(u.z) + 4 && target.x < getRiverCenterX(target.z) - 4);
+                        if (acrossCreek && Math.random() < 0.65) {
+                            const crossings = [0, -23, 23];
+                            const pickZ = crossings[u.slotIdx % 3];
+                            u.aiGoalX = getRiverCenterX(pickZ) + (Math.random() - 0.5) * 4;
+                            u.aiGoalZ = pickZ + (Math.random() - 0.5) * 2.5;
+                        } else {
+                            u.aiGoalX = target.x + (Math.random() - 0.5) * 14;
+                            u.aiGoalZ = target.z + (Math.random() - 0.5) * 14;
+                        }
+                    } else {
+                        u.aiGoalX = (Math.random() - 0.5) * 44;
+                        u.aiGoalZ = (Math.random() - 0.5) * 60;
+                    }
+                }
+                const dx = u.aiGoalX - u.x;
+                const dz = u.aiGoalZ - u.z;
+                const len = Math.hypot(dx, dz);
+                if (len > 1.2) {
+                    moveX = dx / len;
+                    moveZ = dz / len;
+                    const goalYaw = Math.atan2(-moveX, -moveZ);
+                    let diff = goalYaw - u.yaw;
+                    while (diff > Math.PI) diff -= Math.PI * 2;
+                    while (diff < -Math.PI) diff += Math.PI * 2;
+                    u.yaw += diff * Math.min(1, dt * 5.5);
+                }
+            }
+
+            // Apply horizontal velocity + stuck-jump recovery over logs/rocks!
+            const baseSpd = (u.y < WATER_Y + 0.05) ? 4.8 : 6.7;
+            const spd = baseSpd * sprintMul;
+            const mLen = Math.hypot(moveX, moveZ);
+            if (mLen > 0.05) {
+                u.x += (moveX / mLen) * spd * dt;
+                u.z += (moveZ / mLen) * spd * dt;
+                u.runPhase += dt * (11.5 * sprintMul);
+
+                // Detect if bot is blocked by a fallen log or boulder -> leap over or flip flank!
+                u.aiStuckTimer += dt;
+                if (u.aiStuckTimer >= 0.45) {
+                    const moved = Math.hypot(u.x - u.aiLastCheckX, u.z - u.aiLastCheckZ);
+                    u.aiLastCheckX = u.x;
+                    u.aiLastCheckZ = u.z;
+                    u.aiStuckTimer = 0;
+                    if (moved < 0.45) {
+                        u.aiStrafeDir = -u.aiStrafeDir;
+                        if (u.onGround && u.aiJumpCD <= 0) {
+                            u.vy = 7.8;
+                            u.onGround = false;
+                            u.aiJumpCD = 1.2;
+                        }
+                    }
+                }
+            }
+
+            // Full vertical gravity & jumping physics for bots too!
+            u.vy -= 21.5 * dt;
+            u.y += u.vy * dt;
+            resolveSolidCollisions(u);
+            const gy = getWalkableHeight(u.x, u.z, u.y);
+            if (u.y <= gy) {
+                u.y = gy;
+                u.vy = 0;
+                u.onGround = true;
+            } else {
+                u.onGround = false;
+            }
+        }
+
+        function animateUnitMeshes(dt) {
+            const proj = new THREE.Vector3();
+
+            for (let i = 0; i < units.length; i++) {
+                const u = units[i];
+                const m = u.model;
+
+                if (!u.alive) {
+                    u.respawnTimer -= dt;
+                    if (u.isPlayer) {
+                        $('respawn-text').textContent = `Respawning in ${Math.max(0, u.respawnTimer).toFixed(1)}s...`;
+                    }
+                    if (u.respawnTimer <= 0) respawnUnit(u);
+                    if (u.barEl) u.barEl.style.display = 'none';
+                    continue;
+                }
+
+                // Muzzle flash decay
+                if (u.flashTimer > 0) {
+                    u.flashTimer -= dt;
+                    if (u.flashTimer <= 0) {
+                        m.muzzleFlash.visible = false;
+                        if (m.flashLight) m.flashLight.intensity = 0;
+                    }
+                }
+
+                // Hit flash emissive feedback
+                if (u.hitFlashTimer > 0) {
+                    u.hitFlashTimer -= dt;
+                    m.furMat.emissive.setHex(0xffffff);
+                    m.furMat.emissiveIntensity = 0.55;
+                } else {
+                    m.furMat.emissive.setHex(0x000000);
+                    m.furMat.emissiveIntensity = 0;
+                }
+
+                // Leg stride, bushy tail bounce & gun pitch alignment
+                const stride = Math.sin(u.runPhase) * 0.52;
+                m.legL.rotation.x = stride;
+                m.legR.rotation.x = -stride;
+                m.tailPivot.rotation.x = Math.sin(state.elapsed * 4.5 + u.id) * 0.14 + Math.abs(stride) * 0.18;
+                m.tailPivot.rotation.z = Math.cos(u.runPhase * 0.5) * 0.10;
+                m.gunPivot.rotation.x = THREE.MathUtils.clamp(u.pitch, -0.75, 0.75);
+                m.headGrp.rotation.x = THREE.MathUtils.clamp(u.pitch * 0.55, -0.45, 0.45);
+
+                m.root.position.set(u.x, u.y, u.z);
+                m.root.rotation.y = u.yaw;
+
+                // Project overhead HP badge for nearby non-player units
+                if (u.barEl) {
+                    const dist = playerUnit ? Math.hypot(u.x - playerUnit.x, u.z - playerUnit.z) : 999;
+                    proj.set(u.x, u.y + 1.95, u.z).project(camera);
+                    const vis = (state.phase === 'PLAYING' && dist < 44 && proj.z > -1 && proj.z < 1);
+                    u.barEl.style.display = vis ? 'flex' : 'none';
+                    if (vis) {
+                        u.barEl.style.left = `${(proj.x * 0.5 + 0.5) * window.innerWidth}px`;
+                        u.barEl.style.top  = `${(-proj.y * 0.5 + 0.5) * window.innerHeight}px`;
+                        u.barEl.querySelector('.unit-hp-fill').style.width = `${Math.max(0, (u.hp / u.maxHp) * 100)}%`;
+                    }
+                }
+            }
+        }
+
+        // ============================================================================
+        // OVER-THE-SHOULDER TACTICAL CAMERA (With Smooth ADS Zoom & Ground Clamp!)
+        // ============================================================================
+        function updateOverShoulderCamera(dt) {
+            if (!playerUnit) return;
+            const u = playerUnit;
+            const w = WEAPONS[state.weaponIdx];
+
+            const targetFov = (isADS && u.alive && state.phase === 'PLAYING') ? w.fovAds : 60;
+            camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, Math.min(1, dt * 12));
+            camera.updateProjectionMatrix();
+
+            if (state.phase !== 'PLAYING') {
+                // Scenic sweeping park preview behind menu
+                const a = state.elapsed * 0.16;
+                camera.position.set(Math.cos(a) * 34, 13.5, Math.sin(a) * 34);
+                camera.lookAt(0, 2.0, 0);
+                return;
+            }
+
+            const pitchTotal = THREE.MathUtils.clamp(u.pitch + recoilOffsetPitch, -1.05, 0.95);
+            const fwdX = -Math.sin(u.yaw) * Math.cos(pitchTotal);
+            const fwdY =  Math.sin(pitchTotal);
+            const fwdZ = -Math.cos(u.yaw) * Math.cos(pitchTotal);
+            const rgtX =  Math.cos(u.yaw);
+            const rgtZ = -Math.sin(u.yaw);
+
+            // Classic Third-Person Over-The-Right-Shoulder Framing!
+            const backDist   = isADS ? 1.48 : 2.85;
+            const rightShift = isADS ? 0.56 : 0.72;
+            const upShift    = isADS ? 1.38 : 1.56;
+
+            let desiredX = u.x - fwdX * backDist + rgtX * rightShift;
+            let desiredY = u.y + upShift - fwdY * backDist;
+            let desiredZ = u.z - fwdZ * backDist + rgtZ * rightShift;
+
+            // Keep camera cleanly above terrain hills & water surface!
+            const camGround = Math.max(WATER_Y + 0.3, getTerrainHeight(desiredX, desiredZ) + 0.42);
+            if (desiredY < camGround) desiredY = camGround;
+
+            const lookX = u.x + rgtX * (isADS ? 0.48 : 0.55) + fwdX * 36;
+            const lookY = u.y + 1.25 + fwdY * 36;
+            const lookZ = u.z + rgtZ * (isADS ? 0.48 : 0.55) + fwdZ * 36;
+
+            const smooth = Math.min(1, dt * 18);
+            camPosCur.lerp(new THREE.Vector3(desiredX, desiredY, desiredZ), smooth);
+            camLookCur.lerp(new THREE.Vector3(lookX, lookY, lookZ), smooth);
+
+            camera.position.copy(camPosCur);
+            camera.lookAt(camLookCur);
+        }
+
+        // ============================================================================
+        // TACTICAL MINIMAP RADAR & HUD UPDATES
+        // ============================================================================
+        function drawMinimap() {
+            const canvas = $('minimap');
+            if (!canvas) return;
+            const ctx = canvas.getContext('2d');
+            const w = canvas.width, h = canvas.height;
+            ctx.clearRect(0, 0, w, h);
+
+            const toM = (val) => ((val + ARENA_HALF) / (ARENA_HALF * 2)) * w;
+
+            // Park grass background
+            ctx.fillStyle = '#14291c';
+            ctx.fillRect(0, 0, w, h);
+
+            // Draw meandering creek ribbon on minimap
+            ctx.strokeStyle = '#38bdf8';
+            ctx.lineWidth = 10;
+            ctx.beginPath();
+            for (let z = -ARENA_HALF; z <= ARENA_HALF; z += 4) {
+                const mx = toM(getRiverCenterX(z)), mz = toM(z);
+                if (z === -ARENA_HALF) ctx.moveTo(mx, mz); else ctx.lineTo(mx, mz);
+            }
+            ctx.stroke();
+
+            // Bridge marker
+            ctx.fillStyle = '#b45309';
+            ctx.fillRect(toM(getRiverCenterX(0)) - 9, toM(0) - 3, 18, 6);
+
+            // Draw living combatants
+            units.forEach(u => {
+                if (!u.alive) return;
+                const ux = toM(u.x), uz = toM(u.z);
+                if (u.isPlayer) {
+                    ctx.fillStyle = '#ffffff';
+                    ctx.beginPath(); ctx.arc(ux, uz, 4.2, 0, Math.PI * 2); ctx.fill();
+                    // Facing indicator line
+                    ctx.strokeStyle = '#fbbf24';
+                    ctx.lineWidth = 2;
+                    ctx.beginPath();
+                    ctx.moveTo(ux, uz);
+                    ctx.lineTo(ux - Math.sin(u.yaw) * 11, uz - Math.cos(u.yaw) * 11);
+                    ctx.stroke();
+                } else {
+                    ctx.fillStyle = u.team === 'squirrel' ? '#fb923c' : '#fde047';
+                    ctx.beginPath(); ctx.arc(ux, uz, 2.8, 0, Math.PI * 2); ctx.fill();
+                }
+            });
+        }
+
+        function switchWeapon(idx) {
+            if (idx < 0 || idx >= WEAPONS.length || idx === state.weaponIdx) return;
+            state.weaponIdx = idx;
+            state.reloading = false;
+            state.fireCD = 0.18;
+            playReloadClick();
+
+            // Visually adapt player's 3D barrel/scope length to selected weapon!
+            if (playerUnit) {
+                playerUnit.model.barrel.scale.set(1, idx === 2 ? 1.45 : (idx === 1 ? 0.85 : 1.0), 1);
+                playerUnit.model.scope.visible = (idx !== 1);
+            }
+            updateWeaponHUD();
+        }
+
+        function startReload() {
+            const w = WEAPONS[state.weaponIdx];
+            if (state.reloading || state.ammo[state.weaponIdx] >= w.magSize) return;
+            state.reloading = true;
+            state.reloadTimer = w.reloadTime;
+            playReloadClick();
+            updateWeaponHUD();
+        }
+
+        function updateWeaponHUD() {
+            const w = WEAPONS[state.weaponIdx];
+            $('hud-weapon-name').textContent = w.name;
+            $('hud-ammo').textContent = state.reloading ? '...' : state.ammo[state.weaponIdx];
+            $('hud-ammo-max').textContent = `/ ${w.magSize}`;
+            $('hud-reload-hint').textContent = state.reloading ? 'Reloading...' : '[R] Reload';
+            $('hud-reload-hint').className = state.reloading ? 'text-amber-300 animate-pulse' : 'text-slate-400';
+
+            document.querySelectorAll('.weapon-slot').forEach(el => {
+                el.classList.toggle('active', Number(el.dataset.w) === state.weaponIdx);
+            });
+        }
+
+        function updateScoreHUD() {
+            $('score-squirrel').textContent = state.scores.squirrel;
+            $('score-gopher').textContent = state.scores.gopher;
+            $('hud-kda').textContent = `${state.playerKills} K / ${state.playerDeaths} D`;
+        }
+
+        function startMatch() {
+            ensureAudio();
+            state.scores = { squirrel: 0, gopher: 0 };
+            state.playerKills = 0;
+            state.playerDeaths = 0;
+            state.matchTime = 0;
+            state.weaponIdx = 0;
+            state.ammo = WEAPONS.map(w => w.magSize);
+            state.reloading = false;
+            state.grenadeCD = 0;
+            state.phase = 'PLAYING';
+
+            $('start-modal').classList.add('hidden');
+            $('gameover-modal').classList.add('hidden');
+            $('respawn-banner').classList.add('hidden');
+            $('battle-hud').classList.remove('hidden');
+            $('crosshair').classList.remove('hidden');
+            $('kill-feed').innerHTML = '';
+            $('grenade-warning').classList.add('hidden');
+            grenades.forEach(g => {
+                scene.remove(g.mesh);
+                if (g.ring) scene.remove(g.ring);
+            });
+            grenades = [];
+
+            const t = TEAMS[state.playerTeam];
+            $('hud-team-badge').textContent = `${t.emoji} ${t.name}`;
+            $('hud-team-badge').style.color = t.cssColor;
+
+            buildMatchUnits();
+            updateScoreHUD();
+            updateWeaponHUD();
+
+            // Request Pointer Lock cleanly on Deploy click!
+            const c = $('canvas-container');
+            if (c.requestPointerLock) {
+                try { c.requestPointerLock(); } catch (_) {}
+            }
+        }
+
+        function endMatch(winningTeam) {
+            state.phase = 'GAMEOVER';
+            isFiring = false;
+            isADS = false;
+            if (document.pointerLockElement && document.exitPointerLock) {
+                try { document.exitPointerLock(); } catch (_) {}
+            }
+
+            const playerWon = (winningTeam === state.playerTeam);
+            $('go-icon').textContent = playerWon ? `🏆${TEAMS[state.playerTeam].emoji}` : `💥${TEAMS[winningTeam].emoji}`;
+            $('go-title').textContent = playerWon ? 'Victory!' : 'Defeat!';
+            $('go-sub').textContent = `${TEAMS[winningTeam].name} conquered the park battlefield!`;
+            $('go-kills').textContent = state.playerKills;
+            $('go-deaths').textContent = state.playerDeaths;
+            $('go-score').textContent = `${state.scores.squirrel} - ${state.scores.gopher}`;
+            $('gameover-modal').classList.remove('hidden');
+            $('crosshair').classList.add('hidden');
+        }
+
+        // ============================================================================
+        // EVENTS & CONTROLS WIRING
+        // ============================================================================
+        function setupEvents() {
+            const container = $('canvas-container');
+
+            document.addEventListener('pointerlockchange', () => {
+                pointerLocked = (document.pointerLockElement === container);
+                container.classList.toggle('locked', pointerLocked);
+                $('lock-banner').classList.toggle('hidden', pointerLocked || state.phase !== 'PLAYING');
+                if (!pointerLocked) { isFiring = false; isADS = false; }
+            });
+
+            container.addEventListener('pointerdown', (e) => {
+                if (state.phase !== 'PLAYING') return;
+                ensureAudio();
+                if (!pointerLocked) {
+                    if (container.requestPointerLock) {
+                        try { container.requestPointerLock(); } catch (_) {}
+                    }
+                    return;
+                }
+                if (e.button === 0) isFiring = true;
+                if (e.button === 2) isADS = true;
+            });
+
+            window.addEventListener('pointerup', (e) => {
+                if (e.button === 0) isFiring = false;
+                if (e.button === 2) isADS = false;
+            });
+
+            container.addEventListener('contextmenu', (e) => e.preventDefault());
+
+            window.addEventListener('pointermove', (e) => {
+                if (!pointerLocked || state.phase !== 'PLAYING' || !playerUnit || !playerUnit.alive) return;
+                const sens = isADS ? 0.0014 : 0.0023;
+                playerUnit.yaw -= (e.movementX || 0) * sens;
+                playerUnit.pitch = THREE.MathUtils.clamp(playerUnit.pitch - (e.movementY || 0) * sens, -0.95, 0.85);
+            });
+
+            window.addEventListener('wheel', (e) => {
+                if (state.phase !== 'PLAYING') return;
+                const dir = e.deltaY > 0 ? 1 : -1;
+                switchWeapon((state.weaponIdx + dir + WEAPONS.length) % WEAPONS.length);
+            }, { passive: true });
+
+            window.addEventListener('keydown', (e) => {
+                const k = e.key.toLowerCase();
+                const c = e.code;
+
+                if (c === 'KeyW' || k === 'w' || c === 'ArrowUp')    keys.w = true;
+                if (c === 'KeyS' || k === 's' || c === 'ArrowDown')  keys.s = true;
+                if (c === 'KeyA' || k === 'a' || c === 'ArrowLeft')  keys.a = true;
+                if (c === 'KeyD' || k === 'd' || c === 'ArrowRight') keys.d = true;
+                if (c === 'ShiftLeft' || c === 'ShiftRight' || e.key === 'Shift') keys.shift = true;
+                if (c === 'Space') { keys.space = true; if (state.phase === 'PLAYING') e.preventDefault(); }
+
+                if (e.repeat) return;
+                if (c === 'KeyM' || k === 'm') {
+                    state.audioEnabled = !state.audioEnabled;
+                    $('audio-icon').textContent = state.audioEnabled ? '🔊' : '🔇';
+                }
+                if (state.phase !== 'PLAYING') return;
+
+                // Physical Digit1/Digit2/Digit3 + Numpad1..3 + Czech top-row (+, ě, š) so it works without Shift/Fn!
+                if (c === 'Digit1' || c === 'Numpad1' || k === '1' || k === '+')      switchWeapon(0);
+                else if (c === 'Digit2' || c === 'Numpad2' || k === '2' || k === 'ě') switchWeapon(1);
+                else if (c === 'Digit3' || c === 'Numpad3' || k === '3' || k === 'š') switchWeapon(2);
+                else if (c === 'KeyQ' || k === 'q') switchWeapon((state.weaponIdx + 1) % WEAPONS.length);
+                else if (c === 'KeyR' || k === 'r') startReload();
+                else if (c === 'KeyG' || k === 'g') throwAcornGrenade();
+            });
+
+            window.addEventListener('keyup', (e) => {
+                const k = e.key.toLowerCase();
+                const c = e.code;
+                if (c === 'KeyW' || k === 'w' || c === 'ArrowUp')    keys.w = false;
+                if (c === 'KeyS' || k === 's' || c === 'ArrowDown')  keys.s = false;
+                if (c === 'KeyA' || k === 'a' || c === 'ArrowLeft')  keys.a = false;
+                if (c === 'KeyD' || k === 'd' || c === 'ArrowRight') keys.d = false;
+                if (c === 'ShiftLeft' || c === 'ShiftRight' || e.key === 'Shift') keys.shift = false;
+                if (c === 'Space') keys.space = false;
+            });
+
+            // Clickable bottom HUD weapon slots
+            document.querySelectorAll('.weapon-slot').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    if (state.phase === 'PLAYING') switchWeapon(Number(btn.dataset.w));
+                });
+            });
+
+            // Team Picker Buttons
+            const highlightTeamPick = (teamId) => {
+                state.playerTeam = teamId;
+                $('pick-squirrel').className = teamId === 'squirrel'
+                    ? 'team-pick-btn rounded-2xl p-3.5 text-left border-2 border-orange-400 bg-orange-500/20 cursor-pointer transition shadow-lg'
+                    : 'team-pick-btn rounded-2xl p-3.5 text-left border-2 border-white/15 bg-white/5 hover:bg-white/10 cursor-pointer transition';
+                $('pick-gopher').className = teamId === 'gopher'
+                    ? 'team-pick-btn rounded-2xl p-3.5 text-left border-2 border-amber-400 bg-amber-500/20 cursor-pointer transition shadow-lg'
+                    : 'team-pick-btn rounded-2xl p-3.5 text-left border-2 border-white/15 bg-white/5 hover:bg-white/10 cursor-pointer transition';
+            };
+            $('pick-squirrel').addEventListener('click', () => highlightTeamPick('squirrel'));
+            $('pick-gopher').addEventListener('click', () => highlightTeamPick('gopher'));
+
+            $('btn-deploy').addEventListener('click', startMatch);
+            $('btn-go-rematch').addEventListener('click', startMatch);
+            $('btn-go-team').addEventListener('click', () => {
+                $('gameover-modal').classList.add('hidden');
+                $('battle-hud').classList.add('hidden');
+                $('start-modal').classList.remove('hidden');
+                state.phase = 'MENU';
+            });
+            $('btn-menu').addEventListener('click', () => {
+                if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock();
+                $('battle-hud').classList.add('hidden');
+                $('crosshair').classList.add('hidden');
+                $('start-modal').classList.remove('hidden');
+                state.phase = 'MENU';
+            });
+            $('btn-audio').addEventListener('click', () => {
+                state.audioEnabled = !state.audioEnabled;
+                $('audio-icon').textContent = state.audioEnabled ? '🔊' : '🔇';
+            });
+        }
+
+        // ============================================================================
+        // INITIALIZATION & 60 FPS RENDER LOOP
+        // ============================================================================
+        function init() {
+            const container = $('canvas-container');
+            scene = new THREE.Scene();
+
+            camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.15, 260);
+            renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer.toneMappingExposure = 1.06;
+            container.appendChild(renderer.domElement);
+
+            clock = new THREE.Clock();
+            buildParkBattlefield();
+            buildMatchUnits();
+            setupEvents();
+
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            });
+
+            animate();
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const dt = Math.min(clock.getDelta(), 0.05);
+            state.elapsed += dt;
+
+            // Update Wind-Blown Grass & Shimmering Creek Water Shaders
+            if (grassMat) grassMat.uniforms.uTime.value = state.elapsed;
+            if (waterMat) waterMat.uniforms.uTime.value = state.elapsed;
+
+            // Drifting Clouds & Circling Park Birds
+            if (cloudsGroup) {
+                cloudsGroup.children.forEach(c => {
+                    c.position.x += dt * 0.55;
+                    if (c.position.x > 95) c.position.x = -95;
+                });
+            }
+            parkBirds.forEach(b => {
+                b.angle += b.speed * dt;
+                b.phase += dt * 11;
+                b.grp.position.set(Math.cos(b.angle) * b.rad, b.y + Math.sin(b.phase * 0.2) * 0.8, Math.sin(b.angle) * b.rad);
+                b.grp.rotation.y = -b.angle;
+                const flap = Math.sin(b.phase) * 0.55;
+                b.wL.rotation.z = flap; b.wR.rotation.z = -flap;
+            });
+
+            if (state.phase === 'PLAYING') {
+                state.matchTime += dt;
+                const mins = Math.floor(state.matchTime / 60);
+                const secs = Math.floor(state.matchTime % 60);
+                $('hud-timer').textContent = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+
+                // Periodic ambient park birdsong
+                state.birdChirpCD -= dt;
+                if (state.birdChirpCD <= 0) {
+                    state.birdChirpCD = 4.5 + Math.random() * 6.0;
+                    playParkBird();
+                }
+
+                updatePlayerController(dt);
+                for (let i = 0; i < units.length; i++) {
+                    if (!units[i].isPlayer) updateAIBot(units[i], dt);
+                }
+
+                // Player HP & Grenade HUD
+                if (playerUnit) {
+                    const hpPct = Math.max(0, Math.round(playerUnit.hp));
+                    $('hud-hp-num').textContent = `${hpPct} HP`;
+                    $('hud-hp-bar').style.width = `${hpPct}%`;
+                    $('hud-grenade').textContent = state.grenadeCD <= 0 ? '💣 Ready [G]' : `💣 ${state.grenadeCD.toFixed(1)}s`;
+                    $('hud-grenade').className = state.grenadeCD <= 0 ? 'text-emerald-300' : 'text-slate-400';
+                }
+
+                // Crosshair bloom & hitmarker decay
+                state.crosshairBloom = Math.max(0, state.crosshairBloom - dt * 36);
+                const spreadPx = (isADS ? 0 : 4) + state.crosshairBloom;
+                $('ch-t').style.transform = `translateY(${-spreadPx}px)`;
+                $('ch-b').style.transform = `translateY(${spreadPx}px)`;
+                $('ch-l').style.transform = `translateX(${-spreadPx}px)`;
+                $('ch-r').style.transform = `translateX(${spreadPx}px)`;
+
+                if (state.hitmarkerTimer > 0) {
+                    state.hitmarkerTimer -= dt;
+                    if (state.hitmarkerTimer <= 0) $('hitmarker').style.opacity = '0';
+                }
+                if (state.damageFlash > 0) {
+                    state.damageFlash = Math.max(0, state.damageFlash - dt * 2.8);
+                    $('damage-vignette').style.opacity = String(state.damageFlash * 0.75);
+                }
+
+                // Throttled Minimap redraw (~12 Hz)
+                state.minimapAccum += dt;
+                if (state.minimapAccum >= 0.08) {
+                    state.minimapAccum = 0;
+                    drawMinimap();
+                }
+            }
+
+            animateUnitMeshes(dt);
+            updateOverShoulderCamera(dt);
+            updateGrenades(dt);
+
+            // Update Tracers & Particles
+            for (let i = tracers.length - 1; i >= 0; i--) {
+                const tr = tracers[i];
+                tr.life -= dt;
+                tr.mesh.material.opacity = Math.max(0, tr.life / tr.maxLife);
+                if (tr.life <= 0) {
+                    scene.remove(tr.mesh);
+                    tr.mesh.geometry.dispose();
+                    tr.mesh.material.dispose();
+                    tracers.splice(i, 1);
+                }
+            }
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.life -= dt;
+                p.vel.y -= 9.5 * dt;
+                p.mesh.position.addScaledVector(p.vel, dt);
+                p.mesh.material.opacity = Math.max(0, p.life / p.maxLife);
+                if (p.life <= 0) {
+                    scene.remove(p.mesh);
+                    p.mesh.material.dispose();
+                    particles.splice(i, 1);
+                }
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        window.addEventListener('load', init);
+    </script>
+</body>
+</html>
