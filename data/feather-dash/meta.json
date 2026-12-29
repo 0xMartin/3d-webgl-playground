@@ -1,0 +1,16 @@
+{
+    "id": "feather-dash",
+    "title": "Feather Dash 3D",
+    "category": "Arcade",
+    "description": "Fast-paced 3D sky-canyon arcade flyer where you flap through towering emerald gates, grab bonus Star Rings, and watch the alpine valley shift from bright daylight to golden sunset and twilight. Features three selectable bird species, three difficulty modes, and switchable 3/4 Side, Chase 3D, and First-Person cameras.",
+    "emoji": "🪶",
+    "accentColor": "#38bdf8",
+    "tags": [
+        "Three.js",
+        "Arcade",
+        "Flying",
+        "Endless",
+        "Web Audio"
+    ],
+    "featured": true
+}
