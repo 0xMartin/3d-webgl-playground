@@ -1,0 +1,15 @@
+{
+    "id": "sizzle-stack",
+    "title": "Sizzle Stack 3D",
+    "category": "Casual",
+    "description": "Casual 3D diner kitchen game where you grill beef patties to each customer's requested doneness using live dual-side cook gauges, free-aim sculpted 3D toppings onto the plate, drizzle thick sauces from the rear condiment shelf, and ring the bell for a 4-metric rating and End of Day report.",
+    "emoji": "🍔",
+    "accentColor": "#f59e0b",
+    "tags": [
+        "Three.js",
+        "Casual",
+        "Cooking",
+        "Web Audio"
+    ],
+    "featured": true
+}
