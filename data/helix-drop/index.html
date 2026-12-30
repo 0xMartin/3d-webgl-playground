@@ -1,0 +1,1792 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D Helix Drop — Forest Squirrel Canopy Fall</title>
+    <script src="../../lib/game_base.js"></script>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;800;900&family=Inter:wght@400;600;700;800&family=JetBrains+Mono:wght@700;800&display=swap" rel="stylesheet">
+
+    <!-- Three.js v0.160.0 ES Modules -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
+            }
+        }
+    </script>
+
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            font-family: 'Inter', sans-serif;
+            background-color: #162a1d;
+            color: #f8fafc;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: none;
+        }
+
+        .font-display { font-family: 'Outfit', sans-serif; }
+        .font-mono-num {
+            font-family: 'JetBrains Mono', monospace;
+            font-variant-numeric: tabular-nums;
+        }
+
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+            cursor: grab;
+        }
+        #canvas-container:active { cursor: grabbing; }
+
+        .forest-glass {
+            background: rgba(14, 24, 18, 0.72);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(254, 243, 199, 0.18);
+            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+        }
+
+        #popup-layer {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 30;
+            overflow: hidden;
+        }
+
+        @keyframes popFloat {
+            0%   { opacity: 0; transform: translate(-50%, 16px) scale(0.7); }
+            18%  { opacity: 1; transform: translate(-50%, -4px) scale(1.12); }
+            75%  { opacity: 1; transform: translate(-50%, -26px) scale(1.0); }
+            100% { opacity: 0; transform: translate(-50%, -52px) scale(0.9); }
+        }
+        .score-pop {
+            position: fixed;
+            left: 50%;
+            top: 32%;
+            pointer-events: none;
+            animation: popFloat 0.95s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+            text-shadow: 0 4px 18px rgba(0, 0, 0, 0.72);
+        }
+
+        #fire-vignette {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 12;
+            background: radial-gradient(circle, transparent 50%, rgba(249, 115, 22, 0.42) 100%);
+            opacity: 0;
+            transition: opacity 0.16s ease;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- 3D Forest Helix Viewport -->
+    <div id="canvas-container"></div>
+
+    <!-- Fireball / Smash Screen Glow -->
+    <div id="fire-vignette"></div>
+
+    <!-- Floating Combo & Smash Popups -->
+    <div id="popup-layer"></div>
+
+    <!-- ========================================================================
+         MAIN ARCADE HUD
+         ======================================================================== -->
+    <div id="game-hud" class="hidden fixed inset-0 pointer-events-none z-20 p-3.5 sm:p-4 flex flex-col justify-between">
+
+        <!-- TOP BAR: Score, Level Progress, Controls -->
+        <div class="flex items-start justify-between gap-3">
+
+            <!-- TOP-LEFT: Score & Best -->
+            <div class="forest-glass rounded-2xl px-4 py-2 min-w-[132px]">
+                <div class="text-[10px] font-extrabold uppercase tracking-widest text-emerald-200/80">Score</div>
+                <div id="hud-score" class="font-display font-mono-num text-3xl font-black text-white leading-none mt-0.5">0</div>
+                <div class="text-[10px] font-mono-num font-bold text-amber-300 mt-1">
+                    🌰 Best: <span id="hud-best">0</span>
+                </div>
+            </div>
+
+            <!-- TOP-CENTER: Level Progress Bar & Super Smash Badge -->
+            <div class="flex flex-col items-center gap-1.5 flex-1 max-w-xs pt-0.5">
+                <div class="forest-glass rounded-2xl px-3.5 py-2 w-full flex items-center gap-2.5">
+                    <div id="lvl-cur" class="w-8 h-8 rounded-xl bg-gradient-to-br from-amber-400 to-orange-500 text-slate-950 font-display font-black text-sm flex items-center justify-center shadow-lg">1</div>
+                    <div class="flex-1">
+                        <div class="flex justify-between text-[10px] font-extrabold uppercase tracking-wider text-emerald-100 mb-1">
+                            <span id="hud-theme-name">Sunlit Oak Glade</span>
+                            <span id="hud-pct" class="font-mono-num text-amber-300">0%</span>
+                        </div>
+                        <div class="h-2.5 bg-black/55 rounded-full overflow-hidden border border-white/10">
+                            <div id="bar-progress" class="h-full bg-gradient-to-r from-emerald-400 via-lime-400 to-amber-400 rounded-full transition-all duration-150" style="width: 0%;"></div>
+                        </div>
+                    </div>
+                    <div id="lvl-next" class="w-8 h-8 rounded-xl bg-white/10 border border-white/15 text-slate-200 font-display font-black text-sm flex items-center justify-center">2</div>
+                </div>
+
+                <!-- Active Fireball / Streak Indicator -->
+                <div id="streak-pill" class="hidden forest-glass rounded-full px-4 py-1 border border-orange-400/80 bg-orange-500/30 text-xs font-black text-orange-100 tracking-wide animate-pulse">
+                    🔥 ACORN SMASH READY!
+                </div>
+            </div>
+
+            <!-- TOP-RIGHT: Sound & Restart -->
+            <div class="pointer-events-auto forest-glass rounded-2xl p-1.5 flex items-center gap-1.5">
+                <button id="btn-audio" type="button" title="Toggle Sound (M)" class="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold flex items-center justify-center cursor-pointer transition">
+                    <span id="audio-icon">🔊</span>
+                </button>
+                <button id="btn-restart" type="button" title="Restart Tree (R)" class="w-9 h-9 rounded-xl bg-white/10 hover:bg-rose-500/35 text-rose-200 font-bold flex items-center justify-center cursor-pointer transition">
+                    ↺
+                </button>
+            </div>
+        </div>
+
+        <!-- BOTTOM CONTROL HINT -->
+        <div class="flex justify-center">
+            <div class="forest-glass rounded-full px-4 py-1 text-[11px] text-emerald-100/90 font-semibold hidden sm:block">
+                <strong class="text-amber-300">Drag Mouse / Touch</strong> or <strong class="text-lime-300">A / D / ◀ ▶</strong> to Spin Giant Oak • Drop <strong class="text-orange-300">3+ Branches</strong> for 🔥 Super Smash!
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================================
+         START SCREEN MODAL
+         ======================================================================== -->
+    <div id="start-modal" class="fixed inset-0 z-40 bg-emerald-950/65 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="forest-glass rounded-3xl p-7 max-w-md w-full border border-amber-200/30 text-center shadow-2xl">
+            <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 text-[11px] font-extrabold uppercase tracking-wider mb-3">
+                <span>🐿️🌲</span><span>3D Forest Arcade</span>
+            </div>
+            <h1 class="font-display text-4xl sm:text-5xl font-black text-amber-50 tracking-tight">Helix Squirrel</h1>
+            <p class="text-xs sm:text-sm text-emerald-100/85 mt-2.5 leading-relaxed">
+                Spin the towering ancient oak to guide our plump little red squirrel down to the sunlit forest glade! Dodge toxic crimson fly-agaric mushroom traps, chain 3+ drops in a row for <strong class="text-orange-300">Super Smash</strong>, and land safely on the mossy stump below.
+            </p>
+
+            <div class="grid grid-cols-3 gap-2 my-5 text-left text-[10px]">
+                <div class="rounded-xl bg-white/5 border border-white/10 p-2.5">
+                    <div class="font-extrabold text-amber-300">🌳 Spin Trunk</div>
+                    <div class="text-emerald-100/80 mt-0.5">Drag mouse/touch or hold A/D &amp; Arrow keys.</div>
+                </div>
+                <div class="rounded-xl bg-white/5 border border-white/10 p-2.5">
+                    <div class="font-extrabold text-rose-400">🍄 Avoid Red</div>
+                    <div class="text-emerald-100/80 mt-0.5">Spotted crimson toadstool traps end your drop.</div>
+                </div>
+                <div class="rounded-xl bg-white/5 border border-white/10 p-2.5">
+                    <div class="font-extrabold text-orange-300">🔥 3× Smash</div>
+                    <div class="text-emerald-100/80 mt-0.5">Drop 3+ tiers at once to smash right through traps!</div>
+                </div>
+            </div>
+
+            <button id="btn-start" type="button" class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-amber-400 via-orange-400 to-lime-400 hover:from-amber-300 hover:to-lime-300 text-slate-950 font-display font-black text-base uppercase tracking-wider shadow-xl cursor-pointer transition">
+                Leap Into the Forest!
+            </button>
+        </div>
+    </div>
+
+    <!-- ========================================================================
+         GAME OVER MODAL
+         ======================================================================== -->
+    <div id="gameover-modal" class="hidden fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="forest-glass rounded-3xl p-6 max-w-sm w-full border-2 border-rose-500/55 text-center shadow-2xl">
+            <div class="text-5xl mb-2">🍄💫</div>
+            <h2 class="font-display text-3xl font-black text-rose-400 uppercase tracking-tight">Toadstool Trap!</h2>
+            <p class="text-xs text-slate-200 font-semibold mt-1">Our squirrel bounced into a toxic crimson mushroom cap.</p>
+
+            <div class="grid grid-cols-3 gap-2 my-5">
+                <div class="rounded-2xl bg-white/5 border border-white/10 p-3">
+                    <div class="text-[9px] uppercase text-slate-400 font-bold">Score</div>
+                    <div id="go-score" class="font-mono-num text-xl font-black text-white mt-0.5">0</div>
+                </div>
+                <div class="rounded-2xl bg-white/5 border border-white/10 p-3">
+                    <div class="text-[9px] uppercase text-slate-400 font-bold">Best</div>
+                    <div id="go-best" class="font-mono-num text-xl font-black text-amber-300 mt-0.5">0</div>
+                </div>
+                <div class="rounded-2xl bg-white/5 border border-white/10 p-3">
+                    <div class="text-[9px] uppercase text-slate-400 font-bold">Progress</div>
+                    <div id="go-pct" class="font-mono-num text-xl font-black text-lime-300 mt-0.5">42%</div>
+                </div>
+            </div>
+
+            <button id="btn-retry" type="button" class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-amber-400 to-orange-500 hover:from-amber-300 hover:to-orange-400 text-slate-950 font-display font-black text-sm uppercase tracking-wider shadow-xl cursor-pointer transition">
+                ↺ Try Again [Space]
+            </button>
+        </div>
+    </div>
+
+    <!-- ========================================================================
+         LEVEL COMPLETE MODAL
+         ======================================================================== -->
+    <div id="levelclear-modal" class="hidden fixed inset-0 z-50 bg-emerald-950/70 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="forest-glass rounded-3xl p-6 max-w-sm w-full border-2 border-lime-400/65 text-center shadow-2xl">
+            <div class="text-5xl mb-2">🐿️🌰✨</div>
+            <h2 id="lc-title" class="font-display text-3xl font-black text-lime-300 uppercase tracking-tight">Glade Reached!</h2>
+            <p class="text-xs text-emerald-100 font-semibold mt-1">Touchdown on the mossy oak stump — climb an even taller tree next!</p>
+
+            <div class="grid grid-cols-2 gap-2 my-5">
+                <div class="rounded-2xl bg-white/5 border border-white/10 p-3">
+                    <div class="text-[9px] uppercase text-emerald-200/75 font-bold">Total Score</div>
+                    <div id="lc-score" class="font-mono-num text-2xl font-black text-amber-300 mt-0.5">1240</div>
+                </div>
+                <div class="rounded-2xl bg-white/5 border border-white/10 p-3">
+                    <div class="text-[9px] uppercase text-emerald-200/75 font-bold">Max Streak</div>
+                    <div id="lc-streak" class="font-mono-num text-2xl font-black text-orange-300 mt-0.5">×5</div>
+                </div>
+            </div>
+
+            <button id="btn-next-level" type="button" class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-lime-400 via-emerald-400 to-amber-400 hover:from-lime-300 hover:to-amber-300 text-slate-950 font-display font-black text-sm uppercase tracking-wider shadow-xl cursor-pointer transition">
+                Next Forest Tree → [Space]
+            </button>
+        </div>
+    </div>
+
+    <!-- ========================================================================
+         MAIN 3D FOREST HELIX SQUIRREL ENGINE
+         ======================================================================== -->
+    <script type="module">
+        import * as THREE from 'three';
+
+        const $ = (id) => document.getElementById(id);
+
+        // ============================================================================
+        // TOWER GEOMETRY & PHYSICS CONSTANTS
+        // ============================================================================
+        const N_SECTORS  = 12;
+        const SEC_ANG    = (Math.PI * 2) / N_SECTORS; // 30° per sector
+        const POLE_R     = 1.18;
+        const OUTER_R    = 3.55;
+        const RING_THICK = 0.44;
+        const LEVEL_GAP  = 3.35;
+        const BALL_R     = 2.38; // Radial orbit distance of squirrel center
+        const BALL_RAD   = 0.39; // Plump round squirrel collision radius!
+        const GRAVITY    = 36.0;
+        const BOUNCE_VY  = 12.6;
+        const MAX_FALL   = -24.5;
+
+        // Curated Natural Forest Moods across Levels!
+        const FOREST_THEMES = [
+            { name: 'Sunlit Oak Glade',    skyTop: 0x2b6cb0, skyHor: 0xcfe8c8, fog: 0x9ec9a8, sunCol: 0xfff5d6, sunInt: 1.55, meadowA: 0x4b8b3b, meadowB: 0x2f6829, leafA: 0x2e6f30, leafB: 0x4e8c35, woodTint: 0xffffff, barkTint: 0xffffff, leafPart: 0x65a30d },
+            { name: 'Autumn Maple Woods',  skyTop: 0x3b5998, skyHor: 0xf6c28b, fog: 0xdca97e, sunCol: 0xffd79a, sunInt: 1.50, meadowA: 0x6c7c2c, meadowB: 0x4b5c22, leafA: 0xc2541d, leafB: 0xd98a1e, woodTint: 0xf4dec8, barkTint: 0xebdccb, leafPart: 0xea580c },
+            { name: 'Misty Pine Valley',   skyTop: 0x1e4e68, skyHor: 0xa7d3cf, fog: 0x89b8b4, sunCol: 0xe6f7ff, sunInt: 1.35, meadowA: 0x337345, meadowB: 0x1f5233, leafA: 0x1a5036, leafB: 0x296e49, woodTint: 0xdce7de, barkTint: 0xd8deda, leafPart: 0x34d399 },
+            { name: 'Sunset Redwood Grove',skyTop: 0x372959, skyHor: 0xf39c6b, fog: 0xc47e63, sunCol: 0xffb36b, sunInt: 1.45, meadowA: 0x4f7832, meadowB: 0x315221, leafA: 0x2a572c, leafB: 0x7a5c28, woodTint: 0xf5d6bf, barkTint: 0xe8c4b0, leafPart: 0xf59e0b },
+            { name: 'Spring Blossom Glade',skyTop: 0x2d82c4, skyHor: 0xd8f3dc, fog: 0xb7e4c7, sunCol: 0xfffce8, sunInt: 1.60, meadowA: 0x58a642, meadowB: 0x397d31, leafA: 0x409145, leafB: 0xf497b6, woodTint: 0xffffff, barkTint: 0xf2ebe1, leafPart: 0xf9a8d4 },
+            { name: 'Twilight Firefly Wood',skyTop: 0x121d38, skyHor: 0x2e4c63, fog: 0x223b4f, sunCol: 0xa5d8ff, sunInt: 1.15, meadowA: 0x27573b, meadowB: 0x183c2a, leafA: 0x1a4738, leafB: 0x2b6b58, woodTint: 0xcad8dc, barkTint: 0xc4ccd4, leafPart: 0x38bdf8 }
+        ];
+
+        // ============================================================================
+        // GLOBAL THREE.JS & GAME STATE
+        // ============================================================================
+        let scene, camera, renderer, clock;
+        let skyMat, dirLight, hemiLight, heroLight;
+        let towerGroup = null;
+        let forestEnvGroup = null;
+        let grassMat = null;
+        let windPollen = null;
+
+        // Hero Round Squirrel Rig
+        let squirrelGroup = null, squirrelTail = null, squirrelMat = null, fireAuraMesh = null;
+        let trailMeshes = [];
+
+        // Dynamic World & Level Objects
+        let rings = [];          // { idx, y, isFinish, types[12], rotOffset, spinSpeed, cleared, group, sectorMeshes[] }
+        let birds = [];          // Animated flapping forest birds soaring at multiple heights!
+        let shards = [];         // Shattered falling wooden wedges
+        let particles = [];      // Leaves, embers, sawdust & confetti
+        let shockwaves = [];     // Expanding smash rings
+
+        // Procedural Textures & Shared Geometries
+        let texBark, texWoodTop, texHazard, texStumpFinish, texSquirrelFur, texSquirrelBelly;
+        let sectorGeos = [];
+        let splatGeo = null;
+        let safeMat, hazardMat, finishMat, splatMat;
+
+        const keys = { left: false, right: false };
+        let dragging = false, lastPtrX = 0;
+
+        const state = {
+            phase: 'START',      // 'START' | 'PLAYING' | 'LEVEL_CLEAR' | 'DEAD'
+            audioEnabled: true,
+            level: 1,
+            totalRings: 22,
+            score: 0,
+            bestScore: Number(localStorage.getItem('helix_squirrel_best') || 0),
+            streak: 0,
+            maxStreakRun: 0,
+            fireball: false,
+            towerRot: 0,
+            towerVel: 0,
+            ballY: 1.65,
+            ballVy: 0,
+            ballSquash: 0,
+            anchorY: 0.39,       // Lowest reached squirrel Y (drives clean look-down camera!)
+            camShake: 0,
+            passedRings: 0,
+            chirpCD: 5.5,
+            elapsed: 0
+        };
+
+        // ============================================================================
+        // PROCEDURAL WEB AUDIO (Woody Bounce, Forest Chirps, Rising Chimes, Smash!)
+        // ============================================================================
+        let audioCtx = null;
+        let noiseBuf = null;
+        const COMBO_SCALE = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.5, 1567.98];
+
+        function ensureAudio() {
+            if (!state.audioEnabled) return null;
+            try {
+                if (!audioCtx) {
+                    const AC = window.AudioContext || window.webkitAudioContext;
+                    if (AC) audioCtx = new AC();
+                }
+                if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+                if (audioCtx && !noiseBuf) {
+                    const len = audioCtx.sampleRate;
+                    noiseBuf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+                    const d = noiseBuf.getChannelData(0);
+                    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+                }
+                return audioCtx;
+            } catch (_) { return null; }
+        }
+
+        function playTone(freq, dur = 0.12, type = 'sine', vol = 0.09, endFreq = null) {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = type;
+            osc.frequency.setValueAtTime(freq, now);
+            if (endFreq) osc.frequency.exponentialRampToValueAtTime(endFreq, now + dur);
+            g.gain.setValueAtTime(vol, now);
+            g.gain.exponentialRampToValueAtTime(0.0008, now + dur);
+            osc.connect(g); g.connect(ctx.destination);
+            osc.start(now); osc.stop(now + dur + 0.02);
+        }
+
+        function playWoodBounce() {
+            playTone(185, 0.10, 'sine', 0.12, 315);
+            playTone(125, 0.07, 'triangle', 0.075, 78);
+        }
+
+        function playRingPass(streakCount) {
+            const f = COMBO_SCALE[Math.min(COMBO_SCALE.length - 1, Math.max(0, streakCount - 1))];
+            playTone(f, 0.16, 'triangle', 0.11, f * 1.04);
+            if (streakCount >= 3) playTone(f * 1.5, 0.22, 'sine', 0.065);
+        }
+
+        function playSuperSmash() {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            playTone(145, 0.28, 'sawtooth', 0.15, 42);
+            playTone(420, 0.22, 'triangle', 0.11, 105);
+            if (noiseBuf) {
+                const now = ctx.currentTime;
+                const src = ctx.createBufferSource();
+                src.buffer = noiseBuf;
+                const lp = ctx.createBiquadFilter();
+                lp.type = 'lowpass'; lp.frequency.setValueAtTime(1500, now); lp.frequency.exponentialRampToValueAtTime(150, now + 0.26);
+                const g = ctx.createGain();
+                g.gain.setValueAtTime(0.24, now);
+                g.gain.exponentialRampToValueAtTime(0.001, now + 0.29);
+                src.connect(lp); lp.connect(g); g.connect(ctx.destination);
+                src.start(now, 0, 0.30);
+            }
+        }
+
+        function playHazardHit() {
+            playTone(230, 0.25, 'sawtooth', 0.14, 58);
+            setTimeout(() => playTone(150, 0.30, 'square', 0.09, 44), 70);
+        }
+
+        function playForestBirdChirp() {
+            const base = 2200 + Math.random() * 1100;
+            playTone(base, 0.075, 'sine', 0.025, base * 1.28);
+            setTimeout(() => playTone(base * 1.15, 0.085, 'sine', 0.022, base * 0.88), 95);
+        }
+
+        function playVictoryFanfare() {
+            [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
+                setTimeout(() => playTone(f, 0.38, 'triangle', 0.10), i * 95);
+            });
+        }
+
+        // ============================================================================
+        // PROCEDURAL REALISTIC FOREST & SQUIRREL FUR TEXTURES
+        // ============================================================================
+        function createForestTextures() {
+            // 1. Ancient Grooved Oak Bark Texture (Central Giant Tree Trunk)
+            {
+                const c = document.createElement('canvas'); c.width = 256; c.height = 512;
+                const ctx = c.getContext('2d');
+                ctx.fillStyle = '#4a3221';
+                ctx.fillRect(0, 0, 256, 512);
+                // Vertical bark ridges & deep dark fissures
+                for (let i = 0; i < 160; i++) {
+                    const x = Math.random() * 256;
+                    const w = 3 + Math.random() * 10;
+                    const shade = i % 3 === 0 ? '#2b1b10' : (i % 3 === 1 ? '#5e412c' : '#3d2819');
+                    ctx.fillStyle = shade;
+                    ctx.fillRect(x, 0, w, 512);
+                }
+                // Horizontal bark cracks & soft emerald moss patches
+                for (let i = 0; i < 110; i++) {
+                    ctx.fillStyle = 'rgba(20, 12, 6, 0.35)';
+                    ctx.fillRect(Math.random() * 256, Math.random() * 512, 12 + Math.random() * 28, 2 + Math.random() * 3);
+                }
+                for (let i = 0; i < 42; i++) {
+                    ctx.fillStyle = 'rgba(65, 118, 48, 0.36)';
+                    ctx.beginPath();
+                    ctx.ellipse(Math.random() * 256, Math.random() * 512, 8 + Math.random() * 18, 14 + Math.random() * 26, 0, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+                texBark = new THREE.CanvasTexture(c);
+                texBark.wrapS = texBark.wrapT = THREE.RepeatWrapping;
+                texBark.repeat.set(3, 18);
+                texBark.colorSpace = THREE.SRGBColorSpace;
+            }
+
+            // 2. Mossy Carved Wood Shelf Texture (Safe Branch Platforms)
+            {
+                const c = document.createElement('canvas'); c.width = 256; c.height = 256;
+                const ctx = c.getContext('2d');
+                ctx.fillStyle = '#5f432b';
+                ctx.fillRect(0, 0, 256, 256);
+                // Warm wood grain lines
+                for (let i = 0; i < 95; i++) {
+                    ctx.strokeStyle = i % 2 === 0 ? 'rgba(42, 26, 14, 0.38)' : 'rgba(130, 96, 62, 0.32)';
+                    ctx.lineWidth = 2 + Math.random() * 3;
+                    ctx.beginPath();
+                    const y = Math.random() * 256;
+                    ctx.moveTo(0, y);
+                    ctx.bezierCurveTo(85, y + (Math.random() - 0.5) * 18, 170, y + (Math.random() - 0.5) * 18, 256, y);
+                    ctx.stroke();
+                }
+                // Lush moss mottling on top of the timber shelves
+                for (let i = 0; i < 55; i++) {
+                    ctx.fillStyle = i % 2 === 0 ? 'rgba(74, 134, 52, 0.42)' : 'rgba(104, 162, 62, 0.34)';
+                    ctx.beginPath();
+                    ctx.arc(Math.random() * 256, Math.random() * 256, 6 + Math.random() * 18, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+                texWoodTop = new THREE.CanvasTexture(c);
+                texWoodTop.wrapS = texWoodTop.wrapT = THREE.RepeatWrapping;
+                texWoodTop.repeat.set(0.28, 0.28);
+                texWoodTop.colorSpace = THREE.SRGBColorSpace;
+            }
+
+            // 3. Vivid Crimson Fly-Agaric Toadstool Trap Texture (Unmistakable Hazard!)
+            {
+                const c = document.createElement('canvas'); c.width = 256; c.height = 256;
+                const ctx = c.getContext('2d');
+                ctx.fillStyle = '#dc1e3c';
+                ctx.fillRect(0, 0, 256, 256);
+                // Deep red-orange organic cap shading
+                for (let i = 0; i < 40; i++) {
+                    ctx.fillStyle = i % 2 === 0 ? 'rgba(145, 12, 32, 0.35)' : 'rgba(255, 78, 52, 0.32)';
+                    ctx.beginPath();
+                    ctx.arc(Math.random() * 256, Math.random() * 256, 12 + Math.random() * 24, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+                // Iconic creamy-white fly-agaric mushroom warning spots!
+                for (let i = 0; i < 28; i++) {
+                    const sx = Math.random() * 256, sy = Math.random() * 256, sr = 6 + Math.random() * 10;
+                    ctx.fillStyle = '#fff5e4';
+                    ctx.beginPath(); ctx.arc(sx, sy, sr, 0, Math.PI * 2); ctx.fill();
+                    ctx.strokeStyle = 'rgba(130, 15, 25, 0.45)';
+                    ctx.lineWidth = 2; ctx.stroke();
+                }
+                texHazard = new THREE.CanvasTexture(c);
+                texHazard.wrapS = texHazard.wrapT = THREE.RepeatWrapping;
+                texHazard.repeat.set(0.32, 0.32);
+                texHazard.colorSpace = THREE.SRGBColorSpace;
+            }
+
+            // 4. Giant Sunlit Oak Stump Growth Rings (Finish Landing Pad!)
+            {
+                const c = document.createElement('canvas'); c.width = 512; c.height = 512;
+                const ctx = c.getContext('2d');
+                ctx.fillStyle = '#c89b63';
+                ctx.fillRect(0, 0, 512, 512);
+                const cx = 256, cy = 256;
+                for (let r = 248; r > 6; r -= 9) {
+                    ctx.strokeStyle = (r % 18 === 0) ? '#7c5228' : '#a87943';
+                    ctx.lineWidth = (r % 27 === 0) ? 4 : 2;
+                    ctx.beginPath();
+                    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+                    ctx.stroke();
+                }
+                // Outer mossy bark rim
+                ctx.strokeStyle = '#4a321f';
+                ctx.lineWidth = 24;
+                ctx.beginPath(); ctx.arc(cx, cy, 246, 0, Math.PI * 2); ctx.stroke();
+                texStumpFinish = new THREE.CanvasTexture(c);
+                texStumpFinish.colorSpace = THREE.SRGBColorSpace;
+            }
+
+            // 5. Realistic Brushed European Red Squirrel Fur Texture!
+            {
+                const c = document.createElement('canvas'); c.width = 256; c.height = 256;
+                const ctx = c.getContext('2d');
+                const grad = ctx.createLinearGradient(0, 0, 0, 256);
+                grad.addColorStop(0.0, '#9c3f18');
+                grad.addColorStop(0.45, '#c45824');
+                grad.addColorStop(0.85, '#b0481d');
+                grad.addColorStop(1.0, '#7c3012');
+                ctx.fillStyle = grad;
+                ctx.fillRect(0, 0, 256, 256);
+
+                // Thousands of fine directional fur hair strokes for realistic plush look!
+                const furCols = ['#d96b27', '#8c3412', '#e5883e', '#6e270d', '#f0a65b', '#a8421a'];
+                for (let i = 0; i < 4800; i++) {
+                    const fx = Math.random() * 256;
+                    const fy = Math.random() * 256;
+                    const len = 5 + Math.random() * 11;
+                    ctx.strokeStyle = furCols[i % furCols.length];
+                    ctx.lineWidth = 1.1;
+                    ctx.beginPath();
+                    ctx.moveTo(fx, fy);
+                    ctx.lineTo(fx + (Math.random() - 0.5) * 3.2, fy + len);
+                    ctx.stroke();
+                }
+                texSquirrelFur = new THREE.CanvasTexture(c);
+                texSquirrelFur.wrapS = texSquirrelFur.wrapT = THREE.RepeatWrapping;
+                texSquirrelFur.colorSpace = THREE.SRGBColorSpace;
+            }
+
+            // 6. Soft Creamy Squirrel Belly Fur Texture
+            {
+                const c = document.createElement('canvas'); c.width = 128; c.height = 128;
+                const ctx = c.getContext('2d');
+                ctx.fillStyle = '#f5ead6';
+                ctx.fillRect(0, 0, 128, 128);
+                const cols = ['#fffaf0', '#e8d7b9', '#dfd0b4', '#f7efe0'];
+                for (let i = 0; i < 1400; i++) {
+                    const fx = Math.random() * 128, fy = Math.random() * 128;
+                    ctx.strokeStyle = cols[i % cols.length];
+                    ctx.lineWidth = 1;
+                    ctx.beginPath(); ctx.moveTo(fx, fy); ctx.lineTo(fx + (Math.random() - 0.5) * 2, fy + 5 + Math.random() * 6); ctx.stroke();
+                }
+                texSquirrelBelly = new THREE.CanvasTexture(c);
+                texSquirrelBelly.colorSpace = THREE.SRGBColorSpace;
+            }
+        }
+
+        // ============================================================================
+        // PRE-BUILD 12 EXACT 30° SECTOR WEDGE GEOMETRIES
+        // ============================================================================
+        function buildSectorGeometries() {
+            sectorGeos = [];
+            const bevelGap = 0.012;
+
+            for (let i = 0; i < N_SECTORS; i++) {
+                const a0 = i * SEC_ANG + bevelGap;
+                const a1 = (i + 1) * SEC_ANG - bevelGap;
+                const shape = new THREE.Shape();
+                shape.absarc(0, 0, OUTER_R, a0, a1, false);
+                shape.absarc(0, 0, POLE_R - 0.02, a1, a0, true);
+                shape.closePath();
+
+                const geo = new THREE.ExtrudeGeometry(shape, {
+                    depth: RING_THICK,
+                    bevelEnabled: true,
+                    bevelThickness: 0.045,
+                    bevelSize: 0.038,
+                    bevelSegments: 2,
+                    curveSegments: 8
+                });
+                // Rotate +PI/2 around X: top flat surface at y = 0, bottom at y = -RING_THICK
+                // Local angle phi maps cleanly to (r*cos(phi), y, r*sin(phi))!
+                geo.rotateX(Math.PI / 2);
+                sectorGeos.push(geo);
+            }
+
+            // Soft organic mossy/golden dust landing mark on wooden branches
+            const splatShape = new THREE.Shape();
+            const pts = 14;
+            for (let i = 0; i < pts; i++) {
+                const a = (i / pts) * Math.PI * 2;
+                const rad = 0.38 + (i % 2 === 0 ? 0.11 : -0.04) + Math.sin(i * 3.1) * 0.05;
+                const px = Math.cos(a) * rad, py = Math.sin(a) * rad;
+                if (i === 0) splatShape.moveTo(px, py);
+                else splatShape.lineTo(px, py);
+            }
+            splatShape.closePath();
+            splatGeo = new THREE.ShapeGeometry(splatShape);
+            splatGeo.rotateX(-Math.PI / 2);
+        }
+
+        // ============================================================================
+        // BUILD CHUBBY REALISTICALLY SKINNED ROUND RED SQUIRREL (WITH SMALL TAIL!)
+        // ============================================================================
+        function buildRoundSquirrel() {
+            squirrelGroup = new THREE.Group();
+            squirrelGroup.position.set(0, 1.65, BALL_R);
+
+            // Slight 3/4 turn toward camera so you admire BOTH its cute face & small fluffy tail!
+            const modelRoot = new THREE.Group();
+            modelRoot.rotation.y = 0.52;
+            squirrelGroup.add(modelRoot);
+
+            squirrelMat = new THREE.MeshStandardMaterial({
+                map: texSquirrelFur,
+                color: 0xffffff,
+                emissive: 0x000000,
+                emissiveIntensity: 0.3,
+                roughness: 0.78,
+                metalness: 0.02
+            });
+            const bellyMat = new THREE.MeshStandardMaterial({ map: texSquirrelBelly, roughness: 0.85 });
+            const earInMat = new THREE.MeshStandardMaterial({ color: 0xe6a88a, roughness: 0.85 });
+            const tuftMat  = new THREE.MeshStandardMaterial({ color: 0x5c220b, roughness: 0.82 });
+            const eyeMat   = new THREE.MeshStandardMaterial({ color: 0x090a0d, roughness: 0.08, metalness: 0.25 });
+            const glintMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+
+            // 1. Plump Spherical Squirrel Body (keeps the fun round bouncing silhouette!)
+            const body = new THREE.Mesh(new THREE.SphereGeometry(BALL_RAD, 26, 20), squirrelMat);
+            body.scale.set(1.02, 0.98, 1.05);
+            body.castShadow = true;
+            modelRoot.add(body);
+
+            // Soft creamy-white chest & belly fur patch
+            const belly = new THREE.Mesh(new THREE.SphereGeometry(BALL_RAD * 0.74, 18, 14), bellyMat);
+            belly.scale.set(0.88, 0.94, 0.55);
+            belly.position.set(0, -0.05, 0.23);
+            modelRoot.add(belly);
+
+            // 2. Cute Snout, Cheeks, Glossy Black Nose & Expressive Dark Eyes!
+            const muzzle = new THREE.Mesh(new THREE.SphereGeometry(0.14, 14, 12), bellyMat);
+            muzzle.scale.set(1.05, 0.82, 0.95);
+            muzzle.position.set(0, 0.06, 0.35);
+            const nose = new THREE.Mesh(new THREE.SphereGeometry(0.052, 10, 8), eyeMat);
+            nose.scale.set(1.15, 0.85, 0.9);
+            nose.position.set(0, 0.10, 0.45);
+            modelRoot.add(muzzle, nose);
+
+            // Glossy dark squirrel eyes with bright white catchlights + cute chubby cheeks!
+            [-1, 1].forEach(side => {
+                const eye = new THREE.Mesh(new THREE.SphereGeometry(0.064, 12, 10), eyeMat);
+                eye.position.set(side * 0.155, 0.17, 0.31);
+                const glint = new THREE.Mesh(new THREE.SphereGeometry(0.020, 6, 6), glintMat);
+                glint.position.set(side * 0.172, 0.195, 0.362);
+                const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), squirrelMat);
+                cheek.position.set(side * 0.16, 0.04, 0.29);
+                modelRoot.add(eye, glint, cheek);
+
+                // Pointed Red Squirrel Ears with Inner Pink & Authentic Russet Ear Tufts!
+                const earGrp = new THREE.Group();
+                earGrp.position.set(side * 0.18, 0.34, 0.12);
+                earGrp.rotation.set(0.18, side * 0.18, -side * 0.28);
+                const earOut = new THREE.Mesh(new THREE.ConeGeometry(0.085, 0.21, 8), squirrelMat);
+                earOut.position.y = 0.08;
+                const earIn = new THREE.Mesh(new THREE.ConeGeometry(0.052, 0.14, 7), earInMat);
+                earIn.position.set(0, 0.065, 0.032);
+                const tuft = new THREE.Mesh(new THREE.ConeGeometry(0.028, 0.09, 5), tuftMat);
+                tuft.position.y = 0.20;
+                earGrp.add(earOut, earIn, tuft);
+                modelRoot.add(earGrp);
+
+                // Cute Tucked Front Paws & Round Hind Feet!
+                const fPaw = new THREE.Mesh(new THREE.SphereGeometry(0.075, 10, 8), squirrelMat);
+                fPaw.scale.set(0.85, 0.72, 1.25);
+                fPaw.position.set(side * 0.16, -0.10, 0.33);
+                const hFoot = new THREE.Mesh(new THREE.SphereGeometry(0.095, 10, 8), tuftMat);
+                hFoot.scale.set(0.95, 0.55, 1.4);
+                hFoot.position.set(side * 0.17, -0.33, 0.10);
+                modelRoot.add(fPaw, hFoot);
+            });
+
+            // 3. Cute Small Fluffy Curled Tail (Malý huňatý ocas!) behind its plump back
+            squirrelTail = new THREE.Group();
+            squirrelTail.position.set(0, -0.14, -0.34);
+            const tailSegs = [
+                { y: 0.04, z: -0.06, r: 0.11 },
+                { y: 0.16, z: -0.13, r: 0.135 },
+                { y: 0.30, z: -0.15, r: 0.145 },
+                { y: 0.40, z: -0.08, r: 0.115 }
+            ];
+            tailSegs.forEach(ts => {
+                const puff = new THREE.Mesh(new THREE.SphereGeometry(ts.r, 12, 10), squirrelMat);
+                puff.scale.set(0.92, 1.08, 1.0);
+                puff.position.set(0, ts.y, ts.z);
+                puff.castShadow = true;
+                squirrelTail.add(puff);
+            });
+            modelRoot.add(squirrelTail);
+
+            // 4. Fireball Super Smash Aura Shell + Dynamic Light
+            fireAuraMesh = new THREE.Mesh(
+                new THREE.SphereGeometry(BALL_RAD * 1.52, 16, 12),
+                new THREE.MeshBasicMaterial({ color: 0xff7b00, transparent: true, opacity: 0.42, blending: THREE.AdditiveBlending, depthWrite: false })
+            );
+            fireAuraMesh.visible = false;
+            squirrelGroup.add(fireAuraMesh);
+
+            heroLight = new THREE.PointLight(0xff8c1a, 0, 14, 1.5);
+            squirrelGroup.add(heroLight);
+
+            scene.add(squirrelGroup);
+
+            // Motion Trail (8 soft amber-fur speed puffs)
+            trailMeshes = [];
+            for (let i = 0; i < 8; i++) {
+                const frac = 1 - i / 8;
+                const tm = new THREE.Mesh(
+                    new THREE.SphereGeometry(BALL_RAD * (0.20 + frac * 0.42), 9, 7),
+                    new THREE.MeshBasicMaterial({ color: 0xe68a3e, transparent: true, opacity: frac * 0.30, depthWrite: false })
+                );
+                tm.position.set(0, 1.65, BALL_R);
+                scene.add(tm);
+                trailMeshes.push(tm);
+            }
+        }
+
+        // ============================================================================
+        // SCENE SKY, LIGHTING & LUSH HILLY FOREST VALLEY, SWAYING GRASS & BIRDS!
+        // ============================================================================
+        function buildSceneLights() {
+            skyMat = new THREE.ShaderMaterial({
+                side: THREE.BackSide,
+                depthWrite: false,
+                uniforms: {
+                    uTop: { value: new THREE.Color(0x2b6cb0) },
+                    uHor: { value: new THREE.Color(0xcfe8c8) }
+                },
+                vertexShader: `
+                    varying vec3 vPos;
+                    void main() { vPos = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
+                `,
+                fragmentShader: `
+                    uniform vec3 uTop;
+                    uniform vec3 uHor;
+                    varying vec3 vPos;
+                    void main() {
+                        float h = max(normalize(vPos).y, 0.0);
+                        gl_FragColor = vec4(mix(uHor, uTop, pow(h, 0.52)), 1.0);
+                    }
+                `
+            });
+            scene.add(new THREE.Mesh(new THREE.SphereGeometry(280, 22, 14), skyMat));
+            scene.fog = new THREE.FogExp2(0x9ec9a8, 0.0048);
+
+            hemiLight = new THREE.HemisphereLight(0xfef9c3, 0x264d2b, 0.92);
+            scene.add(hemiLight);
+
+            dirLight = new THREE.DirectionalLight(0xfff5d6, 1.55);
+            dirLight.position.set(16, 28, 18);
+            dirLight.castShadow = true;
+            dirLight.shadow.mapSize.width = 1024;
+            dirLight.shadow.mapSize.height = 1024;
+            dirLight.shadow.camera.near = 2;
+            dirLight.shadow.camera.far = 95;
+            const d = 15;
+            dirLight.shadow.camera.left = -d; dirLight.shadow.camera.right = d;
+            dirLight.shadow.camera.top = d; dirLight.shadow.camera.bottom = -d;
+            dirLight.shadow.bias = -0.0005;
+            scene.add(dirLight);
+            scene.add(dirLight.target);
+        }
+
+        function buildForestEnvironment(finishY, theme) {
+            if (forestEnvGroup) scene.remove(forestEnvGroup);
+            forestEnvGroup = new THREE.Group();
+            scene.add(forestEnvGroup);
+            birds = [];
+
+            // 1. ROLLING HILLY FOREST LANDSCAPE & SUNNY MEADOW GLADE (Palouk!)
+            //    Meadow floor sits right at finishY - 0.55 around the giant oak roots, then rises
+            //    smoothly into sweeping wooded hills (+12m .. +68m) all around the valley so lush
+            //    green slopes & forest ridges frame the entire descent from top to bottom!
+            const getValleyY = (x, z) => {
+                const r = Math.hypot(x, z);
+                const gladeFlat = THREE.MathUtils.smoothstep(r, 11.0, 28.0);
+                // Rolling amphitheater hills rising naturally around the sunlit glade
+                const ridge =
+                    Math.sin(x * 0.038 + 0.5) * Math.cos(z * 0.034 - 0.4) * 9.5 +
+                    Math.sin(x * 0.019 - z * 0.022) * 11.0 +
+                    Math.cos(x * 0.08 + z * 0.07) * 2.2;
+                // Gentle camera-side valley dip (+Z) so hills never clip behind the camera!
+                const camClear = (z > 6 && Math.abs(x) < 18) ? (1.0 - THREE.MathUtils.smoothstep(z, 6, 36)) * 0.35 : 1.0;
+                const bowlRise = THREE.MathUtils.smoothstep(r, 18.0, 128.0) * 58.0 * (0.45 + 0.55 * camClear);
+                return (finishY - 0.55) + gladeFlat * (Math.max(0.5, 5.5 + ridge) + bowlRise);
+            };
+
+            const tSize = 280;
+            const tGeo = new THREE.PlaneGeometry(tSize, tSize, 76, 76);
+            tGeo.rotateX(-Math.PI / 2);
+            const pos = tGeo.attributes.position;
+            const cols = new Float32Array(pos.count * 3);
+            const cGlade = new THREE.Color(theme.meadowA);
+            const cMoss  = new THREE.Color(theme.meadowB);
+            const cSlope = new THREE.Color(theme.leafA);
+            const cDir   = new THREE.Color(0x52422e);
+            const tmpC   = new THREE.Color();
+
+            for (let i = 0; i < pos.count; i++) {
+                const vx = pos.getX(i), vz = pos.getZ(i);
+                const vy = getValleyY(vx, vz);
+                pos.setXYZ(i, vx, vy, vz);
+                const r = Math.hypot(vx, vz);
+                const n = 0.5 + 0.5 * Math.sin(vx * 0.08) * Math.cos(vz * 0.08);
+                tmpC.copy(cGlade).lerp(cMoss, n);
+                if (r < 6.5) tmpC.lerp(cDir, 1.0 - THREE.MathUtils.smoothstep(r, 3.0, 6.5));
+                if (r > 32) tmpC.lerp(cSlope, THREE.MathUtils.smoothstep(r, 32, 90) * 0.65);
+                cols[i * 3] = tmpC.r; cols[i * 3 + 1] = tmpC.g; cols[i * 3 + 2] = tmpC.b;
+            }
+            tGeo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+            tGeo.computeVertexNormals();
+            const terrain = new THREE.Mesh(tGeo, new THREE.MeshLambertMaterial({ vertexColors: true }));
+            terrain.receiveShadow = true;
+            forestEnvGroup.add(terrain);
+
+            // 2. GNARLED GIANT OAK ROOTS FLARING INTO THE MEADOW AROUND THE STUMP!
+            const rootMat = new THREE.MeshStandardMaterial({ map: texBark, color: theme.barkTint, roughness: 0.9 });
+            for (let k = 0; k < 7; k++) {
+                const ra = (k / 7) * Math.PI * 2 + 0.25;
+                const rootCurve = new THREE.CatmullRomCurve3([
+                    new THREE.Vector3(Math.cos(ra) * 1.1, finishY + 1.8, Math.sin(ra) * 1.1),
+                    new THREE.Vector3(Math.cos(ra) * 3.8, finishY - 0.15, Math.sin(ra) * 3.8),
+                    new THREE.Vector3(Math.cos(ra) * 6.8, finishY - 0.72, Math.sin(ra) * 6.8)
+                ]);
+                const rootMesh = new THREE.Mesh(new THREE.TubeGeometry(rootCurve, 10, 0.58, 7, false), rootMat);
+                forestEnvGroup.add(rootMesh);
+            }
+
+            // 3. 220 SURROUNDING FOREST TREES (Pines & Broadleaf Oaks) ON GLADE RIM & ROLLING HILLS!
+            const pineSpots = [];
+            const oakSpots  = [];
+            for (let tries = 0; tries < 1400 && (pineSpots.length + oakSpots.length) < 220; tries++) {
+                const tx = (Math.random() - 0.5) * 230;
+                const tz = (Math.random() - 0.5) * 230;
+                const r = Math.hypot(tx, tz);
+                if (r < 11.5 || r > 118) continue;
+                // Keep camera line-of-sight corridor (narrow wedge at +Z, r < 24) clean!
+                if (tz > 4 && Math.abs(tx) < 7.5 && r < 26) continue;
+                const ty = getValleyY(tx, tz);
+                const scale = (r < 34 ? (1.05 + Math.random() * 0.75) : (1.45 + Math.random() * 1.35));
+                if (Math.random() < 0.62) pineSpots.push({ x: tx, y: ty, z: tz, s: scale });
+                else oakSpots.push({ x: tx, y: ty, z: tz, s: scale });
+            }
+
+            const dummy = new THREE.Object3D();
+            const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4b3321, roughness: 0.92 });
+            const pineMat1 = new THREE.MeshStandardMaterial({ color: theme.leafA, roughness: 0.88 });
+            const pineMat2 = new THREE.MeshStandardMaterial({ color: theme.leafB, roughness: 0.88 });
+
+            // Instanced Pines
+            if (pineSpots.length > 0) {
+                const pTrunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.28, 0.48, 5.4, 6), trunkMat, pineSpots.length);
+                const pCone1 = new THREE.InstancedMesh(new THREE.ConeGeometry(2.6, 8.2, 7), pineMat1, pineSpots.length);
+                const pCone2 = new THREE.InstancedMesh(new THREE.ConeGeometry(1.9, 6.4, 7), pineMat2, pineSpots.length);
+                pineSpots.forEach((t, i) => {
+                    dummy.position.set(t.x, t.y + 2.5 * t.s, t.z);
+                    dummy.rotation.set(0, i * 1.3, 0);
+                    dummy.scale.setScalar(t.s);
+                    dummy.updateMatrix(); pTrunk.setMatrixAt(i, dummy.matrix);
+
+                    dummy.position.set(t.x, t.y + 6.6 * t.s, t.z);
+                    dummy.updateMatrix(); pCone1.setMatrixAt(i, dummy.matrix);
+
+                    dummy.position.set(t.x, t.y + 10.4 * t.s, t.z);
+                    dummy.updateMatrix(); pCone2.setMatrixAt(i, dummy.matrix);
+                });
+                pTrunk.instanceMatrix.needsUpdate = pCone1.instanceMatrix.needsUpdate = pCone2.instanceMatrix.needsUpdate = true;
+                forestEnvGroup.add(pTrunk, pCone1, pCone2);
+            }
+
+            // Instanced Broadleaf Forest Oaks
+            if (oakSpots.length > 0) {
+                const oTrunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.32, 0.56, 5.2, 6), trunkMat, oakSpots.length);
+                const oCrown = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(3.2, 1), pineMat2, oakSpots.length);
+                oakSpots.forEach((t, i) => {
+                    dummy.position.set(t.x, t.y + 2.4 * t.s, t.z);
+                    dummy.rotation.set(0, i * 0.9, 0);
+                    dummy.scale.setScalar(t.s);
+                    dummy.updateMatrix(); oTrunk.setMatrixAt(i, dummy.matrix);
+
+                    dummy.position.set(t.x, t.y + 6.5 * t.s, t.z);
+                    dummy.scale.set(t.s * 1.1, t.s * 0.88, t.s * 1.1);
+                    dummy.updateMatrix(); oCrown.setMatrixAt(i, dummy.matrix);
+                });
+                oTrunk.instanceMatrix.needsUpdate = oCrown.instanceMatrix.needsUpdate = true;
+                forestEnvGroup.add(oTrunk, oCrown);
+            }
+
+            // 4. 2,200 WIND-SWAYING MEADOW GRASS TUFTS (Custom Vertex Shader InstancedMesh -> 60 FPS!)
+            //    Creates lush waving grass rippling across the glade & surrounding hillsides!
+            const bladeGeo = new THREE.PlaneGeometry(0.24, 1.05, 1, 3);
+            bladeGeo.translate(0, 0.525, 0);
+            // Taper the top of each grass blade into a natural leaf tip!
+            const bp = bladeGeo.attributes.position;
+            for (let i = 0; i < bp.count; i++) {
+                const hNorm = bp.getY(i) / 1.05;
+                bp.setX(i, bp.getX(i) * (1.0 - hNorm * 0.88));
+            }
+            bladeGeo.computeVertexNormals();
+
+            const cGrassBase = new THREE.Color(theme.meadowB);
+            const cGrassTip  = new THREE.Color(theme.meadowA).offsetHSL(0.03, 0.12, 0.14);
+            grassMat = new THREE.ShaderMaterial({
+                side: THREE.DoubleSide,
+                uniforms: {
+                    uTime: { value: 0 },
+                    uBaseCol: { value: cGrassBase },
+                    uTipCol:  { value: cGrassTip },
+                    uFogColor: { value: scene.fog.color },
+                    uFogDensity: { value: scene.fog.density }
+                },
+                vertexShader: `
+                    uniform float uTime;
+                    varying float vH;
+                    varying float vFd;
+                    void main() {
+                        vH = clamp(position.y / 1.05, 0.0, 1.0);
+                        vec3 localPos = position;
+                        // Extract instance world origin from column 3 of instanceMatrix
+                        vec3 instOrigin = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
+                        float gust = sin(uTime * 2.2 + instOrigin.x * 0.22 + instOrigin.z * 0.18) * 0.34
+                                   + cos(uTime * 3.6 + instOrigin.x * 0.45 - instOrigin.z * 0.35) * 0.12;
+                        float bend = vH * vH;
+                        localPos.x += gust * bend;
+                        localPos.z += gust * 0.45 * bend;
+                        vec4 wp = modelMatrix * instanceMatrix * vec4(localPos, 1.0);
+                        vec4 mv = viewMatrix * wp;
+                        vFd = -mv.z;
+                        gl_Position = projectionMatrix * mv;
+                    }
+                `,
+                fragmentShader: `
+                    uniform vec3 uBaseCol;
+                    uniform vec3 uTipCol;
+                    uniform vec3 uFogColor;
+                    uniform float uFogDensity;
+                    varying float vH;
+                    varying float vFd;
+                    void main() {
+                        vec3 col = mix(uBaseCol, uTipCol, pow(vH, 0.8));
+                        float fogF = 1.0 - exp(-uFogDensity * uFogDensity * vFd * vFd);
+                        col = mix(col, uFogColor, clamp(fogF, 0.0, 1.0));
+                        gl_FragColor = vec4(col, 1.0);
+                    }
+                `
+            });
+
+            const GRASS_COUNT = 2200;
+            const grassInst = new THREE.InstancedMesh(bladeGeo, grassMat, GRASS_COUNT);
+            let gIdx = 0;
+            for (let i = 0; i < GRASS_COUNT; i++) {
+                const ang = Math.random() * Math.PI * 2;
+                const rad = 4.6 + Math.pow(Math.random(), 0.72) * 58.0;
+                const gx = Math.cos(ang) * rad;
+                const gz = Math.sin(ang) * rad;
+                const gy = getValleyY(gx, gz);
+                const gs = 0.75 + Math.random() * 0.95;
+                dummy.position.set(gx, gy - 0.04, gz);
+                dummy.rotation.set(0, Math.random() * Math.PI, 0);
+                dummy.scale.set(gs, gs * (0.8 + Math.random() * 0.5), gs);
+                dummy.updateMatrix();
+                grassInst.setMatrixAt(gIdx++, dummy.matrix);
+            }
+            grassInst.instanceMatrix.needsUpdate = true;
+            forestEnvGroup.add(grassInst);
+
+            // 5. SUNLIT MEADOW WILDFLOWERS AROUND THE GLADE
+            const flowerColors = [0xfef08a, 0xfb7185, 0x93c5fd, 0xffffff];
+            const flGeo = new THREE.DodecahedronGeometry(0.18, 0);
+            flowerColors.forEach((hex, cIdx) => {
+                const flInst = new THREE.InstancedMesh(flGeo, new THREE.MeshBasicMaterial({ color: hex }), 38);
+                for (let k = 0; k < 38; k++) {
+                    const a = Math.random() * Math.PI * 2;
+                    const r = 5.4 + Math.random() * 24.0;
+                    const fx = Math.cos(a) * r, fz = Math.sin(a) * r;
+                    dummy.position.set(fx, getValleyY(fx, fz) + 0.25, fz);
+                    dummy.rotation.set(0, k, 0);
+                    dummy.scale.setScalar(0.75 + Math.random() * 0.7);
+                    dummy.updateMatrix();
+                    flInst.setMatrixAt(k, dummy.matrix);
+                }
+                flInst.instanceMatrix.needsUpdate = true;
+                forestEnvGroup.add(flInst);
+            });
+
+            // 6. 22 ANIMATED FLAPPING FOREST BIRDS GLIDING AROUND THE GIANT TREE AT ALL ELEVATIONS!
+            const birdPalettes = [0x3b82f6, 0xea580c, 0xfef08a, 0x64748b, 0xef4444];
+            const wingGeo = new THREE.PlaneGeometry(0.62, 0.26);
+
+            for (let i = 0; i < 22; i++) {
+                const bg = new THREE.Group();
+                const bCol = birdPalettes[i % birdPalettes.length];
+                const bMat = new THREE.MeshStandardMaterial({ color: bCol, roughness: 0.65 });
+                const wMat = new THREE.MeshStandardMaterial({ color: bCol, roughness: 0.65, side: THREE.DoubleSide });
+
+                const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.11, 0.26, 4, 7), bMat);
+                body.rotation.x = Math.PI / 2;
+                const head = new THREE.Mesh(new THREE.SphereGeometry(0.10, 7, 6), bMat);
+                head.position.set(0, 0.05, 0.20);
+                const beak = new THREE.Mesh(new THREE.ConeGeometry(0.036, 0.14, 5), new THREE.MeshStandardMaterial({ color: 0xf59e0b }));
+                beak.rotation.x = Math.PI / 2;
+                beak.position.set(0, 0.04, 0.32);
+                const tail = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.26, 4), bMat);
+                tail.rotation.x = -Math.PI / 2;
+                tail.position.set(0, 0.02, -0.26);
+
+                const wingLPivot = new THREE.Group();
+                wingLPivot.position.set(-0.08, 0.03, 0.02);
+                const wingL = new THREE.Mesh(wingGeo, wMat);
+                wingL.rotation.x = -Math.PI / 2;
+                wingL.position.set(-0.31, 0, 0);
+                wingLPivot.add(wingL);
+
+                const wingRPivot = new THREE.Group();
+                wingRPivot.position.set(0.08, 0.03, 0.02);
+                const wingR = new THREE.Mesh(wingGeo, wMat);
+                wingR.rotation.x = -Math.PI / 2;
+                wingR.position.set(0.31, 0, 0);
+                wingRPivot.add(wingR);
+
+                bg.add(body, head, beak, tail, wingLPivot, wingRPivot);
+                const bScale = 0.85 + Math.random() * 0.55;
+                bg.scale.setScalar(bScale);
+                forestEnvGroup.add(bg);
+
+                // Spread birds vertically from meadow up through the full oak canopy!
+                const baseY = THREE.MathUtils.lerp(finishY + 4.5, 6.5, i / 21);
+                birds.push({
+                    group: bg,
+                    wingLPivot,
+                    wingRPivot,
+                    orbitR: 11.5 + Math.random() * 20.0,
+                    orbitAng: Math.random() * Math.PI * 2,
+                    orbitSpd: (Math.random() < 0.5 ? 1 : -1) * (0.28 + Math.random() * 0.34),
+                    baseY,
+                    bobAmp: 0.7 + Math.random() * 1.1,
+                    flapPhase: Math.random() * 6.28,
+                    flapSpd: 9.5 + Math.random() * 4.5
+                });
+            }
+
+            // 7. FLOATING SUNLIT FOREST LEAVES / POLLEN MOTES DRIFTING IN THE BREEZE!
+            const pCnt = 160;
+            const pPos = new Float32Array(pCnt * 3);
+            for (let i = 0; i < pCnt; i++) {
+                pPos[i * 3]     = (Math.random() - 0.5) * 32;
+                pPos[i * 3 + 1] = finishY + Math.random() * (Math.abs(finishY) + 14);
+                pPos[i * 3 + 2] = (Math.random() - 0.5) * 32;
+            }
+            const polGeo = new THREE.BufferGeometry();
+            polGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
+            windPollen = new THREE.Points(polGeo, new THREE.PointsMaterial({ color: 0xfef08a, size: 0.16, transparent: true, opacity: 0.65 }));
+            forestEnvGroup.add(windPollen);
+        }
+
+        // ============================================================================
+        // PROCEDURAL GIANT FOREST OAK HELIX TOWER GENERATOR
+        // ============================================================================
+        function buildTowerLevel(levelNum) {
+            if (towerGroup) scene.remove(towerGroup);
+            shards.forEach(s => scene.remove(s.mesh)); shards = [];
+            particles.forEach(p => scene.remove(p.mesh)); particles = [];
+            shockwaves.forEach(sw => scene.remove(sw.mesh)); shockwaves = [];
+
+            const theme = FOREST_THEMES[(levelNum - 1) % FOREST_THEMES.length];
+            skyMat.uniforms.uTop.value.setHex(theme.skyTop);
+            skyMat.uniforms.uHor.value.setHex(theme.skyHor);
+            scene.fog.color.setHex(theme.fog);
+            dirLight.color.setHex(theme.sunCol);
+            dirLight.intensity = theme.sunInt;
+            $('hud-theme-name').textContent = theme.name;
+
+            safeMat   = new THREE.MeshStandardMaterial({ map: texWoodTop, color: theme.woodTint, roughness: 0.72, metalness: 0.05 });
+            hazardMat = new THREE.MeshStandardMaterial({ map: texHazard, color: 0xffffff, emissive: 0xb91c1c, emissiveIntensity: 0.42, roughness: 0.38, metalness: 0.08 });
+            splatMat  = new THREE.MeshBasicMaterial({ color: theme.leafPart, transparent: true, opacity: 0.85, depthWrite: false });
+            if (!finishMat) {
+                finishMat = new THREE.MeshStandardMaterial({ map: texStumpFinish, roughness: 0.65, metalness: 0.04 });
+            }
+
+            towerGroup = new THREE.Group();
+            scene.add(towerGroup);
+
+            const ringCount = Math.min(44, 20 + (levelNum - 1) * 4);
+            state.totalRings = ringCount;
+            const finishY = -ringCount * LEVEL_GAP;
+            const towerH = Math.abs(finishY) + 14;
+
+            // Giant Ancient Oak Tree Trunk (Central Column)
+            const poleMat = new THREE.MeshStandardMaterial({ map: texBark, color: theme.barkTint, roughness: 0.90 });
+            const pole = new THREE.Mesh(new THREE.CylinderGeometry(POLE_R * 0.96, POLE_R * 1.12, towerH, 28), poleMat);
+            pole.position.y = finishY + towerH * 0.5 - 1.5;
+            pole.receiveShadow = true;
+            towerGroup.add(pole);
+
+            // Lush Leafy Oak Canopy Crown high atop the trunk!
+            const crownMat = new THREE.MeshStandardMaterial({ color: theme.leafA, roughness: 0.85 });
+            for (let c = 0; c < 6; c++) {
+                const ca = (c / 6) * Math.PI * 2;
+                const puff = new THREE.Mesh(new THREE.DodecahedronGeometry(2.6, 1), crownMat);
+                puff.position.set(Math.cos(ca) * 1.8, 10.5 + (c % 2) * 1.0, Math.sin(ca) * 1.8);
+                towerGroup.add(puff);
+            }
+
+            // Generate Forest Branch / Mushroom Rings from y = 0 down to the meadow!
+            rings = [];
+            for (let rIdx = 0; rIdx < ringCount; rIdx++) {
+                const y = -rIdx * LEVEL_GAP;
+                const types = Array(N_SECTORS).fill('safe');
+
+                if (rIdx === 0) {
+                    // Top Ring: Guaranteed safe mossy landing pad under spawn (sectors 2,3,4), with inviting 3-sector gap!
+                    [7, 8, 9].forEach(g => { types[g] = 'gap'; });
+                } else {
+                    const diffFrac = Math.min(1, (levelNum - 1) * 0.16 + (rIdx / ringCount) * 0.35);
+
+                    const gapStart = Math.floor(Math.random() * N_SECTORS);
+                    const gapWidth = (levelNum === 1 && rIdx < 8) ? 3 : (Math.random() < 0.38 ? 3 : 2);
+                    for (let g = 0; g < gapWidth; g++) types[(gapStart + g) % N_SECTORS] = 'gap';
+
+                    if (Math.random() < 0.34) {
+                        const gap2 = (gapStart + 5 + Math.floor(Math.random() * 3)) % N_SECTORS;
+                        types[gap2] = 'gap';
+                        if (Math.random() < 0.55) types[(gap2 + 1) % N_SECTORS] = 'gap';
+                    }
+
+                    // Toxic Crimson Fly-Agaric Mushroom Hazard Wedges!
+                    const maxHaz = Math.min(5, 1 + Math.floor(diffFrac * 4.2));
+                    let hazPlaced = 0;
+                    const hazChance = rIdx < 2 ? 0.0 : (0.48 + diffFrac * 0.36);
+                    if (Math.random() < hazChance) {
+                        for (let tries = 0; tries < 18 && hazPlaced < maxHaz; tries++) {
+                            const hIdx = Math.floor(Math.random() * N_SECTORS);
+                            if (types[hIdx] !== 'safe') continue;
+                            if (types.filter(t => t === 'safe').length <= 3) break;
+                            types[hIdx] = 'hazard';
+                            hazPlaced++;
+                        }
+                    }
+                }
+
+                // Slowly rotating branch ring twist on Level 2+!
+                let spinSpeed = 0;
+                if (levelNum >= 2 && rIdx > 2 && rIdx % Math.max(3, 7 - levelNum) === 0) {
+                    spinSpeed = (Math.random() < 0.5 ? 1 : -1) * Math.min(1.0, 0.36 + levelNum * 0.10);
+                }
+
+                const rGroup = new THREE.Group();
+                rGroup.position.y = y;
+                const sectorMeshes = [];
+
+                for (let s = 0; s < N_SECTORS; s++) {
+                    if (types[s] === 'gap') continue;
+                    const m = new THREE.Mesh(sectorGeos[s], types[s] === 'hazard' ? hazardMat : safeMat);
+                    m.castShadow = true;
+                    m.receiveShadow = true;
+                    rGroup.add(m);
+                    sectorMeshes.push({ mesh: m, secIdx: s, type: types[s] });
+                }
+
+                towerGroup.add(rGroup);
+                rings.push({
+                    idx: rIdx,
+                    y,
+                    isFinish: false,
+                    types,
+                    rotOffset: 0,
+                    spinSpeed,
+                    cleared: false,
+                    group: rGroup,
+                    sectorMeshes
+                });
+            }
+
+            // Final Giant Sunlit Oak Stump Landing Platform at Meadow Floor (y = finishY)!
+            const fGroup = new THREE.Group();
+            fGroup.position.y = finishY;
+            const fDisk = new THREE.Mesh(new THREE.CylinderGeometry(OUTER_R + 0.55, OUTER_R + 0.85, RING_THICK * 1.6, 32), finishMat);
+            fDisk.position.y = -RING_THICK * 0.8;
+            fDisk.receiveShadow = true;
+            const fRim = new THREE.Mesh(new THREE.TorusGeometry(OUTER_R + 0.55, 0.11, 8, 32), new THREE.MeshStandardMaterial({ color: 0x65a30d, roughness: 0.85 }));
+            fRim.rotation.x = Math.PI / 2;
+            fRim.position.y = -0.02;
+            fGroup.add(fDisk, fRim);
+            towerGroup.add(fGroup);
+
+            rings.push({
+                idx: ringCount,
+                y: finishY,
+                isFinish: true,
+                types: Array(N_SECTORS).fill('finish'),
+                rotOffset: 0,
+                spinSpeed: 0,
+                cleared: false,
+                group: fGroup,
+                sectorMeshes: []
+            });
+
+            // Rebuild Surrounding Hilly Forest Meadow, Trees, Wind-Swaying Grass & Birds aligned to finishY!
+            buildForestEnvironment(finishY, theme);
+
+            // Reset Squirrel & Camera Anchor State cleanly!
+            state.towerRot = 0;
+            state.towerVel = 0;
+            state.ballY = 1.65;
+            state.ballVy = 0;
+            state.ballSquash = 0;
+            state.anchorY = BALL_RAD;
+            state.streak = 0;
+            state.maxStreakRun = 0;
+            state.fireball = false;
+            state.passedRings = 0;
+
+            squirrelGroup.visible = true;
+            squirrelGroup.position.set(0, state.ballY, BALL_R);
+            squirrelGroup.scale.set(1, 1, 1);
+            trailMeshes.forEach(tm => { tm.position.set(0, state.ballY, BALL_R); tm.visible = true; });
+            updateFireballVisuals();
+            updateHUD();
+        }
+
+        // ============================================================================
+        // JUICY EFFECTS: WOODEN RING SHATTER, MOSS SPLATS, SHOCKWAVES & POPUPS
+        // ============================================================================
+        const pGeo = new THREE.DodecahedronGeometry(0.11, 0);
+        const pMats = new Map();
+        function spawnBurst(pos, hex, count = 12, spd = 5.2) {
+            if (!pMats.has(hex)) pMats.set(hex, new THREE.MeshBasicMaterial({ color: hex }));
+            const mat = pMats.get(hex);
+            for (let i = 0; i < count; i++) {
+                const m = new THREE.Mesh(pGeo, mat);
+                m.position.copy(pos);
+                scene.add(m);
+                const a = Math.random() * Math.PI * 2;
+                const sp = spd * (0.35 + Math.random() * 0.85);
+                particles.push({
+                    mesh: m,
+                    vel: new THREE.Vector3(Math.cos(a) * sp, 1.5 + Math.random() * 5.0, Math.sin(a) * sp),
+                    life: 0.48 + Math.random() * 0.36,
+                    maxLife: 0.84
+                });
+            }
+        }
+
+        function spawnShockwave(y, hex) {
+            const m = new THREE.Mesh(
+                new THREE.RingGeometry(POLE_R, POLE_R + 0.38, 28),
+                new THREE.MeshBasicMaterial({ color: hex, transparent: true, opacity: 0.85, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false })
+            );
+            m.rotation.x = -Math.PI / 2;
+            m.position.set(0, y + 0.08, 0);
+            scene.add(m);
+            shockwaves.push({ mesh: m, life: 0.38, maxLife: 0.38 });
+        }
+
+        function stampLandingMark(ring) {
+            const splat = new THREE.Mesh(splatGeo, splatMat);
+            const phiLocal = Math.PI * 0.5 + state.towerRot + ring.rotOffset;
+            splat.position.set(Math.cos(phiLocal) * BALL_R, 0.048, Math.sin(phiLocal) * BALL_R);
+            splat.rotation.y = Math.random() * Math.PI * 2;
+            splat.scale.setScalar(0.85 + Math.random() * 0.28);
+            ring.group.add(splat);
+        }
+
+        function shatterRing(ring, smashed = false) {
+            if (ring.cleared) return;
+            ring.cleared = true;
+            const totalRot = state.towerRot + ring.rotOffset;
+
+            ring.sectorMeshes.forEach(sm => {
+                const m = sm.mesh;
+                ring.group.remove(m);
+                m.position.set(0, ring.y, 0);
+                m.rotation.y = totalRot;
+                scene.add(m);
+
+                const phiCenter = (sm.secIdx + 0.5) * SEC_ANG;
+                const worldPhi = phiCenter - totalRot;
+                const outX = Math.cos(worldPhi);
+                const outZ = Math.sin(worldPhi);
+                const force = smashed ? (11.5 + Math.random() * 5.0) : (6.8 + Math.random() * 3.2);
+
+                shards.push({
+                    mesh: m,
+                    vel: new THREE.Vector3(outX * force, smashed ? (4.5 + Math.random() * 4.5) : (2.2 + Math.random() * 2.5), outZ * force),
+                    rotVel: new THREE.Vector3((Math.random() - 0.5) * 6.5, (Math.random() - 0.5) * 4.5, (Math.random() - 0.5) * 6.5),
+                    life: 0.72
+                });
+            });
+
+            towerGroup.remove(ring.group);
+            ring.sectorMeshes = [];
+        }
+
+        function showScorePopup(text, colorClass = 'text-amber-300', big = false) {
+            const el = document.createElement('div');
+            el.className = `score-pop font-display font-black uppercase tracking-tight ${big ? 'text-3xl sm:text-4xl' : 'text-xl sm:text-2xl'} ${colorClass}`;
+            el.textContent = text;
+            $('popup-layer').appendChild(el);
+            setTimeout(() => el.remove(), 980);
+        }
+
+        function updateFireballVisuals() {
+            fireAuraMesh.visible = state.fireball;
+            $('fire-vignette').style.opacity = state.fireball ? '1' : '0';
+            $('streak-pill').classList.toggle('hidden', state.streak < 2);
+            if (state.fireball) {
+                squirrelMat.emissive.setHex(0xf97316);
+                squirrelMat.emissiveIntensity = 0.85;
+                heroLight.intensity = 18;
+                trailMeshes.forEach(tm => tm.material.color.setHex(0xf97316));
+                $('streak-pill').textContent = `🔥 SUPER SMASH ACTIVE (×${state.streak})!`;
+            } else {
+                squirrelMat.emissive.setHex(0x000000);
+                squirrelMat.emissiveIntensity = 0.0;
+                heroLight.intensity = 0;
+                trailMeshes.forEach(tm => tm.material.color.setHex(0xe68a3e));
+                if (state.streak >= 2) $('streak-pill').textContent = `⚡ COMBO ×${state.streak} — 1 More for 🔥 Smash!`;
+            }
+        }
+
+        function updateHUD() {
+            $('hud-score').textContent = state.score.toLocaleString();
+            $('hud-best').textContent = state.bestScore.toLocaleString();
+            $('lvl-cur').textContent = state.level;
+            $('lvl-next').textContent = state.level + 1;
+            const pct = Math.min(100, Math.round((state.passedRings / Math.max(1, state.totalRings)) * 100));
+            $('hud-pct').textContent = `${pct}%`;
+            $('bar-progress').style.width = `${pct}%`;
+        }
+
+        function addScore(pts) {
+            state.score += pts;
+            if (state.score > state.bestScore) {
+                state.bestScore = state.score;
+                localStorage.setItem('helix_squirrel_best', String(state.bestScore));
+            }
+            updateHUD();
+        }
+
+        // ============================================================================
+        // EXACT SECTOR COLLISION CHECK UNDER THE SQUIRREL
+        // ============================================================================
+        function getSectorAtOffset(ring, angOffset = 0) {
+            const raw = Math.PI * 0.5 + state.towerRot + ring.rotOffset + angOffset;
+            const wrapped = ((raw % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+            const idx = Math.floor(wrapped / SEC_ANG) % N_SECTORS;
+            return ring.types[idx];
+        }
+
+        function evaluateLandingType(ring) {
+            if (ring.isFinish) return 'finish';
+            const c = getSectorAtOffset(ring, 0);
+            if (c === 'safe') return 'safe';
+            if (c === 'hazard') return 'hazard';
+            const left  = getSectorAtOffset(ring, -0.052);
+            const right = getSectorAtOffset(ring,  0.052);
+            if (left === 'safe' || right === 'safe') return 'safe';
+            return 'gap';
+        }
+
+        // ============================================================================
+        // MAIN GAMEPLAY PHYSICS, SQUIRREL DEFORMATION & LOOK-DOWN CAMERA!
+        // ============================================================================
+        function updatePlaying(dt) {
+            // 1. Giant Oak Rotation (Keyboard + Smooth Drag Inertia)
+            const keyDir = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
+            if (keyDir !== 0) {
+                state.towerVel = THREE.MathUtils.lerp(state.towerVel, keyDir * 3.85, Math.min(1, dt * 16));
+            } else if (!dragging) {
+                state.towerVel *= Math.exp(-11.0 * dt);
+            }
+            state.towerRot += state.towerVel * dt;
+            towerGroup.rotation.y = state.towerRot;
+
+            for (let i = 0; i < rings.length; i++) {
+                const r = rings[i];
+                if (!r.cleared && r.spinSpeed !== 0) {
+                    r.rotOffset += r.spinSpeed * dt;
+                    r.group.rotation.y = r.rotOffset;
+                }
+            }
+
+            // 2. Squirrel Vertical Physics + Swept Ring Collision!
+            const prevBottom = state.ballY - BALL_RAD;
+            state.ballVy = Math.max(MAX_FALL, state.ballVy - GRAVITY * dt);
+            state.ballY += state.ballVy * dt;
+            const currBottom = state.ballY - BALL_RAD;
+
+            const theme = FOREST_THEMES[(state.level - 1) % FOREST_THEMES.length];
+
+            if (state.ballVy < 0) {
+                for (let i = 0; i < rings.length; i++) {
+                    const ring = rings[i];
+                    if (ring.cleared) continue;
+
+                    if (prevBottom >= ring.y - 0.12 && currBottom <= ring.y) {
+                        const hitType = evaluateLandingType(ring);
+
+                        if (hitType === 'finish') {
+                            state.ballY = ring.y + BALL_RAD;
+                            state.ballVy = BOUNCE_VY * 0.85;
+                            state.passedRings = state.totalRings;
+                            addScore(150 * state.level);
+                            playVictoryFanfare();
+                            spawnShockwave(ring.y, 0x84cc16);
+                            [0xfbbf24, 0x84cc16, 0x34d399, 0xf97316].forEach(col =>
+                                spawnBurst(new THREE.Vector3(0, ring.y + 0.5, BALL_R), col, 14, 7.2)
+                            );
+                            triggerLevelClear();
+                            return;
+                        }
+
+                        if (hitType === 'gap') {
+                            state.streak++;
+                            state.maxStreakRun = Math.max(state.maxStreakRun, state.streak);
+                            state.passedRings = Math.max(state.passedRings, ring.idx + 1);
+                            const pts = 15 * state.level * state.streak;
+                            addScore(pts);
+                            shatterRing(ring, false);
+                            spawnBurst(new THREE.Vector3(0, ring.y, BALL_R), theme.leafPart, 6, 4.2);
+                            playRingPass(state.streak);
+
+                            if (state.streak >= 3 && !state.fireball) {
+                                state.fireball = true;
+                                showScorePopup(`🔥 SUPER SMASH! +${pts}`, 'text-orange-300', true);
+                            } else if (state.streak >= 2) {
+                                showScorePopup(`×${state.streak} +${pts}`, 'text-amber-300', false);
+                            }
+                            updateFireballVisuals();
+                            continue;
+                        }
+
+                        if (state.fireball) {
+                            state.ballY = ring.y + BALL_RAD;
+                            state.ballVy = BOUNCE_VY * 1.06;
+                            state.ballSquash = 1.0;
+                            state.passedRings = Math.max(state.passedRings, ring.idx + 1);
+                            const bonus = 50 * state.level * state.streak;
+                            addScore(bonus);
+                            shatterRing(ring, true);
+                            spawnShockwave(ring.y, 0xf97316);
+                            spawnBurst(new THREE.Vector3(0, ring.y + 0.2, BALL_R), 0xf97316, 24, 7.5);
+                            playSuperSmash();
+                            state.camShake = 0.55;
+                            showScorePopup(`💥 BRANCH SMASHED! +${bonus}`, 'text-orange-300', true);
+                            state.streak = 0;
+                            state.fireball = false;
+                            updateFireballVisuals();
+                            break;
+                        }
+
+                        if (hitType === 'hazard') {
+                            state.ballY = ring.y + BALL_RAD;
+                            squirrelGroup.visible = false;
+                            trailMeshes.forEach(tm => { tm.visible = false; });
+                            spawnBurst(new THREE.Vector3(0, ring.y + 0.35, BALL_R), 0xdc1e3c, 28, 7.0);
+                            playHazardHit();
+                            state.camShake = 0.65;
+                            triggerGameOver();
+                            return;
+                        }
+
+                        // SAFE MOSSY BRANCH BOUNCE!
+                        state.ballY = ring.y + BALL_RAD;
+                        state.ballVy = BOUNCE_VY;
+                        state.ballSquash = 1.0;
+                        state.streak = 0;
+                        state.fireball = false;
+                        updateFireballVisuals();
+                        stampLandingMark(ring);
+                        spawnBurst(new THREE.Vector3(0, ring.y + 0.12, BALL_R), theme.leafPart, 7, 3.6);
+                        playWoodBounce();
+                        break;
+                    }
+                }
+            }
+
+            // 3. Elastic Squash & Stretch Deformation on our Plump Round Squirrel + Dynamic Tail Wag!
+            if (state.ballSquash > 0) state.ballSquash = Math.max(0, state.ballSquash - dt * 5.8);
+            const sq = Math.sin(state.ballSquash * Math.PI);
+            const fallStretch = THREE.MathUtils.clamp(-state.ballVy * 0.011, -0.08, 0.22);
+            const sy = 1.0 - sq * 0.36 + fallStretch;
+            const sxz = 1.0 / Math.sqrt(Math.max(0.55, sy));
+            squirrelGroup.position.set(0, state.ballY, BALL_R);
+            squirrelGroup.scale.set(sxz, sy, sxz);
+
+            // Cute reactive tail curl: flares up while falling, bobs softly on bounce!
+            if (squirrelTail) {
+                const tailLift = THREE.MathUtils.clamp(-state.ballVy * 0.032, -0.25, 0.55);
+                squirrelTail.rotation.x = -0.15 + tailLift + Math.sin(state.elapsed * 10) * 0.08;
+                squirrelTail.rotation.z = Math.sin(state.elapsed * 7.5) * 0.12;
+            }
+
+            if (state.fireball) {
+                fireAuraMesh.scale.setScalar(1.0 + Math.sin(state.elapsed * 28) * 0.12);
+                if (Math.random() < 0.65) {
+                    spawnBurst(new THREE.Vector3((Math.random() - 0.5) * 0.32, state.ballY, BALL_R + (Math.random() - 0.5) * 0.32), 0xfbbf24, 1, 1.5);
+                }
+            }
+
+            for (let i = trailMeshes.length - 1; i > 0; i--) {
+                trailMeshes[i].position.lerp(trailMeshes[i - 1].position, Math.min(1, dt * 38));
+            }
+            trailMeshes[0].position.set(0, state.ballY, BALL_R);
+
+            // 4. IMPROVED LOOK-DOWN CAMERA:
+            //    Current platform sits cleanly in the upper-middle (~36% from top) so 2-3 platforms
+            //    BELOW the squirrel are ALWAYS crystal clear to plan your drop!
+            const lowestTarget = Math.min(state.anchorY, state.ballY);
+            state.anchorY = THREE.MathUtils.lerp(state.anchorY, lowestTarget, Math.min(1, dt * 8.5));
+            state.camShake = Math.max(0, state.camShake - dt * 2.4);
+            const shX = (Math.random() - 0.5) * state.camShake * 0.45;
+            const shY = (Math.random() - 0.5) * state.camShake * 0.45;
+
+            camera.position.set(shX, state.anchorY + 4.8 + shY, 12.6);
+            camera.lookAt(0, state.anchorY - 4.2, 0);
+
+            dirLight.position.set(16, state.anchorY + 22, 18);
+            dirLight.target.position.set(0, state.anchorY - 5, 0);
+            dirLight.target.updateMatrixWorld();
+
+            // Gentle ambient forest birdsong chirps
+            state.chirpCD -= dt;
+            if (state.chirpCD <= 0) {
+                state.chirpCD = 5.5 + Math.random() * 8.5;
+                playForestBirdChirp();
+            }
+        }
+
+        // ============================================================================
+        // FLOW CONTROLS & INPUT EVENTS
+        // ============================================================================
+        function startGame(resetScore = false, levelNum = 1) {
+            ensureAudio();
+            if (resetScore) state.score = 0;
+            state.level = levelNum;
+            state.phase = 'PLAYING';
+            buildTowerLevel(state.level);
+
+            $('start-modal').classList.add('hidden');
+            $('gameover-modal').classList.add('hidden');
+            $('levelclear-modal').classList.add('hidden');
+            $('game-hud').classList.remove('hidden');
+            $('popup-layer').innerHTML = '';
+        }
+
+        function triggerGameOver() {
+            state.phase = 'DEAD';
+            const pct = Math.min(100, Math.round((state.passedRings / Math.max(1, state.totalRings)) * 100));
+            $('go-score').textContent = state.score.toLocaleString();
+            $('go-best').textContent = state.bestScore.toLocaleString();
+            $('go-pct').textContent = `${pct}%`;
+            $('gameover-modal').classList.remove('hidden');
+        }
+
+        function triggerLevelClear() {
+            state.phase = 'LEVEL_CLEAR';
+            $('lc-title').textContent = `Tree ${state.level} Clear!`;
+            $('lc-score').textContent = state.score.toLocaleString();
+            $('lc-streak').textContent = `×${Math.max(1, state.maxStreakRun)}`;
+            $('levelclear-modal').classList.remove('hidden');
+        }
+
+        function setupEvents() {
+            const container = $('canvas-container');
+
+            container.addEventListener('pointerdown', (e) => {
+                if (state.phase !== 'PLAYING') return;
+                ensureAudio();
+                dragging = true;
+                lastPtrX = e.clientX;
+                state.towerVel = 0;
+            });
+
+            window.addEventListener('pointermove', (e) => {
+                if (!dragging || state.phase !== 'PLAYING') return;
+                const dx = e.clientX - lastPtrX;
+                lastPtrX = e.clientX;
+                const dRot = dx * 0.0085;
+                state.towerRot += dRot;
+                state.towerVel = THREE.MathUtils.clamp(dRot * 38, -8, 8);
+            });
+
+            const endDrag = () => { dragging = false; };
+            window.addEventListener('pointerup', endDrag);
+            window.addEventListener('pointercancel', endDrag);
+
+            window.addEventListener('keydown', (e) => {
+                const c = e.code;
+                if (c === 'KeyA' || c === 'ArrowLeft')  keys.left = true;
+                if (c === 'KeyD' || c === 'ArrowRight') keys.right = true;
+                if (e.repeat) return;
+
+                if (c === 'KeyM') {
+                    state.audioEnabled = !state.audioEnabled;
+                    $('audio-icon').textContent = state.audioEnabled ? '🔊' : '🔇';
+                } else if (c === 'KeyR' && state.phase === 'PLAYING') {
+                    startGame(false, state.level);
+                } else if (c === 'Space' || c === 'Enter') {
+                    if (state.phase === 'START') startGame(true, 1);
+                    else if (state.phase === 'DEAD') startGame(true, state.level);
+                    else if (state.phase === 'LEVEL_CLEAR') startGame(false, state.level + 1);
+                }
+            });
+
+            window.addEventListener('keyup', (e) => {
+                const c = e.code;
+                if (c === 'KeyA' || c === 'ArrowLeft')  keys.left = false;
+                if (c === 'KeyD' || c === 'ArrowRight') keys.right = false;
+            });
+
+            $('btn-start').addEventListener('click', () => startGame(true, 1));
+            $('btn-retry').addEventListener('click', () => startGame(true, state.level));
+            $('btn-restart').addEventListener('click', () => startGame(false, state.level));
+            $('btn-next-level').addEventListener('click', () => startGame(false, state.level + 1));
+            $('btn-audio').addEventListener('click', () => {
+                state.audioEnabled = !state.audioEnabled;
+                $('audio-icon').textContent = state.audioEnabled ? '🔊' : '🔇';
+            });
+        }
+
+        // ============================================================================
+        // INIT & 60 FPS RENDER LOOP
+        // ============================================================================
+        function init() {
+            const container = $('canvas-container');
+            scene = new THREE.Scene();
+
+            camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 340);
+            camera.position.set(0, 5.2, 12.6);
+            camera.lookAt(0, -3.8, 0);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer.toneMappingExposure = 1.08;
+            container.appendChild(renderer.domElement);
+
+            clock = new THREE.Clock();
+            createForestTextures();
+            buildSectorGeometries();
+            buildSceneLights();
+            buildRoundSquirrel();
+            buildTowerLevel(1);
+            setupEvents();
+
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            });
+
+            animate();
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const dt = Math.min(clock.getDelta(), 0.05);
+            state.elapsed += dt;
+
+            // Animate wind-swaying forest grass shader!
+            if (grassMat) grassMat.uniforms.uTime.value = state.elapsed;
+
+            // Animate soaring flapping forest birds around the valley!
+            for (let i = 0; i < birds.length; i++) {
+                const b = birds[i];
+                b.orbitAng += b.orbitSpd * dt;
+                const bx = Math.cos(b.orbitAng) * b.orbitR;
+                const bz = Math.sin(b.orbitAng) * b.orbitR;
+                const by = b.baseY + Math.sin(state.elapsed * 1.4 + i) * b.bobAmp;
+                const tx = -Math.sin(b.orbitAng) * b.orbitSpd;
+                const tz =  Math.cos(b.orbitAng) * b.orbitSpd;
+                b.group.position.set(bx, by, bz);
+                b.group.rotation.y = Math.atan2(tx, tz);
+                b.group.rotation.z = (b.orbitSpd > 0 ? -0.22 : 0.22);
+
+                b.flapPhase += dt * b.flapSpd;
+                const flap = Math.sin(b.flapPhase) * 0.72;
+                b.wingLPivot.rotation.z =  flap;
+                b.wingRPivot.rotation.z = -flap;
+            }
+
+            // Gentle sunlit pollen / leaf drift in wind
+            if (windPollen) {
+                windPollen.rotation.y += dt * 0.05;
+                windPollen.position.x = Math.sin(state.elapsed * 0.4) * 1.2;
+            }
+
+            // Animate shattered wooden ring wedges
+            for (let i = shards.length - 1; i >= 0; i--) {
+                const s = shards[i];
+                s.life -= dt;
+                s.vel.y -= 28 * dt;
+                s.mesh.position.addScaledVector(s.vel, dt);
+                s.mesh.rotation.x += s.rotVel.x * dt;
+                s.mesh.rotation.y += s.rotVel.y * dt;
+                s.mesh.rotation.z += s.rotVel.z * dt;
+                s.mesh.scale.setScalar(Math.max(0.01, s.life / 0.72));
+                if (s.life <= 0) { scene.remove(s.mesh); shards.splice(i, 1); }
+            }
+
+            // Animate leaves, sawdust & fire embers
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.life -= dt;
+                p.vel.y -= 16 * dt;
+                p.mesh.position.addScaledVector(p.vel, dt);
+                p.mesh.scale.setScalar(Math.max(0.02, p.life / p.maxLife));
+                if (p.life <= 0) { scene.remove(p.mesh); particles.splice(i, 1); }
+            }
+
+            // Animate smash shockwaves
+            for (let i = shockwaves.length - 1; i >= 0; i--) {
+                const sw = shockwaves[i];
+                sw.life -= dt;
+                const u = 1 - sw.life / sw.maxLife;
+                sw.mesh.scale.setScalar(1 + u * 3.8);
+                sw.mesh.material.opacity = (1 - u) * 0.85;
+                if (sw.life <= 0) { scene.remove(sw.mesh); shockwaves.splice(i, 1); }
+            }
+
+            if (state.phase === 'PLAYING') {
+                updatePlaying(dt);
+            } else if (state.phase === 'START') {
+                // Scenic sunlit preview: squirrel happily bouncing on top mossy branch with 3 rings visible below!
+                if (towerGroup) towerGroup.rotation.y += dt * 0.45;
+                const bounceWave = Math.abs(Math.sin(state.elapsed * 4.2));
+                const bY = BALL_RAD + bounceWave * 1.85;
+                const sq = bounceWave < 0.14 ? (1 - bounceWave / 0.14) : 0;
+                const sy = 1.0 - sq * 0.30;
+                const sxz = 1.0 / Math.sqrt(sy);
+                squirrelGroup.position.set(0, bY, BALL_R);
+                squirrelGroup.scale.set(sxz, sy, sxz);
+                if (squirrelTail) squirrelTail.rotation.x = -0.1 + (1 - bounceWave) * 0.35;
+                camera.position.set(0, 5.2, 12.6);
+                camera.lookAt(0, -3.8, 0);
+            } else if (state.phase === 'LEVEL_CLEAR') {
+                if (towerGroup) towerGroup.rotation.y += dt * 0.38;
+                const finishY = -state.totalRings * LEVEL_GAP;
+                const bw = Math.abs(Math.sin(state.elapsed * 6.2));
+                squirrelGroup.position.set(0, finishY + BALL_RAD + bw * 1.5, BALL_R);
+                camera.position.set(0, finishY + 5.2, 12.6);
+                camera.lookAt(0, finishY - 1.2, 0);
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        window.addEventListener('load', init);
+    </script>
+</body>
+</html>
