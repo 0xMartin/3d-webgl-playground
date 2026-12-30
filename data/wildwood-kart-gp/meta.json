@@ -1,0 +1,17 @@
+{
+    "id": "wildwood-kart-gp",
+    "title": "Wildwood Kart GP",
+    "category": "Racing",
+    "description": "3D SuperTuxKart-style arcade kart racer across 3 elevated circuits (Alpine Pines, Red Canyon, Coastal GP) and 3 engine classes (50cc, 100cc, 150cc). Pick from 4 woodland mascot drivers, chain corner drifts for blue/orange/purple mini-turbo sparks, collect Nitro bottles, hit Zipper boost pads, and unleash bowling balls, homing plungers, bubble shields, and sticky gum traps against 5 AI rivals.",
+    "emoji": "🏎️",
+    "accentColor": "#f59e0b",
+    "tags": [
+        "Three.js",
+        "Racing",
+        "Kart",
+        "Arcade",
+        "3D",
+        "Web Audio"
+    ],
+    "featured": true
+}
