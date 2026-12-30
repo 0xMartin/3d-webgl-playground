@@ -1,0 +1,17 @@
+{
+    "id": "helix-drop",
+    "title": "3D Helix Drop",
+    "category": "Arcade",
+    "description": "Fast-paced 3D casual arcade tower drop. Spin the helix with mouse drag, touch, or A/D keys to guide your bouncing ball through gaps, dodge glowing crimson hazards, chain 3+ floors in a single fall to ignite Fireball Super Smash and obliterate platforms, and conquer escalating towers with spinning rings and shifting color palettes.",
+    "emoji": "🌀",
+    "accentColor": "#f97316",
+    "tags": [
+        "Three.js",
+        "Arcade",
+        "Casual",
+        "3D",
+        "Physics",
+        "Web Audio"
+    ],
+    "featured": true
+}

@@ -1,0 +1,2392 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Helios-4 Orbital — First-Person Space Station Survival</title>
+    <script src="../../lib/game_base.js"></script>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet">
+
+    <!-- Three.js v0.160.0 ES Modules -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
+            }
+        }
+    </script>
+
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            font-family: 'Inter', sans-serif;
+            background-color: #02040a;
+            color: #f1f5f9;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: none;
+        }
+
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+            cursor: crosshair;
+        }
+        #canvas-container.locked { cursor: none; }
+
+        .font-mono-num {
+            font-family: 'JetBrains Mono', monospace;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .sci-glass {
+            background: rgba(6, 12, 22, 0.84);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            border: 1px solid rgba(56, 189, 248, 0.24);
+            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.72);
+        }
+
+        /* Subtle Astronaut Helmet Visor Frame during EVA */
+        #visor-vignette {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 14;
+            background: radial-gradient(ellipse at center, transparent 60%, rgba(4, 14, 28, 0.72) 100%);
+            opacity: 0;
+            transition: opacity 0.45s ease;
+        }
+
+        #alarm-vignette {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 15;
+            background: radial-gradient(circle, transparent 48%, rgba(220, 38, 38, 0.55) 100%);
+            opacity: 0;
+            transition: opacity 0.16s ease;
+        }
+
+        #reticle {
+            position: fixed;
+            left: 50%;
+            top: 50%;
+            transform: translate(-50%, -50%);
+            pointer-events: none;
+            z-index: 22;
+        }
+
+        #fault-alerts-layer {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 24;
+            overflow: hidden;
+        }
+        .fault-beacon {
+            position: absolute;
+            transform: translate(-50%, -100%);
+            pointer-events: none;
+            white-space: nowrap;
+        }
+
+        #interact-prompt {
+            z-index: 32;
+        }
+
+        #minigame-modal {
+            z-index: 42;
+        }
+
+        #toast-layer {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 46;
+        }
+
+        @keyframes fadeToast {
+            0% { opacity: 0; transform: translate(-50%, 8px) scale(0.92); }
+            15% { opacity: 1; transform: translate(-50%, 0) scale(1.02); }
+            85% { opacity: 1; transform: translate(-50%, -2px) scale(1); }
+            100% { opacity: 0; transform: translate(-50%, -18px) scale(0.96); }
+        }
+        .sci-toast {
+            position: fixed;
+            left: 50%;
+            top: 14%;
+            z-index: 46;
+            pointer-events: none;
+            animation: fadeToast 2.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+
+        @keyframes shakeBar {
+            0%, 100% { transform: translateX(0); }
+            25% { transform: translateX(-7px); }
+            50% { transform: translateX(7px); }
+            75% { transform: translateX(-5px); }
+        }
+        .shake-fail {
+            animation: shakeBar 0.28s ease;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- 3D Space Station & Deep Space Viewport -->
+    <div id="canvas-container"></div>
+
+    <!-- Helmet Visor & Red Emergency Alarm Vignettes -->
+    <div id="visor-vignette"></div>
+    <div id="alarm-vignette"></div>
+
+    <!-- 3D Floating Waypoint Beacons for Broken Modules / Solar Panels -->
+    <div id="fault-alerts-layer"></div>
+
+    <!-- Floating Mission Toasts -->
+    <div id="toast-layer"></div>
+
+    <!-- Center Reticle -->
+    <div id="reticle" class="hidden flex items-center justify-center">
+        <div class="w-1.5 h-1.5 rounded-full bg-cyan-200/95 shadow-[0_0_5px_#0284c7]"></div>
+        <div class="absolute w-5 h-5 rounded-full border border-cyan-300/35"></div>
+    </div>
+
+    <!-- 3D-Projected Contextual Interaction Card (Appears directly over every interactive object!) -->
+    <div id="interact-prompt" class="hidden fixed pointer-events-none" style="left:50%; top:55%; transform:translate(-50%, -100%);">
+        <div class="relative sci-glass rounded-2xl px-3.5 py-2 border border-cyan-400/65 text-center min-w-[205px] max-w-[310px] shadow-2xl">
+            <div id="interact-title" class="text-xs font-black text-cyan-300 leading-tight">⚙️ System Unit</div>
+            <div id="interact-sub" class="text-[10px] text-slate-200 font-semibold mt-1 leading-snug"></div>
+            <div id="interact-bar-wrap" class="hidden mt-1.5">
+                <div class="flex justify-between text-[9px] font-mono-num font-bold text-sky-300 mb-0.5">
+                    <span id="interact-bar-lbl">System Health</span>
+                    <span id="interact-pct">100%</span>
+                </div>
+                <div class="h-2 w-full bg-black/75 rounded-full overflow-hidden border border-white/15">
+                    <div id="interact-bar" class="h-full bg-gradient-to-r from-emerald-400 to-cyan-400 rounded-full transition-all duration-100" style="width: 100%;"></div>
+                </div>
+            </div>
+            <div id="interact-keys" class="hidden mt-1.5 pt-1.5 border-t border-white/15 flex flex-wrap items-center justify-center gap-2.5 text-[10px] font-bold"></div>
+            <div id="interact-arrow" class="w-2.5 h-2.5 rotate-45 bg-[#060c16] border-r border-b border-cyan-400/65 absolute left-1/2 -bottom-[6px] -translate-x-1/2"></div>
+        </div>
+    </div>
+
+    <!-- ========================================================================
+         MAIN ASTRONAUT HUD
+         ======================================================================== -->
+    <div id="game-hud" class="hidden fixed inset-0 pointer-events-none z-20 p-3 sm:p-4 flex flex-col justify-between">
+
+        <!-- TOP ROW -->
+        <div class="flex items-start justify-between gap-2.5">
+
+            <!-- TOP-LEFT: Station Integrity & Active Faults Telemetry -->
+            <div class="sci-glass rounded-2xl p-3 w-56 sm:w-64 space-y-2 text-xs">
+                <div class="flex items-center justify-between">
+                    <div class="flex items-center gap-2">
+                        <span class="text-base leading-none">🛰️</span>
+                        <span class="font-black text-white tracking-tight">HELIOS-4 CORE</span>
+                    </div>
+                    <span id="hud-integrity-val" class="font-mono-num font-black text-emerald-300">100%</span>
+                </div>
+                <div class="h-2.5 w-full bg-black/70 rounded-full overflow-hidden border border-white/15">
+                    <div id="hud-integrity-bar" class="h-full bg-gradient-to-r from-emerald-500 to-cyan-400 rounded-full transition-all duration-150" style="width: 100%;"></div>
+                </div>
+                <div class="flex items-center justify-between text-[10px] font-mono-num font-bold pt-0.5">
+                    <span id="hud-faults-badge" class="text-emerald-300">● ALL SYSTEMS NOMINAL</span>
+                    <span id="hud-clock" class="text-slate-300">00:00</span>
+                </div>
+            </div>
+
+            <!-- TOP-CENTER: Environment Mode, Airlock Pressure & Lock Banner -->
+            <div class="flex flex-col items-center gap-1.5">
+                <div class="sci-glass rounded-2xl px-4 py-1.5 flex flex-wrap items-center justify-center gap-3 text-[11px] font-mono-num font-bold">
+                    <span id="hud-zone" class="text-cyan-300">🏠 PRESSURIZED CABIN</span>
+                    <span class="text-white/20">|</span>
+                    <span id="hud-airlock-psi" class="text-emerald-300">AIRLOCK: 101 kPa</span>
+                    <span class="text-white/20">|</span>
+                    <span title="Repairs Completed">🔧 <strong id="hud-repairs" class="text-amber-300">0</strong></span>
+                    <span title="Portable Spare Repair Cells (Speeds up calibration!)">🔋 <strong id="hud-cells" class="text-sky-300">1</strong></span>
+                </div>
+
+                <!-- Tether Status Pill (Visible during EVA) -->
+                <div id="tether-banner" class="hidden sci-glass rounded-full px-4 py-1 border border-amber-400/65 text-[11px] font-mono-num font-black text-amber-200">
+                    🔗 TETHER: <span id="hud-tether-dist">2.4</span> / 25.0 m • Hold [R] Reel Back
+                </div>
+
+                <!-- Pointer Lock Reminder -->
+                <div id="lock-banner" class="hidden sci-glass rounded-full px-4 py-1 border border-cyan-400/60 text-[11px] font-extrabold text-cyan-200 animate-pulse">
+                    Click viewport to lock mouse &amp; look around (ESC to pause)
+                </div>
+            </div>
+
+            <!-- TOP-RIGHT: Utility Buttons -->
+            <div class="pointer-events-auto sci-glass rounded-2xl p-1.5 flex items-center gap-1.5 text-xs">
+                <button id="btn-audio" type="button" title="Toggle Audio (M)" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/10 font-bold cursor-pointer">
+                    <span id="audio-icon">🔊</span>
+                </button>
+                <button id="btn-restart" type="button" title="Restart Mission" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-rose-500/30 text-rose-200 border border-white/10 font-bold cursor-pointer">
+                    ↺
+                </button>
+            </div>
+        </div>
+
+        <!-- BOTTOM ROW: Suit O2, Flashlight & Station Schematic List -->
+        <div class="flex items-end justify-between gap-3 mt-auto">
+
+            <!-- BOTTOM-LEFT: Astronaut Suit Telemetry (O2, Jetpack, Helmet Lamp) -->
+            <div class="sci-glass rounded-2xl p-3 w-56 sm:w-60 space-y-2 text-[10px]">
+                <div>
+                    <div class="flex justify-between font-bold mb-0.5">
+                        <span id="lbl-o2" class="text-sky-300">🫁 Suit Oxygen</span>
+                        <span id="val-o2" class="font-mono-num text-white">100%</span>
+                    </div>
+                    <div class="h-2 bg-black/70 rounded-full overflow-hidden border border-white/15">
+                        <div id="bar-o2" class="h-full bg-gradient-to-r from-sky-500 to-cyan-300 rounded-full transition-all duration-100" style="width:100%"></div>
+                    </div>
+                </div>
+                <div class="flex items-center justify-between pt-0.5 text-[10px] font-bold">
+                    <span id="lamp-status" class="text-slate-300">🔦 Helmet Lamp [L]: OFF</span>
+                    <span id="eva-hint" class="text-cyan-300/90">Mag-Boots ON</span>
+                </div>
+            </div>
+
+            <!-- BOTTOM-CENTER: Controls Hint -->
+            <div class="sci-glass rounded-full px-4 py-1.5 text-[10px] text-slate-300 text-center hidden md:block">
+                <strong class="text-cyan-300">WASD</strong> Move / Thrust •
+                <strong class="text-amber-300">[Space]/[C]</strong> EVA Up/Down •
+                <strong class="text-emerald-300">[E]</strong> Interact / Repair •
+                <strong class="text-sky-300">[L]</strong> Helmet Light •
+                <strong class="text-amber-200">[R]</strong> EVA Tether Reel •
+                <strong class="text-slate-200">[Shift]</strong> Boost
+            </div>
+
+            <!-- BOTTOM-RIGHT: Live Station Systems Monitor -->
+            <div class="sci-glass rounded-2xl p-2.5 w-52 sm:w-56 hidden sm:block">
+                <div class="text-[9px] font-black uppercase tracking-widest text-cyan-300/90 mb-1.5 flex justify-between">
+                    <span>Systems Diagnostics</span>
+                    <span id="sys-ok-count" class="font-mono-num text-emerald-300">9/9 OK</span>
+                </div>
+                <div id="systems-list" class="space-y-1 text-[10px] font-mono-num">
+                    <!-- Populated dynamically -->
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================================
+         TIMING CALIBRATION REPAIR MINI-GAME DIALOG
+         ======================================================================== -->
+    <div id="minigame-modal" class="hidden fixed inset-0 bg-black/55 backdrop-blur-sm flex items-center justify-center p-4">
+        <div id="mg-card" class="sci-glass rounded-3xl p-5 sm:p-6 max-w-md w-full border-2 border-cyan-400/70 shadow-2xl text-center">
+            <div class="flex items-center justify-between border-b border-white/15 pb-2.5 mb-3">
+                <div class="text-left">
+                    <div class="text-[10px] font-black uppercase tracking-widest text-cyan-300">Diagnostic Calibration</div>
+                    <h3 id="mg-title" class="text-lg font-black text-white leading-tight">O₂ Scrubber Unit</h3>
+                </div>
+                <div class="text-right">
+                    <div class="text-[9px] uppercase text-slate-400 font-bold">Locks Required</div>
+                    <div id="mg-stage-text" class="font-mono-num text-sm font-black text-emerald-300">0 / 3</div>
+                </div>
+            </div>
+
+            <!-- Step Indicators -->
+            <div id="mg-dots" class="flex items-center justify-center gap-2 mb-4"></div>
+
+            <!-- Moving Timing Calibration Track -->
+            <div id="mg-track-wrap" class="relative h-11 w-full bg-slate-950/90 rounded-2xl border-2 border-white/20 overflow-hidden mb-3 shadow-inner">
+                <!-- Sweet-Spot Target Zone -->
+                <div id="mg-zone" class="absolute top-0 bottom-0 bg-emerald-500/35 border-x-2 border-emerald-400 shadow-[0_0_16px_rgba(52,211,153,0.5)]" style="left: 40%; width: 18%;"></div>
+                <!-- Center tick lines -->
+                <div class="absolute inset-0 flex justify-between px-4 pointer-events-none opacity-15">
+                    <div class="w-px h-full bg-white"></div><div class="w-px h-full bg-white"></div><div class="w-px h-full bg-white"></div><div class="w-px h-full bg-white"></div><div class="w-px h-full bg-white"></div>
+                </div>
+                <!-- Sweeping Needle Cursor -->
+                <div id="mg-cursor" class="absolute top-0 bottom-0 w-2 -ml-1 bg-amber-300 shadow-[0_0_14px_#fbbf24] rounded-full" style="left: 0%;"></div>
+            </div>
+
+            <div id="mg-feedback" class="text-xs font-bold text-slate-300 h-5 mb-3">
+                Hit <strong class="text-emerald-300">[SPACE]</strong> or <strong class="text-amber-300">[LMB]</strong> inside the green zone!
+            </div>
+
+            <div class="flex gap-2">
+                <button id="mg-abort-btn" type="button" class="px-4 py-2.5 rounded-xl bg-white/10 hover:bg-rose-500/30 text-slate-200 font-bold text-xs border border-white/15 cursor-pointer transition">
+                    Abort [ESC]
+                </button>
+                <button id="mg-hit-btn" type="button" class="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-cyan-400 to-emerald-400 hover:from-cyan-300 hover:to-emerald-300 text-slate-950 font-black text-xs uppercase tracking-wider shadow-lg cursor-pointer transition">
+                    ⚡ Lock Calibration [SPACE / CLICK]
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================================
+         START MISSION MODAL
+         ======================================================================== -->
+    <div id="start-modal" class="fixed inset-0 z-40 bg-black/82 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="sci-glass rounded-3xl p-6 max-w-xl w-full border-2 border-cyan-400/50 text-center shadow-2xl">
+            <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-cyan-500/15 border border-cyan-400/40 text-cyan-300 text-[11px] font-extrabold uppercase tracking-wider mb-2">
+                <span>👨‍🚀🛰️</span><span>First-Person Orbital Maintenance</span>
+            </div>
+            <h1 class="text-3xl sm:text-4xl font-black text-white tracking-tight">Helios-4 Orbital</h1>
+            <p class="text-xs sm:text-sm text-slate-300 mt-2 leading-relaxed">
+                You are the sole astronaut stationed aboard a compact ISS-class orbital outpost surrounded by stars, a distant blazing Sun, and drifting asteroid fields. Keep internal life-support modules running—and cycle the pressurized Airlock for tethered EVA spacewalks to repair damaged Solar Arrays before the station suffers catastrophic failure.
+            </p>
+
+            <div class="grid grid-cols-3 gap-2 my-4 text-left text-[10px]">
+                <div class="rounded-xl bg-white/5 border border-white/10 p-2.5">
+                    <div class="font-extrabold text-cyan-300">⚙️ Interior Systems</div>
+                    <div class="text-slate-300 mt-0.5">Watch O₂ Scrubber, Coolant Pump, Reactor, Gyro &amp; Comms. Peek outside via portholes.</div>
+                </div>
+                <div class="rounded-xl bg-white/5 border border-white/10 p-2.5">
+                    <div class="font-extrabold text-amber-300">🔗 Airlock &amp; Tether EVA</div>
+                    <div class="text-slate-300 mt-0.5">Close Inner Hatch, Depressurize, float outside on your safety tether to fix Solar Panels!</div>
+                </div>
+                <div class="rounded-xl bg-white/5 border border-white/10 p-2.5">
+                    <div class="font-extrabold text-emerald-300">🎯 Timing Calibration</div>
+                    <div class="text-slate-300 mt-0.5">Click or press [Space] in the green zone multiple times. Miss once and progress resets!</div>
+                </div>
+            </div>
+
+            <button id="btn-start" type="button" class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-cyan-400 via-sky-400 to-emerald-400 hover:from-cyan-300 hover:to-emerald-300 text-slate-950 font-black text-sm uppercase tracking-wider shadow-xl cursor-pointer transition">
+                Begin Solo Orbital Shift
+            </button>
+        </div>
+    </div>
+
+    <!-- ========================================================================
+         GAME OVER DIALOG (Appears 3 Seconds After Station Explosion!)
+         ======================================================================== -->
+    <div id="gameover-modal" class="hidden fixed inset-0 z-50 bg-black/84 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="sci-glass rounded-3xl p-6 max-w-md w-full border-2 border-rose-500/65 text-center shadow-2xl">
+            <div class="text-5xl mb-2">💥🛰️</div>
+            <h2 class="text-3xl font-black text-rose-400 uppercase tracking-tight">Station Lost</h2>
+            <p id="go-cause" class="text-xs sm:text-sm text-slate-300 font-semibold mt-1">Critical system cascade triggered hull detonation.</p>
+
+            <div class="grid grid-cols-3 gap-2 my-5">
+                <div class="rounded-2xl bg-white/5 border border-white/10 p-3">
+                    <div class="text-[9px] uppercase tracking-wider text-slate-400 font-bold">Time Survived</div>
+                    <div id="go-time" class="font-mono-num text-xl font-black text-cyan-300 mt-0.5">02:45</div>
+                </div>
+                <div class="rounded-2xl bg-white/5 border border-white/10 p-3">
+                    <div class="text-[9px] uppercase tracking-wider text-slate-400 font-bold">Repairs Done</div>
+                    <div id="go-repairs" class="font-mono-num text-xl font-black text-emerald-300 mt-0.5">6</div>
+                </div>
+                <div class="rounded-2xl bg-white/5 border border-white/10 p-3">
+                    <div class="text-[9px] uppercase tracking-wider text-slate-400 font-bold">EVA Walks</div>
+                    <div id="go-evas" class="font-mono-num text-xl font-black text-amber-300 mt-0.5">2</div>
+                </div>
+            </div>
+
+            <button id="btn-retry" type="button" class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-cyan-400 to-rose-400 hover:from-cyan-300 hover:to-rose-300 text-slate-950 font-black text-sm uppercase tracking-wider shadow-xl cursor-pointer transition">
+                ↺ Launch Replacement Shift
+            </button>
+        </div>
+    </div>
+
+    <!-- ========================================================================
+         MAIN 3D ORBITAL STATION SIMULATION SCRIPT
+         ======================================================================== -->
+    <script type="module">
+        import * as THREE from 'three';
+
+        const $ = (id) => document.getElementById(id);
+
+        // ============================================================================
+        // CONSTANTS & STATION GEOMETRY BOUNDS
+        // ============================================================================
+        const FLOOR_Y = -1.60;
+        const EYE_H = 1.62;
+        const MAX_TETHER_LEN = 25.0;
+        const TETHER_ANCHOR = new THREE.Vector3(0, -0.35, 9.92);
+
+        // ============================================================================
+        // GLOBAL THREE.JS & RUNTIME STATE
+        // ============================================================================
+        let scene, camera, renderer, clock;
+        let stationRoot = null;
+        let stationChunks = [];      // Detachable chunks that fly apart during catastrophic explosion!
+        let asteroids = [];          // Orbiting deep-space asteroid field
+        let sunGroup = null;
+        let interiorLights = [];
+        let emergencyLights = [];
+        let helmetLight = null;
+        let fpToolRig = null;
+
+        // Animated Hatches & Dynamic 3D Safety Tether
+        let innerDoorL, innerDoorR, outerDoorL, outerDoorR;
+        let innerHatchLightMat, outerHatchLightMat, airlockStatusMat;
+        let tetherMesh = null;
+
+        // Interactive Objects & FX
+        let devices = [];            // Interior + Exterior repairable modules
+        let items = [];              // Pickable spare repair cells & O2 canisters
+        let particles = [];
+        let explosionSpheres = [];
+        let explosionRing = null;
+
+        // Input & Camera
+        const keys = { w: false, s: false, a: false, d: false, shift: false, space: false, down: false, reel: false };
+        let pointerLocked = false;
+
+        const player = {
+            pos: new THREE.Vector3(0, FLOOR_Y + EYE_H, -1.5),
+            vel: new THREE.Vector3(0, 0, 0),
+            yaw: Math.PI, // Facing forward toward the Cupola / Sun!
+            pitch: 0,
+            inSpace: false,
+            o2: 100,
+            bobPhase: 0,
+            stepCD: 0,
+            lampOn: false
+        };
+
+        const airlock = {
+            innerOpen: true,
+            outerOpen: false,
+            innerSlide: 1.0, // 0 = closed, 1 = open
+            outerSlide: 0.0,
+            pressure: 101.3, // kPa (101.3 = pressurized, 0 = vacuum)
+            targetPressure: 101.3,
+            cycling: false
+        };
+
+        const state = {
+            phase: 'START',          // 'START' | 'PLAYING' | 'MINIGAME' | 'EXPLODING' | 'GAMEOVER'
+            audioEnabled: true,
+            stationIntegrity: 100,
+            missionTime: 0,
+            repairsDone: 0,
+            evaCount: 0,
+            spareCells: 1,
+            faultSpawnTimer: 6.5,
+            faultsSpawned: 0,
+            lastFaultExterior: false,
+            alarmBeepTimer: 0,
+            explodeTimer: 0,
+            explodeWaveStage: 0,
+            camShake: 0,
+            elapsed: 0
+        };
+
+        const mg = {
+            active: false,
+            device: null,
+            hits: 0,
+            needed: 3,
+            cursor: 0.1,        // 0..1
+            dir: 1,
+            speed: 0.78,
+            zoneStart: 0.40,
+            zoneWidth: 0.19,
+            usingCell: false
+        };
+
+        // ============================================================================
+        // PROCEDURAL WEB AUDIO ENGINE (Station Hum, Airlock Hiss, Klaxon, Minigame, Boom)
+        // ============================================================================
+        let audioCtx = null;
+        let noiseBuf = null;
+        let humGain = null;
+
+        function ensureAudio() {
+            if (!state.audioEnabled) return null;
+            try {
+                if (!audioCtx) {
+                    const AC = window.AudioContext || window.webkitAudioContext;
+                    if (AC) audioCtx = new AC();
+                }
+                if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+                if (audioCtx && !noiseBuf) {
+                    const len = audioCtx.sampleRate * 2;
+                    noiseBuf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+                    const d = noiseBuf.getChannelData(0);
+                    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+                }
+                if (audioCtx && !humGain) {
+                    // Subtle pressurized station ventilation hum (mutes automatically in vacuum EVA!)
+                    const osc = audioCtx.createOscillator();
+                    osc.type = 'sine';
+                    osc.frequency.value = 58;
+                    const lp = audioCtx.createBiquadFilter();
+                    lp.type = 'lowpass'; lp.frequency.value = 130;
+                    humGain = audioCtx.createGain();
+                    humGain.gain.value = state.audioEnabled ? 0.032 : 0;
+                    osc.connect(lp); lp.connect(humGain); humGain.connect(audioCtx.destination);
+                    osc.start();
+                }
+                return audioCtx;
+            } catch (_) { return null; }
+        }
+
+        function playTone(freq, dur = 0.12, type = 'sine', vol = 0.08, endFreq = null) {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = type;
+            osc.frequency.setValueAtTime(freq, now);
+            if (endFreq) osc.frequency.exponentialRampToValueAtTime(endFreq, now + dur);
+            g.gain.setValueAtTime(vol, now);
+            g.gain.exponentialRampToValueAtTime(0.0008, now + dur);
+            osc.connect(g); g.connect(ctx.destination);
+            osc.start(now); osc.stop(now + dur + 0.01);
+        }
+
+        function playDoorSlide() {
+            const ctx = ensureAudio();
+            if (!ctx || !noiseBuf) return;
+            const now = ctx.currentTime;
+            const src = ctx.createBufferSource();
+            src.buffer = noiseBuf;
+            const bp = ctx.createBiquadFilter();
+            bp.type = 'bandpass';
+            bp.frequency.setValueAtTime(420, now);
+            bp.frequency.linearRampToValueAtTime(860, now + 0.35);
+            const g = ctx.createGain();
+            g.gain.setValueAtTime(0.08, now);
+            g.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
+            src.connect(bp); bp.connect(g); g.connect(ctx.destination);
+            src.start(now, Math.random(), 0.45);
+            playTone(180, 0.18, 'triangle', 0.09, 110);
+        }
+
+        function playAirlockHiss(depressurizing = true) {
+            const ctx = ensureAudio();
+            if (!ctx || !noiseBuf) return;
+            const now = ctx.currentTime;
+            const src = ctx.createBufferSource();
+            src.buffer = noiseBuf;
+            const bp = ctx.createBiquadFilter();
+            bp.type = 'bandpass';
+            bp.frequency.setValueAtTime(depressurizing ? 1900 : 480, now);
+            bp.frequency.exponentialRampToValueAtTime(depressurizing ? 280 : 1600, now + 1.45);
+            bp.Q.value = 1.4;
+            const g = ctx.createGain();
+            g.gain.setValueAtTime(0.16, now);
+            g.gain.exponentialRampToValueAtTime(0.001, now + 1.55);
+            src.connect(bp); bp.connect(g); g.connect(ctx.destination);
+            src.start(now, 0, 1.6);
+        }
+
+        function playAlarmKlaxon() {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            [0, 0.22].forEach(off => {
+                const osc = ctx.createOscillator();
+                const g = ctx.createGain();
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(520, now + off);
+                osc.frequency.linearRampToValueAtTime(380, now + off + 0.17);
+                const lp = ctx.createBiquadFilter();
+                lp.type = 'lowpass'; lp.frequency.value = 1100;
+                g.gain.setValueAtTime(0.042, now + off);
+                g.gain.exponentialRampToValueAtTime(0.0008, now + off + 0.18);
+                osc.connect(lp); lp.connect(g); g.connect(ctx.destination);
+                osc.start(now + off); osc.stop(now + off + 0.19);
+            });
+        }
+
+        function playStationExplosion(vol = 1.0) {
+            const ctx = ensureAudio();
+            if (!ctx || !noiseBuf) return;
+            const now = ctx.currentTime;
+            const src = ctx.createBufferSource();
+            src.buffer = noiseBuf;
+            const lp = ctx.createBiquadFilter();
+            lp.type = 'lowpass';
+            lp.frequency.setValueAtTime(1100, now);
+            lp.frequency.exponentialRampToValueAtTime(65, now + 1.8);
+            const g = ctx.createGain();
+            g.gain.setValueAtTime(0.42 * vol, now);
+            g.gain.exponentialRampToValueAtTime(0.001, now + 1.9);
+            src.connect(lp); lp.connect(g); g.connect(ctx.destination);
+            src.start(now, 0, 1.95);
+
+            const sub = ctx.createOscillator();
+            const sg = ctx.createGain();
+            sub.type = 'sine';
+            sub.frequency.setValueAtTime(95, now);
+            sub.frequency.exponentialRampToValueAtTime(22, now + 1.4);
+            sg.gain.setValueAtTime(0.40 * vol, now);
+            sg.gain.exponentialRampToValueAtTime(0.001, now + 1.5);
+            sub.connect(sg); sg.connect(ctx.destination);
+            sub.start(now); sub.stop(now + 1.55);
+        }
+
+        // ============================================================================
+        // PROCEDURAL SPACECRAFT TEXTURES (ISS Hull, Solar Cells, Gold MLI Foil, Deck)
+        // ============================================================================
+        let texHull, texInterior, texFloor, texSolar, texGoldFoil, texSunGlow;
+
+        function createTextures() {
+            // 1. Exterior ISS White Micrometeoroid Hull Panels
+            {
+                const c = document.createElement('canvas'); c.width = 256; c.height = 256;
+                const ctx = c.getContext('2d');
+                ctx.fillStyle = '#dde4ec';
+                ctx.fillRect(0, 0, 256, 256);
+                ctx.strokeStyle = 'rgba(71, 85, 105, 0.35)';
+                ctx.lineWidth = 2;
+                for (let x = 0; x <= 256; x += 64) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 256); ctx.stroke(); }
+                for (let y = 0; y <= 256; y += 64) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(256, y); ctx.stroke(); }
+                ctx.fillStyle = 'rgba(100, 116, 139, 0.25)';
+                for (let i = 0; i < 40; i++) ctx.fillRect(Math.random() * 256, Math.random() * 256, 4, 4);
+                texHull = new THREE.CanvasTexture(c);
+                texHull.wrapS = texHull.wrapT = THREE.RepeatWrapping;
+                texHull.colorSpace = THREE.SRGBColorSpace;
+            }
+            // 2. Interior Padded White ISS Wall + Blue Handrail Stripes
+            {
+                const c = document.createElement('canvas'); c.width = 256; c.height = 256;
+                const ctx = c.getContext('2d');
+                ctx.fillStyle = '#cfd8e3';
+                ctx.fillRect(0, 0, 256, 256);
+                ctx.strokeStyle = '#94a3b8';
+                ctx.lineWidth = 3;
+                ctx.strokeRect(8, 8, 240, 240);
+                ctx.fillStyle = '#1e3a5f';
+                ctx.fillRect(0, 212, 256, 16);
+                ctx.fillStyle = '#334155';
+                for (let x = 24; x < 240; x += 48) ctx.fillRect(x, 26, 24, 10);
+                texInterior = new THREE.CanvasTexture(c);
+                texInterior.wrapS = texInterior.wrapT = THREE.RepeatWrapping;
+                texInterior.colorSpace = THREE.SRGBColorSpace;
+            }
+            // 3. Deck Grating Floor Texture
+            {
+                const c = document.createElement('canvas'); c.width = 256; c.height = 256;
+                const ctx = c.getContext('2d');
+                ctx.fillStyle = '#243040';
+                ctx.fillRect(0, 0, 256, 256);
+                ctx.strokeStyle = '#3b4c63';
+                ctx.lineWidth = 3;
+                for (let i = 0; i <= 256; i += 32) {
+                    ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 256); ctx.stroke();
+                    ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(256, i); ctx.stroke();
+                }
+                ctx.fillStyle = '#f59e0b';
+                ctx.fillRect(0, 0, 256, 8);
+                ctx.fillRect(0, 248, 256, 8);
+                texFloor = new THREE.CanvasTexture(c);
+                texFloor.wrapS = texFloor.wrapT = THREE.RepeatWrapping;
+                texFloor.repeat.set(2, 6);
+                texFloor.colorSpace = THREE.SRGBColorSpace;
+            }
+            // 4. ISS Photovoltaic Solar Array Texture (Deep Blue-Gold Grid)
+            {
+                const c = document.createElement('canvas'); c.width = 256; c.height = 256;
+                const ctx = c.getContext('2d');
+                ctx.fillStyle = '#12264d';
+                ctx.fillRect(0, 0, 256, 256);
+                ctx.strokeStyle = '#c89b3c';
+                ctx.lineWidth = 3;
+                for (let x = 0; x <= 256; x += 32) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 256); ctx.stroke(); }
+                ctx.strokeStyle = '#60a5fa';
+                ctx.lineWidth = 1.5;
+                for (let y = 0; y <= 256; y += 16) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(256, y); ctx.stroke(); }
+                texSolar = new THREE.CanvasTexture(c);
+                texSolar.wrapS = texSolar.wrapT = THREE.RepeatWrapping;
+                texSolar.repeat.set(3, 2);
+                texSolar.colorSpace = THREE.SRGBColorSpace;
+            }
+            // 5. Crinkled Gold Thermal MLI Foil
+            {
+                const c = document.createElement('canvas'); c.width = 128; c.height = 128;
+                const ctx = c.getContext('2d');
+                ctx.fillStyle = '#c48f1d';
+                ctx.fillRect(0, 0, 128, 128);
+                for (let i = 0; i < 140; i++) {
+                    ctx.fillStyle = i % 2 === 0 ? 'rgba(255, 228, 120, 0.35)' : 'rgba(110, 68, 8, 0.35)';
+                    ctx.fillRect(Math.random() * 128, Math.random() * 128, 12, 8);
+                }
+                texGoldFoil = new THREE.CanvasTexture(c);
+                texGoldFoil.wrapS = texGoldFoil.wrapT = THREE.RepeatWrapping;
+                texGoldFoil.colorSpace = THREE.SRGBColorSpace;
+            }
+            // 6. Radial Sun Corona Sprite Texture
+            {
+                const c = document.createElement('canvas'); c.width = 256; c.height = 256;
+                const ctx = c.getContext('2d');
+                const grad = ctx.createRadialGradient(128, 128, 10, 128, 128, 128);
+                grad.addColorStop(0.0, 'rgba(255, 255, 240, 1.0)');
+                grad.addColorStop(0.2, 'rgba(255, 225, 140, 0.92)');
+                grad.addColorStop(0.45, 'rgba(255, 150, 45, 0.40)');
+                grad.addColorStop(1.0, 'rgba(255, 90, 10, 0.0)');
+                ctx.fillStyle = grad;
+                ctx.fillRect(0, 0, 256, 256);
+                texSunGlow = new THREE.CanvasTexture(c);
+            }
+        }
+
+        // ============================================================================
+        // BUILD DEEP SPACE ENVIRONMENT (Starfield, Blazing Distant Sun, Orbiting Asteroids)
+        // ============================================================================
+        function buildDeepSpace() {
+            scene.background = new THREE.Color(0x010308);
+
+            // 1. Crisp 360° Deep-Space Starfield (2,600 multi-tint stars!)
+            const starCount = 2600;
+            const pos = new Float32Array(starCount * 3);
+            const cols = new Float32Array(starCount * 3);
+            const palette = [new THREE.Color(0xffffff), new THREE.Color(0xcbdfff), new THREE.Color(0xfff1d0), new THREE.Color(0x93c5fd)];
+            for (let i = 0; i < starCount; i++) {
+                const u = Math.random(), v = Math.random();
+                const theta = u * 2 * Math.PI;
+                const phi = Math.acos(2 * v - 1);
+                const r = 175 + Math.random() * 65;
+                pos[i * 3]     = r * Math.sin(phi) * Math.cos(theta);
+                pos[i * 3 + 1] = r * Math.cos(phi);
+                pos[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
+                const c = palette[i % palette.length];
+                const br = 0.55 + Math.random() * 0.45;
+                cols[i * 3] = c.r * br; cols[i * 3 + 1] = c.g * br; cols[i * 3 + 2] = c.b * br;
+            }
+            const starGeo = new THREE.BufferGeometry();
+            starGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+            starGeo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+            scene.add(new THREE.Points(starGeo, new THREE.PointsMaterial({ size: 0.72, vertexColors: true, sizeAttenuation: true })));
+
+            // 2. Distant Blazing Sun (Visible through front cupola & shining brightly during EVA!)
+            sunGroup = new THREE.Group();
+            const sunPos = new THREE.Vector3(-42, 26, -135);
+            sunGroup.position.copy(sunPos);
+
+            const sunCore = new THREE.Mesh(
+                new THREE.SphereGeometry(9.5, 24, 18),
+                new THREE.MeshBasicMaterial({ color: 0xfffbe6 })
+            );
+            const sunCorona = new THREE.Sprite(new THREE.SpriteMaterial({
+                map: texSunGlow,
+                color: 0xffd27d,
+                transparent: true,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false
+            }));
+            sunCorona.scale.set(62, 62, 1);
+
+            const sunHalo = new THREE.Sprite(new THREE.SpriteMaterial({
+                map: texSunGlow,
+                color: 0xff8c2b,
+                transparent: true,
+                opacity: 0.42,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false
+            }));
+            sunHalo.scale.set(115, 115, 1);
+
+            sunGroup.add(sunCore, sunCorona, sunHalo);
+            scene.add(sunGroup);
+
+            // Real Sunlight Directional Light + subtle deep-space cosmic fill
+            const sunLight = new THREE.DirectionalLight(0xfff5e0, 2.15);
+            sunLight.position.copy(sunPos).normalize().multiplyScalar(65);
+            sunLight.castShadow = true;
+            sunLight.shadow.mapSize.width = 2048;
+            sunLight.shadow.mapSize.height = 2048;
+            sunLight.shadow.camera.near = 10;
+            sunLight.shadow.camera.far = 140;
+            const sd = 26;
+            sunLight.shadow.camera.left = -sd; sunLight.shadow.camera.right = sd;
+            sunLight.shadow.camera.top = sd; sunLight.shadow.camera.bottom = -sd;
+            sunLight.shadow.bias = -0.0005;
+            scene.add(sunLight);
+
+            scene.add(new THREE.HemisphereLight(0x3a5278, 0x0b101d, 0.36));
+
+            // 3. Orbiting Asteroid Belt circling smoothly around the Space Station!
+            asteroids = [];
+            const astMats = [
+                new THREE.MeshStandardMaterial({ color: 0x6b6762, roughness: 0.94, flatShading: true }),
+                new THREE.MeshStandardMaterial({ color: 0x524f4c, roughness: 0.95, flatShading: true }),
+                new THREE.MeshStandardMaterial({ color: 0x807970, roughness: 0.92, flatShading: true })
+            ];
+            for (let i = 0; i < 68; i++) {
+                const rad = 0.75 + Math.random() * 3.8;
+                const geo = new THREE.DodecahedronGeometry(rad, 1);
+                // Craggy procedural asteroid surface displacement
+                const p = geo.attributes.position;
+                for (let k = 0; k < p.count; k++) {
+                    const vx = p.getX(k), vy = p.getY(k), vz = p.getZ(k);
+                    const n = 0.76 + 0.42 * Math.sin(vx * 2.1 + i) * Math.cos(vy * 1.9 - vz * 1.7);
+                    p.setXYZ(k, vx * n, vy * n, vz * n);
+                }
+                geo.computeVertexNormals();
+                const m = new THREE.Mesh(geo, astMats[i % astMats.length]);
+                const orbitR = 34 + Math.random() * 78;
+                const angle = Math.random() * Math.PI * 2;
+                const elevY = (Math.random() - 0.5) * 44;
+                const incl = (Math.random() - 0.5) * 0.35;
+                m.position.set(Math.cos(angle) * orbitR, elevY, Math.sin(angle) * orbitR);
+                scene.add(m);
+                asteroids.push({
+                    mesh: m,
+                    orbitR,
+                    angle,
+                    orbitSpeed: (0.014 + Math.random() * 0.032) * (i % 2 === 0 ? 1 : -1),
+                    elevY,
+                    incl,
+                    rotX: (Math.random() - 0.5) * 0.45,
+                    rotY: (Math.random() - 0.5) * 0.55
+                });
+            }
+        }
+
+        // ============================================================================
+        // BUILD MODULAR ISS-LIKE SPACE STATION (Interior + Real Windows + Exterior Wings)
+        // ============================================================================
+        function buildSpaceStation() {
+            if (stationRoot) scene.remove(stationRoot);
+            stationRoot = new THREE.Group();
+            scene.add(stationRoot);
+            stationChunks = [];
+            interiorLights = [];
+            emergencyLights = [];
+            devices = [];
+            items = [];
+
+            const hullMat   = new THREE.MeshStandardMaterial({ map: texHull, roughness: 0.46, metalness: 0.38 });
+            const wallMat   = new THREE.MeshStandardMaterial({ map: texInterior, roughness: 0.65, metalness: 0.15 });
+            const floorMat  = new THREE.MeshStandardMaterial({ map: texFloor, roughness: 0.55, metalness: 0.42 });
+            const darkMetal = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.42, metalness: 0.72 });
+            const chromeMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.25, metalness: 0.86 });
+            const railMat   = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.35, metalness: 0.5 });
+            const goldMat   = new THREE.MeshStandardMaterial({ map: texGoldFoil, roughness: 0.38, metalness: 0.78 });
+            const solarMat  = new THREE.MeshStandardMaterial({ map: texSolar, roughness: 0.22, metalness: 0.62 });
+            const glassMat  = new THREE.MeshStandardMaterial({ color: 0x93c5fd, transparent: true, opacity: 0.18, roughness: 0.06, metalness: 0.2 });
+
+            const registerChunk = (grp) => {
+                stationRoot.add(grp);
+                stationChunks.push({
+                    grp,
+                    vel: new THREE.Vector3(),
+                    angVel: new THREE.Vector3()
+                });
+                return grp;
+            };
+
+            // Helper: Build a side wall slab WITH a real see-through porthole window cutout!
+            const addWallWithWindow = (parent, xPos, zStart, zEnd, winZ, winW = 1.6, winH = 1.05) => {
+                const totalLen = zEnd - zStart;
+                const midZ = (zStart + zEnd) * 0.5;
+                const yMin = -1.60, yMax = 1.80;
+                const wallH = yMax - yMin;
+                const thick = 0.24;
+                const winY = 0.22;
+
+                // Left & Right wall pillars around the window opening
+                const leftLen = (winZ - winW * 0.5) - zStart;
+                const rightLen = zEnd - (winZ + winW * 0.5);
+                if (leftLen > 0.05) {
+                    const m = new THREE.Mesh(new THREE.BoxGeometry(thick, wallH, leftLen), [hullMat, hullMat, darkMetal, darkMetal, wallMat, wallMat]);
+                    m.material = xPos > 0 ? [hullMat, wallMat, darkMetal, darkMetal, darkMetal, darkMetal] : [wallMat, hullMat, darkMetal, darkMetal, darkMetal, darkMetal];
+                    m.position.set(xPos, (yMin + yMax) * 0.5, zStart + leftLen * 0.5);
+                    m.castShadow = true; m.receiveShadow = true;
+                    parent.add(m);
+                }
+                if (rightLen > 0.05) {
+                    const m = new THREE.Mesh(new THREE.BoxGeometry(thick, wallH, rightLen), xPos > 0 ? [hullMat, wallMat, darkMetal, darkMetal, darkMetal, darkMetal] : [wallMat, hullMat, darkMetal, darkMetal, darkMetal, darkMetal]);
+                    m.position.set(xPos, (yMin + yMax) * 0.5, zEnd - rightLen * 0.5);
+                    m.castShadow = true; m.receiveShadow = true;
+                    parent.add(m);
+                }
+                // Sill below window & Header above window
+                const sillH = (winY - winH * 0.5) - yMin;
+                const headH = yMax - (winY + winH * 0.5);
+                const matSides = xPos > 0 ? [hullMat, wallMat, darkMetal, darkMetal, darkMetal, darkMetal] : [wallMat, hullMat, darkMetal, darkMetal, darkMetal, darkMetal];
+                if (sillH > 0.05) {
+                    const m = new THREE.Mesh(new THREE.BoxGeometry(thick, sillH, winW), matSides);
+                    m.position.set(xPos, yMin + sillH * 0.5, winZ);
+                    parent.add(m);
+                }
+                if (headH > 0.05) {
+                    const m = new THREE.Mesh(new THREE.BoxGeometry(thick, headH, winW), matSides);
+                    m.position.set(xPos, yMax - headH * 0.5, winZ);
+                    parent.add(m);
+                }
+
+                // Metallic Window Frame + Real Transparent Glass Pane!
+                const fTop = new THREE.Mesh(new THREE.BoxGeometry(thick + 0.08, 0.10, winW + 0.14), darkMetal);
+                fTop.position.set(xPos, winY + winH * 0.5, winZ);
+                const fBot = new THREE.Mesh(new THREE.BoxGeometry(thick + 0.08, 0.10, winW + 0.14), darkMetal);
+                fBot.position.set(xPos, winY - winH * 0.5, winZ);
+                const fL = new THREE.Mesh(new THREE.BoxGeometry(thick + 0.08, winH, 0.10), darkMetal);
+                fL.position.set(xPos, winY, winZ - winW * 0.5);
+                const fR = new THREE.Mesh(new THREE.BoxGeometry(thick + 0.08, winH, 0.10), darkMetal);
+                fR.position.set(xPos, winY, winZ + winW * 0.5);
+                const pane = new THREE.Mesh(new THREE.BoxGeometry(0.05, winH - 0.08, winW - 0.08), glassMat);
+                pane.position.set(xPos, winY, winZ);
+                parent.add(fTop, fBot, fL, fR, pane);
+
+                // Interior Blue ISS Handrail along corridor
+                const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, totalLen - 0.6, 8), railMat);
+                rail.rotation.x = Math.PI / 2;
+                rail.position.set(xPos > 0 ? xPos - 0.22 : xPos + 0.22, -0.58, midZ);
+                parent.add(rail);
+            };
+
+            // =========================================================================
+            // CHUNK 1: COMMAND & OBSERVATION MODULE (z = -10.0 to -2.0)
+            // =========================================================================
+            const modCmd = registerChunk(new THREE.Group());
+            {
+                const floor = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.24, 8.0), [hullMat, hullMat, floorMat, hullMat, hullMat, hullMat]);
+                floor.position.set(0, -1.72, -6.0); floor.receiveShadow = true;
+                const ceil = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.26, 8.0), [hullMat, hullMat, hullMat, wallMat, hullMat, hullMat]);
+                ceil.position.set(0, 1.92, -6.0); ceil.castShadow = true;
+                modCmd.add(floor, ceil);
+
+                // Side walls with real porthole windows looking out at stars & asteroids!
+                addWallWithWindow(modCmd, -2.55, -10.0, -2.0, -6.0, 1.75, 1.05);
+                addWallWithWindow(modCmd,  2.55, -10.0, -2.0, -6.0, 1.75, 1.05);
+
+                // Front Cupola Observation Bulkhead at z = -10.0 (Big panoramic space window facing the blazing Sun!)
+                const cBot = new THREE.Mesh(new THREE.BoxGeometry(5.3, 1.35, 0.26), hullMat);
+                cBot.position.set(0, -1.05, -10.0);
+                const cTop = new THREE.Mesh(new THREE.BoxGeometry(5.3, 0.85, 0.26), hullMat);
+                cTop.position.set(0, 1.48, -10.0);
+                const cL = new THREE.Mesh(new THREE.BoxGeometry(1.15, 3.6, 0.26), hullMat);
+                cL.position.set(-2.05, 0.1, -10.0);
+                const cR = new THREE.Mesh(new THREE.BoxGeometry(1.15, 3.6, 0.26), hullMat);
+                cR.position.set( 2.05, 0.1, -10.0);
+                const cPane = new THREE.Mesh(new THREE.BoxGeometry(3.0, 1.55, 0.05), glassMat);
+                cPane.position.set(0, 0.34, -10.0);
+                const cMullion = new THREE.Mesh(new THREE.BoxGeometry(0.10, 1.58, 0.16), darkMetal);
+                cMullion.position.set(0, 0.34, -10.0);
+                // Exterior docking collar & gold thermal ring around front nose
+                const noseCollar = new THREE.Mesh(new THREE.TorusGeometry(2.52, 0.18, 8, 20), goldMat);
+                noseCollar.position.set(0, 0.1, -9.95);
+                modCmd.add(cBot, cTop, cL, cR, cPane, cMullion, noseCollar);
+
+                // Structural Ribs & Overhead LED Strip
+                [-8.5, -5.0, -2.1].forEach(rz => {
+                    const rib = new THREE.Mesh(new THREE.BoxGeometry(5.45, 0.16, 0.24), darkMetal);
+                    rib.position.set(0, 1.82, rz);
+                    modCmd.add(rib);
+                });
+                const led = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.06, 6.2), new THREE.MeshBasicMaterial({ color: 0xe0f2fe }));
+                led.position.set(0, 1.76, -6.0);
+                modCmd.add(led);
+
+                const pL = new THREE.PointLight(0xdbeafe, 6.5, 13, 1.5);
+                pL.position.set(0, 1.35, -6.0);
+                modCmd.add(pL);
+                interiorLights.push(pL);
+
+                const eL = new THREE.PointLight(0xff1e42, 0, 14, 1.5);
+                eL.position.set(0, 1.2, -5.5);
+                modCmd.add(eL);
+                emergencyLights.push(eL);
+            }
+
+            // =========================================================================
+            // CHUNK 2: ENGINEERING & LIFE SUPPORT CORE (z = -2.0 to +5.5)
+            // =========================================================================
+            const modCore = registerChunk(new THREE.Group());
+            {
+                const floor = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.24, 7.5), [hullMat, hullMat, floorMat, hullMat, hullMat, hullMat]);
+                floor.position.set(0, -1.72, 1.75); floor.receiveShadow = true;
+                const ceil = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.26, 7.5), [hullMat, hullMat, hullMat, wallMat, hullMat, hullMat]);
+                ceil.position.set(0, 1.92, 1.75); ceil.castShadow = true;
+                modCore.add(floor, ceil);
+
+                // Side walls with porthole windows looking directly out onto the Solar Array Wings!
+                addWallWithWindow(modCore, -2.55, -2.0, 5.5, 1.8, 1.7, 1.05);
+                addWallWithWindow(modCore,  2.55, -2.0, 5.5, 1.8, 1.7, 1.05);
+
+                // Rear bulkhead at z = +5.5 with central Airlock doorway opening (x in [-0.95, 0.95], y in [-1.6, 1.15])
+                const bL = new THREE.Mesh(new THREE.BoxGeometry(1.75, 3.6, 0.28), hullMat);
+                bL.position.set(-1.80, 0.1, 5.5);
+                const bR = new THREE.Mesh(new THREE.BoxGeometry(1.75, 3.6, 0.28), hullMat);
+                bR.position.set( 1.80, 0.1, 5.5);
+                const bTop = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.85, 0.28), hullMat);
+                bTop.position.set(0, 1.48, 5.5);
+                // Docking ring collar between Core & Airlock
+                const midCollar = new THREE.Mesh(new THREE.TorusGeometry(2.55, 0.20, 8, 20), chromeMat);
+                midCollar.position.set(0, 0.1, -2.0);
+                modCore.add(bL, bR, bTop, midCollar);
+
+                const led = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.06, 5.8), new THREE.MeshBasicMaterial({ color: 0xe0f2fe }));
+                led.position.set(0, 1.76, 1.75);
+                modCore.add(led);
+
+                const pL = new THREE.PointLight(0xdbeafe, 6.5, 13, 1.5);
+                pL.position.set(0, 1.35, 1.8);
+                modCore.add(pL);
+                interiorLights.push(pL);
+
+                const eL = new THREE.PointLight(0xff1e42, 0, 14, 1.5);
+                eL.position.set(0, 1.2, 2.0);
+                modCore.add(eL);
+                emergencyLights.push(eL);
+            }
+
+            // =========================================================================
+            // CHUNK 3: QUEST PRESSURIZED AIRLOCK CHAMBER (z = +5.5 to +9.8)
+            // =========================================================================
+            const modAirlock = registerChunk(new THREE.Group());
+            {
+                const floor = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.24, 4.4), [hullMat, hullMat, floorMat, hullMat, hullMat, hullMat]);
+                floor.position.set(0, -1.72, 7.65);
+                const ceil = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.24, 4.4), [hullMat, hullMat, hullMat, darkMetal, hullMat, hullMat]);
+                ceil.position.set(0, 1.48, 7.65);
+                const wL = new THREE.Mesh(new THREE.BoxGeometry(0.24, 3.2, 4.4), [wallMat, hullMat, darkMetal, darkMetal, darkMetal, darkMetal]);
+                wL.position.set(-1.62, -0.12, 7.65);
+                const wR = new THREE.Mesh(new THREE.BoxGeometry(0.24, 3.2, 4.4), [hullMat, wallMat, darkMetal, darkMetal, darkMetal, darkMetal]);
+                wR.position.set( 1.62, -0.12, 7.65);
+                // Outer EVA Bulkhead around doorway at z = 9.8
+                const oL = new THREE.Mesh(new THREE.BoxGeometry(0.85, 3.2, 0.26), goldMat);
+                oL.position.set(-1.32, -0.12, 9.8);
+                const oR = new THREE.Mesh(new THREE.BoxGeometry(0.85, 3.2, 0.26), goldMat);
+                oR.position.set( 1.32, -0.12, 9.8);
+                const oTop = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.55, 0.26), goldMat);
+                oTop.position.set(0, 1.25, 9.8);
+                // Exterior Tether Anchor Winch Box right beside outer hatch
+                const winch = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.38, 0.28), darkMetal);
+                winch.position.set(0, -0.35, 9.95);
+                modAirlock.add(floor, ceil, wL, wR, oL, oR, oTop, winch);
+
+                // Animated Inner Hatch Sliding Doors (z = 5.5)
+                const doorMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.4, metalness: 0.75 });
+                innerDoorL = new THREE.Mesh(new THREE.BoxGeometry(0.96, 2.75, 0.14), doorMat);
+                innerDoorR = new THREE.Mesh(new THREE.BoxGeometry(0.96, 2.75, 0.14), doorMat);
+                innerDoorL.position.set(-0.48, -0.22, 5.5);
+                innerDoorR.position.set( 0.48, -0.22, 5.5);
+                innerHatchLightMat = new THREE.MeshBasicMaterial({ color: 0x22c55e });
+                const inLight = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.12, 0.34), innerHatchLightMat);
+                inLight.position.set(0, 1.22, 5.5);
+                modAirlock.add(innerDoorL, innerDoorR, inLight);
+
+                // Animated Outer EVA Hatch Sliding Doors (z = 9.8)
+                const evaDoorMat = new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.42, metalness: 0.65 });
+                outerDoorL = new THREE.Mesh(new THREE.BoxGeometry(0.96, 2.65, 0.16), evaDoorMat);
+                outerDoorR = new THREE.Mesh(new THREE.BoxGeometry(0.96, 2.65, 0.16), evaDoorMat);
+                outerDoorL.position.set(-0.48, -0.26, 9.8);
+                outerDoorR.position.set( 0.48, -0.26, 9.8);
+                outerHatchLightMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+                const outLight = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.12, 0.36), outerHatchLightMat);
+                outLight.position.set(0, 1.15, 9.8);
+                modAirlock.add(outerDoorL, outerDoorR, outLight);
+
+                // Airlock Pressurization Control Console on Right Wall (x = 1.38, z = 7.65)
+                const pBox = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.85, 0.56), darkMetal);
+                pBox.position.set(1.40, -0.15, 7.65);
+                airlockStatusMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+                const pScreen = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.34, 0.42), airlockStatusMat);
+                pScreen.position.set(1.26, 0.02, 7.65);
+                modAirlock.add(pBox, pScreen);
+
+                // Airlock Interior Light + Exterior EVA Floodlight
+                const aL = new THREE.PointLight(0xbae6fd, 5.2, 8, 1.5);
+                aL.position.set(0, 1.05, 7.65);
+                const evaFlood = new THREE.PointLight(0xe0f2fe, 10, 18, 1.4);
+                evaFlood.position.set(0, 1.6, 11.4);
+                modAirlock.add(aL, evaFlood);
+                interiorLights.push(aL);
+            }
+
+            // =========================================================================
+            // CHUNK 4 & 5: INTEGRATED TRUSS + PORT & STARBOARD ISS SOLAR ARRAY WINGS!
+            // =========================================================================
+            const buildSolarWingAssembly = (sideSign) => {
+                const grp = registerChunk(new THREE.Group());
+                // Main ISS Aluminum Truss Spar extending from x = ±2.7 to ±18.2 at z = 1.8
+                const truss = new THREE.Mesh(new THREE.BoxGeometry(15.6, 0.52, 0.52), chromeMat);
+                truss.position.set(sideSign * 10.4, 0.25, 1.8);
+                truss.castShadow = true;
+                grp.add(truss);
+
+                // Diagonal structural struts along truss
+                for (let k = 0; k < 6; k++) {
+                    const ring = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.72, 0.72), darkMetal);
+                    ring.position.set(sideSign * (4.2 + k * 2.5), 0.25, 1.8);
+                    grp.add(ring);
+                }
+
+                // Twin Huge Photovoltaic Solar Array Blankets per wing!
+                [8.5, 14.8].forEach(distX => {
+                    const xC = sideSign * distX;
+                    // Rotating Beta Gimbal Mount
+                    const gimbal = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 1.15, 12), goldMat);
+                    gimbal.position.set(xC, 0.25, 1.8);
+                    grp.add(gimbal);
+
+                    // Upper & Lower Solar Panel Blankets (Huge iconic ISS silhouette!)
+                    [-4.6, 4.6].forEach(offY => {
+                        const panel = new THREE.Mesh(new THREE.BoxGeometry(4.4, 7.6, 0.08), solarMat);
+                        panel.position.set(xC, 0.25 + offY, 1.8);
+                        panel.castShadow = true; panel.receiveShadow = true;
+                        const frame = new THREE.Mesh(new THREE.BoxGeometry(4.56, 7.75, 0.05), darkMetal);
+                        frame.position.set(xC, 0.25 + offY, 1.8);
+                        grp.add(panel, frame);
+                    });
+                });
+                return grp;
+            };
+
+            const portWing = buildSolarWingAssembly(-1);
+            const starWing = buildSolarWingAssembly( 1);
+
+            // =========================================================================
+            // CHUNK 6: TOP RADIATOR & COMMS DISH MODULE (Exterior Dorsal Spine)
+            // =========================================================================
+            const topSpine = registerChunk(new THREE.Group());
+            {
+                const spine = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.65, 11.5), goldMat);
+                spine.position.set(0, 2.38, -2.5);
+                const radWingL = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.08, 2.2), hullMat);
+                radWingL.position.set(-3.2, 2.55, -4.5);
+                const radWingR = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.08, 2.2), hullMat);
+                radWingR.position.set( 3.2, 2.55, -4.5);
+                const dishPole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.10, 1.8, 8), chromeMat);
+                dishPole.position.set(0, 3.3, -8.0);
+                const dish = new THREE.Mesh(new THREE.SphereGeometry(1.05, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.42), hullMat);
+                dish.rotation.x = -Math.PI * 0.55;
+                dish.position.set(0, 4.2, -8.0);
+                topSpine.add(spine, radWingL, radWingR, dishPole, dish);
+            }
+
+            // =========================================================================
+            // POPULATE 9 INTERACTIVE REPAIRABLE SYSTEMS (5 Interior + 4 Exterior EVA!)
+            // =========================================================================
+            const addSystemDevice = (parent, cfg) => {
+                const grp = new THREE.Group();
+                grp.position.set(cfg.x, cfg.y, cfg.z);
+                grp.rotation.y = cfg.yaw || 0;
+
+                const cabinet = new THREE.Mesh(new THREE.BoxGeometry(cfg.w || 0.72, cfg.h || 1.35, cfg.d || 1.15), darkMetal);
+                cabinet.castShadow = true; cabinet.receiveShadow = true;
+                const trim = new THREE.Mesh(new THREE.BoxGeometry((cfg.w || 0.72) + 0.04, 0.14, (cfg.d || 1.15) + 0.04), chromeMat);
+                trim.position.y = (cfg.h || 1.35) * 0.5 - 0.1;
+
+                const screenMat = new THREE.MeshBasicMaterial({ color: 0x22c55e });
+                const screen = cfg.exterior
+                    ? new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.34, 0.06), screenMat)
+                    : new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.42, 0.64), screenMat);
+                screen.position.set(cfg.exterior ? 0 : (cfg.screenX ?? 0.37), cfg.exterior ? 0.06 : 0.18, cfg.exterior ? 0.34 : 0);
+
+                const beaconMat = new THREE.MeshBasicMaterial({ color: 0x22c55e });
+                const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), beaconMat);
+                beacon.position.set(0, (cfg.h || 1.35) * 0.5 + 0.14, 0);
+
+                grp.add(cabinet, trim, screen, beacon);
+                parent.add(grp);
+
+                // Floating 3D Alert Beacon DOM element (shown when damaged!)
+                const alertEl = document.createElement('div');
+                alertEl.className = 'fault-beacon hidden sci-glass rounded-xl px-2.5 py-1 border-2 border-rose-500 bg-rose-950/85 text-[10px] font-black text-rose-200 shadow-xl';
+                $('fault-alerts-layer').appendChild(alertEl);
+
+                devices.push({
+                    id: cfg.id,
+                    name: cfg.name,
+                    short: cfg.short,
+                    icon: cfg.icon,
+                    exterior: Boolean(cfg.exterior),
+                    hitsNeeded: cfg.hitsNeeded || 3,
+                    x: cfg.x, y: cfg.y, z: cfg.z,
+                    health: 100,        // 100 = healthy; < 100 = damaged/broken!
+                    broken: false,
+                    sparkCD: 0,
+                    group: grp,
+                    screenMat,
+                    beaconMat,
+                    alertEl
+                });
+            };
+
+            // 5 INTERIOR MODULES (Command & Engineering Core)
+            addSystemDevice(modCmd,  { id: 'comms',   name: 'Comms & Nav Relay',      short: 'Comms',    icon: '📡', x: -2.02, y: -0.68, z: -7.6, screenX:  0.37, hitsNeeded: 3 });
+            addSystemDevice(modCmd,  { id: 'gyro',    name: 'Attitude Gyroscope',     short: 'Gyro',     icon: '🧭', x:  2.02, y: -0.68, z: -7.6, screenX: -0.37, hitsNeeded: 3 });
+            addSystemDevice(modCore, { id: 'o2gen',   name: 'O₂ Scrubber Generator',  short: 'O₂ Gen',   icon: '💨', x: -2.02, y: -0.68, z: -0.2, screenX:  0.37, hitsNeeded: 3 });
+            addSystemDevice(modCore, { id: 'coolant', name: 'Thermal Coolant Pump',   short: 'Coolant',  icon: '❄️', x:  2.02, y: -0.68, z: -0.2, screenX: -0.37, hitsNeeded: 3 });
+            addSystemDevice(modCore, { id: 'reactor', name: 'Reactor Core Regulator', short: 'Reactor',  icon: '⚛️', x: -2.02, y: -0.68, z:  3.6, screenX:  0.37, hitsNeeded: 4 });
+
+            // 4 EXTERIOR EVA MODULES (Solar Array Junctions + Dorsal Radiator)
+            addSystemDevice(portWing, { id: 'solar_p1', name: 'Port Solar Array A',      short: 'Solar P-A', icon: '☀️', exterior: true, x:  -8.5, y: 0.72, z: 2.38, w: 0.95, h: 0.78, d: 0.65, screenX: 0, hitsNeeded: 3 });
+            addSystemDevice(portWing, { id: 'solar_p2', name: 'Port Solar Array B',      short: 'Solar P-B', icon: '☀️', exterior: true, x: -14.8, y: 0.72, z: 2.38, w: 0.95, h: 0.78, d: 0.65, screenX: 0, hitsNeeded: 4 });
+            addSystemDevice(starWing, { id: 'solar_s1', name: 'Starboard Solar Array A', short: 'Solar S-A', icon: '☀️', exterior: true, x:   8.5, y: 0.72, z: 2.38, w: 0.95, h: 0.78, d: 0.65, screenX: 0, hitsNeeded: 3 });
+            addSystemDevice(starWing, { id: 'solar_s2', name: 'Starboard Solar Array B', short: 'Solar S-B', icon: '☀️', exterior: true, x:  14.8, y: 0.72, z: 2.38, w: 0.95, h: 0.78, d: 0.65, screenX: 0, hitsNeeded: 4 });
+
+            // Interior O2 Suit Refill Station (x = +2.02, z = 3.6)
+            {
+                const rack = new THREE.Group();
+                rack.position.set(2.05, -0.78, 3.6);
+                const box = new THREE.Mesh(new THREE.BoxGeometry(0.55, 1.25, 0.95), darkMetal);
+                const tank1 = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.75, 10), new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.3, metalness: 0.5 }));
+                tank1.position.set(-0.22, 0.05, -0.2);
+                const tank2 = tank1.clone(); tank2.position.z = 0.2;
+                rack.add(box, tank1, tank2);
+                modCore.add(rack);
+            }
+
+            // Pickable Spare Calibration Cells & Emergency O2 Canisters inside the station!
+            spawnPickableItem(modCmd,  'cell', -1.45, -1.42, -3.5);
+            spawnPickableItem(modCore, 'cell',  1.45, -1.42,  1.2);
+            spawnPickableItem(modCmd,  'o2',    1.35, -1.42, -4.2);
+
+            // Dynamic 3D Tether Rope Mesh (Initially hidden inside cabin, activates in EVA!)
+            if (tetherMesh) scene.remove(tetherMesh);
+            tetherMesh = new THREE.Mesh(
+                new THREE.BufferGeometry(),
+                new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0x78350f, emissiveIntensity: 0.35, roughness: 0.55 })
+            );
+            tetherMesh.visible = false;
+            scene.add(tetherMesh);
+
+            renderSystemsHUD();
+        }
+
+        function spawnPickableItem(parent, kind, x, y, z) {
+            const grp = new THREE.Group();
+            grp.position.set(x, y, z);
+            if (kind === 'cell') {
+                const body = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.34, 10), new THREE.MeshStandardMaterial({ color: 0x0ea5e9, emissive: 0x0369a1, emissiveIntensity: 0.5, metalness: 0.6 }));
+                body.position.y = 0.17;
+                const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.06, 10), new THREE.MeshStandardMaterial({ color: 0xf59e0b }));
+                cap.position.y = 0.34;
+                grp.add(body, cap);
+            } else {
+                const body = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.42, 10), new THREE.MeshStandardMaterial({ color: 0x22c55e, emissive: 0x14532d, emissiveIntensity: 0.45, metalness: 0.5 }));
+                body.position.y = 0.21;
+                grp.add(body);
+            }
+            parent.add(grp);
+            items.push({ id: Math.random(), kind, x, y, z, collected: false, group: grp });
+        }
+
+        // ============================================================================
+        // FIRST-PERSON DIAGNOSTIC MULTI-TOOL & HELMET FLASHLIGHT RIG
+        // ============================================================================
+        function buildFirstPersonRig() {
+            fpToolRig = new THREE.Group();
+            camera.add(fpToolRig);
+            scene.add(camera);
+
+            // Right-hand sleek astronaut diagnostic multi-tool
+            const tool = new THREE.Group();
+            tool.position.set(0.32, -0.28, -0.52);
+            const body = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.11, 0.28), new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.4, metalness: 0.7 }));
+            const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.028, 0.14, 8), new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.8 }));
+            tip.rotation.x = Math.PI / 2; tip.position.z = -0.18;
+            const led = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.03, 0.08), new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
+            led.position.set(0, 0.06, -0.04);
+            tool.add(body, tip, led);
+            fpToolRig.add(tool);
+
+            // Astronaut Helmet SpotLight (Toggle anytime with [L] — crucial on dark side of Solar Wings!)
+            helmetLight = new THREE.SpotLight(0xe0f2fe, 0, 42, Math.PI / 4.2, 0.45, 1.3);
+            helmetLight.position.set(0, 0.12, -0.1);
+            helmetLight.target.position.set(0, -0.05, -8);
+            camera.add(helmetLight);
+            camera.add(helmetLight.target);
+        }
+
+        // ============================================================================
+        // TIMING CALIBRATION REPAIR MINI-GAME LOGIC
+        // ============================================================================
+        function openRepairMinigame(dev) {
+            if (!dev || !dev.broken) return;
+            state.phase = 'MINIGAME';
+            mg.active = true;
+            mg.device = dev;
+            mg.hits = 0;
+            // Using a collected Spare Repair Cell automatically lowers required calibration locks by 1!
+            mg.usingCell = (state.spareCells > 0 && dev.hitsNeeded >= 3);
+            mg.needed = mg.usingCell ? (dev.hitsNeeded - 1) : dev.hitsNeeded;
+            mg.cursor = 0.06;
+            mg.dir = 1;
+            randomizeTargetZone();
+
+            keys.w = keys.s = keys.a = keys.d = keys.shift = keys.space = keys.down = keys.reel = false;
+            $('interact-prompt').classList.add('hidden');
+            $('mg-title').textContent = `${dev.icon} ${dev.name}`;
+            $('mg-feedback').innerHTML = mg.usingCell
+                ? `<span class="text-sky-300">🔋 Spare Cell assisted!</span> Hit <strong class="text-emerald-300">[SPACE / LMB]</strong> inside green zone!`
+                : `Hit <strong class="text-emerald-300">[SPACE]</strong> or <strong class="text-amber-300">[LMB]</strong> inside the green zone!`;
+            $('minigame-modal').classList.remove('hidden');
+            renderMinigameDots();
+            playTone(540, 0.09, 'sine', 0.07, 740);
+        }
+
+        function randomizeTargetZone() {
+            mg.zoneWidth = Math.max(0.13, 0.21 - mg.hits * 0.022);
+            mg.zoneStart = 0.16 + Math.random() * (0.82 - 0.16 - mg.zoneWidth);
+            mg.speed = 0.72 + mg.hits * 0.24 + (mg.device && mg.device.exterior ? 0.10 : 0);
+            $('mg-zone').style.left = `${mg.zoneStart * 100}%`;
+            $('mg-zone').style.width = `${mg.zoneWidth * 100}%`;
+        }
+
+        function renderMinigameDots() {
+            $('mg-stage-text').textContent = `${mg.hits} / ${mg.needed}`;
+            let html = '';
+            for (let i = 0; i < mg.needed; i++) {
+                const done = i < mg.hits;
+                html += `<div class="w-8 h-2.5 rounded-full transition-all duration-150 ${done ? 'bg-emerald-400 shadow-[0_0_10px_#34d399]' : 'bg-white/15 border border-white/20'}"></div>`;
+            }
+            $('mg-dots').innerHTML = html;
+        }
+
+        function attemptMinigameStrike() {
+            if (!mg.active || !mg.device) return;
+            const inZone = (mg.cursor >= mg.zoneStart - 0.012 && mg.cursor <= mg.zoneStart + mg.zoneWidth + 0.012);
+
+            if (inZone) {
+                mg.hits++;
+                playTone(580 + mg.hits * 140, 0.11, 'triangle', 0.10, 820 + mg.hits * 140);
+                renderMinigameDots();
+
+                if (mg.hits >= mg.needed) {
+                    // SUCCESS — System Repaired!
+                    const dev = mg.device;
+                    dev.broken = false;
+                    dev.health = 100;
+                    dev.screenMat.color.setHex(0x22c55e);
+                    dev.beaconMat.color.setHex(0x22c55e);
+                    dev.alertEl.classList.add('hidden');
+                    if (mg.usingCell && state.spareCells > 0) state.spareCells--;
+
+                    state.repairsDone++;
+                    state.stationIntegrity = Math.min(100, state.stationIntegrity + 6);
+                    closeRepairMinigame();
+                    playTone(660, 0.12, 'sine', 0.10, 990);
+                    setTimeout(() => playTone(990, 0.18, 'sine', 0.10, 1320), 95);
+                    showToast('✅ SYSTEM REPAIRED!', `${dev.name} restored to 100% (+6% Core Integrity)`);
+                    renderSystemsHUD();
+                } else {
+                    $('mg-feedback').innerHTML = `<span class="text-emerald-300">✓ LOCK ${mg.hits}/${mg.needed} CONFIRMED! Keep going...</span>`;
+                    randomizeTargetZone();
+                }
+            } else {
+                // MISS — Progress Resets to 0!
+                mg.hits = 0;
+                playTone(190, 0.24, 'sawtooth', 0.11, 95);
+                renderMinigameDots();
+                randomizeTargetZone();
+                $('mg-feedback').innerHTML = `<span class="text-rose-400">✗ MISSED! Calibration progress reset to 0!</span>`;
+                const tw = $('mg-track-wrap');
+                tw.classList.remove('shake-fail');
+                void tw.offsetWidth;
+                tw.classList.add('shake-fail');
+                spawnSparks(new THREE.Vector3(mg.device.x, mg.device.y + 0.3, mg.device.z), 0xff4422, 10);
+            }
+        }
+
+        function closeRepairMinigame() {
+            mg.active = false;
+            mg.device = null;
+            $('minigame-modal').classList.add('hidden');
+            if (state.phase === 'MINIGAME') state.phase = 'PLAYING';
+        }
+
+        // ============================================================================
+        // CONTEXTUAL 3D INTERACTION ENGINE (Every Device, Door, Panel & Pickup!)
+        // ============================================================================
+        const _camFwd = new THREE.Vector3();
+        const _proj = new THREE.Vector3();
+
+        function kbdTag(key, cls = 'bg-cyan-400 text-slate-950') {
+            return `<kbd class="inline-block px-1.5 py-0.5 rounded font-mono-num text-[9px] font-black ${cls} mr-1">${key}</kbd>`;
+        }
+
+        function scoreCandidate(wx, wy, wz, dist) {
+            const tx = wx - camera.position.x, ty = wy - camera.position.y, tz = wz - camera.position.z;
+            const len = Math.hypot(tx, ty, tz) || 1;
+            const dot = (tx * _camFwd.x + ty * _camFwd.y + tz * _camFwd.z) / len;
+            if (dot < 0.08 && dist > 1.4) return Infinity;
+            return dist - dot * 1.8;
+        }
+
+        function findBestInteraction() {
+            camera.getWorldDirection(_camFwd);
+            let best = null, bestScore = Infinity;
+            const pick = (cand, sc) => { if (sc < bestScore) { bestScore = sc; best = cand; } };
+
+            // 1. Repairable Systems (Interior when inside, Exterior Solar Arrays when in EVA!)
+            for (let i = 0; i < devices.length; i++) {
+                const d = devices[i];
+                if (d.exterior !== player.inSpace) continue;
+                const dist = Math.hypot(d.x - player.pos.x, d.y - player.pos.y, d.z - player.pos.z);
+                const maxR = d.exterior ? 4.4 : 3.1;
+                if (dist > maxR) continue;
+                const sc = scoreCandidate(d.x, d.y + 0.25, d.z, dist);
+                if (!Number.isFinite(sc)) continue;
+
+                pick({
+                    kind: 'device',
+                    obj: d,
+                    worldPos: new THREE.Vector3(d.x, d.y + 0.95, d.z),
+                    title: `${d.icon} ${d.name}`,
+                    subHtml: d.broken
+                        ? `<span class="text-rose-300 font-bold">⚠️ FAULT DETECTED — Draining Station Core!</span>`
+                        : `<span class="text-emerald-300">Operating Nominally (100%)</span>`,
+                    showBar: true,
+                    barColor: d.broken ? 'from-rose-600 to-amber-500' : 'from-emerald-400 to-cyan-400',
+                    progressPct: Math.round(d.health),
+                    progressLabel: 'Module Status',
+                    keysHtml: d.broken
+                        ? `<span class="text-amber-300">${kbdTag('E', 'bg-amber-400 text-slate-950')}Repair (${d.hitsNeeded} Locks)</span>`
+                        : `<span class="text-slate-400">No Maintenance Required</span>`
+                }, sc - (d.broken ? 0.5 : 0));
+            }
+
+            // 2. Inner Airlock Hatch (z = 5.5)
+            if (!player.inSpace) {
+                const dIn = Math.hypot(player.pos.x, player.pos.z - 5.5);
+                if (dIn < 2.8) {
+                    const sc = scoreCandidate(0, 0.0, 5.5, dIn);
+                    if (Number.isFinite(sc)) {
+                        const locked = airlock.outerOpen || airlock.pressure < 95 || airlock.cycling;
+                        pick({
+                            kind: 'inner_hatch',
+                            worldPos: new THREE.Vector3(0, 0.75, 5.5),
+                            title: `🚪 Inner Airlock Hatch`,
+                            subHtml: locked
+                                ? `<span class="text-rose-300">🔒 Sealed — Repressurize Airlock (101 kPa) first!</span>`
+                                : `<span class="text-slate-200">Status: ${airlock.innerOpen ? 'OPEN' : 'SEALED'}</span>`,
+                            keysHtml: locked
+                                ? `<span class="text-slate-400">Safety Interlock Active</span>`
+                                : `<span class="text-cyan-300">${kbdTag('E')}${airlock.innerOpen ? 'Close &amp; Seal Hatch' : 'Open Inner Hatch'}</span>`
+                        }, sc);
+                    }
+                }
+            }
+
+            // 3. Airlock Pressure Control Console (Inside Airlock at x = 1.32, z = 7.65)
+            if (!player.inSpace) {
+                const dP = Math.hypot(player.pos.x - 1.32, player.pos.z - 7.65);
+                if (dP < 2.6) {
+                    const sc = scoreCandidate(1.32, 0.0, 7.65, dP);
+                    if (Number.isFinite(sc)) {
+                        const isPress = airlock.pressure > 50;
+                        const blocked = airlock.innerOpen || airlock.outerOpen || airlock.cycling;
+                        let sub, keys;
+                        if (airlock.cycling) {
+                            sub = `<span class="text-amber-300">Cycling Chamber: ${airlock.pressure.toFixed(0)} kPa...</span>`;
+                            keys = `<span class="text-amber-200">Please wait...</span>`;
+                        } else if (blocked) {
+                            sub = `<span class="text-rose-300">⚠️ Close BOTH Airlock Hatches to cycle pressure!</span>`;
+                            keys = `<span class="text-slate-400">Interlock Blocked</span>`;
+                        } else {
+                            sub = `<span class="text-sky-200">Chamber Pressure: ${airlock.pressure.toFixed(0)} kPa</span>`;
+                            keys = `<span class="text-amber-300">${kbdTag('E', 'bg-amber-400 text-slate-950')}${isPress ? 'Depressurize for EVA (0 kPa)' : 'Repressurize Cabin (101 kPa)'}</span>`;
+                        }
+                        pick({
+                            kind: 'airlock_panel',
+                            worldPos: new THREE.Vector3(1.25, 0.55, 7.65),
+                            title: `🎛️ Airlock Pressure Panel`,
+                            subHtml: sub,
+                            keysHtml: keys
+                        }, sc - 0.15);
+                    }
+                }
+            }
+
+            // 4. Outer EVA Hatch (z = 9.8, reachable from both inside airlock & EVA!)
+            {
+                const dOut = Math.hypot(player.pos.x, player.pos.y + 0.2, player.pos.z - 9.8);
+                if (dOut < 3.4) {
+                    const sc = scoreCandidate(0, -0.1, 9.8, dOut);
+                    if (Number.isFinite(sc)) {
+                        const locked = airlock.innerOpen || airlock.pressure > 5 || airlock.cycling;
+                        pick({
+                            kind: 'outer_hatch',
+                            worldPos: new THREE.Vector3(0, 0.72, 9.8),
+                            title: `🛰️ Outer EVA Hatch`,
+                            subHtml: locked
+                                ? `<span class="text-rose-300">🔒 Sealed — Close Inner Hatch &amp; Depressurize first!</span>`
+                                : `<span class="text-emerald-300">Vacuum Equalized • ${airlock.outerOpen ? 'OPEN TO SPACE' : 'READY FOR EVA'}</span>`,
+                            keysHtml: locked
+                                ? `<span class="text-slate-400">Vacuum Interlock Active</span>`
+                                : `<span class="text-amber-300">${kbdTag('E', 'bg-amber-400 text-slate-950')}${airlock.outerOpen ? 'Close Outer Hatch' : 'Open Hatch &amp; Exit to Space'}</span>`
+                        }, sc - 0.1);
+                    }
+                }
+            }
+
+            // 5. Interior Suit O2 Refill Station (x = 2.05, z = 3.6)
+            if (!player.inSpace) {
+                const dO2 = Math.hypot(player.pos.x - 2.05, player.pos.z - 3.6);
+                if (dO2 < 2.8) {
+                    const sc = scoreCandidate(2.05, -0.5, 3.6, dO2);
+                    if (Number.isFinite(sc)) {
+                        pick({
+                            kind: 'o2_rack',
+                            worldPos: new THREE.Vector3(2.0, 0.25, 3.6),
+                            title: `🫁 EVA Oxygen Station`,
+                            subHtml: `<span class="text-sky-300">Suit O₂: ${Math.round(player.o2)}%</span>`,
+                            keysHtml: player.o2 < 99
+                                ? `<span class="text-cyan-300">${kbdTag('E')}Refill EVA Suit Oxygen</span>`
+                                : `<span class="text-emerald-300">Suit Tanks Full (100%)</span>`
+                        }, sc);
+                    }
+                }
+            }
+
+            // 6. Pickable Items (Spare Repair Cells & Portable O2 Canisters)
+            if (!player.inSpace) {
+                for (let i = 0; i < items.length; i++) {
+                    const it = items[i];
+                    if (it.collected) continue;
+                    const d = Math.hypot(it.x - player.pos.x, it.z - player.pos.z);
+                    if (d > 2.8) continue;
+                    const sc = scoreCandidate(it.x, it.y + 0.2, it.z, d);
+                    if (!Number.isFinite(sc)) continue;
+                    pick({
+                        kind: 'item',
+                        obj: it,
+                        worldPos: new THREE.Vector3(it.x, it.y + 0.65, it.z),
+                        title: it.kind === 'cell' ? `🔋 Spare Calibration Cell` : `🧪 Portable O₂ Canister`,
+                        subHtml: it.kind === 'cell'
+                            ? `<span class="text-sky-200">Makes your next Repair Mini-Game 1 lock shorter!</span>`
+                            : `<span class="text-emerald-200">Restores +45% Suit Oxygen instantly</span>`,
+                        keysHtml: `<span class="text-amber-300">${kbdTag('E', 'bg-amber-400 text-slate-950')}Pick Up</span>`
+                    }, sc);
+                }
+            }
+
+            return best;
+        }
+
+        function triggerInteract() {
+            const inter = findBestInteraction();
+            if (!inter) return;
+
+            if (inter.kind === 'device') {
+                if (inter.obj.broken) openRepairMinigame(inter.obj);
+                else showToast('✅ NOMINAL', `${inter.obj.name} is working normally.`);
+
+            } else if (inter.kind === 'inner_hatch') {
+                if (airlock.outerOpen || airlock.pressure < 95 || airlock.cycling) {
+                    playTone(180, 0.16, 'sawtooth', 0.08);
+                    showToast('🔒 INTERLOCK', 'Close Outer Hatch & Repressurize to 101 kPa first!');
+                    return;
+                }
+                airlock.innerOpen = !airlock.innerOpen;
+                playDoorSlide();
+
+            } else if (inter.kind === 'outer_hatch') {
+                if (airlock.innerOpen || airlock.pressure > 5 || airlock.cycling) {
+                    playTone(180, 0.16, 'sawtooth', 0.08);
+                    showToast('🔒 INTERLOCK', 'Close Inner Hatch & Depressurize chamber to 0 kPa first!');
+                    return;
+                }
+                airlock.outerOpen = !airlock.outerOpen;
+                playDoorSlide();
+
+            } else if (inter.kind === 'airlock_panel') {
+                if (airlock.innerOpen || airlock.outerOpen || airlock.cycling) {
+                    playTone(180, 0.16, 'sawtooth', 0.08);
+                    showToast('⚠️ SEAL BOTH HATCHES', 'Both airlock doors must be closed before cycling pressure.');
+                    return;
+                }
+                const goingVac = airlock.pressure > 50;
+                airlock.targetPressure = goingVac ? 0 : 101.3;
+                airlock.cycling = true;
+                playAirlockHiss(goingVac);
+                showToast(goingVac ? '💨 DEPRESSURIZING...' : '💨 REPRESSURIZING...', goingVac ? 'Venting airlock to vacuum (0 kPa)' : 'Restoring cabin atmosphere (101 kPa)');
+
+            } else if (inter.kind === 'o2_rack') {
+                player.o2 = 100;
+                playTone(620, 0.16, 'sine', 0.08, 920);
+                showToast('🫁 OXYGEN REFILLED', 'EVA Suit tanks pressurized to 100%.');
+
+            } else if (inter.kind === 'item') {
+                const it = inter.obj;
+                it.collected = true;
+                it.group.visible = false;
+                playTone(720, 0.12, 'triangle', 0.09, 1080);
+                if (it.kind === 'cell') {
+                    state.spareCells++;
+                    showToast('🔋 SPARE CELL ACQUIRED', `Carry ${state.spareCells} — auto-assists next repair!`);
+                } else {
+                    player.o2 = Math.min(100, player.o2 + 45);
+                    showToast('🧪 O₂ CANISTER USED', `Suit Oxygen: ${Math.round(player.o2)}%`);
+                }
+            }
+        }
+
+        // ============================================================================
+        // PARTICLES, SPARKS & CATASTROPHIC STATION EXPLOSION (3s -> GAME OVER!)
+        // ============================================================================
+        const sparkGeo = new THREE.SphereGeometry(0.055, 5, 5);
+        const sparkMats = new Map();
+        function getSparkMat(hex) {
+            if (!sparkMats.has(hex)) sparkMats.set(hex, new THREE.MeshBasicMaterial({ color: hex }));
+            return sparkMats.get(hex);
+        }
+
+        function spawnSparks(pos, hex, count = 7, speed = 3.2) {
+            const mat = getSparkMat(hex);
+            for (let i = 0; i < count; i++) {
+                const m = new THREE.Mesh(sparkGeo, mat);
+                m.position.copy(pos);
+                scene.add(m);
+                const dir = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize();
+                particles.push({
+                    mesh: m,
+                    vel: dir.multiplyScalar(speed * (0.4 + Math.random())),
+                    life: 0.45 + Math.random() * 0.45,
+                    maxLife: 0.9
+                });
+            }
+        }
+
+        function triggerStationExplosion(causeText) {
+            if (state.phase === 'EXPLODING' || state.phase === 'GAMEOVER') return;
+            closeRepairMinigame();
+            state.phase = 'EXPLODING';
+            state.explodeTimer = 0;
+            state.explodeWaveStage = 0;
+            state.camShake = 1.0;
+
+            if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock();
+            $('game-hud').classList.add('hidden');
+            $('reticle').classList.add('hidden');
+            $('interact-prompt').classList.add('hidden');
+            $('fault-alerts-layer').innerHTML = '';
+            $('visor-vignette').style.opacity = '0';
+            $('alarm-vignette').style.opacity = '0';
+            $('go-cause').textContent = causeText;
+            fpToolRig.visible = false;
+            if (tetherMesh) tetherMesh.visible = false;
+            if (humGain) humGain.gain.value = 0;
+
+            // Snap camera to a dramatic cinematic exterior angle so you watch the entire ISS blow apart!
+            camera.position.set(14.5, 6.2, 18.5);
+            camera.lookAt(0, 0.2, 1.0);
+
+            // Launch every station module & solar wing outward in fiery tumbling motion!
+            stationChunks.forEach((ch, idx) => {
+                const angle = (idx / Math.max(1, stationChunks.length)) * Math.PI * 2 + 0.4;
+                ch.vel.set(Math.cos(angle) * (4.5 + Math.random() * 5), (Math.random() - 0.35) * 5.0, Math.sin(angle) * (4.5 + Math.random() * 5));
+                ch.angVel.set((Math.random() - 0.5) * 2.2, (Math.random() - 0.5) * 2.2, (Math.random() - 0.5) * 2.2);
+            });
+
+            spawnExplosionFireball(new THREE.Vector3(0, 0.3, 1.5), 1.4);
+            playStationExplosion(1.0);
+        }
+
+        function spawnExplosionFireball(pos, scaleMul = 1.0) {
+            const core = new THREE.Mesh(
+                new THREE.SphereGeometry(0.9 * scaleMul, 16, 12),
+                new THREE.MeshBasicMaterial({ color: 0xfff7ed, transparent: true, opacity: 0.98 })
+            );
+            const outer = new THREE.Mesh(
+                new THREE.SphereGeometry(1.4 * scaleMul, 16, 12),
+                new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.82, blending: THREE.AdditiveBlending, depthWrite: false })
+            );
+            core.position.copy(pos);
+            outer.position.copy(pos);
+            scene.add(core, outer);
+            explosionSpheres.push({ mesh: core, grow: 5.5 * scaleMul, life: 1.25, maxLife: 1.25 });
+            explosionSpheres.push({ mesh: outer, grow: 8.8 * scaleMul, life: 1.85, maxLife: 1.85 });
+
+            if (!explosionRing) {
+                explosionRing = new THREE.Mesh(
+                    new THREE.TorusGeometry(1.0, 0.14, 10, 32),
+                    new THREE.MeshBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false })
+                );
+                explosionRing.rotation.x = Math.PI / 2.2;
+                explosionRing.position.copy(pos);
+                scene.add(explosionRing);
+            }
+            spawnSparks(pos, 0xff8c1a, 28, 12.5);
+            spawnSparks(pos, 0xfef08a, 18, 9.5);
+        }
+
+        function updateExplosionSequence(dt) {
+            state.explodeTimer += dt;
+            const t = state.explodeTimer;
+
+            // Secondary chain detonations across the station!
+            if (state.explodeWaveStage === 0 && t > 0.35) {
+                state.explodeWaveStage = 1;
+                spawnExplosionFireball(new THREE.Vector3(-4.5, 0.4, -3.5), 1.1);
+                playStationExplosion(0.8);
+                state.camShake = 0.85;
+            } else if (state.explodeWaveStage === 1 && t > 0.82) {
+                state.explodeWaveStage = 2;
+                spawnExplosionFireball(new THREE.Vector3(6.0, 0.5, 2.2), 1.25);
+                playStationExplosion(0.75);
+                state.camShake = 0.7;
+            }
+
+            // Fly station modules apart into deep space
+            stationChunks.forEach(ch => {
+                ch.grp.position.addScaledVector(ch.vel, dt);
+                ch.grp.rotation.x += ch.angVel.x * dt;
+                ch.grp.rotation.y += ch.angVel.y * dt;
+                ch.grp.rotation.z += ch.angVel.z * dt;
+            });
+
+            // Expand fireballs & shockwave ring
+            for (let i = explosionSpheres.length - 1; i >= 0; i--) {
+                const es = explosionSpheres[i];
+                es.life -= dt;
+                es.mesh.scale.addScalar(es.grow * dt);
+                es.mesh.material.opacity = Math.max(0, (es.life / es.maxLife) * 0.92);
+                if (es.life <= 0) { scene.remove(es.mesh); explosionSpheres.splice(i, 1); }
+            }
+            if (explosionRing) {
+                explosionRing.scale.addScalar(14 * dt);
+                explosionRing.material.opacity = Math.max(0, 1 - t / 2.2);
+            }
+
+            // Dramatic camera pull-back + blast shake
+            state.camShake = Math.max(0, state.camShake - dt * 0.55);
+            const sx = (Math.random() - 0.5) * state.camShake * 0.65;
+            const sy = (Math.random() - 0.5) * state.camShake * 0.65;
+            camera.position.set(14.5 + t * 2.2 + sx, 6.2 + t * 0.7 + sy, 18.5 + t * 2.6);
+            camera.lookAt(0, 0.2, 1.0);
+
+            // Exactly 3.0 seconds after explosion -> Reveal Game Over Dialog!
+            if (t >= 3.0 && state.phase === 'EXPLODING') {
+                state.phase = 'GAMEOVER';
+                const mins = Math.floor(state.missionTime / 60);
+                const secs = Math.floor(state.missionTime % 60);
+                $('go-time').textContent = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+                $('go-repairs').textContent = state.repairsDone;
+                $('go-evas').textContent = state.evaCount;
+                $('gameover-modal').classList.remove('hidden');
+            }
+        }
+
+        // ============================================================================
+        // HUD, TOASTS & DYNAMIC 3D TETHER RENDERING
+        // ============================================================================
+        function renderSystemsHUD() {
+            const list = $('systems-list');
+            let okCnt = 0;
+            list.innerHTML = devices.map(d => {
+                if (!d.broken) okCnt++;
+                const tag = d.exterior ? '<span class="text-amber-300">[EVA]</span>' : '';
+                const cls = d.broken ? 'text-rose-400 font-black animate-pulse' : 'text-emerald-300';
+                const status = d.broken ? 'FAULT!' : 'OK';
+                return `<div class="flex items-center justify-between"><span class="truncate text-slate-200">${d.icon} ${d.short} ${tag}</span><span class="${cls}">${status}</span></div>`;
+            }).join('');
+            $('sys-ok-count').textContent = `${okCnt}/${devices.length} OK`;
+            $('sys-ok-count').className = okCnt === devices.length ? 'font-mono-num text-emerald-300' : 'font-mono-num text-rose-400';
+        }
+
+        function showToast(title, sub) {
+            const el = document.createElement('div');
+            el.className = 'sci-toast sci-glass rounded-2xl px-4 py-2 text-center border border-cyan-400/60';
+            el.innerHTML = `<div class="text-xs font-black text-cyan-300 uppercase tracking-tight">${title}</div><div class="text-[11px] text-white/90 font-semibold">${sub}</div>`;
+            $('toast-layer').appendChild(el);
+            setTimeout(() => el.remove(), 2250);
+        }
+
+        function updateSafetyTetherMesh() {
+            if (!tetherMesh) return;
+            if (!player.inSpace) {
+                tetherMesh.visible = false;
+                return;
+            }
+            tetherMesh.visible = true;
+            const suitPoint = player.pos.clone().add(new THREE.Vector3(0, -0.58, 0));
+            const dist = suitPoint.distanceTo(TETHER_ANCHOR);
+            const mid = TETHER_ANCHOR.clone().lerp(suitPoint, 0.5);
+            // Gentle weightless slack curve that pulls straighter as you approach max tether distance!
+            const slack = Math.max(0.08, (1 - dist / MAX_TETHER_LEN) * 1.45);
+            mid.y -= slack;
+            mid.x += Math.sin(state.elapsed * 1.8) * slack * 0.25;
+
+            const curve = new THREE.QuadraticBezierCurve3(TETHER_ANCHOR, mid, suitPoint);
+            if (tetherMesh.geometry) tetherMesh.geometry.dispose();
+            tetherMesh.geometry = new THREE.TubeGeometry(curve, 16, 0.026, 6, false);
+            $('hud-tether-dist').textContent = dist.toFixed(1);
+        }
+
+        // ============================================================================
+        // MAIN SIMULATION UPDATE (Movement, Airlock, Fault Spawning, EVA Tether)
+        // ============================================================================
+        function updateSimulation(dt) {
+            state.missionTime += dt;
+            const mins = Math.floor(state.missionTime / 60);
+            const secs = Math.floor(state.missionTime % 60);
+            $('hud-clock').textContent = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+            $('hud-repairs').textContent = state.repairsDone;
+            $('hud-cells').textContent = state.spareCells;
+
+            // 1. Airlock Pressure Cycling & Door Slide Animations
+            if (airlock.cycling) {
+                const diff = airlock.targetPressure - airlock.pressure;
+                const step = 68 * dt;
+                if (Math.abs(diff) <= step) {
+                    airlock.pressure = airlock.targetPressure;
+                    airlock.cycling = false;
+                    playTone(airlock.pressure < 5 ? 420 : 780, 0.16, 'sine', 0.09);
+                    showToast(
+                        airlock.pressure < 5 ? '🌌 VACUUM EQUALIZED' : '🏠 CABIN PRESSURIZED',
+                        airlock.pressure < 5 ? 'Outer EVA Hatch unlocked!' : 'Inner Cabin Hatch unlocked!'
+                    );
+                } else {
+                    airlock.pressure += Math.sign(diff) * step;
+                }
+            }
+
+            airlock.innerSlide = THREE.MathUtils.lerp(airlock.innerSlide, airlock.innerOpen ? 1 : 0, Math.min(1, dt * 8));
+            airlock.outerSlide = THREE.MathUtils.lerp(airlock.outerSlide, airlock.outerOpen ? 1 : 0, Math.min(1, dt * 8));
+            innerDoorL.position.x = -0.48 - airlock.innerSlide * 0.92;
+            innerDoorR.position.x =  0.48 + airlock.innerSlide * 0.92;
+            outerDoorL.position.x = -0.48 - airlock.outerSlide * 0.92;
+            outerDoorR.position.x =  0.48 + airlock.outerSlide * 0.92;
+
+            innerHatchLightMat.color.setHex((airlock.outerOpen || airlock.pressure < 95) ? 0xef4444 : 0x22c55e);
+            outerHatchLightMat.color.setHex((airlock.innerOpen || airlock.pressure > 5) ? 0xef4444 : 0x22c55e);
+            airlockStatusMat.color.setHex(airlock.cycling ? 0xf59e0b : (airlock.pressure < 5 ? 0xa855f7 : 0x38bdf8));
+            $('hud-airlock-psi').textContent = `AIRLOCK: ${Math.round(airlock.pressure)} kPa`;
+
+            // 2. Player Movement (Interior Mag-Boots Walking vs Exterior 6-DOF Tethered EVA!)
+            if (state.phase === 'PLAYING') {
+                const moveF = (keys.w ? 1 : 0) - (keys.s ? 1 : 0);
+                const moveR = (keys.d ? 1 : 0) - (keys.a ? 1 : 0);
+
+                if (!player.inSpace) {
+                    // Pressurized Interior Mag-Boots Walking
+                    const spd = keys.shift ? 5.2 : 3.6;
+                    const fwdX = -Math.sin(player.yaw), fwdZ = -Math.cos(player.yaw);
+                    const rgtX =  Math.cos(player.yaw), rgtZ = -Math.sin(player.yaw);
+                    let dx = fwdX * moveF + rgtX * moveR;
+                    let dz = fwdZ * moveF + rgtZ * moveR;
+                    const len = Math.hypot(dx, dz);
+                    if (len > 0.01) {
+                        player.pos.x += (dx / len) * spd * dt;
+                        player.pos.z += (dz / len) * spd * dt;
+                        player.bobPhase += dt * (keys.shift ? 12 : 8.5);
+                    }
+                    player.pos.y = THREE.MathUtils.lerp(player.pos.y, FLOOR_Y + EYE_H, Math.min(1, dt * 10));
+
+                    // Corridor AABB Collision (Modules A+B vs Airlock C)
+                    const inAirlockZ = player.pos.z > 5.35;
+                    const maxX = inAirlockZ ? 1.15 : 1.72;
+                    player.pos.x = THREE.MathUtils.clamp(player.pos.x, -maxX, maxX);
+                    if (player.pos.z < -9.25) player.pos.z = -9.25;
+
+                    // Inner Hatch barrier at z = 5.5
+                    if (!airlock.innerOpen) {
+                        if (player.pos.z > 5.15 && player.pos.z < 5.52) player.pos.z = 5.15;
+                        if (player.pos.z >= 5.52 && player.pos.z < 5.88) player.pos.z = 5.88;
+                    }
+                    // Outer Hatch barrier at z = 9.8
+                    if (!airlock.outerOpen) {
+                        if (player.pos.z > 9.38) player.pos.z = 9.38;
+                    } else if (player.pos.z > 9.85) {
+                        // Crossed threshold into deep space EVA!
+                        player.inSpace = true;
+                        state.evaCount++;
+                        player.vel.set(0, 0, 1.8);
+                        playTone(320, 0.22, 'sine', 0.08, 180);
+                        showToast('👨‍🚀 EVA SPACEWALK STARTED', 'Safety Tether Attached • [Space]/[C] Up/Down • [R] Reel');
+                    }
+
+                    // Cabin atmosphere refills O2 automatically (unless inside vacuum airlock!)
+                    const inVacuum = (player.pos.z > 5.5 && airlock.pressure < 40);
+                    if (inVacuum) {
+                        player.o2 = Math.max(0, player.o2 - 1.35 * dt);
+                    } else {
+                        player.o2 = Math.min(100, player.o2 + 25 * dt);
+                    }
+                } else {
+                    // Exterior Zero-G Tethered EVA Jetpack Flight!
+                    const thrust = keys.shift ? 11.5 : 7.2;
+                    const fwd = new THREE.Vector3();
+                    camera.getWorldDirection(fwd);
+                    const rgt = new THREE.Vector3().crossVectors(fwd, new THREE.Vector3(0, 1, 0)).normalize();
+                    const upV = new THREE.Vector3(0, 1, 0);
+
+                    const accel = new THREE.Vector3();
+                    accel.addScaledVector(fwd, moveF);
+                    accel.addScaledVector(rgt, moveR);
+                    if (keys.space) accel.addScaledVector(upV, 0.9);
+                    if (keys.down)  accel.addScaledVector(upV, -0.9);
+
+                    if (accel.lengthSq() > 0.01) {
+                        accel.normalize().multiplyScalar(thrust);
+                        player.vel.addScaledVector(accel, dt);
+                    }
+
+                    // Hold [R] to activate Safety Tether Winch -> smooth reel back to Airlock!
+                    if (keys.reel) {
+                        const toAir = new THREE.Vector3(0, -0.2, 10.6).sub(player.pos);
+                        if (toAir.length() > 0.6) {
+                            player.vel.addScaledVector(toAir.normalize(), 12.5 * dt);
+                        }
+                    }
+
+                    // Smooth jetpack inertial stabilizer damping
+                    player.vel.multiplyScalar(Math.exp(-2.1 * dt));
+                    player.pos.addScaledVector(player.vel, dt);
+
+                    // Enforce Physical Safety Tether Limit (25.0 m from airlock anchor!)
+                    const fromAnchor = player.pos.clone().sub(TETHER_ANCHOR);
+                    const tDist = fromAnchor.length();
+                    if (tDist > MAX_TETHER_LEN) {
+                        fromAnchor.normalize();
+                        player.pos.copy(TETHER_ANCHOR).addScaledVector(fromAnchor, MAX_TETHER_LEN);
+                        const outSpeed = player.vel.dot(fromAnchor);
+                        if (outSpeed > 0) player.vel.addScaledVector(fromAnchor, -outSpeed * 1.25);
+                    }
+
+                    // Keep astronaut outside the solid main station hull except through open Outer Airlock Hatch!
+                    const inDoorwayAlign = airlock.outerOpen && Math.abs(player.pos.x) < 1.15 && player.pos.y > -1.45 && player.pos.y < 1.15;
+                    if (inDoorwayAlign && player.pos.z < 9.55 && player.pos.z > 7.2) {
+                        // Re-entered Airlock! Engage magnetic boots!
+                        player.inSpace = false;
+                        player.vel.set(0, 0, 0);
+                        playTone(220, 0.14, 'triangle', 0.10, 440);
+                        showToast('🧲 MAG-BOOTS ENGAGED', 'Inside Airlock — close Outer Hatch & Repressurize!');
+                    } else {
+                        // Solid exterior bounding box around main pressurized hull (|x|<3.1, y in [-2.2, 2.5], z in [-10.5, 10.2])
+                        if (Math.abs(player.pos.x) < 3.1 && player.pos.y > -2.25 && player.pos.y < 2.55 && player.pos.z > -10.5 && player.pos.z < 10.25) {
+                            if (!(inDoorwayAlign && player.pos.z > 9.35)) {
+                                // Push cleanly along nearest exterior face
+                                const dx = 3.1 - Math.abs(player.pos.x);
+                                const dyTop = 2.55 - player.pos.y;
+                                const dyBot = player.pos.y - (-2.25);
+                                const dzF = 10.25 - player.pos.z;
+                                const dzB = player.pos.z - (-10.5);
+                                const m = Math.min(dx, dyTop, dyBot, dzF, dzB);
+                                if (m === dx) player.pos.x = Math.sign(player.pos.x || 1) * 3.12;
+                                else if (m === dyTop) player.pos.y = 2.57;
+                                else if (m === dyBot) player.pos.y = -2.27;
+                                else if (m === dzF) player.pos.z = 10.27;
+                                else player.pos.z = -10.52;
+                            }
+                        }
+                    }
+
+                    // Consume EVA Suit O2 slowly outside in vacuum
+                    player.o2 = Math.max(0, player.o2 - 1.15 * dt);
+                    if (player.o2 <= 0) {
+                        triggerStationExplosion('EVA suit oxygen depleted in deep space — station left unmanned & detonated.');
+                        return;
+                    }
+                }
+            }
+
+            // Camera Transform (strictly zero Z roll!)
+            const bobY = (!player.inSpace && state.phase === 'PLAYING' && (keys.w || keys.s || keys.a || keys.d))
+                ? Math.sin(player.bobPhase) * 0.042 : 0;
+            camera.position.set(player.pos.x, player.pos.y + bobY, player.pos.z);
+            camera.rotation.set(player.pitch, player.yaw, 0, 'YXZ');
+            camera.updateMatrixWorld();
+
+            // Mute interior ventilation hum in vacuum EVA
+            if (humGain) {
+                const targetHum = (state.audioEnabled && !player.inSpace && airlock.pressure > 30) ? 0.032 : 0;
+                humGain.gain.value = THREE.MathUtils.lerp(humGain.gain.value, targetHum, Math.min(1, dt * 6));
+            }
+            $('visor-vignette').style.opacity = player.inSpace ? '1' : '0';
+            $('tether-banner').classList.toggle('hidden', !player.inSpace);
+            $('hud-zone').textContent = player.inSpace ? '🌌 DEEP SPACE EVA' : (player.pos.z > 5.5 ? '🚪 AIRLOCK CHAMBER' : '🏠 PRESSURIZED CABIN');
+            $('eva-hint').textContent = player.inSpace ? 'Zero-G Thrusters' : 'Mag-Boots ON';
+            updateSafetyTetherMesh();
+
+            // 3. Gradual System Failures (Both Interior & Exterior Solar Panels!)
+            state.faultSpawnTimer -= dt;
+            const brokenDevices = devices.filter(d => d.broken);
+            const maxConcurrentFaults = Math.min(4, 2 + Math.floor(state.missionTime / 75));
+            if (state.faultSpawnTimer <= 0 && brokenDevices.length < maxConcurrentFaults) {
+                // Pace gets slightly more intense over time
+                state.faultSpawnTimer = Math.max(9.5, 19.0 - state.missionTime * 0.035) + Math.random() * 6.5;
+                const healthy = devices.filter(d => !d.broken);
+                if (healthy.length > 0) {
+                    // Balanced ~75% interior / ~25% exterior EVA solar panel fault distribution!
+                    const intHealthy = healthy.filter(d => !d.exterior);
+                    const extHealthy = healthy.filter(d => d.exterior);
+                    const extBrokenCount = brokenDevices.filter(d => d.exterior).length;
+
+                    let pickPool;
+                    if (intHealthy.length === 0) {
+                        pickPool = extHealthy;
+                    } else if (extHealthy.length === 0 || state.faultsSpawned === 0 || extBrokenCount >= 2) {
+                        pickPool = intHealthy;
+                    } else {
+                        // ~25% average exterior rate (0.29 after interior, 0.12 after exterior to avoid EVA streaks)
+                        const extChance = state.lastFaultExterior ? 0.12 : 0.29;
+                        pickPool = (Math.random() < extChance) ? extHealthy : intHealthy;
+                    }
+
+                    const victim = pickPool[Math.floor(Math.random() * pickPool.length)];
+                    state.faultsSpawned++;
+                    state.lastFaultExterior = victim.exterior;
+                    victim.broken = true;
+                    victim.health = 22;
+                    playAlarmKlaxon();
+                    renderSystemsHUD();
+                    showToast(
+                        victim.exterior ? '⚠️ EVA SOLAR FAULT!' : '⚠️ INTERIOR SYSTEM FAULT!',
+                        `${victim.name} failed! ${victim.exterior ? 'Cycle Airlock & repair outside!' : 'Repair immediately!'}`
+                    );
+                }
+            }
+
+            // 4. Update Broken Systems (Flashing Red Beacons, Sparks, Core Integrity Drain & Waypoints!)
+            let activeFaults = 0;
+            const blinkOn = Math.sin(state.elapsed * 9.5) > 0;
+            devices.forEach(d => {
+                if (!d.broken) {
+                    d.alertEl.classList.add('hidden');
+                    return;
+                }
+                activeFaults++;
+                d.health = Math.max(0, d.health - 0.8 * dt);
+                d.screenMat.color.setHex(blinkOn ? 0xef4444 : 0x450a0a);
+                d.beaconMat.color.setHex(blinkOn ? 0xff2244 : 0x7f1d1d);
+
+                d.sparkCD -= dt;
+                if (d.sparkCD <= 0) {
+                    d.sparkCD = 0.45 + Math.random() * 0.55;
+                    spawnSparks(new THREE.Vector3(d.x, d.y + 0.35, d.z), 0xfbbf24, 5, 2.4);
+                }
+
+                // 3D Floating Fault Beacon visible from afar so you know where to go!
+                const dist = Math.hypot(d.x - player.pos.x, d.y - player.pos.y, d.z - player.pos.z);
+                if (dist > 3.6 && state.phase === 'PLAYING') {
+                    _proj.set(d.x, d.y + 1.05, d.z).project(camera);
+                    if (_proj.z > -1 && _proj.z < 1) {
+                        const sx = (_proj.x * 0.5 + 0.5) * window.innerWidth;
+                        const sy = (-_proj.y * 0.5 + 0.5) * window.innerHeight;
+                        d.alertEl.style.left = `${THREE.MathUtils.clamp(sx, 95, window.innerWidth - 95)}px`;
+                        d.alertEl.style.top  = `${THREE.MathUtils.clamp(sy, 72, window.innerHeight - 72)}px`;
+                        d.alertEl.textContent = `⚠️ ${d.short} ${d.exterior ? '[EVA] ' : ''}• ${Math.round(dist)}m`;
+                        d.alertEl.classList.remove('hidden');
+                    } else {
+                        d.alertEl.classList.add('hidden');
+                    }
+                } else {
+                    d.alertEl.classList.add('hidden');
+                }
+            });
+
+            // Station Integrity Drain & Emergency Red Cabin Lighting
+            if (activeFaults > 0) {
+                const drainPerSec = activeFaults * 1.15;
+                state.stationIntegrity = Math.max(0, state.stationIntegrity - drainPerSec * dt);
+
+                const emIntensity = blinkOn ? Math.min(8, activeFaults * 3.2) : 0.4;
+                emergencyLights.forEach(el => { el.intensity = emIntensity; });
+
+                if (state.stationIntegrity < 35) {
+                    $('alarm-vignette').style.opacity = blinkOn ? '0.65' : '0.15';
+                    state.alarmBeepTimer -= dt;
+                    if (state.alarmBeepTimer <= 0) {
+                        state.alarmBeepTimer = 2.6;
+                        playAlarmKlaxon();
+                    }
+                } else {
+                    $('alarm-vignette').style.opacity = '0';
+                }
+
+                if (state.stationIntegrity <= 0) {
+                    triggerStationExplosion(`Unrepaired ${brokenDevices[0]?.name || 'critical systems'} overloaded the Helios-4 core!`);
+                    return;
+                }
+            } else {
+                emergencyLights.forEach(el => { el.intensity = 0; });
+                $('alarm-vignette').style.opacity = '0';
+            }
+
+            // Update Integrity & O2 HUD Bars
+            const integ = Math.round(state.stationIntegrity);
+            $('hud-integrity-val').textContent = `${integ}%`;
+            $('hud-integrity-bar').style.width = `${integ}%`;
+            $('hud-integrity-bar').className = integ < 35
+                ? 'h-full bg-gradient-to-r from-rose-600 to-amber-500 rounded-full transition-all duration-150'
+                : 'h-full bg-gradient-to-r from-emerald-500 to-cyan-400 rounded-full transition-all duration-150';
+            $('hud-faults-badge').textContent = activeFaults === 0 ? '● ALL SYSTEMS NOMINAL' : `▲ ${activeFaults} ACTIVE FAULT${activeFaults > 1 ? 'S' : ''}`;
+            $('hud-faults-badge').className = activeFaults === 0 ? 'text-emerald-300' : 'text-rose-400 animate-pulse';
+
+            $('val-o2').textContent = `${Math.round(player.o2)}%`;
+            $('bar-o2').style.width = `${player.o2}%`;
+            $('lbl-o2').className = player.o2 < 25 ? 'text-rose-400 animate-pulse' : 'text-sky-300';
+
+            // 5. Update Calibration Mini-Game Sweeping Cursor
+            if (state.phase === 'MINIGAME' && mg.active) {
+                mg.cursor += mg.dir * mg.speed * dt;
+                if (mg.cursor >= 1.0) { mg.cursor = 1.0; mg.dir = -1; }
+                else if (mg.cursor <= 0.0) { mg.cursor = 0.0; mg.dir = 1; }
+                $('mg-cursor').style.left = `${mg.cursor * 100}%`;
+            }
+
+            // 6. 3D-Projected Contextual Menu for Nearest Interactive Object!
+            if (state.phase === 'PLAYING') {
+                const inter = findBestInteraction();
+                const ip = $('interact-prompt');
+                if (inter) {
+                    ip.classList.remove('hidden');
+                    $('interact-title').textContent = inter.title;
+                    $('interact-sub').innerHTML = inter.subHtml || '';
+
+                    const bw = $('interact-bar-wrap');
+                    if (inter.showBar) {
+                        bw.classList.remove('hidden');
+                        const bar = $('interact-bar');
+                        bar.style.width = `${inter.progressPct}%`;
+                        bar.className = `h-full bg-gradient-to-r ${inter.barColor} rounded-full transition-all duration-100`;
+                        $('interact-pct').textContent = `${inter.progressPct}%`;
+                        $('interact-bar-lbl').textContent = inter.progressLabel;
+                    } else {
+                        bw.classList.add('hidden');
+                    }
+
+                    const ke = $('interact-keys');
+                    if (inter.keysHtml) { ke.classList.remove('hidden'); ke.innerHTML = inter.keysHtml; }
+                    else { ke.classList.add('hidden'); }
+
+                    let okProj = false;
+                    if (inter.worldPos) {
+                        _proj.copy(inter.worldPos).project(camera);
+                        if (_proj.z > -1 && _proj.z < 1) {
+                            const rx = (_proj.x * 0.5 + 0.5) * window.innerWidth;
+                            const ry = (-_proj.y * 0.5 + 0.5) * window.innerHeight;
+                            ip.style.left = `${THREE.MathUtils.clamp(rx, 145, window.innerWidth - 145)}px`;
+                            ip.style.top  = `${THREE.MathUtils.clamp(ry, 125, window.innerHeight - 125)}px`;
+                            $('interact-arrow').classList.remove('hidden');
+                            okProj = true;
+                        }
+                    }
+                    if (!okProj) { ip.style.left = '50%'; ip.style.top = '56%'; $('interact-arrow').classList.add('hidden'); }
+                } else {
+                    ip.classList.add('hidden');
+                }
+            }
+        }
+
+        // ============================================================================
+        // START / RESTART MISSION & EVENTS
+        // ============================================================================
+        function startMission() {
+            ensureAudio();
+            // Cleanup explosion leftovers
+            explosionSpheres.forEach(e => scene.remove(e.mesh));
+            explosionSpheres = [];
+            if (explosionRing) { scene.remove(explosionRing); explosionRing = null; }
+            particles.forEach(p => scene.remove(p.mesh));
+            particles = [];
+            $('fault-alerts-layer').innerHTML = '';
+
+            buildSpaceStation();
+
+            player.pos.set(0, FLOOR_Y + EYE_H, -1.5);
+            player.vel.set(0, 0, 0);
+            player.yaw = 0; // Looking straight forward toward the Command Cupola & blazing Sun!
+            player.pitch = 0;
+            player.inSpace = false;
+            player.o2 = 100;
+            player.lampOn = false;
+            helmetLight.intensity = 0;
+            $('lamp-status').textContent = '🔦 Helmet Lamp [L]: OFF';
+
+            airlock.innerOpen = true;
+            airlock.outerOpen = false;
+            airlock.innerSlide = 1.0;
+            airlock.outerSlide = 0.0;
+            airlock.pressure = 101.3;
+            airlock.targetPressure = 101.3;
+            airlock.cycling = false;
+
+            state.phase = 'PLAYING';
+            state.stationIntegrity = 100;
+            state.missionTime = 0;
+            state.repairsDone = 0;
+            state.evaCount = 0;
+            state.spareCells = 1;
+            state.faultSpawnTimer = 5.5;
+            state.faultsSpawned = 0;
+            state.lastFaultExterior = false;
+            state.alarmBeepTimer = 0;
+            state.explodeTimer = 0;
+            fpToolRig.visible = true;
+
+            $('start-modal').classList.add('hidden');
+            $('gameover-modal').classList.add('hidden');
+            $('minigame-modal').classList.add('hidden');
+            $('game-hud').classList.remove('hidden');
+            $('reticle').classList.remove('hidden');
+
+            const c = $('canvas-container');
+            if (c.requestPointerLock) try { c.requestPointerLock(); } catch (_) {}
+            showToast('🛰️ SHIFT STARTED', 'Monitor systems inside & check Solar Arrays via Airlock!');
+        }
+
+        function setupEvents() {
+            const container = $('canvas-container');
+
+            document.addEventListener('pointerlockchange', () => {
+                pointerLocked = (document.pointerLockElement === container);
+                container.classList.toggle('locked', pointerLocked);
+                $('lock-banner').classList.toggle('hidden', pointerLocked || state.phase !== 'PLAYING');
+            });
+
+            container.addEventListener('pointerdown', (e) => {
+                ensureAudio();
+                if (state.phase === 'MINIGAME') {
+                    if (e.button === 0) attemptMinigameStrike();
+                    return;
+                }
+                if (state.phase !== 'PLAYING') return;
+                if (!pointerLocked) {
+                    if (container.requestPointerLock) try { container.requestPointerLock(); } catch (_) {}
+                }
+            });
+
+            window.addEventListener('pointermove', (e) => {
+                if (!pointerLocked || state.phase !== 'PLAYING') return;
+                player.yaw -= (e.movementX || 0) * 0.0022;
+                player.pitch = THREE.MathUtils.clamp(player.pitch - (e.movementY || 0) * 0.0022, -1.32, 1.32);
+            });
+
+            window.addEventListener('keydown', (e) => {
+                const c = e.code;
+
+                if (state.phase === 'MINIGAME') {
+                    if (c === 'Space' && !e.repeat) { e.preventDefault(); attemptMinigameStrike(); }
+                    else if ((c === 'Escape' || c === 'KeyQ') && !e.repeat) { closeRepairMinigame(); }
+                    return;
+                }
+
+                if (c === 'KeyW' || c === 'ArrowUp')    keys.w = true;
+                if (c === 'KeyS' || c === 'ArrowDown')  keys.s = true;
+                if (c === 'KeyA' || c === 'ArrowLeft')  keys.a = true;
+                if (c === 'KeyD' || c === 'ArrowRight') keys.d = true;
+                if (c === 'ShiftLeft' || c === 'ShiftRight') keys.shift = true;
+                if (c === 'Space') { keys.space = true; if (state.phase === 'PLAYING') e.preventDefault(); }
+                if (c === 'KeyC' || c === 'ControlLeft' || c === 'ControlRight') keys.down = true;
+                if (c === 'KeyR') keys.reel = true;
+
+                if (e.repeat) return;
+                if (c === 'KeyM') {
+                    state.audioEnabled = !state.audioEnabled;
+                    $('audio-icon').textContent = state.audioEnabled ? '🔊' : '🔇';
+                    if (humGain && !state.audioEnabled) humGain.gain.value = 0;
+                }
+                if (state.phase !== 'PLAYING') return;
+
+                if (c === 'KeyE') triggerInteract();
+                else if (c === 'KeyL') {
+                    player.lampOn = !player.lampOn;
+                    helmetLight.intensity = player.lampOn ? 16 : 0;
+                    playTone(player.lampOn ? 900 : 520, 0.05, 'square', 0.05);
+                    $('lamp-status').textContent = player.lampOn ? '🔦 Helmet Lamp [L]: ON' : '🔦 Helmet Lamp [L]: OFF';
+                }
+            });
+
+            window.addEventListener('keyup', (e) => {
+                const c = e.code;
+                if (c === 'KeyW' || c === 'ArrowUp')    keys.w = false;
+                if (c === 'KeyS' || c === 'ArrowDown')  keys.s = false;
+                if (c === 'KeyA' || c === 'ArrowLeft')  keys.a = false;
+                if (c === 'KeyD' || c === 'ArrowRight') keys.d = false;
+                if (c === 'ShiftLeft' || c === 'ShiftRight') keys.shift = false;
+                if (c === 'Space') keys.space = false;
+                if (c === 'KeyC' || c === 'ControlLeft' || c === 'ControlRight') keys.down = false;
+                if (c === 'KeyR') keys.reel = false;
+            });
+
+            // Buttons
+            $('btn-start').addEventListener('click', startMission);
+            $('btn-retry').addEventListener('click', startMission);
+            $('btn-restart').addEventListener('click', startMission);
+            $('mg-hit-btn').addEventListener('click', (e) => { e.stopPropagation(); attemptMinigameStrike(); });
+            $('mg-abort-btn').addEventListener('click', (e) => { e.stopPropagation(); closeRepairMinigame(); });
+            $('btn-audio').addEventListener('click', () => {
+                state.audioEnabled = !state.audioEnabled;
+                $('audio-icon').textContent = state.audioEnabled ? '🔊' : '🔇';
+                if (humGain && !state.audioEnabled) humGain.gain.value = 0;
+            });
+        }
+
+        // ============================================================================
+        // INITIALIZATION & 60 FPS RENDER LOOP
+        // ============================================================================
+        function init() {
+            const container = $('canvas-container');
+            scene = new THREE.Scene();
+
+            camera = new THREE.PerspectiveCamera(68, window.innerWidth / window.innerHeight, 0.08, 360);
+            camera.rotation.order = 'YXZ';
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer.toneMappingExposure = 1.08;
+            container.appendChild(renderer.domElement);
+
+            clock = new THREE.Clock();
+            createTextures();
+            buildDeepSpace();
+            buildFirstPersonRig();
+            buildSpaceStation();
+            setupEvents();
+
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            });
+
+            animate();
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const dt = Math.min(clock.getDelta(), 0.05);
+            state.elapsed += dt;
+
+            // Continuously orbit asteroids around the space station!
+            for (let i = 0; i < asteroids.length; i++) {
+                const a = asteroids[i];
+                a.angle += a.orbitSpeed * dt;
+                a.mesh.position.set(
+                    Math.cos(a.angle) * a.orbitR,
+                    a.elevY + Math.sin(a.angle) * a.orbitR * a.incl,
+                    Math.sin(a.angle) * a.orbitR
+                );
+                a.mesh.rotation.x += a.rotX * dt;
+                a.mesh.rotation.y += a.rotY * dt;
+            }
+
+            // Update floating sparks & explosion particles
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.life -= dt;
+                p.mesh.position.addScaledVector(p.vel, dt);
+                p.mesh.scale.setScalar(Math.max(0.05, p.life / p.maxLife));
+                if (p.life <= 0) { scene.remove(p.mesh); particles.splice(i, 1); }
+            }
+
+            if (state.phase === 'PLAYING' || state.phase === 'MINIGAME') {
+                updateSimulation(dt);
+            } else if (state.phase === 'EXPLODING' || state.phase === 'GAMEOVER') {
+                updateExplosionSequence(dt);
+            } else if (state.phase === 'START') {
+                // Slow cinematic orbital flyaround of the ISS-like station with Sun & asteroids!
+                const ang = state.elapsed * 0.16;
+                camera.position.set(Math.cos(ang) * 23, 7.5 + Math.sin(ang * 0.7) * 2.5, Math.sin(ang) * 23);
+                camera.lookAt(0, 0.4, 0.5);
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        window.addEventListener('load', init);
+    </script>
+</body>
+</html>

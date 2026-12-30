@@ -1,0 +1,3210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Deepvein Shaft 9 — First-Person Mining Horror</title>
+    <script src="../../lib/game_base.js"></script>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700;900&family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet">
+
+    <!-- Three.js v0.160.0 ES Modules -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
+            }
+        }
+    </script>
+
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            font-family: 'Inter', sans-serif;
+            background-color: #030406;
+            color: #f1f5f9;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: none;
+        }
+
+        .font-display { font-family: 'Cinzel', serif; }
+        .font-mono-num {
+            font-family: 'JetBrains Mono', monospace;
+            font-variant-numeric: tabular-nums;
+        }
+
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+            cursor: crosshair;
+        }
+        #canvas-container.locked { cursor: none; }
+
+        .mine-glass {
+            background: rgba(8, 10, 14, 0.84);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            border: 1px solid rgba(245, 158, 11, 0.24);
+            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.78);
+        }
+
+        #reticle {
+            position: fixed;
+            left: 50%;
+            top: 50%;
+            transform: translate(-50%, -50%);
+            pointer-events: none;
+            z-index: 22;
+        }
+
+        #interact-prompt {
+            z-index: 32;
+        }
+
+        #toast-layer {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 46;
+        }
+
+        #damage-vignette {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 16;
+            background: radial-gradient(circle, transparent 40%, rgba(185, 28, 28, 0.78) 100%);
+            opacity: 0;
+            transition: opacity 0.14s ease-out;
+        }
+
+        #predator-vignette {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 15;
+            background: radial-gradient(circle, transparent 36%, rgba(15, 6, 12, 0.90) 100%);
+            opacity: 0;
+            transition: opacity 0.18s ease;
+        }
+
+        #hide-vignette {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 14;
+            background: radial-gradient(ellipse at center, transparent 52%, rgba(2, 6, 12, 0.78) 100%);
+            opacity: 0;
+            transition: opacity 0.25s ease;
+        }
+
+        @keyframes fadeToast {
+            0% { opacity: 0; transform: translate(-50%, 8px) scale(0.92); }
+            15% { opacity: 1; transform: translate(-50%, 0) scale(1.02); }
+            85% { opacity: 1; transform: translate(-50%, -2px) scale(1); }
+            100% { opacity: 0; transform: translate(-50%, -18px) scale(0.96); }
+        }
+        .mine-toast {
+            position: fixed;
+            left: 50%;
+            top: 14%;
+            z-index: 46;
+            pointer-events: none;
+            animation: fadeToast 2.35s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- 3D Underground Mine Viewport -->
+    <div id="canvas-container"></div>
+
+    <!-- Horror & Stealth Screen Vignettes -->
+    <div id="hide-vignette"></div>
+    <div id="predator-vignette"></div>
+    <div id="damage-vignette"></div>
+
+    <!-- Floating Notifications -->
+    <div id="toast-layer"></div>
+
+    <!-- Center Crosshair -->
+    <div id="reticle" class="hidden flex items-center justify-center">
+        <div id="reticle-dot" class="w-1.5 h-1.5 rounded-full bg-amber-100/90 shadow-[0_0_5px_#000]"></div>
+    </div>
+
+    <!-- 3D-Projected Floating Contextual Card -->
+    <div id="interact-prompt" class="hidden fixed pointer-events-none" style="left:50%; top:55%; transform:translate(-50%, -100%);">
+        <div class="relative mine-glass rounded-2xl px-3.5 py-2 border border-amber-400/65 text-center min-w-[205px] max-w-[310px] shadow-2xl">
+            <div id="interact-title" class="text-xs font-black text-amber-300 leading-tight">💎 Relic Ore Vein</div>
+            <div id="interact-sub" class="text-[10px] text-slate-200 font-semibold mt-1 leading-snug"></div>
+            <div id="interact-bar-wrap" class="hidden mt-1.5">
+                <div class="flex justify-between text-[9px] font-mono-num font-bold text-amber-300 mb-0.5">
+                    <span id="interact-bar-lbl">Progress</span>
+                    <span id="interact-pct">0%</span>
+                </div>
+                <div class="h-2 w-full bg-black/75 rounded-full overflow-hidden border border-white/15">
+                    <div id="interact-bar" class="h-full bg-gradient-to-r from-amber-400 to-emerald-400 rounded-full transition-all duration-100" style="width: 0%;"></div>
+                </div>
+            </div>
+            <div id="interact-keys" class="hidden mt-1.5 pt-1.5 border-t border-white/15 flex flex-wrap items-center justify-center gap-2 text-[10px] font-bold"></div>
+            <div id="interact-arrow" class="w-2.5 h-2.5 rotate-45 bg-[#080a0e] border-r border-b border-amber-400/65 absolute left-1/2 -bottom-[6px] -translate-x-1/2"></div>
+        </div>
+    </div>
+
+    <!-- ========================================================================
+         MAIN MINER HUD
+         ======================================================================== -->
+    <div id="game-hud" class="hidden fixed inset-0 pointer-events-none z-20 p-3 sm:p-4 flex flex-col justify-between">
+
+        <!-- TOP ROW -->
+        <div class="flex items-start justify-between gap-2.5">
+
+            <!-- TOP-LEFT: Extraction Objective & Current Shaft Sector -->
+            <div class="mine-glass rounded-2xl px-3.5 py-2.5 flex items-center gap-3 text-xs">
+                <span class="text-2xl leading-none">⛏️</span>
+                <div>
+                    <div class="flex items-center gap-2">
+                        <span id="hud-sector" class="font-black text-amber-200">Elevator Hub</span>
+                        <span id="hud-timer" class="font-mono-num text-[10px] font-bold text-slate-400">00:00</span>
+                    </div>
+                    <div class="text-[10px] font-mono-num font-bold mt-0.5">
+                        <span class="text-cyan-300">Cart Relics: <strong id="hud-cart-ore" class="text-white">0 / 6</strong> 💎</span>
+                        <span class="text-white/20 mx-1.5">•</span>
+                        <span id="hud-lift-status" class="text-slate-400">Return Cart to Lift</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- TOP-CENTER: Inventory Satchel + Predator & Stealth Alerts -->
+            <div class="flex flex-col items-center gap-1.5">
+                <div class="mine-glass rounded-2xl px-3.5 py-1.5 flex flex-wrap items-center justify-center gap-3 text-[11px] font-mono-num font-bold">
+                    <span title="Carried Relic Ore (Max 1 — Heavy! 3x Slower Speed until Loaded into Cart [F])">💎 <strong id="inv-ore" class="text-cyan-300">0/1</strong></span>
+                    <span title="Timber Props (Brace Cracked Supports [E])">🪵 <strong id="inv-timber" class="text-amber-300">2</strong></span>
+                    <span title="Spare Batteries (Press [R] to Replace Headlamp Battery)">🔋 <strong id="inv-batt" class="text-emerald-300">2</strong></span>
+                    <span class="text-white/20">|</span>
+                    <span id="stealth-badge" class="text-slate-300">🧍 STANDING</span>
+                </div>
+
+                <!-- Heavy Relic Carry Warning -->
+                <div id="heavy-banner" class="hidden mine-glass rounded-full px-4 py-1 border border-cyan-400/75 bg-cyan-950/70 text-[11px] font-black text-cyan-200">
+                    💎 CARRYING HEAVY RELIC (1/3 SPEED) — Load into Minecart [F]!
+                </div>
+
+                <!-- Predator Hunting Warning -->
+                <div id="predator-banner" class="hidden mine-glass rounded-full px-4 py-1 border-2 border-rose-500/80 bg-rose-950/80 text-[11px] font-black text-rose-200 animate-pulse">
+                    👂 IT HEARD YOU! Hide in a Side Alcove [C] &amp; Turn Off Headlamp [L]!
+                </div>
+
+                <!-- Pointer Lock Reminder -->
+                <div id="lock-banner" class="hidden mine-glass rounded-full px-4 py-1 border border-amber-400/55 text-[11px] font-extrabold text-amber-200 animate-pulse">
+                    Click viewport to lock mouse (ESC to pause)
+                </div>
+            </div>
+
+            <!-- TOP-RIGHT: Audio & Restart -->
+            <div class="pointer-events-auto mine-glass rounded-2xl p-1.5 flex items-center gap-1.5 text-xs">
+                <button id="btn-audio" type="button" title="Toggle Sound (M)" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/10 font-bold cursor-pointer">
+                    <span id="audio-icon">🔊</span>
+                </button>
+                <button id="btn-restart" type="button" title="Restart Expedition" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-rose-500/30 text-rose-200 border border-white/10 font-bold cursor-pointer">
+                    ↺
+                </button>
+            </div>
+        </div>
+
+        <!-- BOTTOM ROW: Vitals, Battery, Noise Meter & Schematic Minimap -->
+        <div class="flex items-end justify-between gap-3 mt-auto">
+
+            <!-- BOTTOM-LEFT: Health, Headlamp Battery & Acoustic Noise Level -->
+            <div class="mine-glass rounded-2xl p-3 w-56 sm:w-64 space-y-1.5 text-[10px]">
+                <div>
+                    <div class="flex justify-between font-bold mb-0.5">
+                        <span class="text-rose-300">❤️ Health</span>
+                        <span id="val-hp" class="font-mono-num text-white">100</span>
+                    </div>
+                    <div class="h-2 bg-black/70 rounded-full overflow-hidden border border-white/10">
+                        <div id="bar-hp" class="h-full bg-gradient-to-r from-rose-600 to-rose-400 rounded-full transition-all duration-100" style="width:100%"></div>
+                    </div>
+                </div>
+                <div>
+                    <div class="flex justify-between font-bold mb-0.5">
+                        <span id="lbl-batt" class="text-amber-300">🔦 Headlamp [L] <span class="text-slate-400">[R Reload]</span></span>
+                        <span id="val-batt" class="font-mono-num text-white">100%</span>
+                    </div>
+                    <div class="h-1.5 bg-black/70 rounded-full overflow-hidden border border-white/10">
+                        <div id="bar-batt" class="h-full bg-amber-400 rounded-full transition-all duration-100" style="width:100%"></div>
+                    </div>
+                </div>
+                <div>
+                    <div class="flex justify-between font-bold mb-0.5">
+                        <span id="lbl-noise" class="text-sky-300">🔊 Acoustic Noise</span>
+                        <span id="val-noise" class="font-mono-num text-slate-300">QUIET</span>
+                    </div>
+                    <div class="h-1.5 bg-black/70 rounded-full overflow-hidden border border-white/10">
+                        <div id="bar-noise" class="h-full bg-gradient-to-r from-emerald-400 via-amber-400 to-rose-500 rounded-full transition-all duration-75" style="width:4%"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- BOTTOM-CENTER: Controls Strip -->
+            <div class="mine-glass rounded-full px-4 py-1.5 text-[10px] text-slate-300 text-center hidden md:block">
+                <strong class="text-amber-300">LMB</strong> Swing Pickaxe (LOUD!) •
+                <kbd class="px-1 rounded bg-white/15 text-white font-mono-num">E</kbd> Push Cart / Switch / Brace / Loot •
+                <kbd class="px-1 rounded bg-white/15 text-white font-mono-num">F</kbd> Load Cart •
+                <kbd class="px-1 rounded bg-white/15 text-white font-mono-num">C</kbd> Crouch Hide •
+                <kbd class="px-1 rounded bg-white/15 text-white font-mono-num">L</kbd> Lamp •
+                <kbd class="px-1 rounded bg-white/15 text-white font-mono-num">R</kbd> Battery
+            </div>
+
+            <!-- BOTTOM-RIGHT: Compact Mine Shaft Schematic Radar -->
+            <div class="mine-glass rounded-2xl p-1.5 hidden sm:block">
+                <canvas id="minimap" width="132" height="132" class="block rounded-xl bg-slate-950/90"></canvas>
+                <div class="flex justify-between text-[8px] font-bold text-slate-400 px-1 pt-0.5">
+                    <span class="text-amber-300">■ Cart</span>
+                    <span class="text-cyan-300">◆ Relic</span>
+                    <span class="text-emerald-300">▯ Alcove</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================================
+         START SCREEN MODAL
+         ======================================================================== -->
+    <div id="start-modal" class="fixed inset-0 z-40 bg-black/86 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="mine-glass rounded-3xl p-6 max-w-xl w-full border-2 border-amber-500/45 text-center shadow-2xl">
+            <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/15 border border-amber-400/40 text-amber-300 text-[11px] font-extrabold uppercase tracking-wider mb-2">
+                <span>⛏️👁️</span><span>First-Person Subterranean Mining Horror</span>
+            </div>
+            <h1 class="font-display text-3xl sm:text-4xl font-black text-amber-100 tracking-tight">Deepvein Shaft 9</h1>
+            <p class="text-xs sm:text-sm text-slate-300 mt-2 leading-relaxed">
+                Descend into a flooded, forgotten relic mine with only a battery headlamp, an iron pickaxe, and a rattling rail cart. Throw track switches to push your cart into the deep galleries, brace creaking mine timbers, extract <strong class="text-cyan-300">6 Rare Relic Crystals</strong>, and escape up the elevator—while a blind, sound-hunting predator stalks the echoing dark.
+            </p>
+
+            <div class="grid grid-cols-3 gap-2 my-4 text-left text-[10px]">
+                <div class="rounded-xl bg-white/5 border border-white/10 p-2.5">
+                    <div class="font-extrabold text-amber-300">🛤️ Cart &amp; Switches</div>
+                    <div class="text-slate-300 mt-0.5">Carrying 1 Relic slows you 3×! Flip rail switches [E], bring your cart close, &amp; load [F].</div>
+                </div>
+                <div class="rounded-xl bg-white/5 border border-white/10 p-2.5">
+                    <div class="font-extrabold text-cyan-300">⛏️ Mine &amp; Brace</div>
+                    <div class="text-slate-300 mt-0.5">Strike glowing veins [LMB] and prop cracked timbers [E] before cave-ins seal the rails.</div>
+                </div>
+                <div class="rounded-xl bg-white/5 border border-white/10 p-2.5">
+                    <div class="font-extrabold text-rose-300">👂 Blind Predator</div>
+                    <div class="text-slate-300 mt-0.5">Pickaxe blows roar through the tunnels. Duck into side alcoves, Crouch [C], &amp; cut Lamp [L]!</div>
+                </div>
+            </div>
+
+            <button id="btn-start" type="button" class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-amber-500 via-orange-500 to-rose-500 hover:from-amber-400 hover:to-rose-400 text-slate-950 font-black text-sm uppercase tracking-wider shadow-xl cursor-pointer transition">
+                Descend Into Shaft 9
+            </button>
+        </div>
+    </div>
+
+    <!-- ========================================================================
+         DEATH MODAL
+         ======================================================================== -->
+    <div id="gameover-modal" class="hidden fixed inset-0 z-50 bg-black/90 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="mine-glass rounded-3xl p-6 max-w-md w-full border-2 border-rose-500/60 text-center shadow-2xl">
+            <div class="text-5xl mb-2">💀⛏️</div>
+            <h2 class="font-display text-3xl font-black text-rose-400 uppercase tracking-tight">Lost in the Dark</h2>
+            <p id="go-cause" class="text-xs sm:text-sm text-slate-300 font-semibold mt-1">The blind stalker followed the ring of your pickaxe.</p>
+
+            <div class="grid grid-cols-3 gap-2 my-5">
+                <div class="rounded-2xl bg-white/5 border border-white/10 p-3">
+                    <div class="text-[9px] uppercase text-slate-400 font-bold">Time Below</div>
+                    <div id="go-time" class="font-mono-num text-xl font-black text-amber-300 mt-0.5">02:18</div>
+                </div>
+                <div class="rounded-2xl bg-white/5 border border-white/10 p-3">
+                    <div class="text-[9px] uppercase text-slate-400 font-bold">Relics in Cart</div>
+                    <div id="go-ore" class="font-mono-num text-xl font-black text-cyan-300 mt-0.5">3/6</div>
+                </div>
+                <div class="rounded-2xl bg-white/5 border border-white/10 p-3">
+                    <div class="text-[9px] uppercase text-slate-400 font-bold">Timbers Braced</div>
+                    <div id="go-braced" class="font-mono-num text-xl font-black text-emerald-300 mt-0.5">2</div>
+                </div>
+            </div>
+
+            <button id="btn-retry" type="button" class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-amber-400 to-rose-400 hover:from-amber-300 hover:to-rose-300 text-slate-950 font-black text-sm uppercase tracking-wider shadow-xl cursor-pointer transition">
+                ↺ Descend Again
+            </button>
+        </div>
+    </div>
+
+    <!-- ========================================================================
+         VICTORY MODAL (ELEVATOR EXTRACTION!)
+         ======================================================================== -->
+    <div id="victory-modal" class="hidden fixed inset-0 z-50 bg-black/84 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="mine-glass rounded-3xl p-6 max-w-md w-full border-2 border-cyan-400/70 text-center shadow-2xl">
+            <div class="text-5xl mb-2">💎⬆️</div>
+            <h2 class="font-display text-3xl font-black text-cyan-300 uppercase tracking-tight">Shaft Extracted!</h2>
+            <p class="text-xs sm:text-sm text-slate-200 font-semibold mt-1">
+                The hoist winch hauled you and your relic-laden minecart back to daylight just ahead of the beast!
+            </p>
+
+            <div class="grid grid-cols-3 gap-2 my-5">
+                <div class="rounded-2xl bg-white/5 border border-white/10 p-3">
+                    <div class="text-[9px] uppercase text-slate-400 font-bold">Run Time</div>
+                    <div id="vic-time" class="font-mono-num text-xl font-black text-amber-300 mt-0.5">04:10</div>
+                </div>
+                <div class="rounded-2xl bg-white/5 border border-white/10 p-3">
+                    <div class="text-[9px] uppercase text-slate-400 font-bold">Relics Hauled</div>
+                    <div id="vic-ore" class="font-mono-num text-xl font-black text-cyan-300 mt-0.5">6</div>
+                </div>
+                <div class="rounded-2xl bg-white/5 border border-white/10 p-3">
+                    <div class="text-[9px] uppercase text-slate-400 font-bold">Timbers Braced</div>
+                    <div id="vic-braced" class="font-mono-num text-xl font-black text-emerald-300 mt-0.5">4</div>
+                </div>
+            </div>
+
+            <button id="btn-victory-replay" type="button" class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-cyan-400 via-sky-400 to-amber-400 hover:from-cyan-300 hover:to-amber-300 text-slate-950 font-black text-sm uppercase tracking-wider shadow-xl cursor-pointer transition">
+                ↺ Start Fresh Expedition
+            </button>
+        </div>
+    </div>
+
+    <!-- ========================================================================
+         MAIN 3D UNDERGROUND MINING HORROR ENGINE
+         ======================================================================== -->
+    <script type="module">
+        import * as THREE from 'three';
+
+        const $ = (id) => document.getElementById(id);
+
+        // ============================================================================
+        // MINE ARCHITECTURE & RAIL NETWORK CONSTANTS
+        // ============================================================================
+        const EYE_STAND = 1.66;
+        const EYE_CROUCH = 0.96;
+        const RELIC_GOAL = 6;
+        const MAX_CARRY_ORE = 1;
+
+        // Walkable rectangular mine rooms, corridors & dark hiding alcoves!
+        // Player can walk smoothly across the union of these AABBs.
+        const WALK_ZONES = [
+            // 0. Elevator Hub Room (Start & Extraction)
+            { name: 'Elevator Hub',      xMin: -3.6,  xMax:  3.6,  zMin:  -3.65, zMax:   5.2,  flooded: false },
+            // 1. Main Trunk Drift (North from Hub to Deep Abyss)
+            { name: 'Main Drift',        xMin: -2.15, xMax:  2.15, zMin: -64.05, zMax:  -3.55, flooded: false },
+            // 2. Flooded Eastern Gallery (Branch from Junction A at z = -14)
+            { name: 'Eastern Flooded',   xMin:  2.10, xMax: 28.05, zMin: -16.1,  zMax: -11.9,  flooded: true },
+            // 3. Eastern Relic Chamber
+            { name: 'East Relic Cavern', xMin: 27.95, xMax: 34.6,  zMin: -18.6,  zMax:  -9.4,  flooded: true },
+            // 4. Western Timber Drift (Branch from Junction B at z = -36)
+            { name: 'Western Drift',     xMin:-30.05, xMax: -2.10, zMin: -38.1,  zMax: -33.9,  flooded: false },
+            // 5. Western Relic Chamber
+            { name: 'West Relic Cavern', xMin:-36.6,  xMax:-29.95, zMin: -40.6,  zMax: -31.4,  flooded: false },
+            // 6. Deep Flooded Abyss Vault (End of Main Drift)
+            { name: 'Sunken Relic Vault',xMin: -4.6,  xMax:  4.6,  zMin: -72.6,  zMax: -63.95, flooded: true },
+
+            // 7 DARK SIDE HIDING ALCOVES (Postranní štoly — flush with corridor openings for seamless entry!)
+            { name: 'Hiding Alcove', alcove: true, xMin: -4.85, xMax: -2.10, zMin:  -9.45, zMax:  -6.75 },
+            { name: 'Hiding Alcove', alcove: true, xMin:  2.10, xMax:  4.85, zMin: -26.45, zMax: -23.75 },
+            { name: 'Hiding Alcove', alcove: true, xMin: -4.85, xMax: -2.10, zMin: -51.45, zMax: -48.75 },
+            { name: 'Hiding Alcove', alcove: true, xMin: 12.15, xMax: 14.85, zMin: -11.95, zMax:  -9.15 },
+            { name: 'Hiding Alcove', alcove: true, xMin: 21.15, xMax: 23.85, zMin: -19.05, zMax: -16.05 },
+            { name: 'Hiding Alcove', alcove: true, xMin:-15.85, xMax:-13.15, zMin: -33.95, zMax: -31.15 },
+            { name: 'Hiding Alcove', alcove: true, xMin:-24.85, xMax:-22.15, zMin: -41.05, zMax: -38.05 }
+        ];
+
+        // Rail Track Nodes & 5 Clean Straight Segments with 2 Switches!
+        const RAIL_NODES = {
+            HUB:  { x:   0, z:   2.6 },
+            J1:   { x:   0, z: -14.0 },
+            EAST: { x:  29.5, z: -14.0 },
+            J2:   { x:   0, z: -36.0 },
+            WEST: { x: -31.5, z: -36.0 },
+            DEEP: { x:   0, z: -66.5 }
+        };
+
+        // Each segment goes from node A (t=0, closer to lift) -> node B (t=1, deeper into mine)
+        const RAIL_SEGS = [
+            { id: 0, a: 'HUB', b: 'J1',   len: 16.6 },
+            { id: 1, a: 'J1',  b: 'EAST', len: 29.5 },
+            { id: 2, a: 'J1',  b: 'J2',   len: 22.0 },
+            { id: 3, a: 'J2',  b: 'WEST', len: 31.5 },
+            { id: 4, a: 'J2',  b: 'DEEP', len: 30.5 }
+        ];
+
+        // ============================================================================
+        // GLOBAL THREE.JS & GAMEPLAY COLLECTIONS
+        // ============================================================================
+        let scene, camera, renderer, clock;
+        let mineRoot = null;
+        let waterMesh = null, waterMat = null, waterfallMat = null;
+        let headSpot = null, hubLight = null, oreGlowPool = [];
+        let fpRig = null, pickaxeGroup = null, carriedRelicRig = null;
+        let liftCage = null, liftLeverPivot = null;
+
+        // Interactive Entities
+        let switches = [];         // Detailed mechanical railway switch stands + animated point blades
+        let veins = [];            // Grounded rock outcrops with protruding blue relic crystals
+        let supports = [];         // Interactive cracked/collapsed mine timbers
+        let pickups = [];          // Batteries & timber props
+        let bats = [];             // Interactive ceiling bats that startle & relocate when lit!
+        let batRoosts = [];        // Valid ceiling roost coordinates
+        let waterfalls = [];       // Flowing subterranean cave waterfalls
+        let particles = [];
+
+        // Minecart State
+        const cart = {
+            segId: 0,
+            t: 0.14,               // 0..1 along current rail segment
+            vel: 0,                // m/s (+ toward B / deeper, - toward A / lift)
+            oreCount: 0,
+            x: 0, z: 0.3, yaw: Math.PI,
+            group: null,
+            wheels: [],
+            oreMeshes: [],
+            rumbleCD: 0
+        };
+
+        // Blind Cave Predator State (Fair, Non-Camping Hunt -> Search -> Retreat Cycle!)
+        const predator = {
+            x: 0, z: -62, y: 0,
+            yaw: 0,
+            mode: 'patrol',        // 'patrol' | 'investigate' | 'hunt' | 'search' | 'retreat'
+            path: [],              // waypoint list [{x,z}]
+            pathIdx: 0,
+            searchTimer: 0,
+            ignoreMinorTimer: 0,   // Post-retreat breathing window so predator doesn't instantly snap back!
+            roarCD: 0,
+            clickCD: 0,
+            stepCD: 0,
+            attackCD: 0,
+            stridePhase: 0,
+            group: null,
+            head: null, legL: null, legR: null, armL: null, armR: null, jaw: null
+        };
+
+        // Controls & Player State
+        const keys = { w: false, s: false, a: false, d: false, shift: false };
+        let pointerLocked = false;
+
+        const player = {
+            x: 0, y: EYE_STAND, z: 3.4,
+            yaw: 0, pitch: 0,
+            crouching: false,
+            inAlcove: false,
+            hidden: false,
+            hp: 100,
+            battery: 100,
+            lampOn: true,
+            noise: 0,              // 0..100 live acoustic level
+            bobPhase: 0,
+            stepCD: 0,
+            swingT: 0,
+            swingHitDone: false
+        };
+
+        const state = {
+            phase: 'START',        // 'START' | 'PLAYING' | 'ASCENDING' | 'VICTORY' | 'DEAD'
+            audioEnabled: true,
+            invOre: 0,
+            invTimber: 2,
+            invBattery: 2,
+            bracedCount: 0,
+            runTime: 0,
+            damageFlash: 0,
+            heartbeatCD: 0,
+            dripCD: 3.5,
+            creakCD: 12,
+            camShake: 0,
+            ascendT: 0,
+            minimapAccum: 0,
+            elapsed: 0
+        };
+
+        // ============================================================================
+        // PROCEDURAL WEB AUDIO (Cave Drips, Pickaxe Echo, Rail Rumble, Predator Roar!)
+        // ============================================================================
+        let audioCtx = null;
+        let noiseBuf = null;
+        let caveHumGain = null;
+
+        function ensureAudio() {
+            if (!state.audioEnabled) return null;
+            try {
+                if (!audioCtx) {
+                    const AC = window.AudioContext || window.webkitAudioContext;
+                    if (AC) audioCtx = new AC();
+                }
+                if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+                if (audioCtx && !noiseBuf) {
+                    const len = audioCtx.sampleRate * 2;
+                    noiseBuf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+                    const d = noiseBuf.getChannelData(0);
+                    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+                }
+                if (audioCtx && !caveHumGain) {
+                    const src = audioCtx.createBufferSource();
+                    src.buffer = noiseBuf;
+                    src.loop = true;
+                    const lp = audioCtx.createBiquadFilter();
+                    lp.type = 'lowpass'; lp.frequency.value = 115;
+                    caveHumGain = audioCtx.createGain();
+                    caveHumGain.gain.value = state.audioEnabled ? 0.045 : 0;
+                    src.connect(lp); lp.connect(caveHumGain); caveHumGain.connect(audioCtx.destination);
+                    src.start();
+                }
+                return audioCtx;
+            } catch (_) { return null; }
+        }
+
+        function playTone(freq, dur = 0.14, type = 'sine', vol = 0.08, endFreq = null) {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = type;
+            osc.frequency.setValueAtTime(freq, now);
+            if (endFreq) osc.frequency.exponentialRampToValueAtTime(endFreq, now + dur);
+            g.gain.setValueAtTime(vol, now);
+            g.gain.exponentialRampToValueAtTime(0.0008, now + dur);
+            osc.connect(g); g.connect(ctx.destination);
+            osc.start(now); osc.stop(now + dur + 0.02);
+        }
+
+        function playWaterDrip() {
+            const f = 920 + Math.random() * 480;
+            playTone(f, 0.07, 'sine', 0.032, f * 1.65);
+        }
+
+        function playPickaxeClang(crystal = true) {
+            const ctx = ensureAudio();
+            if (!ctx || !noiseBuf) return;
+            // Metallic ring + cavern echo!
+            [0, 0.24, 0.52].forEach((delay, idx) => {
+                const decay = idx === 0 ? 1.0 : (idx === 1 ? 0.35 : 0.14);
+                const now = ctx.currentTime + delay;
+                const osc = ctx.createOscillator();
+                const g = ctx.createGain();
+                osc.type = 'triangle';
+                const f0 = crystal ? (1450 + Math.random() * 220) : (640 + Math.random() * 120);
+                osc.frequency.setValueAtTime(f0, now);
+                osc.frequency.exponentialRampToValueAtTime(f0 * 0.45, now + 0.18);
+                g.gain.setValueAtTime(0.18 * decay, now);
+                g.gain.exponentialRampToValueAtTime(0.001, now + 0.20);
+                osc.connect(g); g.connect(ctx.destination);
+                osc.start(now); osc.stop(now + 0.22);
+            });
+            const now = ctx.currentTime;
+            const src = ctx.createBufferSource();
+            src.buffer = noiseBuf;
+            const bp = ctx.createBiquadFilter();
+            bp.type = 'bandpass'; bp.frequency.value = 1800; bp.Q.value = 2.0;
+            const ng = ctx.createGain();
+            ng.gain.setValueAtTime(0.16, now);
+            ng.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+            src.connect(bp); bp.connect(ng); ng.connect(ctx.destination);
+            src.start(now, Math.random(), 0.12);
+        }
+
+        function playSwitchClank() {
+            playTone(260, 0.11, 'square', 0.09, 95);
+            setTimeout(() => playTone(440, 0.14, 'triangle', 0.11, 180), 85);
+        }
+
+        function playCartRumble(vol = 0.09) {
+            const ctx = ensureAudio();
+            if (!ctx || !noiseBuf) return;
+            const now = ctx.currentTime;
+            const src = ctx.createBufferSource();
+            src.buffer = noiseBuf;
+            const bp = ctx.createBiquadFilter();
+            bp.type = 'bandpass'; bp.frequency.value = 210 + Math.random() * 90; bp.Q.value = 2.5;
+            const g = ctx.createGain();
+            g.gain.setValueAtTime(vol, now);
+            g.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+            src.connect(bp); bp.connect(g); g.connect(ctx.destination);
+            src.start(now, Math.random(), 0.30);
+        }
+
+        function playWoodCreak() {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(145, now);
+            osc.frequency.linearRampToValueAtTime(88, now + 0.55);
+            const bp = ctx.createBiquadFilter();
+            bp.type = 'bandpass'; bp.frequency.value = 320; bp.Q.value = 4.5;
+            g.gain.setValueAtTime(0.001, now);
+            g.gain.linearRampToValueAtTime(0.075, now + 0.15);
+            g.gain.exponentialRampToValueAtTime(0.0008, now + 0.58);
+            osc.connect(bp); bp.connect(g); g.connect(ctx.destination);
+            osc.start(now); osc.stop(now + 0.62);
+        }
+
+        function playCaveInBoom() {
+            const ctx = ensureAudio();
+            if (!ctx || !noiseBuf) return;
+            const now = ctx.currentTime;
+            const src = ctx.createBufferSource();
+            src.buffer = noiseBuf;
+            const lp = ctx.createBiquadFilter();
+            lp.type = 'lowpass';
+            lp.frequency.setValueAtTime(750, now);
+            lp.frequency.exponentialRampToValueAtTime(75, now + 1.15);
+            const g = ctx.createGain();
+            g.gain.setValueAtTime(0.38, now);
+            g.gain.exponentialRampToValueAtTime(0.001, now + 1.25);
+            src.connect(lp); lp.connect(g); g.connect(ctx.destination);
+            src.start(now, 0, 1.3);
+        }
+
+        function playPredatorRoar(vol = 0.85) {
+            const ctx = ensureAudio();
+            if (!ctx || !noiseBuf) return;
+            const now = ctx.currentTime;
+            const v = THREE.MathUtils.clamp(vol, 0.15, 1.0);
+            // Deep guttural subterranean roar + echoing harmonic screech!
+            [0, 0.35].forEach((off, idx) => {
+                const dec = idx === 0 ? 1.0 : 0.38;
+                const osc = ctx.createOscillator();
+                const g = ctx.createGain();
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(165, now + off);
+                osc.frequency.exponentialRampToValueAtTime(240, now + off + 0.22);
+                osc.frequency.exponentialRampToValueAtTime(62, now + off + 1.15);
+                const lp = ctx.createBiquadFilter();
+                lp.type = 'bandpass'; lp.frequency.value = 460; lp.Q.value = 2.4;
+                g.gain.setValueAtTime(0.001, now + off);
+                g.gain.linearRampToValueAtTime(0.24 * v * dec, now + off + 0.14);
+                g.gain.exponentialRampToValueAtTime(0.0008, now + off + 1.22);
+                osc.connect(lp); lp.connect(g); g.connect(ctx.destination);
+                osc.start(now + off); osc.stop(now + off + 1.25);
+            });
+            const src = ctx.createBufferSource();
+            src.buffer = noiseBuf;
+            const bp = ctx.createBiquadFilter();
+            bp.type = 'bandpass'; bp.frequency.value = 620; bp.Q.value = 2.0;
+            const ng = ctx.createGain();
+            ng.gain.setValueAtTime(0.18 * v, now);
+            ng.gain.exponentialRampToValueAtTime(0.001, now + 0.95);
+            src.connect(bp); bp.connect(ng); ng.connect(ctx.destination);
+            src.start(now, 0, 1.0);
+        }
+
+        function playPredatorClick(vol = 0.4) {
+            const v = THREE.MathUtils.clamp(vol, 0.04, 0.85);
+            playTone(1350, 0.032, 'square', 0.07 * v, 620);
+            setTimeout(() => playTone(1180, 0.028, 'square', 0.05 * v, 540), 75);
+        }
+
+        function playHeartbeat(intensity = 0.6) {
+            const v = THREE.MathUtils.clamp(intensity, 0.12, 1.0);
+            playTone(58, 0.14, 'sine', 0.18 * v, 34);
+            setTimeout(() => playTone(52, 0.18, 'sine', 0.13 * v, 30), 190);
+        }
+
+        function playBatFlutter() {
+            const ctx = ensureAudio();
+            if (!ctx || !noiseBuf) return;
+            const now = ctx.currentTime;
+            // High-pitched bat chirps + rapid wing-flap rustles!
+            [0, 0.08, 0.17].forEach((off, idx) => {
+                const f = 2600 + Math.random() * 900;
+                playTone(f, 0.045, 'sine', 0.032, f * 0.68);
+                const src = ctx.createBufferSource();
+                src.buffer = noiseBuf;
+                const bp = ctx.createBiquadFilter();
+                bp.type = 'bandpass'; bp.frequency.value = 1150 + idx * 180; bp.Q.value = 1.6;
+                const g = ctx.createGain();
+                g.gain.setValueAtTime(0.055, now + off);
+                g.gain.exponentialRampToValueAtTime(0.001, now + off + 0.075);
+                src.connect(bp); bp.connect(g); g.connect(ctx.destination);
+                src.start(now + off, Math.random(), 0.085);
+            });
+        }
+
+        // ============================================================================
+        // PROCEDURAL UNDERGROUND MINE TEXTURES (Wet Basalt Rock, Timber, Muddy Floor)
+        // ============================================================================
+        let texRock, texWood, texFloor;
+
+        function createTextures() {
+            // 1. Craggy Dark Wet Basalt Rock Wall
+            {
+                const c = document.createElement('canvas'); c.width = 256; c.height = 256;
+                const ctx = c.getContext('2d');
+                ctx.fillStyle = '#1b1d22';
+                ctx.fillRect(0, 0, 256, 256);
+                for (let i = 0; i < 420; i++) {
+                    const shade = 20 + Math.floor(Math.random() * 34);
+                    ctx.fillStyle = `rgb(${shade},${shade + 2},${shade + 5})`;
+                    ctx.fillRect(Math.random() * 256, Math.random() * 256, 8 + Math.random() * 24, 6 + Math.random() * 18);
+                }
+                // Damp dark mineral streaks
+                ctx.strokeStyle = 'rgba(0,0,0,0.45)';
+                ctx.lineWidth = 2;
+                for (let i = 0; i < 38; i++) {
+                    ctx.beginPath();
+                    const x = Math.random() * 256;
+                    ctx.moveTo(x, 0); ctx.lineTo(x + (Math.random() - 0.5) * 30, 256);
+                    ctx.stroke();
+                }
+                texRock = new THREE.CanvasTexture(c);
+                texRock.wrapS = texRock.wrapT = THREE.RepeatWrapping;
+                texRock.repeat.set(3, 2);
+                texRock.colorSpace = THREE.SRGBColorSpace;
+            }
+            // 2. Old Damp Mine Timber Beam Wood
+            {
+                const c = document.createElement('canvas'); c.width = 256; c.height = 256;
+                const ctx = c.getContext('2d');
+                ctx.fillStyle = '#422c1b';
+                ctx.fillRect(0, 0, 256, 256);
+                for (let i = 0; i < 160; i++) {
+                    ctx.fillStyle = i % 2 === 0 ? 'rgba(20,10,4,0.45)' : 'rgba(95,64,38,0.28)';
+                    ctx.fillRect(Math.random() * 256, 0, 2 + Math.random() * 5, 256);
+                }
+                texWood = new THREE.CanvasTexture(c);
+                texWood.wrapS = texWood.wrapT = THREE.RepeatWrapping;
+                texWood.colorSpace = THREE.SRGBColorSpace;
+            }
+            // 3. Gravel & Muddy Mine Floor
+            {
+                const c = document.createElement('canvas'); c.width = 256; c.height = 256;
+                const ctx = c.getContext('2d');
+                ctx.fillStyle = '#1d1b18';
+                ctx.fillRect(0, 0, 256, 256);
+                for (let i = 0; i < 650; i++) {
+                    const g = 24 + Math.floor(Math.random() * 32);
+                    ctx.fillStyle = `rgb(${g + 4},${g},${g - 3})`;
+                    ctx.fillRect(Math.random() * 256, Math.random() * 256, 4 + Math.random() * 8, 4 + Math.random() * 8);
+                }
+                texFloor = new THREE.CanvasTexture(c);
+                texFloor.wrapS = texFloor.wrapT = THREE.RepeatWrapping;
+                texFloor.repeat.set(16, 16);
+                texFloor.colorSpace = THREE.SRGBColorSpace;
+            }
+        }
+
+        // ============================================================================
+        // RAIL POSITION HELPER & GRAPH ROUTING
+        // ============================================================================
+        function getRailPoint(segId, t) {
+            const seg = RAIL_SEGS[segId];
+            const A = RAIL_NODES[seg.a], B = RAIL_NODES[seg.b];
+            return {
+                x: THREE.MathUtils.lerp(A.x, B.x, t),
+                z: THREE.MathUtils.lerp(A.z, B.z, t),
+                dirX: (B.x - A.x) / seg.len,
+                dirZ: (B.z - A.z) / seg.len
+            };
+        }
+
+        // ============================================================================
+        // BUILD UNDERGROUND MINE, TIMBERS, RAILS, FLOODED WATER, VEINS & PREDATOR
+        // ============================================================================
+        function buildOrganicCaveShell(rockMat) {
+            // Creates rounded, craggy horseshoe-arched tunnel shells & vaulted cavern ceilings
+            // so the mine feels like a real subterranean cave instead of blocky Minecraft corridors!
+            const caveRockMat = new THREE.MeshStandardMaterial({
+                map: texRock,
+                color: 0xb6bac2,
+                roughness: 0.94,
+                flatShading: true,
+                side: THREE.DoubleSide
+            });
+
+            const noise3 = (x, y, z) =>
+                Math.sin(x * 0.65 + z * 0.48) * 0.24 +
+                Math.cos(y * 1.15 - z * 0.72 + x * 0.35) * 0.17 +
+                Math.sin(x * 1.9 + y * 1.4 - z * 1.6) * 0.08;
+
+            // Helper: Build a vaulted rock arch lining along Z (open along the bottom; clean gaps for junctions/alcoves!)
+            const addArchedTunnelZ = (xCenter, zStart, zEnd, halfW, archH, skipGaps = []) => {
+                const segLen = 2.0;
+                const steps = Math.max(2, Math.round(Math.abs(zEnd - zStart) / segLen));
+                const arcSegs = 12; // 0 = east wall base -> PI/2 = ceiling crown -> PI = west wall base
+                const positions = [], uvs = [], indices = [];
+
+                const inGap = (zVal, side) => {
+                    for (let i = 0; i < skipGaps.length; i++) {
+                        const g = skipGaps[i];
+                        if (g.side === side && zVal >= g.z0 && zVal <= g.z1) return true;
+                    }
+                    return false;
+                };
+
+                for (let iz = 0; iz <= steps; iz++) {
+                    const vz = THREE.MathUtils.lerp(zStart, zEnd, iz / steps);
+                    for (let ia = 0; ia <= arcSegs; ia++) {
+                        const ang = (ia / arcSegs) * Math.PI; // 0..PI
+                        const cosA = Math.cos(ang), sinA = Math.sin(ang);
+                        // Flatten slightly at base, swell gently into rounded arch overhead
+                        let vx = xCenter + cosA * halfW;
+                        let vy = Math.pow(sinA, 0.78) * archH;
+
+                        // Pull side walls back smoothly at alcove/junction openings so doorways stay wide open!
+                        const side = cosA > 0.25 ? 'E' : (cosA < -0.25 ? 'W' : 'TOP');
+                        if (side !== 'TOP' && vy < 3.4 && inGap(vz, side)) {
+                            vx += Math.sign(cosA) * 2.8;
+                        } else {
+                            // Organic cave roughness (never intrudes into walkable halfW - 0.35!)
+                            const n = noise3(vx, vy, vz);
+                            vx += cosA * n * 0.45;
+                            vy += sinA * n * 0.55;
+                        }
+                        positions.push(vx, Math.max(-0.08, vy), vz);
+                        uvs.push((ia / arcSegs) * 2.5, (iz / steps) * (Math.abs(zEnd - zStart) / 6.0));
+                    }
+                }
+                const stride = arcSegs + 1;
+                for (let iz = 0; iz < steps; iz++) {
+                    for (let ia = 0; ia < arcSegs; ia++) {
+                        const a = iz * stride + ia;
+                        const b = (iz + 1) * stride + ia;
+                        const c = (iz + 1) * stride + (ia + 1);
+                        const d = iz * stride + (ia + 1);
+                        // Skip side triangles spanning across junction/alcove openings!
+                        const zm = THREE.MathUtils.lerp(zStart, zEnd, (iz + 0.5) / steps);
+                        const angM = ((ia + 0.5) / arcSegs) * Math.PI;
+                        const side = Math.cos(angM) > 0.35 ? 'E' : (Math.cos(angM) < -0.35 ? 'W' : 'TOP');
+                        if (side !== 'TOP' && Math.sin(angM) < 0.85 && inGap(zm, side)) continue;
+                        indices.push(a, b, d, b, c, d);
+                    }
+                }
+                const geo = new THREE.BufferGeometry();
+                geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+                geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+                geo.setIndex(indices);
+                geo.computeVertexNormals();
+                const m = new THREE.Mesh(geo, caveRockMat);
+                m.receiveShadow = true;
+                mineRoot.add(m);
+            };
+
+            // Helper: Build a vaulted rock arch lining along X (East & West galleries!)
+            const addArchedTunnelX = (zCenter, xStart, xEnd, halfW, archH, skipGaps = []) => {
+                const segLen = 2.0;
+                const steps = Math.max(2, Math.round(Math.abs(xEnd - xStart) / segLen));
+                const arcSegs = 12;
+                const positions = [], uvs = [], indices = [];
+
+                const inGap = (xVal, side) => {
+                    for (let i = 0; i < skipGaps.length; i++) {
+                        const g = skipGaps[i];
+                        if (g.side === side && xVal >= g.x0 && xVal <= g.x1) return true;
+                    }
+                    return false;
+                };
+
+                for (let ix = 0; ix <= steps; ix++) {
+                    const vx = THREE.MathUtils.lerp(xStart, xEnd, ix / steps);
+                    for (let ia = 0; ia <= arcSegs; ia++) {
+                        const ang = (ia / arcSegs) * Math.PI;
+                        const cosA = Math.cos(ang), sinA = Math.sin(ang);
+                        let vz = zCenter + cosA * halfW;
+                        let vy = Math.pow(sinA, 0.78) * archH;
+                        const side = cosA > 0.25 ? 'S' : (cosA < -0.25 ? 'N' : 'TOP');
+                        if (side !== 'TOP' && vy < 3.4 && inGap(vx, side)) {
+                            vz += Math.sign(cosA) * 2.8;
+                        } else {
+                            const n = noise3(vx, vy, vz);
+                            vz += cosA * n * 0.45;
+                            vy += sinA * n * 0.55;
+                        }
+                        positions.push(vx, Math.max(-0.08, vy), vz);
+                        uvs.push((ia / arcSegs) * 2.5, (ix / steps) * (Math.abs(xEnd - xStart) / 6.0));
+                    }
+                }
+                const stride = arcSegs + 1;
+                for (let ix = 0; ix < steps; ix++) {
+                    for (let ia = 0; ia < arcSegs; ia++) {
+                        const a = ix * stride + ia;
+                        const b = (ix + 1) * stride + ia;
+                        const c = (ix + 1) * stride + (ia + 1);
+                        const d = ix * stride + (ia + 1);
+                        const xm = THREE.MathUtils.lerp(xStart, xEnd, (ix + 0.5) / steps);
+                        const angM = ((ia + 0.5) / arcSegs) * Math.PI;
+                        const side = Math.cos(angM) > 0.35 ? 'S' : (Math.cos(angM) < -0.35 ? 'N' : 'TOP');
+                        if (side !== 'TOP' && Math.sin(angM) < 0.85 && inGap(xm, side)) continue;
+                        indices.push(a, d, b, b, d, c);
+                    }
+                }
+                const geo = new THREE.BufferGeometry();
+                geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+                geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+                geo.setIndex(indices);
+                geo.computeVertexNormals();
+                const m = new THREE.Mesh(geo, caveRockMat);
+                m.receiveShadow = true;
+                mineRoot.add(m);
+            };
+
+            // 1. Main Trunk Drift Vaulted Arch (z = -64 to -4) with clean openings for branches & hiding alcoves!
+            addArchedTunnelZ(0, -64.2, -3.8, 2.55, 4.35, [
+                { side: 'W', z0: -10.2, z1: -6.0 },
+                { side: 'E', z0: -17.0, z1: -11.0 },
+                { side: 'E', z0: -27.2, z1: -23.0 },
+                { side: 'W', z0: -39.0, z1: -33.0 },
+                { side: 'W', z0: -52.2, z1: -48.0 }
+            ]);
+
+            // 2. Eastern Flooded Gallery Arch (x = 2.2 to 28.2, z = -14)
+            addArchedTunnelX(-14.0, 2.2, 28.2, 2.48, 4.25, [
+                { side: 'S', x0: 11.4, x1: 15.6 },
+                { side: 'N', x0: 20.4, x1: 24.6 }
+            ]);
+
+            // 3. Western Timber Drift Arch (x = -30.2 to -2.2, z = -36)
+            addArchedTunnelX(-36.0, -30.2, -2.2, 2.48, 4.25, [
+                { side: 'S', x0: -16.6, x1: -12.4 },
+                { side: 'N', x0: -25.6, x1: -21.4 }
+            ]);
+
+            // 4. High Vaulted Rocky Cavern Ceilings over the 4 Main Chambers (NEVER blocks doorways!)
+            // Starts high at perimeter (y ≈ 3.95, cleanly above every doorway!) and arches naturally overhead to y ≈ 5.15!
+            const addCavernVaultCeiling = (cx, cz, halfW, halfD, edgeY, crownRise) => {
+                const cGeo = new THREE.PlaneGeometry(halfW * 2, halfD * 2, 16, 16);
+                cGeo.rotateX(Math.PI / 2); // Normals point downward into chamber
+                const p = cGeo.attributes.position;
+                for (let k = 0; k < p.count; k++) {
+                    const lx = p.getX(k), lz = p.getZ(k);
+                    const nx = lx / halfW, nz = lz / halfD;
+                    // Smooth elliptical vault rise: 0 at edges (y = edgeY >= 3.95), 1 in chamber center!
+                    const edgeFactor = Math.max(0, 1 - (nx * nx + nz * nz) * 0.58);
+                    const vaultY = edgeY + Math.pow(edgeFactor, 0.75) * crownRise;
+                    const n = noise3(cx + lx, vaultY, cz + lz) * 0.34;
+                    p.setY(k, Math.max(edgeY - 0.12, vaultY + n));
+                }
+                cGeo.computeVertexNormals();
+                const ceilMesh = new THREE.Mesh(cGeo, caveRockMat);
+                ceilMesh.position.set(cx, 0, cz);
+                mineRoot.add(ceilMesh);
+            };
+            addCavernVaultCeiling(  0.0,   0.8, 4.3, 5.1, 3.95, 1.15); // Elevator Hub
+            addCavernVaultCeiling( 31.4, -14.0, 4.0, 5.2, 3.95, 1.25); // East Relic Cavern
+            addCavernVaultCeiling(-33.4, -36.0, 4.0, 5.2, 3.95, 1.25); // West Relic Cavern
+            addCavernVaultCeiling(  0.0, -68.4, 5.3, 5.0, 3.95, 1.35); // Deep Sunken Vault
+
+            // 5. Instanced Craggy Wall-Edge Rock Buttresses, Stalactites (Krápníky) & Stalagmites!
+            const stalactites = [];
+            const stalagmites = [];
+            const wallRocks = [];
+
+            // Populate along Main Drift
+            for (let z = -62; z <= -5; z += 2.6) {
+                const nearGapW = (z > -10.5 && z < -5.8) || (z > -39.2 && z < -32.8) || (z > -52.5 && z < -47.8);
+                const nearGapE = (z > -17.2 && z < -10.8) || (z > -27.5 && z < -22.8);
+                // Ceiling stalactites
+                stalactites.push({ x: (Math.random() - 0.5) * 3.1, y: 4.15, z: z + (Math.random() - 0.5) * 1.4, len: 0.55 + Math.random() * 0.85, rad: 0.09 + Math.random() * 0.11 });
+                if (Math.random() < 0.7) {
+                    stalactites.push({ x: (Math.random() - 0.5) * 3.4, y: 4.05, z: z + (Math.random() - 0.5) * 1.5, len: 0.4 + Math.random() * 0.7, rad: 0.07 + Math.random() * 0.09 });
+                }
+                // Wall-base organic boulders & stalagmites (strictly outside walkable x in [-2.15..2.15]!)
+                if (!nearGapW) {
+                    wallRocks.push({ x: -2.42, y: 0.35 + Math.random() * 0.8, z, s: 0.52 + Math.random() * 0.45 });
+                    if (Math.random() < 0.45) stalagmites.push({ x: -2.18, y: 0, z: z + 0.8, len: 0.55 + Math.random() * 0.75, rad: 0.14 + Math.random() * 0.1 });
+                }
+                if (!nearGapE) {
+                    wallRocks.push({ x:  2.42, y: 0.35 + Math.random() * 0.8, z, s: 0.52 + Math.random() * 0.45 });
+                    if (Math.random() < 0.45) stalagmites.push({ x:  2.18, y: 0, z: z - 0.7, len: 0.55 + Math.random() * 0.75, rad: 0.14 + Math.random() * 0.1 });
+                }
+            }
+
+            // Populate along Eastern Flooded Gallery
+            for (let x = 4; x <= 27; x += 2.5) {
+                const nearN = (x > 20.0 && x < 25.0), nearS = (x > 11.0 && x < 16.0);
+                stalactites.push({ x: x + (Math.random() - 0.5), y: 4.05, z: -14 + (Math.random() - 0.5) * 3.0, len: 0.5 + Math.random() * 0.9, rad: 0.08 + Math.random() * 0.11 });
+                if (!nearS) {
+                    wallRocks.push({ x, y: 0.4 + Math.random() * 0.7, z: -11.65, s: 0.5 + Math.random() * 0.42 });
+                    if (Math.random() < 0.5) stalagmites.push({ x, y: 0, z: -11.95, len: 0.5 + Math.random() * 0.8, rad: 0.14 });
+                }
+                if (!nearN) {
+                    wallRocks.push({ x, y: 0.4 + Math.random() * 0.7, z: -16.35, s: 0.5 + Math.random() * 0.42 });
+                    if (Math.random() < 0.5) stalagmites.push({ x, y: 0, z: -16.05, len: 0.5 + Math.random() * 0.8, rad: 0.14 });
+                }
+            }
+
+            // Populate along Western Timber Drift
+            for (let x = -28.5; x <= -4; x += 2.5) {
+                const nearN = (x > -26.0 && x < -21.0), nearS = (x > -17.0 && x < -12.0);
+                stalactites.push({ x: x + (Math.random() - 0.5), y: 4.05, z: -36 + (Math.random() - 0.5) * 3.0, len: 0.5 + Math.random() * 0.9, rad: 0.08 + Math.random() * 0.11 });
+                if (!nearS) {
+                    wallRocks.push({ x, y: 0.4 + Math.random() * 0.7, z: -33.65, s: 0.5 + Math.random() * 0.42 });
+                    if (Math.random() < 0.5) stalagmites.push({ x, y: 0, z: -33.95, len: 0.5 + Math.random() * 0.8, rad: 0.14 });
+                }
+                if (!nearN) {
+                    wallRocks.push({ x, y: 0.4 + Math.random() * 0.7, z: -38.35, s: 0.5 + Math.random() * 0.42 });
+                    if (Math.random() < 0.5) stalagmites.push({ x, y: 0, z: -38.05, len: 0.5 + Math.random() * 0.8, rad: 0.14 });
+                }
+            }
+
+            // Populate stalactites & corner rock outcrops inside the 3 Relic Caverns (keeping doorways 100% clear!)
+            [
+                { cx:  31.4, cz: -14.0, rx: 3.2, rz: 4.3, rise: 1.25, doorX:  27.6, doorZ: -14.0 },
+                { cx: -33.4, cz: -36.0, rx: 3.2, rz: 4.3, rise: 1.25, doorX: -29.6, doorZ: -36.0 },
+                { cx:   0.0, cz: -68.4, rx: 4.4, rz: 4.1, rise: 1.35, doorX:   0.0, doorZ: -63.6 }
+            ].forEach(cav => {
+                for (let k = 0; k < 22; k++) {
+                    const a = Math.random() * 6.28;
+                    const rr = 0.22 + Math.random() * 0.72;
+                    const sx = cav.cx + Math.cos(a) * cav.rx * rr;
+                    const sz = cav.cz + Math.sin(a) * cav.rz * rr;
+                    if (Math.hypot(sx - cav.doorX, sz - cav.doorZ) < 2.8) continue;
+                    const ef = Math.max(0, 1 - rr * rr * 0.58);
+                    const ceilY = 3.95 + Math.pow(ef, 0.75) * cav.rise;
+                    stalactites.push({
+                        x: sx, y: ceilY + 0.08, z: sz,
+                        len: 0.65 + Math.random() * 1.10,
+                        rad: 0.10 + Math.random() * 0.13
+                    });
+                }
+                for (let k = 0; k < 10; k++) {
+                    const a = (k / 10) * Math.PI * 2 + 0.3;
+                    const wx = cav.cx + Math.cos(a) * (cav.rx + 0.55);
+                    const wz = cav.cz + Math.sin(a) * (cav.rz + 0.55);
+                    if (Math.hypot(wx - cav.doorX, wz - cav.doorZ) < 3.4) continue;
+                    wallRocks.push({
+                        x: wx, y: 0.55 + Math.random() * 0.8, z: wz,
+                        s: 0.72 + Math.random() * 0.50
+                    });
+                }
+            });
+
+            const dummy = new THREE.Object3D();
+            const dripStoneMat = new THREE.MeshStandardMaterial({ color: 0x383c42, roughness: 0.68, metalness: 0.12, flatShading: true });
+
+            // Instanced Ceiling Stalactites (pointing downward!)
+            const stacGeo = new THREE.ConeGeometry(1.0, 1.0, 6);
+            stacGeo.rotateX(Math.PI);
+            stacGeo.translate(0, -0.5, 0);
+            const stacInst = new THREE.InstancedMesh(stacGeo, dripStoneMat, stalactites.length);
+            stalactites.forEach((s, i) => {
+                dummy.position.set(s.x, s.y, s.z);
+                dummy.rotation.set((Math.random() - 0.5) * 0.08, i * 1.3, (Math.random() - 0.5) * 0.08);
+                dummy.scale.set(s.rad, s.len, s.rad);
+                dummy.updateMatrix();
+                stacInst.setMatrixAt(i, dummy.matrix);
+            });
+            stacInst.instanceMatrix.needsUpdate = true;
+            mineRoot.add(stacInst);
+
+            // Instanced Floor Stalagmites (pointing upward!)
+            const stagGeo = new THREE.ConeGeometry(1.0, 1.0, 6);
+            stagGeo.translate(0, 0.5, 0);
+            const stagInst = new THREE.InstancedMesh(stagGeo, dripStoneMat, stalagmites.length);
+            stalagmites.forEach((s, i) => {
+                dummy.position.set(s.x, 0, s.z);
+                dummy.rotation.set(0, i * 0.9, 0);
+                dummy.scale.set(s.rad, s.len, s.rad);
+                dummy.updateMatrix();
+                stagInst.setMatrixAt(i, dummy.matrix);
+            });
+            stagInst.instanceMatrix.needsUpdate = true;
+            mineRoot.add(stagInst);
+
+            // Instanced Wall-Base Organic Rock Buttresses
+            const rockButtGeo = new THREE.DodecahedronGeometry(1.0, 0);
+            const rockInst = new THREE.InstancedMesh(rockButtGeo, caveRockMat, wallRocks.length);
+            wallRocks.forEach((r, i) => {
+                dummy.position.set(r.x, r.y, r.z);
+                dummy.rotation.set(i * 0.5, i * 1.1, i * 0.3);
+                dummy.scale.set(r.s * 0.95, r.s * 1.25, r.s * 1.1);
+                dummy.updateMatrix();
+                rockInst.setMatrixAt(i, dummy.matrix);
+            });
+            rockInst.instanceMatrix.needsUpdate = true;
+            mineRoot.add(rockInst);
+
+            // 6. ANIMATED FLOWING CAVE WATERFALLS & WALL SEEP CASCADES!
+            waterfalls = [];
+            waterfallMat = new THREE.ShaderMaterial({
+                transparent: true,
+                depthWrite: false,
+                side: THREE.DoubleSide,
+                uniforms: { uTime: { value: 0 } },
+                vertexShader: `
+                    varying vec2 vUv;
+                    void main() {
+                        vUv = uv;
+                        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+                    }
+                `,
+                fragmentShader: `
+                    uniform float uTime;
+                    varying vec2 vUv;
+                    void main() {
+                        float flow = vUv.y * 4.5 + uTime * 2.2;
+                        float streak = sin(vUv.x * 16.0 + sin(flow * 1.3)) * 0.5 + 0.5;
+                        float foam = smoothstep(0.62, 0.95, sin(flow * 3.1 + vUv.x * 9.0) * 0.5 + 0.5);
+                        float edgeFade = smoothstep(0.0, 0.18, vUv.x) * smoothstep(1.0, 0.82, vUv.x);
+                        float bottomSplash = smoothstep(0.0, 0.18, vUv.y);
+                        vec3 col = mix(vec3(0.08, 0.32, 0.44), vec3(0.62, 0.88, 0.98), foam * 0.72 + streak * 0.28);
+                        float alpha = (0.42 + foam * 0.38) * edgeFade * (0.4 + 0.6 * bottomSplash);
+                        gl_FragColor = vec4(col, alpha);
+                    }
+                `
+            });
+
+            const addWaterfall = (x, z, rotY, width, height) => {
+                const wg = new THREE.Group();
+                wg.position.set(x, 0, z);
+                wg.rotation.y = rotY;
+                const curtain = new THREE.Mesh(new THREE.PlaneGeometry(width, height, 4, 8), waterfallMat);
+                curtain.position.y = height * 0.5;
+                // Slight natural forward bow as water cascades out from the rock ledge
+                const cp = curtain.geometry.attributes.position;
+                for (let k = 0; k < cp.count; k++) {
+                    const cy = cp.getY(k) / (height * 0.5); // -1 bottom .. +1 top
+                    cp.setZ(k, (1 - cy * cy) * 0.22);
+                }
+                const pool = new THREE.Mesh(new THREE.CircleGeometry(width * 0.85, 14), waterMat);
+                pool.rotation.x = -Math.PI / 2;
+                pool.position.set(0, 0.08, 0.35);
+                wg.add(curtain, pool);
+                mineRoot.add(wg);
+                waterfalls.push({ x, z, splashCD: Math.random() * 0.4 });
+            };
+
+            addWaterfall(  2.18, -20.5, -Math.PI / 2, 1.35, 3.8); // Main Drift wet seep cascade
+            addWaterfall( 18.2,  -11.85, 0,           1.65, 3.8); // East Flooded Gallery waterfall
+            addWaterfall( 34.45, -14.0, -Math.PI / 2, 2.25, 4.1); // East Relic Cavern back cascade
+            addWaterfall( -4.52, -66.0,  Math.PI / 2, 1.85, 4.2); // Deep Sunken Vault waterfall
+
+            // 7. INTERACTIVE CEILING BATS (Netopýři — Startle & Fly to Another Roost When Lit!)
+            buildCeilingBats();
+        }
+
+        function buildCeilingBats() {
+            bats = [];
+            batRoosts = [
+                // Main Drift roosts
+                { x: -0.7, y: 3.92, z: -10.5 }, { x: 0.8, y: 3.95, z: -18.5 },
+                { x: -0.6, y: 3.90, z: -24.0 }, { x: 0.7, y: 3.92, z: -31.5 },
+                { x: -0.8, y: 3.94, z: -42.5 }, { x: 0.6, y: 3.90, z: -48.5 },
+                { x: -0.5, y: 3.95, z: -56.5 }, { x: 0.8, y: 3.92, z: -61.5 },
+                // East Flooded Gallery & East Cavern
+                { x: 7.5,  y: 3.88, z: -13.4 }, { x: 14.5, y: 3.90, z: -14.8 },
+                { x: 20.5, y: 3.88, z: -13.2 }, { x: 26.0, y: 3.92, z: -14.5 },
+                { x: 30.5, y: 4.15, z: -11.5 }, { x: 32.0, y: 4.12, z: -16.2 },
+                // West Timber Drift & West Cavern
+                { x: -7.5,  y: 3.88, z: -35.2 }, { x: -14.5, y: 3.92, z: -36.8 },
+                { x: -21.0, y: 3.90, z: -35.3 }, { x: -27.0, y: 3.88, z: -36.6 },
+                { x: -32.2, y: 4.15, z: -33.8 }, { x: -34.0, y: 4.12, z: -38.4 },
+                // Deep Sunken Vault
+                { x: -2.2, y: 4.25, z: -66.5 }, { x: 2.3, y: 4.25, z: -66.8 },
+                { x: -1.8, y: 4.22, z: -70.2 }, { x: 1.9, y: 4.22, z: -70.0 }
+            ];
+
+            const batBodyMat = new THREE.MeshStandardMaterial({ color: 0x18151a, roughness: 0.88 });
+            const batWingMat = new THREE.MeshStandardMaterial({ color: 0x261f29, roughness: 0.82, side: THREE.DoubleSide });
+            const batEyeMat  = new THREE.MeshBasicMaterial({ color: 0xfca5a5 });
+
+            // Create 15 bats hanging upside down on distinct initial roosts
+            const usedIdx = new Set();
+            for (let i = 0; i < 15; i++) {
+                let rIdx = (i * 2) % batRoosts.length;
+                while (usedIdx.has(rIdx)) rIdx = (rIdx + 1) % batRoosts.length;
+                usedIdx.add(rIdx);
+                const r = batRoosts[rIdx];
+
+                const bg = new THREE.Group();
+                const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.065, 0.14, 4, 6), batBodyMat);
+                const head = new THREE.Mesh(new THREE.SphereGeometry(0.06, 6, 5), batBodyMat);
+                head.position.set(0, 0.11, 0.02);
+                // Pointed bat ears
+                [-0.035, 0.035].forEach(ex => {
+                    const ear = new THREE.Mesh(new THREE.ConeGeometry(0.022, 0.075, 4), batBodyMat);
+                    ear.position.set(ex, 0.17, 0.01);
+                    bg.add(ear);
+                    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.012, 4, 4), batEyeMat);
+                    eye.position.set(ex * 0.7, 0.12, 0.065);
+                    bg.add(eye);
+                });
+
+                // Articulated Left & Right Wings (pivoted at shoulders!)
+                const wingGeo = new THREE.PlaneGeometry(0.32, 0.18);
+                const wingLPivot = new THREE.Group();
+                wingLPivot.position.set(-0.05, 0.03, 0);
+                const wingL = new THREE.Mesh(wingGeo, batWingMat);
+                wingL.position.set(-0.16, 0, 0);
+                wingLPivot.add(wingL);
+
+                const wingRPivot = new THREE.Group();
+                wingRPivot.position.set(0.05, 0.03, 0);
+                const wingR = new THREE.Mesh(wingGeo, batWingMat);
+                wingR.position.set(0.16, 0, 0);
+                wingRPivot.add(wingR);
+
+                bg.add(body, head, wingLPivot, wingRPivot);
+                bg.position.set(r.x, r.y, r.z);
+                bg.rotation.z = Math.PI; // Hanging upside down!
+                wingLPivot.rotation.y = 1.25; // Folded snugly while perched
+                wingRPivot.rotation.y = -1.25;
+
+                mineRoot.add(bg);
+                bats.push({
+                    roostIdx: rIdx,
+                    state: 'roost', // 'roost' | 'flying'
+                    flightT: 0,
+                    flightDur: 2.2,
+                    startPos: new THREE.Vector3(r.x, r.y, r.z),
+                    ctrlPos: new THREE.Vector3(r.x, r.y - 1.2, r.z),
+                    endPos: new THREE.Vector3(r.x, r.y, r.z),
+                    flapPhase: Math.random() * 6.28,
+                    cooldown: 0,
+                    group: bg,
+                    wingLPivot,
+                    wingRPivot
+                });
+            }
+        }
+
+        function buildMineWorld() {
+            if (mineRoot) scene.remove(mineRoot);
+            mineRoot = new THREE.Group();
+            scene.add(mineRoot);
+
+            switches = [];
+            veins = [];
+            supports = [];
+            pickups = [];
+
+            const rockMat   = new THREE.MeshStandardMaterial({ map: texRock, roughness: 0.94 });
+            const floorMat  = new THREE.MeshStandardMaterial({ map: texFloor, roughness: 0.88 });
+            const woodMat   = new THREE.MeshStandardMaterial({ map: texWood, roughness: 0.90 });
+            const ironMat   = new THREE.MeshStandardMaterial({ color: 0x3b4252, roughness: 0.45, metalness: 0.78 });
+            const rustMat   = new THREE.MeshStandardMaterial({ color: 0x613824, roughness: 0.75, metalness: 0.55 });
+            const steelMat  = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.35, metalness: 0.82 });
+
+            const addBox = (x, y, z, w, h, d, mat = rockMat) => {
+                const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+                m.position.set(x, y, z);
+                m.receiveShadow = true;
+                mineRoot.add(m);
+                return m;
+            };
+
+            const H = 4.4; // Elevated cavern ceiling height for vaulted arches, stalactites & bats!
+
+            // 1. CONTINUOUS DARK GRAVEL FLOOR & DEEP OUTER BEDROCK SHELL
+            const mainFloor = new THREE.Mesh(new THREE.PlaneGeometry(116, 116), floorMat);
+            mainFloor.rotation.x = -Math.PI / 2;
+            mainFloor.position.set(0, 0, -35);
+            mainFloor.receiveShadow = true;
+            mineRoot.add(mainFloor);
+
+            const mainCeil = new THREE.Mesh(new THREE.PlaneGeometry(116, 116), rockMat);
+            mainCeil.rotation.x = Math.PI / 2;
+            mainCeil.position.set(0, H + 0.35, -35);
+            mineRoot.add(mainCeil);
+
+            // 2. SHIMMERING FLOODED MINE WATER (East Flooded Gallery & Deep Sunken Vault!)
+            waterMat = new THREE.ShaderMaterial({
+                transparent: true,
+                depthWrite: false,
+                uniforms: { uTime: { value: 0 } },
+                vertexShader: `
+                    varying vec3 vWp;
+                    void main() {
+                        vec4 wp = modelMatrix * vec4(position, 1.0);
+                        vWp = wp.xyz;
+                        gl_Position = projectionMatrix * viewMatrix * wp;
+                    }
+                `,
+                fragmentShader: `
+                    uniform float uTime;
+                    varying vec3 vWp;
+                    void main() {
+                        float w = sin(vWp.x * 1.6 + uTime * 1.5) * cos(vWp.z * 1.8 - uTime * 1.2) * 0.5 + 0.5;
+                        vec3 col = mix(vec3(0.02, 0.08, 0.11), vec3(0.06, 0.18, 0.24), w);
+                        gl_FragColor = vec4(col, 0.72);
+                    }
+                `
+            });
+            const eastWater = new THREE.Mesh(new THREE.PlaneGeometry(36, 13), waterMat);
+            eastWater.rotation.x = -Math.PI / 2; eastWater.position.set(19, 0.09, -14);
+            const deepWater = new THREE.Mesh(new THREE.PlaneGeometry(12, 22), waterMat);
+            deepWater.rotation.x = -Math.PI / 2; deepWater.position.set(0, 0.09, -62);
+            mineRoot.add(eastWater, deepWater);
+
+            // 3. OUTER DARK ROCK BACKING WALLS (Prevents any void leaks behind organic arches!)
+            const buildWallZ = (xPos, zStart, zEnd, gaps = []) => {
+                const sorted = [...gaps].sort((a, b) => a[0] - b[0]);
+                let cur = zStart;
+                sorted.forEach(([g0, g1]) => {
+                    if (g0 > cur + 0.05) addBox(xPos, H * 0.5, (cur + g0) * 0.5, 0.9, H + 0.6, g0 - cur);
+                    cur = Math.max(cur, g1);
+                });
+                if (zEnd > cur + 0.05) addBox(xPos, H * 0.5, (cur + zEnd) * 0.5, 0.9, H + 0.6, zEnd - cur);
+            };
+            const buildWallX = (zPos, xStart, xEnd, gaps = []) => {
+                const sorted = [...gaps].sort((a, b) => a[0] - b[0]);
+                let cur = xStart;
+                sorted.forEach(([g0, g1]) => {
+                    if (g0 > cur + 0.05) addBox((cur + g0) * 0.5, H * 0.5, zPos, g0 - cur, H + 0.6, 0.9);
+                    cur = Math.max(cur, g1);
+                });
+                if (xEnd > cur + 0.05) addBox((cur + xEnd) * 0.5, H * 0.5, zPos, xEnd - cur, H + 0.6, 0.9);
+            };
+
+            // Backing enclosure set slightly behind the organic curved rock shells!
+            buildWallZ(-4.2, -4.2, 5.8, []);
+            buildWallZ( 4.2, -4.2, 5.8, []);
+            buildWallX( 5.8, -4.6, 4.6, []);
+            buildWallX(-4.1, -4.6, 4.6, [[-2.4, 2.4]]);
+
+            buildWallZ(-2.85, -64.2, -3.9, [[-51.8, -48.4], [-38.5, -33.5], [-9.8, -6.4]]);
+            buildWallZ( 2.85, -64.2, -3.9, [[-26.8, -23.4], [-16.5, -11.5]]);
+
+            buildWallX(-11.2, 2.55, 28.2, [[11.8, 15.2]]);
+            buildWallX(-16.8, 2.55, 28.2, [[20.8, 24.2]]);
+            buildWallZ(35.3, -19.2, -8.8, []);
+            buildWallX(-19.2, 27.6, 35.6, []);
+            buildWallX( -8.8, 27.6, 35.6, []);
+            buildWallZ(27.6, -19.2, -8.8, [[-16.5, -11.5]]);
+
+            buildWallX(-33.2, -30.2, -2.55, [[-16.2, -12.8]]);
+            buildWallX(-38.8, -30.2, -2.55, [[-25.2, -21.8]]);
+            buildWallZ(-37.3, -41.2, -30.8, []);
+            buildWallX(-41.2, -37.6, -29.6, []);
+            buildWallX(-30.8, -37.6, -29.6, []);
+            buildWallZ(-29.6, -41.2, -30.8, [[-38.5, -33.5]]);
+
+            buildWallZ(-5.2, -73.2, -63.6, []);
+            buildWallZ( 5.2, -73.2, -63.6, []);
+            buildWallX(-73.2, -5.6, 5.6, []);
+            buildWallX(-63.6, -5.6, 5.6, [[-2.4, 2.4]]);
+
+            // Enclose the 7 Dark Side Hiding Alcoves + Chalk Hiding Marker Posts!
+            const addAlcoveShell = (z0, z1, xOpen, xBack) => {
+                const xm = (xOpen + xBack) * 0.5;
+                const w = Math.abs(xBack - xOpen);
+                addBox(xBack, H * 0.5, (z0 + z1) * 0.5, 0.7, H, z1 - z0 + 0.7);
+                addBox(xm, H * 0.5, z0, w, H, 0.7);
+                addBox(xm, H * 0.5, z1, w, H, 0.7);
+                const post = new THREE.Mesh(new THREE.BoxGeometry(0.24, H, 0.24), woodMat);
+                post.position.set(xOpen, H * 0.5, z0 + 0.35);
+                const post2 = post.clone(); post2.position.z = z1 - 0.35;
+                const sign = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.34, 0.34), new THREE.MeshBasicMaterial({ color: 0x34d399 }));
+                sign.position.set(xOpen + (xBack > xOpen ? -0.14 : 0.14), 1.45, z0 + 0.35);
+                mineRoot.add(post, post2, sign);
+            };
+            const addAlcoveShellX = (x0, x1, zOpen, zBack) => {
+                const zm = (zOpen + zBack) * 0.5;
+                const d = Math.abs(zBack - zOpen);
+                addBox((x0 + x1) * 0.5, H * 0.5, zBack, x1 - x0 + 0.7, H, 0.7);
+                addBox(x0, H * 0.5, zm, 0.7, H, d);
+                addBox(x1, H * 0.5, zm, 0.7, H, d);
+                const post = new THREE.Mesh(new THREE.BoxGeometry(0.24, H, 0.24), woodMat);
+                post.position.set(x0 + 0.35, H * 0.5, zOpen);
+                const post2 = post.clone(); post2.position.x = x1 - 0.35;
+                const sign = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.34, 0.06), new THREE.MeshBasicMaterial({ color: 0x34d399 }));
+                sign.position.set(x0 + 0.35, 1.45, zOpen + (zBack > zOpen ? -0.14 : 0.14));
+                mineRoot.add(post, post2, sign);
+            };
+
+            addAlcoveShell(-9.8, -6.4, -2.55, -5.2);
+            addAlcoveShell(-26.8, -23.4, 2.55, 5.2);
+            addAlcoveShell(-51.8, -48.4, -2.55, -5.2);
+            addAlcoveShellX(11.8, 15.2, -11.5, -8.8);
+            addAlcoveShellX(20.8, 24.2, -16.5, -19.4);
+            addAlcoveShellX(-16.2, -12.8, -33.5, -30.8);
+            addAlcoveShellX(-25.2, -21.8, -38.5, -41.4);
+
+            // 3B. ORGANIC ROUNDED CAVE ARCHES, STALACTITES, WATERFALLS & CEILING BATS!
+            buildOrganicCaveShell(rockMat);
+
+            // 4. ELEVATOR LIFT CAGE & EXTRACTION HOIST LEVER AT HUB (z = 4.2)
+            {
+                liftCage = new THREE.Group();
+                liftCage.position.set(0, 0, 3.8);
+                const plat = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.18, 2.8), ironMat);
+                plat.position.y = 0.09;
+                liftCage.add(plat);
+                [[-1.7, -1.3], [1.7, -1.3], [-1.7, 1.3], [1.7, 1.3]].forEach(([px, pz]) => {
+                    const p = new THREE.Mesh(new THREE.BoxGeometry(0.14, 3.5, 0.14), ironMat);
+                    p.position.set(px, 1.75, pz);
+                    liftCage.add(p);
+                });
+                const roof = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.18, 2.8), ironMat);
+                roof.position.y = 3.5;
+                const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 12, 6), steelMat);
+                cable.position.y = 9.5;
+                liftCage.add(roof, cable);
+
+                const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 6), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
+                bulb.position.set(0, 3.28, 0);
+                liftCage.add(bulb);
+                mineRoot.add(liftCage);
+
+                const box = new THREE.Mesh(new THREE.BoxGeometry(0.45, 1.25, 0.45), ironMat);
+                box.position.set(2.85, 0.62, 3.2);
+                liftLeverPivot = new THREE.Group();
+                liftLeverPivot.position.set(2.65, 1.05, 3.2);
+                const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.72, 6), rustMat);
+                handle.position.y = 0.34;
+                const knob = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 6), new THREE.MeshBasicMaterial({ color: 0xf59e0b }));
+                knob.position.y = 0.72;
+                liftLeverPivot.add(handle, knob);
+                liftLeverPivot.rotation.z = 0.48;
+                mineRoot.add(box, liftLeverPivot);
+            }
+
+            // 5. IRON RAILS, SLEEPERS & AUTHENTIC INDUSTRIAL RAILWAY TRACK SWITCHES (VÝHYBKY)!
+            RAIL_SEGS.forEach(seg => {
+                const A = RAIL_NODES[seg.a], B = RAIL_NODES[seg.b];
+                const midX = (A.x + B.x) * 0.5, midZ = (A.z + B.z) * 0.5;
+                const yaw = Math.atan2(B.x - A.x, B.z - A.z);
+                const g = new THREE.Group();
+                g.position.set(midX, 0.04, midZ);
+                g.rotation.y = yaw;
+
+                [-0.53, 0.53].forEach(rx => {
+                    const r = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.10, seg.len), steelMat);
+                    r.position.set(rx, 0.06, 0);
+                    g.add(r);
+                });
+                const count = Math.floor(seg.len / 1.15);
+                for (let k = 0; k <= count; k++) {
+                    const sz = -seg.len * 0.5 + (k / count) * seg.len;
+                    const tie = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.07, 0.22), woodMat);
+                    tie.position.set(0, 0.01, sz);
+                    g.add(tie);
+                }
+                mineRoot.add(g);
+            });
+
+            // Clean, Unmistakable Railway Switch: Simple Lever Stick + Glowing 3D Directional Arrow Sign!
+            // (Rails on the floor stay 100% clean with no messy overlapping metal plates or tubes!)
+            const addTrackSwitch = (id, nodeKey, lx, lz, branchDirX, labelStraight, labelBranch) => {
+                const sg = new THREE.Group();
+                sg.position.set(lx, 0, lz);
+
+                // 1. Simple Grounded Iron Lever Base + Single Clean Throw Stick (Tyčka)
+                const base = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.34, 0.36), ironMat);
+                base.position.y = 0.17;
+                sg.add(base);
+
+                const leverPivot = new THREE.Group();
+                leverPivot.position.set(0, 0.32, 0);
+                const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.032, 0.96, 8), steelMat);
+                stick.position.y = 0.48;
+                const handleKnob = new THREE.Mesh(new THREE.SphereGeometry(0.075, 10, 8), new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.4, metalness: 0.3 }));
+                handleKnob.position.y = 0.98;
+                leverPivot.add(stick, handleKnob);
+                leverPivot.rotation.x = 0.38;
+                sg.add(leverPivot);
+
+                // 2. Simple Clean Post with Unmistakable Glowing 3D Directional Arrow (Směrovka)!
+                const post = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.05, 1.62, 8), ironMat);
+                post.position.set(0, 0.81, -0.46);
+                sg.add(post);
+
+                // Arrow Pivot: local -Z points straight North; rotates ±90° to point straight into East/West branch!
+                const arrowPivot = new THREE.Group();
+                arrowPivot.position.set(0, 1.66, -0.46);
+
+                const arrowMat = new THREE.MeshStandardMaterial({
+                    color: 0x22c55e,
+                    emissive: 0x16a34a,
+                    emissiveIntensity: 0.95,
+                    roughness: 0.35
+                });
+                const backing = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.12, 8), ironMat);
+                // Clean bold arrow shaft along -Z
+                const arrowShaft = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 0.56), arrowMat);
+                arrowShaft.position.set(0, 0, -0.14);
+                // Sharp triangular arrowhead pointing strictly toward -Z
+                const arrowHead = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.38, 4), arrowMat);
+                arrowHead.rotation.x = -Math.PI / 2;
+                arrowHead.rotation.z = Math.PI / 4;
+                arrowHead.scale.set(1.0, 1.0, 0.65);
+                arrowHead.position.set(0, 0, -0.58);
+
+                arrowPivot.add(backing, arrowShaft, arrowHead);
+                sg.add(arrowPivot);
+                mineRoot.add(sg);
+
+                switches.push({
+                    id, nodeKey, x: lx, z: lz,
+                    route: 'straight', // 'straight' | 'branch'
+                    animFrac: 0,       // 0 = straight (-Z), 1 = branch (±X)
+                    branchDirX,
+                    labelStraight, labelBranch,
+                    leverPivot, arrowPivot, arrowMat
+                });
+            };
+            addTrackSwitch('swA', 'J1', -1.78, -12.4,  1, 'Straight (Main Drift)', 'Right / East (Flooded Gallery)');
+            addTrackSwitch('swB', 'J2',  1.78, -34.4, -1, 'Straight (Deep Abyss)', 'Left / West (Timber Drift)');
+
+            // 6. REGULAR WOODEN MINE TIMBER ARCHES + 4 INTERACTIVE CRACKING SUPPORTS!
+            const addTimberArch = (x, z, rotY) => {
+                const ag = new THREE.Group();
+                ag.position.set(x, 0, z);
+                ag.rotation.y = rotY;
+                [-1.98, 1.98].forEach(px => {
+                    const post = new THREE.Mesh(new THREE.BoxGeometry(0.28, 3.85, 0.28), woodMat);
+                    post.position.set(px, 1.92, 0);
+                    const knee = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.95, 0.22), woodMat);
+                    knee.position.set(px > 0 ? px - 0.35 : px + 0.35, 3.35, 0);
+                    knee.rotation.z = px > 0 ? -0.78 : 0.78;
+                    ag.add(post, knee);
+                });
+                const beam = new THREE.Mesh(new THREE.BoxGeometry(4.3, 0.30, 0.30), woodMat);
+                beam.position.set(0, 3.72, 0);
+                ag.add(beam);
+                mineRoot.add(ag);
+            };
+            [-6, -18, -30, -44, -58].forEach(z => addTimberArch(0, z, 0));
+            [7, 17, 25].forEach(x => addTimberArch(x, -14, Math.PI / 2));
+            [-7, -18, -26].forEach(x => addTimberArch(x, -36, Math.PI / 2));
+
+            // 4 Interactive Unstable / Cracked Timber Supports over the rails!
+            const addInteractiveSupport = (id, segId, tPos, rotY, initialCracked = false) => {
+                const pt = getRailPoint(segId, tPos);
+                const sg = new THREE.Group();
+                sg.position.set(pt.x, 0, pt.z);
+                sg.rotation.y = rotY;
+
+                [-1.95, 1.95].forEach(px => {
+                    const post = new THREE.Mesh(new THREE.BoxGeometry(0.28, 3.85, 0.28), woodMat);
+                    post.position.set(px, 1.92, 0);
+                    sg.add(post);
+                });
+                const crackedBeam = new THREE.Mesh(new THREE.BoxGeometry(4.25, 0.32, 0.32), woodMat);
+                crackedBeam.position.set(0, 3.70, 0);
+                sg.add(crackedBeam);
+
+                const rubbleGroup = new THREE.Group();
+                const rubbleMat = new THREE.MeshStandardMaterial({ color: 0x3b3d42, roughness: 0.95, flatShading: true });
+                for (let k = 0; k < 7; k++) {
+                    const r = new THREE.Mesh(new THREE.DodecahedronGeometry(0.55 + Math.random() * 0.35, 0), rubbleMat);
+                    r.position.set((Math.random() - 0.5) * 2.5, 0.45 + (k % 2) * 0.35, (Math.random() - 0.5) * 1.1);
+                    rubbleGroup.add(r);
+                }
+                rubbleGroup.visible = false;
+                sg.add(rubbleGroup);
+
+                const bracePost = new THREE.Mesh(new THREE.BoxGeometry(0.32, 3.85, 0.32), new THREE.MeshStandardMaterial({ color: 0x8a5a32, roughness: 0.85 }));
+                bracePost.position.set(-1.45, 1.92, 0.35);
+                bracePost.visible = false;
+                sg.add(bracePost);
+
+                mineRoot.add(sg);
+                supports.push({
+                    id, segId, tPos, x: pt.x, z: pt.z, rotY,
+                    state: initialCracked ? 'cracked' : 'stable',
+                    integrity: initialCracked ? 48 : 100,
+                    rubbleHP: 3,
+                    group: sg, crackedBeam, rubbleGroup, bracePost,
+                    dustCD: 0
+                });
+            };
+            addInteractiveSupport('sup1', 0, 0.65, 0, true);
+            addInteractiveSupport('sup2', 1, 0.52, Math.PI / 2, true);
+            addInteractiveSupport('sup3', 3, 0.48, Math.PI / 2, true);
+            addInteractiveSupport('sup4', 4, 0.55, 0, false);
+
+            // 7. GROUNDED ROCK OUTCROPS RISING FROM THE CAVERN FLOOR WITH PROTRUDING BLUE RELIC CRYSTALS!
+            const outcropRockMat = new THREE.MeshStandardMaterial({ map: texRock, color: 0x4b515c, roughness: 0.92, flatShading: true });
+            const cryMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 1.55, roughness: 0.14, metalness: 0.32 });
+
+            const addOreVein = (id, x, z) => {
+                const vg = new THREE.Group();
+                vg.position.set(x, 0, z); // Planted solidly INTO the cavern floor (y = 0)!
+
+                // Main craggy basalt rock formation jutting up from the earth
+                const mainRock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.95, 0), outcropRockMat);
+                mainRock.scale.set(1.18, 0.88, 1.05);
+                mainRock.position.set(0, 0.44, 0);
+                mainRock.rotation.set(0.18, Math.random() * 6.28, -0.14);
+                vg.add(mainRock);
+
+                // Secondary floor shoulder boulders anchoring the outcrop naturally into the dirt
+                for (let b = 0; b < 4; b++) {
+                    const ang = (b / 4) * Math.PI * 2 + 0.4;
+                    const sub = new THREE.Mesh(new THREE.DodecahedronGeometry(0.42 + (b % 2) * 0.14, 0), outcropRockMat);
+                    sub.scale.set(1.2, 0.65, 1.0);
+                    sub.position.set(Math.cos(ang) * 0.72, 0.18, Math.sin(ang) * 0.72);
+                    vg.add(sub);
+                }
+
+                // 6 Sharp Hexagonal Glowing Blue Relic Crystals jammed into the rock outcrop!
+                // When mined, crystals progressively break off & vanish completely, leaving the empty dark stone!
+                const crystalMeshes = [];
+                const crystalSpecs = [
+                    { ox:  0.00, oy: 0.88, oz:  0.00, rx:  0.08, rz: -0.05, r: 0.13, len: 0.88 },
+                    { ox:  0.34, oy: 0.68, oz:  0.22, rx:  0.42, rz: -0.45, r: 0.11, len: 0.74 },
+                    { ox: -0.36, oy: 0.66, oz:  0.18, rx:  0.38, rz:  0.48, r: 0.11, len: 0.70 },
+                    { ox:  0.18, oy: 0.64, oz: -0.36, rx: -0.46, rz: -0.26, r: 0.10, len: 0.66 },
+                    { ox: -0.24, oy: 0.62, oz: -0.30, rx: -0.42, rz:  0.38, r: 0.095, len: 0.60 },
+                    { ox:  0.48, oy: 0.42, oz: -0.10, rx: -0.15, rz: -0.72, r: 0.085, len: 0.52 }
+                ];
+                crystalSpecs.forEach(sp => {
+                    const spire = new THREE.Group();
+                    spire.position.set(sp.ox, sp.oy, sp.oz);
+                    spire.rotation.set(sp.rx, Math.random() * 6.28, sp.rz);
+                    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(sp.r * 0.75, sp.r, sp.len * 0.72, 6), cryMat);
+                    shaft.position.y = sp.len * 0.32;
+                    const tip = new THREE.Mesh(new THREE.ConeGeometry(sp.r * 0.75, sp.len * 0.38, 6), cryMat);
+                    tip.position.y = sp.len * 0.72 + sp.len * 0.16;
+                    spire.add(shaft, tip);
+                    vg.add(spire);
+                    crystalMeshes.push(spire);
+                });
+
+                mineRoot.add(vg);
+                veins.push({ id, x, y: 0.85, z, hp: 4, maxHp: 4, mined: false, shakeT: 0, group: vg, crystalMeshes });
+            };
+
+            // 7 Grounded Relic Outcrops across the 3 Deep Chambers (6 needed to extract!)
+            addOreVein('v_e1',  33.1, -11.3);
+            addOreVein('v_e2',  33.1, -16.7);
+            addOreVein('v_w1', -35.1, -33.1);
+            addOreVein('v_w2', -35.1, -38.9);
+            addOreVein('v_d1',  -3.4, -67.8);
+            addOreVein('v_d2',   3.4, -67.8);
+            addOreVein('v_d3',   0.0, -71.1);
+
+            // 8. SCATTER SPARE BATTERIES & TIMBER PROPS IN CRATES & ALCOVES!
+            const addPickup = (kind, x, z) => {
+                const pg = new THREE.Group();
+                pg.position.set(x, 0, z);
+                if (kind === 'battery') {
+                    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.32, 10), new THREE.MeshStandardMaterial({ color: 0x10b981, emissive: 0x065f46, emissiveIntensity: 0.7, metalness: 0.5 }));
+                    body.position.y = 0.18;
+                    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.06, 8), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
+                    cap.position.y = 0.36;
+                    pg.add(body, cap);
+                } else {
+                    const plank = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.14, 1.35), woodMat);
+                    plank.position.y = 0.09;
+                    plank.rotation.y = Math.random() * Math.PI;
+                    pg.add(plank);
+                }
+                mineRoot.add(pg);
+                pickups.push({ id: Math.random(), kind, x, z, taken: false, mesh: pg });
+            };
+            addPickup('battery', -3.6, -8.1);
+            addPickup('battery',  3.5, -25.1);
+            addPickup('battery', 13.5, -10.2);
+            addPickup('battery', -14.5, -32.2);
+            addPickup('battery', 31.0, -10.5);
+            addPickup('battery', -3.5, -50.1);
+
+            addPickup('timber', -2.6, 1.2);
+            addPickup('timber', 22.5, -17.6);
+            addPickup('timber', -23.5, -39.6);
+            addPickup('timber', -32.0, -32.5);
+            addPickup('timber', 3.4, -65.5);
+
+            // 9. BUILD THE 3D IRON MINECART ON RAILS!
+            buildMinecartMesh(ironMat, rustMat, steelMat);
+
+            // 10. BUILD THE BLIND CAVE PREDATOR!
+            buildBlindPredator();
+        }
+
+        function buildMinecartMesh(ironMat, rustMat, steelMat) {
+            const cg = new THREE.Group();
+            const bed = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.14, 1.72), rustMat);
+            bed.position.y = 0.44;
+            const sideL = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.72, 1.76), rustMat);
+            sideL.position.set(-0.56, 0.78, 0);
+            const sideR = sideL.clone(); sideR.position.x = 0.56;
+            const front = new THREE.Mesh(new THREE.BoxGeometry(1.22, 0.72, 0.10), rustMat);
+            front.position.set(0, 0.78, 0.84);
+            const back = front.clone(); back.position.z = -0.84;
+            // Front mining cart headlamp lantern
+            const cLamp = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 6), new THREE.MeshBasicMaterial({ color: 0xfbbf24 }));
+            cLamp.position.set(0, 0.92, 0.92);
+            cg.add(bed, sideL, sideR, front, back, cLamp);
+
+            cart.wheels = [];
+            [[-0.53, -0.52], [0.53, -0.52], [-0.53, 0.52], [0.53, 0.52]].forEach(([wx, wz]) => {
+                const w = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.08, 12), steelMat);
+                w.rotation.z = Math.PI / 2;
+                w.position.set(wx, 0.24, wz);
+                cg.add(w);
+                cart.wheels.push(w);
+            });
+
+            // 6 Glowing Relic Ore Chunks that visibly fill the cart as you deposit!
+            cart.oreMeshes = [];
+            const cryMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 1.4, roughness: 0.2 });
+            const offsets = [[-0.26, -0.35], [0.26, -0.35], [0, 0], [-0.26, 0.35], [0.26, 0.35], [0, 0.05]];
+            offsets.forEach(([ox, oz], idx) => {
+                const m = new THREE.Mesh(new THREE.OctahedronGeometry(0.24, 0), cryMat);
+                m.position.set(ox, 0.68 + (idx === 5 ? 0.26 : 0), oz);
+                m.visible = false;
+                cg.add(m);
+                cart.oreMeshes.push(m);
+            });
+
+            mineRoot.add(cg);
+            cart.group = cg;
+        }
+
+        function buildBlindPredator() {
+            const pg = new THREE.Group();
+            const skinMat = new THREE.MeshStandardMaterial({ color: 0x8f837d, roughness: 0.72 });
+            const darkMat = new THREE.MeshStandardMaterial({ color: 0x2a1d1f, roughness: 0.85 });
+            const veinMat = new THREE.MeshBasicMaterial({ color: 0xe11d48 });
+
+            // Hunched, gaunt subterranean crawler-stalker!
+            const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.32, 0.88, 6, 8), skinMat);
+            torso.position.set(0, 1.52, 0); torso.rotation.x = 0.42;
+            const spine = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.78, 0.22), darkMat);
+            spine.position.set(0, 1.68, -0.26); spine.rotation.x = 0.42;
+
+            // Eyeless elongated skull with pale sensory ridges & snapping jaw!
+            const head = new THREE.Group();
+            head.position.set(0, 2.08, 0.38);
+            const skull = new THREE.Mesh(new THREE.SphereGeometry(0.28, 10, 8), skinMat);
+            skull.scale.set(0.85, 0.9, 1.38);
+            const jaw = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.14, 0.34), darkMat);
+            jaw.position.set(0, -0.18, 0.12);
+            // Sensory acoustic ear-frills (NO eyes — purely blind echolocator!)
+            [-0.28, 0.28].forEach(ex => {
+                const frill = new THREE.Mesh(new THREE.ConeGeometry(0.10, 0.32, 5), veinMat);
+                frill.rotation.z = ex > 0 ? -1.1 : 1.1;
+                frill.position.set(ex, 0.05, -0.05);
+                head.add(frill);
+            });
+            head.add(skull, jaw);
+
+            const legGeo = new THREE.CapsuleGeometry(0.11, 0.95, 5, 7);
+            const legL = new THREE.Mesh(legGeo, skinMat); legL.position.set(-0.28, 0.62, -0.08);
+            const legR = new THREE.Mesh(legGeo, skinMat); legR.position.set( 0.28, 0.62, -0.08);
+
+            const armGeo = new THREE.CapsuleGeometry(0.085, 1.15, 5, 7);
+            const armL = new THREE.Mesh(armGeo, skinMat); armL.position.set(-0.46, 1.48, 0.22); armL.rotation.x = 0.65;
+            const armR = new THREE.Mesh(armGeo, skinMat); armR.position.set( 0.46, 1.48, 0.22); armR.rotation.x = 0.65;
+
+            pg.add(torso, spine, head, legL, legR, armL, armR);
+            mineRoot.add(pg);
+            predator.group = pg;
+            predator.head = head; predator.jaw = jaw;
+            predator.legL = legL; predator.legR = legR;
+            predator.armL = armL; predator.armR = armR;
+        }
+
+        // ============================================================================
+        // FIRST-PERSON PICKAXE & HEADLAMP SPOTLIGHT
+        // ============================================================================
+        function buildFirstPersonRig() {
+            fpRig = new THREE.Group();
+            camera.add(fpRig);
+            scene.add(camera);
+
+            // Battery-Powered Helmet Headlamp SpotLight
+            headSpot = new THREE.SpotLight(0xfff1d6, 28, 34, Math.PI / 3.8, 0.52, 1.45);
+            headSpot.position.set(0, 0.10, -0.05);
+            headSpot.target.position.set(0, -0.06, -10);
+            camera.add(headSpot);
+            camera.add(headSpot.target);
+
+            // Right-Hand Rusty Iron Mining Pickaxe!
+            pickaxeGroup = new THREE.Group();
+            pickaxeGroup.position.set(0.38, -0.34, -0.58);
+            const hMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.88 });
+            const mMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.35, metalness: 0.82 });
+
+            const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.026, 0.72, 8), hMat);
+            handle.position.y = 0.12;
+            const headCenter = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.085, 0.12), mMat);
+            headCenter.position.set(0, 0.44, 0);
+            const frontSpike = new THREE.Mesh(new THREE.ConeGeometry(0.036, 0.28, 5), mMat);
+            frontSpike.rotation.x = -Math.PI / 2 + 0.18;
+            frontSpike.position.set(0, 0.42, -0.17);
+            const backChisel = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.036, 0.22), mMat);
+            backChisel.rotation.x = -0.18;
+            backChisel.position.set(0, 0.42, 0.14);
+
+            pickaxeGroup.add(handle, headCenter, frontSpike, backChisel);
+            fpRig.add(pickaxeGroup);
+
+            // Left-Hand Heavy Glowing Relic Crystal (Visible when carrying 1/1 Relic -> 3x Slower!)
+            carriedRelicRig = new THREE.Group();
+            carriedRelicRig.position.set(-0.34, -0.32, -0.52);
+            const rMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 1.4, roughness: 0.16 });
+            const c1 = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.085, 0.34, 6), rMat);
+            const c2 = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.14, 6), rMat);
+            c2.position.y = 0.24;
+            const c3 = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.06, 0.24, 6), rMat);
+            c3.position.set(0.07, -0.02, 0.02); c3.rotation.z = -0.38;
+            const baseChunk = new THREE.Mesh(new THREE.DodecahedronGeometry(0.11, 0), new THREE.MeshStandardMaterial({ color: 0x2b2e35, roughness: 0.92, flatShading: true }));
+            baseChunk.position.y = -0.14;
+            carriedRelicRig.add(c1, c2, c3, baseChunk);
+            carriedRelicRig.visible = false;
+            fpRig.add(carriedRelicRig);
+        }
+
+        // ============================================================================
+        // ACOUSTIC NOISE SYSTEM & BLIND PREDATOR PATHFINDING
+        // ============================================================================
+        // Tunnel Graph Nodes for clean predator navigation!
+        const NAV_NODES = [
+            { id: 0, x:   0, z:  -3.5, nbrs: [1] },          // Hub Entrance
+            { id: 1, x:   0, z: -14.0, nbrs: [0, 2, 4] },    // Junction 1
+            { id: 2, x:  16, z: -14.0, nbrs: [1, 3] },       // East Mid
+            { id: 3, x:  30, z: -14.0, nbrs: [2] },          // East Chamber
+            { id: 4, x:   0, z: -36.0, nbrs: [1, 5, 7] },    // Junction 2
+            { id: 5, x: -16, z: -36.0, nbrs: [4, 6] },       // West Mid
+            { id: 6, x: -32, z: -36.0, nbrs: [5] },          // West Chamber
+            { id: 7, x:   0, z: -52.0, nbrs: [4, 8] },       // Deep Drift
+            { id: 8, x:   0, z: -67.0, nbrs: [7] }           // Deep Vault
+        ];
+
+        function nearestNavNode(x, z) {
+            let best = 0, bestD = Infinity;
+            for (let i = 0; i < NAV_NODES.length; i++) {
+                const d = Math.hypot(NAV_NODES[i].x - x, NAV_NODES[i].z - z);
+                if (d < bestD) { bestD = d; best = i; }
+            }
+            return best;
+        }
+
+        function computeNavPath(fromX, fromZ, toX, toZ) {
+            const s = nearestNavNode(fromX, fromZ);
+            const g = nearestNavNode(toX, toZ);
+            const q = [s];
+            const prev = new Map([[s, -1]]);
+            while (q.length > 0) {
+                const u = q.shift();
+                if (u === g) break;
+                for (const v of NAV_NODES[u].nbrs) {
+                    if (!prev.has(v)) { prev.set(v, u); q.push(v); }
+                }
+            }
+            const pts = [];
+            let cur = g;
+            while (cur !== -1 && cur !== undefined) {
+                pts.unshift({ x: NAV_NODES[cur].x, z: NAV_NODES[cur].z });
+                cur = prev.get(cur);
+            }
+            // Append exact target coordinates inside the tunnel centerline (never enters deep hiding alcoves!)
+            const clampedTo = clampToMainCorridor(toX, toZ);
+            pts.push(clampedTo);
+            return pts;
+        }
+
+        function clampToMainCorridor(x, z) {
+            // Keep predator waypoints in main tunnels so hidden players inside alcoves are truly safe!
+            if (x > 2.2) return { x: THREE.MathUtils.clamp(x, 2.5, 32), z: -14.0 };
+            if (x < -2.2) return { x: THREE.MathUtils.clamp(x, -34, -2.5), z: -36.0 };
+            return { x: 0, z: THREE.MathUtils.clamp(z, -69, -4.5) };
+        }
+
+        function emitNoise(amount, srcX, srcZ, label = '') {
+            player.noise = Math.min(100, player.noise + amount);
+            if (state.phase !== 'PLAYING') return;
+
+            const dist = Math.hypot(predator.x - srcX, predator.z - srcZ);
+
+            // During post-search Retreat / Grace Window, predator ignores minor noises (cart, switches, walking)
+            // so the player genuinely gets breathing room after successfully hiding!
+            if (predator.mode === 'retreat' || predator.ignoreMinorTimer > 0) {
+                if (amount < 45 || dist > 18) return;
+            }
+
+            // Realistic hearing ranges: Pickaxe/Cave-in = 36m; Cart/Switch = 14m (only if already close!)
+            const hearRange = amount >= 45 ? 36 : (amount >= 24 ? 20 : 14);
+            if (dist < hearRange && amount >= 12) {
+                const wasCalm = (predator.mode === 'patrol' || predator.mode === 'retreat');
+                predator.mode = amount >= 45 ? 'hunt' : 'investigate';
+                predator.path = computeNavPath(predator.x, predator.z, srcX, srcZ);
+                predator.pathIdx = 0;
+                predator.searchTimer = 3.8;
+
+                if ((wasCalm && amount >= 30) || (amount >= 45 && predator.roarCD <= 0)) {
+                    predator.roarCD = 9.0;
+                    const vol = THREE.MathUtils.clamp(1.1 - dist / 52, 0.25, 1.0);
+                    playPredatorRoar(vol);
+                    state.camShake = Math.max(state.camShake, 0.42 * vol);
+                    showToast('👁️ ROAR IN THE TUNNELS!', 'It heard the loud echo — duck into an alcove [C] & cut lamp [L]!');
+                }
+            }
+        }
+
+        // ============================================================================
+        // PICKAXE STRIKE, PARTICLES & CONTEXTUAL INTERACTIONS [E] / [F] / [R]
+        // ============================================================================
+        const pGeo = new THREE.SphereGeometry(0.065, 5, 5);
+        const pMats = new Map();
+        function spawnBurst(pos, hex, count = 8, spd = 3.2) {
+            if (!pMats.has(hex)) pMats.set(hex, new THREE.MeshBasicMaterial({ color: hex }));
+            const mat = pMats.get(hex);
+            for (let i = 0; i < count; i++) {
+                const m = new THREE.Mesh(pGeo, mat);
+                m.position.copy(pos);
+                scene.add(m);
+                const a = Math.random() * 6.28;
+                particles.push({
+                    mesh: m,
+                    vel: new THREE.Vector3(Math.cos(a) * spd * (0.4 + Math.random()), 1.0 + Math.random() * 2.5, Math.sin(a) * spd * (0.4 + Math.random())),
+                    life: 0.4 + Math.random() * 0.35, maxLife: 0.75
+                });
+            }
+        }
+
+        function performPickaxeHit() {
+            const fwd = new THREE.Vector3();
+            camera.getWorldDirection(fwd);
+            const eye = camera.position.clone();
+
+            // 1. Check Collapsed Cave-In Rubble blocking rails!
+            for (let i = 0; i < supports.length; i++) {
+                const sup = supports[i];
+                if (sup.state !== 'collapsed') continue;
+                const d = Math.hypot(sup.x - player.x, sup.z - player.z);
+                if (d < 3.4) {
+                    sup.rubbleHP--;
+                    playPickaxeClang(false);
+                    spawnBurst(new THREE.Vector3(sup.x, 0.8, sup.z), 0x64748b, 14, 4.0);
+                    emitNoise(55, sup.x, sup.z, 'rubble');
+                    if (sup.rubbleHP <= 0) {
+                        sup.state = 'cracked';
+                        sup.integrity = 35;
+                        sup.rubbleGroup.visible = false;
+                        showToast('⛏️ RUBBLE CLEARED!', 'Rails clear — brace the cracked timber [E] with a Plank!');
+                    }
+                    return;
+                }
+            }
+
+            // 2. Check Grounded Relic Rock Outcrops!
+            for (let i = 0; i < veins.length; i++) {
+                const v = veins[i];
+                if (v.mined) continue;
+                const toV = new THREE.Vector3(v.x, v.y, v.z).sub(eye);
+                if (toV.length() < 3.45 && toV.normalize().dot(fwd) > 0.65) {
+                    if (state.invOre >= MAX_CARRY_ORE) {
+                        showToast('💎 ALREADY CARRYING A RELIC (1/1)', 'Load your heavy Relic into the Minecart [F] first!');
+                        return;
+                    }
+                    v.hp--;
+                    v.shakeT = 0.22;
+                    playPickaxeClang(true);
+                    spawnBurst(new THREE.Vector3(v.x, 0.95, v.z), 0x38bdf8, 14, 4.2);
+                    emitNoise(54, v.x, v.z, 'ore');
+
+                    // Progressively shatter individual protruding blue crystals off the rock!
+                    const keepCount = Math.ceil((v.hp / v.maxHp) * v.crystalMeshes.length);
+                    v.crystalMeshes.forEach((cm, idx) => { cm.visible = (idx < keepCount); });
+
+                    // Nearby cracked timber vibrates slightly from mining shockwaves!
+                    supports.forEach(s => {
+                        if (s.state === 'cracked' && Math.hypot(s.x - v.x, s.z - v.z) < 20) {
+                            s.integrity = Math.max(5, s.integrity - 7);
+                        }
+                    });
+
+                    if (v.hp <= 0) {
+                        v.mined = true;
+                        v.crystalMeshes.forEach(cm => { cm.visible = false; });
+                        state.invOre = 1;
+                        updateInventoryHUD();
+                        playTone(740, 0.18, 'sine', 0.09, 1180);
+                        showToast('💎 HEAVY RELIC EXTRACTED!', 'Movement 3× slower — Load into your Minecart [F]!');
+                    }
+                    return;
+                }
+            }
+
+            // 3. Whiffed rock strike — still makes metallic cave noise!
+            playPickaxeClang(false);
+            emitNoise(22, player.x, player.z, 'rock');
+        }
+
+        const _camFwd = new THREE.Vector3();
+        const _proj = new THREE.Vector3();
+        function kbdTag(key, cls = 'bg-amber-400 text-slate-950') {
+            return `<kbd class="inline-block px-1.5 py-0.5 rounded font-mono-num text-[9px] font-black ${cls} mr-1">${key}</kbd>`;
+        }
+
+        function findBestInteraction() {
+            camera.getWorldDirection(_camFwd);
+            let best = null, bestScore = Infinity;
+            const pick = (cand, sc) => { if (sc < bestScore) { bestScore = sc; best = cand; } };
+
+            // 1. Minecart!
+            const dCart = Math.hypot(cart.x - player.x, cart.z - player.z);
+            if (dCart < 3.4) {
+                const pt = getRailPoint(cart.segId, cart.t);
+                const lookDot = _camFwd.x * pt.dirX + _camFwd.z * pt.dirZ;
+                const pushDirLabel = lookDot >= 0 ? 'Push Deeper' : 'Push Toward Lift';
+                let keysHtml = `<span class="text-amber-300">${kbdTag('E')}${pushDirLabel}</span>`;
+                if (state.invOre > 0 && cart.oreCount < RELIC_GOAL) {
+                    keysHtml += `<span class="text-cyan-300">${kbdTag('F', 'bg-cyan-400 text-slate-950')}Load Relic (${state.invOre})</span>`;
+                }
+                pick({
+                    kind: 'cart',
+                    worldPos: new THREE.Vector3(cart.x, 1.48, cart.z),
+                    title: `🛒 Iron Minecart (${cart.oreCount}/${RELIC_GOAL} 💎)`,
+                    subHtml: cart.oreCount >= RELIC_GOAL
+                        ? `<span class="text-emerald-300">FULLY LOADED! Push back to the Elevator Hub!</span>`
+                        : `<span class="text-slate-200">Roll along rails to haul heavy Relic Crystals</span>`,
+                    showBar: true,
+                    barColor: 'from-cyan-400 to-emerald-400',
+                    progressPct: Math.round((cart.oreCount / RELIC_GOAL) * 100),
+                    progressLabel: 'Relic Cargo',
+                    keysHtml
+                }, dCart - 0.5);
+            }
+
+            // 2. Elevator Extraction Hoist Lever (x = 2.85, z = 3.2)
+            const dLift = Math.hypot(2.85 - player.x, 3.2 - player.z);
+            if (dLift < 3.0) {
+                const cartAtLift = (cart.segId === 0 && cart.t < 0.28);
+                const ready = (cartAtLift && cart.oreCount >= RELIC_GOAL);
+                pick({
+                    kind: 'hoist',
+                    worldPos: new THREE.Vector3(2.85, 1.75, 3.2),
+                    title: `⛓️ Elevator Hoist Lever`,
+                    subHtml: ready
+                        ? `<span class="text-emerald-300">Minecart docked with ${cart.oreCount} Relics — Ready to Ascend!</span>`
+                        : `<span class="text-amber-200">Need ${RELIC_GOAL} Relics in Cart docked at Hub (Now: ${cart.oreCount}/${RELIC_GOAL}${cartAtLift ? '' : ' • Cart away'})</span>`,
+                    keysHtml: ready
+                        ? `<span class="text-cyan-300">${kbdTag('E', 'bg-cyan-400 text-slate-950')}Pull Lever &amp; Escape!</span>`
+                        : `<span class="text-slate-400">Hoist Locked</span>`
+                }, dLift - 0.3);
+            }
+
+            // 3. Railway Track Switches (Výhybky!)
+            switches.forEach(sw => {
+                const d = Math.hypot(sw.x - player.x, sw.z - player.z);
+                if (d < 3.0) {
+                    const activeLbl = sw.route === 'straight' ? sw.labelStraight : sw.labelBranch;
+                    const nextLbl   = sw.route === 'straight' ? sw.labelBranch   : sw.labelStraight;
+                    pick({
+                        kind: 'switch', obj: sw,
+                        worldPos: new THREE.Vector3(sw.x, 1.65, sw.z),
+                        title: `🔀 Track Switch (${sw.nodeKey === 'J1' ? 'Junction A' : 'Junction B'})`,
+                        subHtml: `<span class="text-emerald-300">Routed → ${activeLbl}</span>`,
+                        keysHtml: `<span class="text-amber-300">${kbdTag('E')}Throw Switch → ${nextLbl}</span>`
+                    }, d - 0.35);
+                }
+            });
+
+            // 4. Cracked / Collapsed Timber Supports (Výdřevy!)
+            supports.forEach(sup => {
+                if (sup.state === 'stable' || sup.state === 'braced') return;
+                const d = Math.hypot(sup.x - player.x, sup.z - player.z);
+                if (d < 3.4) {
+                    if (sup.state === 'collapsed') {
+                        pick({
+                            kind: 'rubble', obj: sup,
+                            worldPos: new THREE.Vector3(sup.x, 1.55, sup.z),
+                            title: `🪨 Cave-In Blocking Rails!`,
+                            subHtml: `<span class="text-rose-300">Rubble blocks the Minecart (${sup.rubbleHP}/3 hits)</span>`,
+                            keysHtml: `<span class="text-amber-300">${kbdTag('LMB')}Smash Rubble with Pickaxe</span>`
+                        }, d - 0.25);
+                    } else {
+                        const hasWood = state.invTimber > 0;
+                        pick({
+                            kind: 'support', obj: sup,
+                            worldPos: new THREE.Vector3(sup.x, 2.3, sup.z),
+                            title: `⚠️ Cracked Timber Support`,
+                            subHtml: `<span class="text-orange-300">Creaking ceiling! Integrity: ${Math.round(sup.integrity)}%</span>`,
+                            showBar: true,
+                            barColor: 'from-rose-600 to-amber-400',
+                            progressPct: Math.round(sup.integrity),
+                            progressLabel: 'Timber Stability',
+                            keysHtml: hasWood
+                                ? `<span class="text-emerald-300">${kbdTag('E', 'bg-emerald-400 text-slate-950')}Brace Support (1🪵)</span>`
+                                : `<span class="text-rose-300">Need 1🪵 Timber Plank</span>`
+                        }, d - 0.25);
+                    }
+                }
+            });
+
+            // 5. Pickups (Batteries & Timber Planks)
+            pickups.forEach(pk => {
+                if (pk.taken) return;
+                const d = Math.hypot(pk.x - player.x, pk.z - player.z);
+                if (d < 2.8) {
+                    pick({
+                        kind: 'pickup', obj: pk,
+                        worldPos: new THREE.Vector3(pk.x, 0.72, pk.z),
+                        title: pk.kind === 'battery' ? `🔋 Headlamp Battery` : `🪵 Mine Timber Plank`,
+                        subHtml: pk.kind === 'battery'
+                            ? `<span class="text-emerald-200">Press [R] anytime to recharge lamp to 100%</span>`
+                            : `<span class="text-amber-200">Brace cracked mine supports [E]</span>`,
+                        keysHtml: `<span class="text-amber-300">${kbdTag('E')}Pick Up</span>`
+                    }, d);
+                }
+            });
+
+            // 6. Glowing Relic Ore Veins
+            veins.forEach(v => {
+                if (v.mined) return;
+                const d = Math.hypot(v.x - player.x, v.z - player.z);
+                if (d < 3.4) {
+                    pick({
+                        kind: 'vein', obj: v,
+                        worldPos: new THREE.Vector3(v.x, 2.25, v.z),
+                        title: `💎 Rare Relic Crystal Vein`,
+                        subHtml: `<span class="text-cyan-200">Hits remaining: ${v.hp}/${v.maxHp} • ⚠️ Loud mining echo!</span>`,
+                        showBar: true,
+                        barColor: 'from-sky-400 to-cyan-300',
+                        progressPct: Math.round(((v.maxHp - v.hp) / v.maxHp) * 100),
+                        progressLabel: 'Extraction',
+                        keysHtml: state.invOre >= MAX_CARRY_ORE
+                            ? `<span class="text-rose-300">Carrying Heavy Relic (1/1) — Load Cart [F]</span>`
+                            : `<span class="text-amber-300">${kbdTag('LMB')}Mine Crystals with Pickaxe</span>`
+                    }, d);
+                }
+            });
+
+            return best;
+        }
+
+        function triggerInteract() {
+            const inter = findBestInteraction();
+            if (!inter) return;
+
+            if (inter.kind === 'pickup') {
+                const pk = inter.obj;
+                pk.taken = true;
+                pk.mesh.visible = false;
+                playTone(680, 0.11, 'sine', 0.08, 1020);
+                if (pk.kind === 'battery') {
+                    state.invBattery++;
+                    showToast('🔋 BATTERY COLLECTED', `Spare Batteries: ${state.invBattery} (Press [R] to reload)`);
+                } else {
+                    state.invTimber++;
+                    showToast('🪵 TIMBER PLANK', `Props carried: ${state.invTimber}`);
+                }
+                updateInventoryHUD();
+
+            } else if (inter.kind === 'switch') {
+                const sw = inter.obj;
+                sw.route = (sw.route === 'straight') ? 'branch' : 'straight';
+                const isStraight = (sw.route === 'straight');
+                sw.arrowMat.color.setHex(isStraight ? 0x22c55e : 0xf59e0b);
+                sw.arrowMat.emissive.setHex(isStraight ? 0x16a34a : 0xd97706);
+                playSwitchClank();
+                emitNoise(12, sw.x, sw.z, 'switch');
+                showToast('🔀 SWITCH THROWN', `Track routed → ${sw.route === 'straight' ? sw.labelStraight : sw.labelBranch}`);
+
+            } else if (inter.kind === 'support') {
+                const sup = inter.obj;
+                if (state.invTimber <= 0) {
+                    showToast('🪵 NEED TIMBER PLANK', 'Search side alcoves & chambers for wooden planks.');
+                    return;
+                }
+                state.invTimber--;
+                sup.state = 'braced';
+                sup.integrity = 100;
+                sup.crackedBeam.rotation.z = 0;
+                sup.bracePost.visible = true;
+                state.bracedCount++;
+                playPickaxeClang(false);
+                emitNoise(20, sup.x, sup.z, 'brace');
+                updateInventoryHUD();
+                showToast('🔨 TIMBER BRACED!', 'Tunnel support secured permanently.');
+
+            } else if (inter.kind === 'cart') {
+                // Push cart strongly along the rail in the direction player is looking!
+                const pt = getRailPoint(cart.segId, cart.t);
+                const lookDot = _camFwd.x * pt.dirX + _camFwd.z * pt.dirZ;
+                const pushSign = lookDot >= 0 ? 1 : -1;
+                cart.vel = pushSign * 4.4;
+                playCartRumble(0.14);
+                emitNoise(14, cart.x, cart.z, 'cart');
+
+            } else if (inter.kind === 'hoist') {
+                const cartAtLift = (cart.segId === 0 && cart.t < 0.28);
+                if (!cartAtLift || cart.oreCount < RELIC_GOAL) {
+                    playTone(180, 0.16, 'sawtooth', 0.08);
+                    showToast('⛓️ HOIST LOCKED', `Load ${RELIC_GOAL} Relics into your Cart and roll it back to the Elevator!`);
+                    return;
+                }
+                startAscendVictory();
+            }
+        }
+
+        function depositOreIntoCart() {
+            if (state.invOre <= 0) {
+                showToast('💎 NO ORE CARRIED', 'Mine glowing blue Relic Veins [LMB] first!');
+                return;
+            }
+            const dCart = Math.hypot(cart.x - player.x, cart.z - player.z);
+            if (dCart > 3.6) {
+                showToast('🛒 TOO FAR FROM CART', 'Walk up to your Minecart on the rails to load ore!');
+                return;
+            }
+            const space = Math.max(0, RELIC_GOAL - cart.oreCount);
+            const load = Math.min(state.invOre, space);
+            if (load <= 0) {
+                showToast('🛒 CART FULL!', 'Push the cart back to the Elevator Hub to extract!');
+                return;
+            }
+            state.invOre -= load;
+            cart.oreCount += load;
+            for (let k = 0; k < cart.oreMeshes.length; k++) {
+                cart.oreMeshes[k].visible = (k < cart.oreCount);
+            }
+            playTone(540, 0.14, 'triangle', 0.10, 820);
+            emitNoise(10, cart.x, cart.z, 'load');
+            updateInventoryHUD();
+            showToast(`💎 LOADED +${load} RELIC!`, `Minecart Cargo: ${cart.oreCount}/${RELIC_GOAL}` + (cart.oreCount >= RELIC_GOAL ? ' — RETURN TO ELEVATOR!' : ''));
+        }
+
+        function reloadHeadlampBattery() {
+            if (state.invBattery <= 0) {
+                showToast('🔋 NO SPARE BATTERIES', 'Search dark side alcoves & galleries for batteries!');
+                return;
+            }
+            if (player.battery >= 95) {
+                showToast('🔋 BATTERY FULL', 'Headlamp is already charged.');
+                return;
+            }
+            state.invBattery--;
+            player.battery = 100;
+            playTone(760, 0.10, 'square', 0.06, 1140);
+            updateInventoryHUD();
+            showToast('🔋 BATTERY REPLACED', 'Headlamp power restored to 100%!');
+        }
+
+        function updateInventoryHUD() {
+            $('inv-ore').textContent = `${state.invOre}/${MAX_CARRY_ORE}`;
+            $('inv-ore').className = state.invOre >= MAX_CARRY_ORE ? 'text-rose-400' : 'text-cyan-300';
+            $('inv-timber').textContent = state.invTimber;
+            $('inv-batt').textContent = state.invBattery;
+            $('hud-cart-ore').textContent = `${cart.oreCount} / ${RELIC_GOAL}`;
+            const cartAtLift = (cart.segId === 0 && cart.t < 0.28);
+            if (cart.oreCount >= RELIC_GOAL && cartAtLift) {
+                $('hud-lift-status').textContent = 'PULL HOIST LEVER! [E]';
+                $('hud-lift-status').className = 'text-emerald-300 animate-pulse';
+            } else if (cart.oreCount >= RELIC_GOAL) {
+                $('hud-lift-status').textContent = 'Push Cart to Lift!';
+                $('hud-lift-status').className = 'text-amber-300';
+            } else {
+                $('hud-lift-status').textContent = 'Explore & Mine Relics';
+                $('hud-lift-status').className = 'text-slate-400';
+            }
+        }
+
+        // ============================================================================
+        // PLAYER COLLISION (Union of Mine Corridors & Side Alcoves!)
+        // ============================================================================
+        function getZoneAtPoint(px, pz) {
+            for (let i = 0; i < WALK_ZONES.length; i++) {
+                const z = WALK_ZONES[i];
+                if (px >= z.xMin && px <= z.xMax && pz >= z.zMin && pz <= z.zMax) {
+                    return z;
+                }
+            }
+            return null;
+        }
+
+        function isInsideMineWalkable(px, pz) {
+            const centerZone = getZoneAtPoint(px, pz);
+            if (!centerZone) return null;
+            // Verify full player collision circle (8 perimeter points) lies inside the UNION of all tunnels & alcoves!
+            const R = 0.34;
+            for (let k = 0; k < 8; k++) {
+                const a = k * (Math.PI / 4);
+                if (!getZoneAtPoint(px + Math.cos(a) * R, pz + Math.sin(a) * R)) {
+                    return null;
+                }
+            }
+            return centerZone;
+        }
+
+        function isBlockedByCollapse(px, pz) {
+            for (let i = 0; i < supports.length; i++) {
+                const sup = supports[i];
+                if (sup.state !== 'collapsed') continue;
+                if (Math.hypot(px - sup.x, pz - sup.z) < 1.65) return true;
+            }
+            return false;
+        }
+
+        // ============================================================================
+        // MINECART RAIL PHYSICS & JUNCTION SWITCHING
+        // ============================================================================
+        function updateMinecart(dt) {
+            if (Math.abs(cart.vel) > 0.04) {
+                const seg = RAIL_SEGS[cart.segId];
+                const dtFrac = (cart.vel * dt) / seg.len;
+                let nextT = cart.t + dtFrac;
+
+                // Stop cleanly against any collapsed cave-in rubble on this segment!
+                for (let i = 0; i < supports.length; i++) {
+                    const s = supports[i];
+                    if (s.state === 'collapsed' && s.segId === cart.segId) {
+                        const margin = 1.65 / seg.len;
+                        if (cart.t < s.tPos && nextT > s.tPos - margin) {
+                            nextT = s.tPos - margin;
+                            cart.vel = 0;
+                            playSwitchClank();
+                            showToast('🪨 TRACK BLOCKED!', 'Smash the cave-in rubble with your Pickaxe [LMB]!');
+                        } else if (cart.t > s.tPos && nextT < s.tPos + margin) {
+                            nextT = s.tPos + margin;
+                            cart.vel = 0;
+                            playSwitchClank();
+                        }
+                    }
+                }
+
+                // Transition across rail junctions using Switch A & Switch B!
+                if (nextT > 1.0) {
+                    if (cart.segId === 0) {
+                        const swA = switches.find(s => s.id === 'swA');
+                        cart.segId = (swA && swA.route === 'branch') ? 1 : 2;
+                        nextT = 0.01;
+                    } else if (cart.segId === 2) {
+                        const swB = switches.find(s => s.id === 'swB');
+                        cart.segId = (swB && swB.route === 'branch') ? 3 : 4;
+                        nextT = 0.01;
+                    } else {
+                        nextT = 0.98;
+                        cart.vel = 0;
+                    }
+                } else if (nextT < 0.0) {
+                    if (cart.segId === 1 || cart.segId === 2) {
+                        cart.segId = 0;
+                        nextT = 0.98;
+                    } else if (cart.segId === 3 || cart.segId === 4) {
+                        cart.segId = 2;
+                        nextT = 0.98;
+                    } else {
+                        nextT = 0.08;
+                        cart.vel = 0;
+                    }
+                }
+
+                cart.t = nextT;
+                // Smooth rolling rail resistance
+                cart.vel *= Math.exp(-1.15 * dt);
+                if (Math.abs(cart.vel) < 0.06) cart.vel = 0;
+
+                // Spin iron wheels & emit rail clatter sound
+                cart.wheels.forEach(w => { w.rotation.x += cart.vel * dt * 4.5; });
+                cart.rumbleCD -= dt;
+                if (cart.rumbleCD <= 0 && Math.abs(cart.vel) > 0.6) {
+                    cart.rumbleCD = 0.28;
+                    playCartRumble(0.075);
+                }
+            }
+
+            const pt = getRailPoint(cart.segId, cart.t);
+            cart.x = pt.x;
+            cart.z = pt.z;
+            cart.yaw = Math.atan2(pt.dirX, pt.dirZ);
+            if (cart.group) {
+                cart.group.position.set(cart.x, 0, cart.z);
+                cart.group.rotation.y = cart.yaw;
+            }
+        }
+
+        // ============================================================================
+        // BLIND PREDATOR AI (Sound-Driven Hunting + Echolocation Clicking!)
+        // ============================================================================
+        function pickDistantNodeFromPlayer(minDist = 34) {
+            const ranked = NAV_NODES.slice(1)
+                .map(n => ({ n, d: Math.hypot(n.x - player.x, n.z - player.z) }))
+                .sort((a, b) => b.d - a.d);
+            const farChoices = ranked.filter(r => r.d >= minDist);
+            const pool = farChoices.length > 0 ? farChoices.slice(0, 3) : ranked.slice(0, 2);
+            return pool[Math.floor(Math.random() * pool.length)].n;
+        }
+
+        function pickNextPatrolNode() {
+            // Roam genuinely across distant tunnels instead of hovering near the player or Elevator Hub!
+            const candidates = NAV_NODES.slice(2).filter(n =>
+                Math.hypot(n.x - predator.x, n.z - predator.z) > 20 &&
+                Math.hypot(n.x - player.x, n.z - player.z) > 16
+            );
+            const pool = candidates.length > 0 ? candidates : NAV_NODES.slice(2);
+            return pool[Math.floor(Math.random() * pool.length)];
+        }
+
+        function updatePredator(dt) {
+            if (!predator.group) return;
+            if (predator.roarCD > 0) predator.roarCD -= dt;
+            if (predator.attackCD > 0) predator.attackCD -= dt;
+            if (predator.ignoreMinorTimer > 0) predator.ignoreMinorTimer = Math.max(0, predator.ignoreMinorTimer - dt);
+
+            const dPlayer = Math.hypot(player.x - predator.x, player.z - predator.z);
+
+            // Fair Blind-Predator Detection:
+            //  - When retreating / in post-hide grace window, ONLY tactile bump (<2.0m outside alcove) re-triggers it!
+            //  - Otherwise detects active noise (>18), headlamp beam right in its face (<5.0m), or tactile bump.
+            const calmGrace = (predator.mode === 'retreat' || predator.ignoreMinorTimer > 0);
+            const tactileBump = (dPlayer < 2.0 && !player.inAlcove);
+            const lampExposed = (!calmGrace && player.lampOn && player.battery > 0 && dPlayer < 5.0 && !player.inAlcove);
+            const noiseDetected = (!calmGrace && !player.hidden && player.noise > 18 && dPlayer < (4.5 + player.noise * 0.22));
+
+            if (noiseDetected || lampExposed || tactileBump) {
+                if (predator.mode !== 'hunt') {
+                    predator.mode = 'hunt';
+                    predator.ignoreMinorTimer = 0;
+                    if (predator.roarCD <= 0) {
+                        predator.roarCD = 8.0;
+                        playPredatorRoar(0.95);
+                    }
+                }
+                predator.path = computeNavPath(predator.x, predator.z, player.x, player.z);
+                predator.pathIdx = 0;
+                predator.searchTimer = 3.8;
+            }
+
+            // Echolocation clicking when within 28m
+            predator.clickCD -= dt;
+            if (predator.clickCD <= 0 && dPlayer < 28) {
+                predator.clickCD = predator.mode === 'hunt' ? 0.58 : (1.25 + Math.random() * 0.85);
+                playPredatorClick(1 - dPlayer / 30);
+            }
+
+            // State Machine: hunt -> search -> RETREAT (leaves far away + 22s grace!) -> patrol
+            if (predator.mode === 'search') {
+                predator.searchTimer -= dt;
+                predator.head.rotation.y = Math.sin(state.elapsed * 3.8) * 0.72;
+                predator.jaw.rotation.x = Math.abs(Math.sin(state.elapsed * 9.0)) * 0.22;
+                if (predator.searchTimer <= 0) {
+                    // Successfully evaded! Predator retreats to the opposite end of the mine!
+                    predator.mode = 'retreat';
+                    predator.ignoreMinorTimer = 22.0;
+                    const farDest = pickDistantNodeFromPlayer(34);
+                    predator.path = computeNavPath(predator.x, predator.z, farDest.x, farDest.z);
+                    predator.pathIdx = 0;
+                    showToast('👂 STALKER RETREATING', 'It lost your trail and withdrew deep into another shaft.');
+                }
+            } else {
+                if (predator.pathIdx >= predator.path.length) {
+                    if (predator.mode === 'hunt' || predator.mode === 'investigate') {
+                        predator.mode = 'search';
+                        predator.searchTimer = 3.8;
+                    } else {
+                        // Finished retreating or patrolling -> pick a distant patrol tunnel
+                        predator.mode = 'patrol';
+                        const dest = pickNextPatrolNode();
+                        predator.path = computeNavPath(predator.x, predator.z, dest.x, dest.z);
+                        predator.pathIdx = 0;
+                    }
+                } else {
+                    const wp = predator.path[predator.pathIdx];
+                    const dx = wp.x - predator.x, dz = wp.z - predator.z;
+                    const distWP = Math.hypot(dx, dz);
+                    if (distWP < 0.6) {
+                        predator.pathIdx++;
+                    } else {
+                        const spd = predator.mode === 'hunt' ? 5.9 : (predator.mode === 'retreat' ? 5.2 : (predator.mode === 'investigate' ? 4.4 : 2.7));
+                        predator.x += (dx / distWP) * spd * dt;
+                        predator.z += (dz / distWP) * spd * dt;
+                        predator.yaw = Math.atan2(dx, dz);
+                        predator.stridePhase += dt * (spd * 2.4);
+                        predator.head.rotation.y = Math.sin(state.elapsed * 5.0) * 0.25;
+                    }
+                }
+            }
+
+            // Animate Predator Limbs
+            const sw = predator.mode === 'search' ? 0 : Math.sin(predator.stridePhase) * 0.65;
+            predator.legL.rotation.x =  sw; predator.legR.rotation.x = -sw;
+            predator.armL.rotation.x = 0.65 - sw * 0.6;
+            predator.armR.rotation.x = 0.65 + sw * 0.6;
+            predator.group.position.set(predator.x, 0, predator.z);
+            predator.group.rotation.y = predator.yaw;
+
+            // Melee Attack if player is NOT safely hidden in an alcove!
+            if (dPlayer < 1.85 && !player.hidden && predator.attackCD <= 0) {
+                predator.attackCD = 1.45;
+                player.hp -= 38;
+                state.damageFlash = 1.0;
+                state.camShake = 0.65;
+                playPredatorRoar(1.0);
+                showToast('🩸 SLASHED BY THE STALKER!', '-38 HP — Run to a side alcove & cut your lamp [L]!');
+                if (player.hp <= 0) {
+                    triggerDeath('Torn apart in the dark by the blind cavern predator.');
+                }
+            }
+
+            // Horror Proximity Heartbeat & Vignette!
+            const danger = 1 - THREE.MathUtils.clamp((dPlayer - 3.0) / 18.0, 0, 1);
+            $('predator-vignette').style.opacity = String(danger * 0.88);
+            $('predator-banner').classList.toggle('hidden', !(predator.mode === 'hunt' && dPlayer < 26));
+
+            if (dPlayer < 20) {
+                state.heartbeatCD -= dt;
+                if (state.heartbeatCD <= 0) {
+                    state.heartbeatCD = Math.max(0.38, 1.25 - danger * 0.82);
+                    playHeartbeat(danger);
+                }
+            }
+        }
+
+        // ============================================================================
+        // MAIN SIMULATION LOOP & MINIMAP
+        // ============================================================================
+        function updateBats(dt) {
+            if (bats.length === 0) return;
+            camera.getWorldDirection(_camFwd);
+
+            for (let i = 0; i < bats.length; i++) {
+                const b = bats[i];
+                if (b.cooldown > 0) b.cooldown -= dt;
+
+                if (b.state === 'roost') {
+                    // Subtle breathing sway while hanging upside-down on ceiling
+                    b.group.rotation.x = Math.sin(state.elapsed * 2.2 + i) * 0.04;
+                    if (b.cooldown <= 0) {
+                        const bx = b.group.position.x, by = b.group.position.y, bz = b.group.position.z;
+                        const toBat = new THREE.Vector3(bx - camera.position.x, by - camera.position.y, bz - camera.position.z);
+                        const dist = toBat.length();
+                        const litByLamp = player.lampOn && player.battery > 0 && dist < 11.0 && toBat.normalize().dot(_camFwd) > 0.72;
+                        const walkedUnder = (dist < 4.2);
+
+                        if (litByLamp || walkedUnder) {
+                            // Pick a different ceiling roost 14..38m away!
+                            const candidates = [];
+                            for (let r = 0; r < batRoosts.length; r++) {
+                                if (r === b.roostIdx) continue;
+                                const rp = batRoosts[r];
+                                const dR = Math.hypot(rp.x - bx, rp.z - bz);
+                                const dP = Math.hypot(rp.x - player.x, rp.z - player.z);
+                                if (dR > 10 && dR < 38 && dP > 9) candidates.push(r);
+                            }
+                            const nextIdx = candidates.length > 0
+                                ? candidates[Math.floor(Math.random() * candidates.length)]
+                                : ((b.roostIdx + 5) % batRoosts.length);
+                            const dest = batRoosts[nextIdx];
+
+                            b.roostIdx = nextIdx;
+                            b.state = 'flying';
+                            b.flightT = 0;
+                            b.flightDur = 1.6 + Math.random() * 1.1;
+                            b.startPos.copy(b.group.position);
+                            b.endPos.set(dest.x, dest.y, dest.z);
+                            // Dramatic swoop downward into the tunnel corridor then back up to the new ceiling roost!
+                            b.ctrlPos.copy(b.startPos).lerp(b.endPos, 0.5);
+                            b.ctrlPos.y = 2.15 + Math.random() * 0.55;
+                            b.group.rotation.z = 0; // Upright flight!
+                            playBatFlutter();
+                        }
+                    }
+                } else {
+                    // Rapid wing-flapping swoop along Quadratic Bezier arc to new roost!
+                    b.flightT += dt / b.flightDur;
+                    const t = Math.min(1, b.flightT);
+                    const omt = 1 - t;
+                    const nx = omt * omt * b.startPos.x + 2 * omt * t * b.ctrlPos.x + t * t * b.endPos.x;
+                    const ny = omt * omt * b.startPos.y + 2 * omt * t * b.ctrlPos.y + t * t * b.endPos.y;
+                    const nz = omt * omt * b.startPos.z + 2 * omt * t * b.ctrlPos.z + t * t * b.endPos.z;
+                    const dx = nx - b.group.position.x, dz = nz - b.group.position.z;
+                    b.group.position.set(nx, ny, nz);
+                    if (Math.hypot(dx, dz) > 0.001) b.group.rotation.y = Math.atan2(dx, dz);
+
+                    b.flapPhase += dt * 30;
+                    const flap = Math.sin(b.flapPhase) * 0.85;
+                    b.wingLPivot.rotation.y = 0;
+                    b.wingRPivot.rotation.y = 0;
+                    b.wingLPivot.rotation.z =  flap;
+                    b.wingRPivot.rotation.z = -flap;
+
+                    if (t >= 1) {
+                        // Landed on new ceiling roost — flip upside-down and fold wings!
+                        b.state = 'roost';
+                        b.cooldown = 5.0;
+                        b.group.position.copy(b.endPos);
+                        b.group.rotation.set(0, Math.random() * 6.28, Math.PI);
+                        b.wingLPivot.rotation.set(0, 1.25, 0);
+                        b.wingRPivot.rotation.set(0, -1.25, 0);
+                    }
+                }
+            }
+        }
+
+        function drawMinimap() {
+            const canvas = $('minimap');
+            if (!canvas) return;
+            const ctx = canvas.getContext('2d');
+            const w = canvas.width, h = canvas.height;
+            ctx.clearRect(0, 0, w, h);
+            ctx.fillStyle = '#05070a';
+            ctx.fillRect(0, 0, w, h);
+
+            // Map world x in [-40..40], z in [-76..8] onto 132×132 schematic!
+            const toM = (wx, wz) => ({
+                mx: w * 0.5 + wx * 1.50,
+                mz: h - 14 + wz * 1.48
+            });
+
+            // Draw mine corridors & green hiding alcoves
+            WALK_ZONES.forEach(z => {
+                const p1 = toM(z.xMin, z.zMax);
+                const p2 = toM(z.xMax, z.zMin);
+                ctx.fillStyle = z.alcove ? 'rgba(52, 211, 153, 0.42)' : (z.flooded ? 'rgba(14, 116, 144, 0.42)' : 'rgba(100, 116, 139, 0.38)');
+                ctx.fillRect(p1.mx, p2.mz, p2.mx - p1.mx, p1.mz - p2.mz);
+            });
+
+            // Unmined Relic Ore Veins (cyan diamonds)
+            veins.forEach(v => {
+                if (v.mined) return;
+                const p = toM(v.x, v.z);
+                ctx.fillStyle = '#38bdf8';
+                ctx.fillRect(p.mx - 2.5, p.mz - 2.5, 5, 5);
+            });
+
+            // Cracked/Collapsed Supports (red/orange warning dots)
+            supports.forEach(s => {
+                if (s.state === 'cracked' || s.state === 'collapsed') {
+                    const p = toM(s.x, s.z);
+                    ctx.fillStyle = s.state === 'collapsed' ? '#ef4444' : '#f59e0b';
+                    ctx.beginPath(); ctx.arc(p.mx, p.mz, 2.8, 0, Math.PI * 2); ctx.fill();
+                }
+            });
+
+            // Minecart (amber square)
+            const cp = toM(cart.x, cart.z);
+            ctx.fillStyle = '#fbbf24';
+            ctx.fillRect(cp.mx - 3, cp.mz - 3, 6, 6);
+
+            // Player dot + look direction
+            const pp = toM(player.x, player.z);
+            ctx.fillStyle = '#ffffff';
+            ctx.beginPath(); ctx.arc(pp.mx, pp.mz, 3.2, 0, Math.PI * 2); ctx.fill();
+            ctx.strokeStyle = '#fbbf24';
+            ctx.lineWidth = 1.6;
+            ctx.beginPath();
+            ctx.moveTo(pp.mx, pp.mz);
+            ctx.lineTo(pp.mx - Math.sin(player.yaw) * 7, pp.mz - Math.cos(player.yaw) * 7);
+            ctx.stroke();
+        }
+
+        function updateSimulation(dt) {
+            state.runTime += dt;
+            const mm = Math.floor(state.runTime / 60), ss = Math.floor(state.runTime % 60);
+            $('hud-timer').textContent = `${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}`;
+
+            // 1. Player Movement, Heavy Relic (3x Slower!), Crouching, Noise & Headlamp Battery
+            const moveF = (keys.w ? 1 : 0) - (keys.s ? 1 : 0);
+            const moveR = (keys.d ? 1 : 0) - (keys.a ? 1 : 0);
+            const isMoving = (moveF !== 0 || moveR !== 0);
+            const carryingRelic = (state.invOre > 0);
+            const sprinting = keys.shift && moveF > 0 && !player.crouching && !carryingRelic;
+
+            const curZone = isInsideMineWalkable(player.x, player.z);
+            const inWater = curZone && curZone.flooded;
+            const baseSpd = player.crouching ? 2.1 : (sprinting ? 5.8 : 3.7);
+            const spd = baseSpd * (inWater ? 0.84 : 1.0) * (carryingRelic ? (1 / 3) : 1.0);
+
+            $('heavy-banner').classList.toggle('hidden', !carryingRelic);
+            if (carriedRelicRig) {
+                carriedRelicRig.visible = carryingRelic;
+                if (carryingRelic) {
+                    const heave = isMoving ? Math.sin(player.bobPhase) * 0.025 : Math.sin(state.elapsed * 2.2) * 0.008;
+                    carriedRelicRig.position.set(-0.34, -0.32 + heave, -0.52);
+                    carriedRelicRig.rotation.y = Math.sin(state.elapsed * 1.4) * 0.12;
+                }
+            }
+
+            if (isMoving) {
+                const fwdX = -Math.sin(player.yaw), fwdZ = -Math.cos(player.yaw);
+                const rgtX =  Math.cos(player.yaw), rgtZ = -Math.sin(player.yaw);
+                let dx = fwdX * moveF + rgtX * moveR;
+                let dz = fwdZ * moveF + rgtZ * moveR;
+                const len = Math.hypot(dx, dz) || 1;
+
+                const nx = player.x + (dx / len) * spd * dt;
+                const nz = player.z + (dz / len) * spd * dt;
+                if (isInsideMineWalkable(nx, player.z) && !isBlockedByCollapse(nx, player.z)) player.x = nx;
+                if (isInsideMineWalkable(player.x, nz) && !isBlockedByCollapse(player.x, nz)) player.z = nz;
+
+                player.bobPhase += dt * (sprinting ? 13 : (player.crouching ? 5.5 : 8.8));
+                if (sprinting) emitNoise(14 * dt, player.x, player.z);
+                else if (!player.crouching) player.noise = Math.max(player.noise, inWater ? 20 : 12);
+
+                player.stepCD -= dt;
+                if (player.stepCD <= 0) {
+                    player.stepCD = sprinting ? 0.32 : (player.crouching ? 0.72 : 0.48);
+                    playTone(inWater ? 240 : 92, 0.05, inWater ? 'sine' : 'triangle', player.crouching ? 0.015 : (sprinting ? 0.065 : 0.035), 48);
+                }
+            }
+
+            // Decay acoustic noise smoothly
+            player.noise = Math.max(0, player.noise - 18 * dt);
+
+            // Stealth / Hiding check inside Side Alcoves!
+            const zoneNow = isInsideMineWalkable(player.x, player.z);
+            player.inAlcove = Boolean(zoneNow && zoneNow.alcove);
+            player.hidden = player.inAlcove && player.crouching && (!player.lampOn || player.battery <= 0) && player.noise < 15;
+
+            if (zoneNow) $('hud-sector').textContent = zoneNow.name;
+            $('hide-vignette').style.opacity = player.hidden ? '1' : (player.crouching ? '0.45' : '0');
+            if (player.hidden) {
+                $('stealth-badge').textContent = '🫥 HIDDEN IN ALCOVE';
+                $('stealth-badge').className = 'text-emerald-300';
+            } else if (player.inAlcove && player.crouching) {
+                $('stealth-badge').textContent = '⚠️ TURN OFF LAMP [L]!';
+                $('stealth-badge').className = 'text-amber-300 animate-pulse';
+            } else if (player.crouching) {
+                $('stealth-badge').textContent = '🤫 CROUCHING (QUIET)';
+                $('stealth-badge').className = 'text-sky-300';
+            } else {
+                $('stealth-badge').textContent = sprinting ? '🏃 SPRINTING (LOUD)' : '🧍 STANDING';
+                $('stealth-badge').className = sprinting ? 'text-rose-400' : 'text-slate-300';
+            }
+
+            // Smooth Eye Height + Camera Shake
+            const targetEye = player.crouching ? EYE_CROUCH : EYE_STAND;
+            player.y = THREE.MathUtils.lerp(player.y, targetEye, Math.min(1, dt * 10));
+            const bobY = isMoving ? Math.sin(player.bobPhase) * (player.crouching ? 0.02 : 0.048) : 0;
+            state.camShake = Math.max(0, state.camShake - dt * 1.4);
+            const sx = (Math.random() - 0.5) * state.camShake * 0.14;
+            const sy = (Math.random() - 0.5) * state.camShake * 0.14;
+
+            camera.position.set(player.x + sx, player.y + bobY + sy, player.z);
+            camera.rotation.set(player.pitch, player.yaw, 0, 'YXZ');
+            camera.updateMatrixWorld();
+
+            // Headlamp Battery Drain & Low-Battery Horror Flicker!
+            if (player.lampOn && player.battery > 0) {
+                player.battery = Math.max(0, player.battery - 0.72 * dt);
+                let flick = 1.0;
+                if (player.battery < 18) {
+                    flick = Math.sin(state.elapsed * 37) * Math.cos(state.elapsed * 23) > -0.35 ? 0.75 : 0.12;
+                }
+                headSpot.intensity = 28 * flick;
+            } else {
+                headSpot.intensity = 0;
+            }
+
+            // Pickaxe Swing Animation
+            if (player.swingT > 0) {
+                player.swingT = Math.max(0, player.swingT - dt * 2.7);
+                const p = 1 - player.swingT;
+                if (p >= 0.45 && !player.swingHitDone) {
+                    player.swingHitDone = true;
+                    performPickaxeHit();
+                }
+                const arc = Math.sin(p * Math.PI);
+                pickaxeGroup.rotation.set(-arc * 1.25, arc * 0.25, arc * 0.35);
+                pickaxeGroup.position.set(0.38 - arc * 0.12, -0.34 + arc * 0.08, -0.58 - arc * 0.16);
+            } else {
+                pickaxeGroup.rotation.set(0, 0, 0);
+                pickaxeGroup.position.set(0.38, -0.34 + Math.sin(state.elapsed * 2.0) * 0.006, -0.58);
+            }
+
+            // 2. Update Cracked Timber Supports (Creaking & Cave-In Risk!)
+            supports.forEach(sup => {
+                if (sup.state === 'cracked') {
+                    const near = Math.hypot(player.x - sup.x, player.z - sup.z) < 16;
+                    sup.integrity = Math.max(0, sup.integrity - (near ? 0.85 : 0.18) * dt);
+                    sup.crackedBeam.rotation.z = 0.09 + Math.sin(state.elapsed * 12) * 0.015;
+                    sup.dustCD -= dt;
+                    if (sup.dustCD <= 0 && near) {
+                        sup.dustCD = 0.55;
+                        spawnBurst(new THREE.Vector3(sup.x + (Math.random() - 0.5) * 2, 3.4, sup.z), 0x57534e, 3, 0.9);
+                    }
+                    if (sup.integrity <= 0) {
+                        sup.state = 'collapsed';
+                        sup.rubbleGroup.visible = true;
+                        sup.rubbleHP = 3;
+                        playCaveInBoom();
+                        emitNoise(75, sup.x, sup.z, 'cavein');
+                        state.camShake = 0.65;
+                        showToast('💥 TIMBER COLLAPSED!', 'A cave-in blocked the rails & alerted the predator!');
+                        if (Math.hypot(player.x - sup.x, player.z - sup.z) < 2.2) {
+                            player.hp -= 35;
+                            state.damageFlash = 0.9;
+                            if (player.hp <= 0) triggerDeath('Crushed beneath a collapsing mine timber!');
+                        }
+                    }
+                }
+            });
+
+            // 3. Ambient Water Drips & Timber Creaks
+            state.dripCD -= dt;
+            if (state.dripCD <= 0) {
+                state.dripCD = 2.6 + Math.random() * 4.5;
+                playWaterDrip();
+            }
+            state.creakCD -= dt;
+            if (state.creakCD <= 0) {
+                state.creakCD = 10 + Math.random() * 12;
+                if (supports.some(s => s.state === 'cracked')) playWoodCreak();
+            }
+
+            // 4. Ore Vein Shake + Assign 3 Pooled Glow Lights to Nearest Unmined Veins!
+            const activeVeins = [];
+            veins.forEach(v => {
+                if (v.shakeT > 0) {
+                    v.shakeT = Math.max(0, v.shakeT - dt);
+                    v.group.position.x = v.x + Math.sin(state.elapsed * 65) * 0.04;
+                } else {
+                    v.group.position.x = v.x;
+                }
+                if (!v.mined) activeVeins.push({ v, d: Math.hypot(v.x - player.x, v.z - player.z) });
+            });
+
+            // Smoothly animate Clean Track Switches (Lever Stick + 3D Directional Arrow!)
+            switches.forEach(sw => {
+                const target = sw.route === 'branch' ? 1 : 0;
+                sw.animFrac = THREE.MathUtils.lerp(sw.animFrac, target, Math.min(1, dt * 10));
+                sw.leverPivot.rotation.x = THREE.MathUtils.lerp(0.38, -0.38, sw.animFrac);
+                // Arrow points -Z (Straight) at animFrac=0, and rotates ±90° to point +X (East) or -X (West) at animFrac=1!
+                sw.arrowPivot.rotation.y = -sw.branchDirX * (Math.PI * 0.5) * sw.animFrac;
+            });
+
+            // Flowing Cave Waterfall Mist Splashes
+            waterfalls.forEach(wf => {
+                wf.splashCD -= dt;
+                if (wf.splashCD <= 0 && Math.hypot(wf.x - player.x, wf.z - player.z) < 22) {
+                    wf.splashCD = 0.28 + Math.random() * 0.25;
+                    spawnBurst(new THREE.Vector3(wf.x, 0.16, wf.z), 0xbae6fd, 2, 1.3);
+                }
+            });
+
+            // Interactive Ceiling Bats (Startle when approached & illuminated by Headlamp, swoop to another roost!)
+            updateBats(dt);
+            activeVeins.sort((a, b) => a.d - b.d);
+            for (let i = 0; i < oreGlowPool.length; i++) {
+                if (i < activeVeins.length && activeVeins[i].d < 24) {
+                    const av = activeVeins[i].v;
+                    oreGlowPool[i].position.set(av.x, av.y + 0.2, av.z);
+                    oreGlowPool[i].intensity = 5.5 + Math.sin(state.elapsed * 3.5 + i) * 1.1;
+                } else {
+                    oreGlowPool[i].intensity = 0;
+                }
+            }
+
+            // 5. Update Minecart & Blind Predator
+            updateMinecart(dt);
+            updatePredator(dt);
+            updateInventoryHUD();
+
+            // 6. 3D-Projected Contextual Menu & HUD Refresh
+            const inter = findBestInteraction();
+            const ip = $('interact-prompt');
+            if (inter) {
+                ip.classList.remove('hidden');
+                $('interact-title').textContent = inter.title;
+                $('interact-sub').innerHTML = inter.subHtml || '';
+
+                const bw = $('interact-bar-wrap');
+                if (inter.showBar) {
+                    bw.classList.remove('hidden');
+                    const b = $('interact-bar');
+                    b.style.width = `${inter.progressPct}%`;
+                    b.className = `h-full bg-gradient-to-r ${inter.barColor} rounded-full transition-all duration-100`;
+                    $('interact-pct').textContent = `${inter.progressPct}%`;
+                    $('interact-bar-lbl').textContent = inter.progressLabel;
+                } else {
+                    bw.classList.add('hidden');
+                }
+
+                const ke = $('interact-keys');
+                if (inter.keysHtml) { ke.classList.remove('hidden'); ke.innerHTML = inter.keysHtml; }
+                else { ke.classList.add('hidden'); }
+
+                let okP = false;
+                if (inter.worldPos) {
+                    _proj.copy(inter.worldPos).project(camera);
+                    if (_proj.z > -1 && _proj.z < 1) {
+                        const rx = (_proj.x * 0.5 + 0.5) * window.innerWidth;
+                        const ry = (-_proj.y * 0.5 + 0.5) * window.innerHeight;
+                        ip.style.left = `${THREE.MathUtils.clamp(rx, 145, window.innerWidth - 145)}px`;
+                        ip.style.top  = `${THREE.MathUtils.clamp(ry, 125, window.innerHeight - 125)}px`;
+                        $('interact-arrow').classList.remove('hidden');
+                        okP = true;
+                    }
+                }
+                if (!okP) { ip.style.left = '50%'; ip.style.top = '56%'; $('interact-arrow').classList.add('hidden'); }
+            } else {
+                ip.classList.add('hidden');
+            }
+
+            $('val-hp').textContent = Math.max(0, Math.round(player.hp));
+            $('bar-hp').style.width = `${Math.max(0, player.hp)}%`;
+            $('val-batt').textContent = `${Math.round(player.battery)}%`;
+            $('bar-batt').style.width = `${player.battery}%`;
+            $('lbl-batt').className = player.battery < 20 ? 'text-rose-400 animate-pulse' : 'text-amber-300';
+
+            $('bar-noise').style.width = `${Math.round(player.noise)}%`;
+            $('val-noise').textContent = player.noise > 55 ? 'LOUD!' : (player.noise > 22 ? 'AUDIBLE' : 'QUIET');
+            $('val-noise').className = player.noise > 55 ? 'font-mono-num text-rose-400 font-black' : (player.noise > 22 ? 'font-mono-num text-amber-300' : 'font-mono-num text-emerald-300');
+
+            if (state.damageFlash > 0) {
+                state.damageFlash = Math.max(0, state.damageFlash - dt * 2.4);
+            }
+            $('damage-vignette').style.opacity = String(state.damageFlash);
+
+            state.minimapAccum += dt;
+            if (state.minimapAccum >= 0.1) { state.minimapAccum = 0; drawMinimap(); }
+        }
+
+        // ============================================================================
+        // START / EXTRACTION VICTORY / DEATH & EVENTS
+        // ============================================================================
+        function showToast(title, sub) {
+            const el = document.createElement('div');
+            el.className = 'mine-toast mine-glass rounded-2xl px-4 py-2 text-center border border-amber-400/55';
+            el.innerHTML = `<div class="text-xs font-black text-amber-300 uppercase tracking-tight">${title}</div><div class="text-[11px] text-white/90 font-semibold">${sub}</div>`;
+            $('toast-layer').appendChild(el);
+            setTimeout(() => el.remove(), 2400);
+        }
+
+        function startAscendVictory() {
+            state.phase = 'ASCENDING';
+            state.ascendT = 0;
+            if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock();
+            $('interact-prompt').classList.add('hidden');
+            $('reticle').classList.add('hidden');
+            $('game-hud').classList.add('hidden');
+            liftLeverPivot.rotation.z = -0.48;
+            playSwitchClank();
+            playCartRumble(0.22);
+            showToast('⬆️ HOIST ENGAGED!', 'Ascending back to the surface!');
+        }
+
+        function triggerDeath(cause) {
+            if (state.phase === 'DEAD') return;
+            state.phase = 'DEAD';
+            if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock();
+            const m = Math.floor(state.runTime / 60), s = Math.floor(state.runTime % 60);
+            $('go-cause').textContent = cause;
+            $('go-time').textContent = `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+            $('go-ore').textContent = `${cart.oreCount}/${RELIC_GOAL}`;
+            $('go-braced').textContent = state.bracedCount;
+            $('interact-prompt').classList.add('hidden');
+            $('reticle').classList.add('hidden');
+            $('gameover-modal').classList.remove('hidden');
+        }
+
+        function startExpedition() {
+            ensureAudio();
+            particles.forEach(p => scene.remove(p.mesh));
+            particles = [];
+
+            buildMineWorld();
+
+            player.x = 0; player.y = EYE_STAND; player.z = 3.2;
+            player.yaw = 0; player.pitch = 0;
+            player.crouching = false; player.inAlcove = false; player.hidden = false;
+            player.hp = 100; player.battery = 100; player.lampOn = true; player.noise = 0;
+            player.swingT = 0;
+
+            cart.segId = 0; cart.t = 0.14; cart.vel = 0; cart.oreCount = 0;
+            predator.x = 0; predator.z = -62; predator.mode = 'patrol'; predator.path = []; predator.pathIdx = 0; predator.roarCD = 0; predator.ignoreMinorTimer = 0;
+
+            state.phase = 'PLAYING';
+            state.invOre = 0;
+            state.invTimber = 2;
+            state.invBattery = 2;
+            state.bracedCount = 0;
+            state.runTime = 0;
+            state.damageFlash = 0;
+            state.camShake = 0;
+            keys.w = keys.s = keys.a = keys.d = keys.shift = false;
+
+            // Explicitly clear all horror/damage UI overlays & banners on respawn!
+            $('damage-vignette').style.opacity = '0';
+            $('predator-vignette').style.opacity = '0';
+            $('hide-vignette').style.opacity = '0';
+            $('predator-banner').classList.add('hidden');
+            $('heavy-banner').classList.add('hidden');
+            if (carriedRelicRig) carriedRelicRig.visible = false;
+            $('interact-prompt').classList.add('hidden');
+            $('toast-layer').innerHTML = '';
+
+            updateInventoryHUD();
+            $('start-modal').classList.add('hidden');
+            $('gameover-modal').classList.add('hidden');
+            $('victory-modal').classList.add('hidden');
+            $('game-hud').classList.remove('hidden');
+            $('reticle').classList.remove('hidden');
+
+            const c = $('canvas-container');
+            if (c.requestPointerLock) try { c.requestPointerLock(); } catch (_) {}
+            showToast('⛏️ SHAFT 9 EXPEDITION', 'Push your Cart [E], flip Switches, mine 6 Relics & hide when it roars!');
+        }
+
+        function setupEvents() {
+            const container = $('canvas-container');
+
+            document.addEventListener('pointerlockchange', () => {
+                pointerLocked = (document.pointerLockElement === container);
+                container.classList.toggle('locked', pointerLocked);
+                $('lock-banner').classList.toggle('hidden', pointerLocked || state.phase !== 'PLAYING');
+            });
+
+            container.addEventListener('pointerdown', (e) => {
+                if (state.phase !== 'PLAYING') return;
+                ensureAudio();
+                if (!pointerLocked) {
+                    if (container.requestPointerLock) try { container.requestPointerLock(); } catch (_) {}
+                    return;
+                }
+                if (e.button === 0 && player.swingT <= 0) {
+                    player.swingT = 1.0;
+                    player.swingHitDone = false;
+                } else if (e.button === 2) {
+                    player.lampOn = !player.lampOn;
+                    playTone(player.lampOn ? 920 : 520, 0.05, 'square', 0.05);
+                }
+            });
+            container.addEventListener('contextmenu', (e) => e.preventDefault());
+
+            window.addEventListener('pointermove', (e) => {
+                if (!pointerLocked || state.phase !== 'PLAYING') return;
+                player.yaw -= (e.movementX || 0) * 0.0022;
+                player.pitch = THREE.MathUtils.clamp(player.pitch - (e.movementY || 0) * 0.0022, -1.28, 1.28);
+            });
+
+            window.addEventListener('keydown', (e) => {
+                const c = e.code;
+                if (c === 'KeyW' || c === 'ArrowUp')    keys.w = true;
+                if (c === 'KeyS' || c === 'ArrowDown')  keys.s = true;
+                if (c === 'KeyA' || c === 'ArrowLeft')  keys.a = true;
+                if (c === 'KeyD' || c === 'ArrowRight') keys.d = true;
+                if (c === 'ShiftLeft' || c === 'ShiftRight') keys.shift = true;
+
+                if (e.repeat) return;
+                if (c === 'KeyM') {
+                    state.audioEnabled = !state.audioEnabled;
+                    $('audio-icon').textContent = state.audioEnabled ? '🔊' : '🔇';
+                    if (caveHumGain) caveHumGain.gain.value = state.audioEnabled ? 0.045 : 0;
+                }
+                if (state.phase !== 'PLAYING') return;
+
+                if (c === 'KeyE') triggerInteract();
+                else if (c === 'KeyF') depositOreIntoCart();
+                else if (c === 'KeyC' || c === 'ControlLeft' || c === 'ControlRight') {
+                    player.crouching = !player.crouching;
+                    playTone(player.crouching ? 180 : 260, 0.06, 'sine', 0.03);
+                } else if (c === 'KeyL') {
+                    player.lampOn = !player.lampOn;
+                    playTone(player.lampOn ? 920 : 520, 0.05, 'square', 0.05);
+                } else if (c === 'KeyR') reloadHeadlampBattery();
+            });
+
+            window.addEventListener('keyup', (e) => {
+                const c = e.code;
+                if (c === 'KeyW' || c === 'ArrowUp')    keys.w = false;
+                if (c === 'KeyS' || c === 'ArrowDown')  keys.s = false;
+                if (c === 'KeyA' || c === 'ArrowLeft')  keys.a = false;
+                if (c === 'KeyD' || c === 'ArrowRight') keys.d = false;
+                if (c === 'ShiftLeft' || c === 'ShiftRight') keys.shift = false;
+            });
+
+            $('btn-start').addEventListener('click', startExpedition);
+            $('btn-retry').addEventListener('click', startExpedition);
+            $('btn-restart').addEventListener('click', startExpedition);
+            $('btn-victory-replay').addEventListener('click', startExpedition);
+            $('btn-audio').addEventListener('click', () => {
+                state.audioEnabled = !state.audioEnabled;
+                $('audio-icon').textContent = state.audioEnabled ? '🔊' : '🔇';
+                if (caveHumGain) caveHumGain.gain.value = state.audioEnabled ? 0.045 : 0;
+            });
+        }
+
+        // ============================================================================
+        // INITIALIZATION & 60 FPS RENDER LOOP
+        // ============================================================================
+        function init() {
+            const container = $('canvas-container');
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x020305);
+            scene.fog = new THREE.FogExp2(0x030508, 0.068);
+
+            camera = new THREE.PerspectiveCamera(68, window.innerWidth / window.innerHeight, 0.08, 120);
+            camera.rotation.order = 'YXZ';
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer.toneMappingExposure = 1.05;
+            container.appendChild(renderer.domElement);
+
+            // Subtle ambient subterranean dimness + Hub warm bulb + 3 pre-allocated Ore Vein Glow Lights!
+            scene.add(new THREE.HemisphereLight(0x283344, 0x0a0908, 0.28));
+
+            hubLight = new THREE.PointLight(0xffb347, 13, 18, 1.5);
+            hubLight.position.set(0, 3.1, 3.4);
+            scene.add(hubLight);
+
+            oreGlowPool = [];
+            for (let i = 0; i < 3; i++) {
+                const pl = new THREE.PointLight(0x38bdf8, 0, 11, 1.6);
+                pl.position.set(0, -50, 0);
+                scene.add(pl);
+                oreGlowPool.push(pl);
+            }
+
+            clock = new THREE.Clock();
+            createTextures();
+            buildFirstPersonRig();
+            buildMineWorld();
+            setupEvents();
+
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            });
+
+            animate();
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const dt = Math.min(clock.getDelta(), 0.05);
+            state.elapsed += dt;
+
+            if (waterMat) waterMat.uniforms.uTime.value = state.elapsed;
+            if (waterfallMat) waterfallMat.uniforms.uTime.value = state.elapsed;
+
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.life -= dt;
+                p.vel.y -= 8.0 * dt;
+                p.mesh.position.addScaledVector(p.vel, dt);
+                p.mesh.scale.setScalar(Math.max(0.05, p.life / p.maxLife));
+                if (p.life <= 0) { scene.remove(p.mesh); particles.splice(i, 1); }
+            }
+
+            if (state.phase === 'PLAYING') {
+                updateSimulation(dt);
+            } else if (state.phase === 'ASCENDING') {
+                state.ascendT += dt;
+                if (liftCage) liftCage.position.y = state.ascendT * 2.2;
+                camera.position.set(0, EYE_STAND + state.ascendT * 2.2, 3.6);
+                camera.lookAt(0, 1.4, -8);
+                if (state.ascendT >= 2.6) {
+                    state.phase = 'VICTORY';
+                    const m = Math.floor(state.runTime / 60), s = Math.floor(state.runTime % 60);
+                    $('vic-time').textContent = `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+                    $('vic-ore').textContent = cart.oreCount;
+                    $('vic-braced').textContent = state.bracedCount;
+                    $('victory-modal').classList.remove('hidden');
+                }
+            } else if (state.phase === 'START') {
+                // Moody atmospheric pan down the timbered shaft & iron rails!
+                const a = Math.sin(state.elapsed * 0.35) * 0.4;
+                camera.position.set(Math.sin(a) * 1.4, 1.85, 3.2);
+                camera.lookAt(0, 1.2, -16);
+                headSpot.intensity = 22;
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        window.addEventListener('load', init);
+    </script>
+</body>
+</html>

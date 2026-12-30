@@ -1,0 +1,17 @@
+{
+    "id": "foxroll-glade",
+    "title": "Foxroll Glade",
+    "category": "Arcade",
+    "description": "3D forest marble shooter inspired by Zuma and Bird Town. Choose Small, Medium, or Large randomly generated winding trails and Easy, Medium, or Hard difficulty, aim your wooden glade cannon to match 3+ rolling fox-faced marbles, trigger pullback chain combos, and clear the entire finite wave before the foxes reach the birdhouse where plump red cardinals anxiously watch from their perch.",
+    "emoji": "🦊",
+    "accentColor": "#e11d48",
+    "tags": [
+        "Three.js",
+        "Arcade",
+        "Puzzle",
+        "Casual",
+        "3D",
+        "Web Audio"
+    ],
+    "featured": true
+}

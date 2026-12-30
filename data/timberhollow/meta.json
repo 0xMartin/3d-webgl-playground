@@ -1,0 +1,17 @@
+{
+    "id": "timberhollow",
+    "title": "Timberhollow",
+    "category": "Survival",
+    "description": "First-person 3D wilderness survival horror set on a misty pine peninsula after a plane crash. Salvage suitcases, chop down falling pines under strict carry limits, fuel campfires, hunt rabbits and beach turtles, collect rainwater in a turtle-shell bowl to stay hydrated, fend off nocturnal forest stalkers with your axe, spear, bow, and lighter, and build the 300-log Escape Sailboat on the beach to sail away.",
+    "emoji": "🌲",
+    "accentColor": "#f59e0b",
+    "tags": [
+        "Three.js",
+        "Survival",
+        "Horror",
+        "First-Person",
+        "Crafting",
+        "Web Audio"
+    ],
+    "featured": true
+}

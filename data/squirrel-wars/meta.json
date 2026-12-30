@@ -1,0 +1,16 @@
+{
+    "id": "squirrel-wars",
+    "title": "Nutfall 3D: Squirrels vs. Ground Squirrels",
+    "category": "Shooter",
+    "description": "Modern over-the-shoulder 3D tactical shooter pitting Squirrels against Ground Squirrels in a sprawling sunlit park. Choose your faction, wield an assault rifle, shotgun, marksman sniper, and acorn grenades, and battle 6v6 across rolling hills, wind-blown grass, giant trees, fallen logs, and a winding creek.",
+    "emoji": "🐿️",
+    "accentColor": "#f97316",
+    "tags": [
+        "Three.js",
+        "Shooter",
+        "Action",
+        "Shaders",
+        "Web Audio"
+    ],
+    "featured": true
+}
