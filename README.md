@@ -66,7 +66,8 @@ The goal of **3D WebGL Playground** is to deliver responsive, visually engaging,
 
 ## Running Locally
 
-> \[!WARNING\] **Do not open `index.html` directly via `file://`:** Because `index.json` and per-project `meta.json` files are loaded dynamically via `fetch()`, browsers block local file requests due to CORS. Always serve the repository with a lightweight static HTTP server.
+> [!WARNING]
+>  **Do not open `index.html` directly via `file://`:** Because `index.json` and per-project `meta.json` files are loaded dynamically via `fetch()`, browsers block local file requests due to CORS. Always serve the repository with a lightweight static HTTP server.
 
 Clone the repository and start any static server in the project root:
 
@@ -91,7 +92,8 @@ Open `http://localhost:8000` (or the URL printed by `serve`) in your desktop bro
 
 ## Contributing
 
-> \[!IMPORTANT\] Would you like to add a new 3D simulation or game, report a bug, or improve an existing scene? Please read **[CONTRIBUTING.md](CONTRIBUTING.md)** before opening an Issue or Pull Request.
+> [!IMPORTANT]
+>  Would you like to add a new 3D simulation or game, report a bug, or improve an existing scene? Please read **[CONTRIBUTING.md](CONTRIBUTING.md)** before opening an Issue or Pull Request.
 
 ---
 
