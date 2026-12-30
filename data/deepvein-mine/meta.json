@@ -1,0 +1,17 @@
+{
+    "id": "deepvein-mine",
+    "title": "Deepvein Shaft 9",
+    "category": "Horror",
+    "description": "First-person 3D subterranean mining horror in an abandoned, partially flooded mine. Manage your battery headlamp, throw mechanical rail switches to push your iron minecart deeper into branching shafts, brace cracking timber supports before cave-ins block the track, mine 6 rare relic crystals with your pickaxe, and hide crouched in dark side alcoves when the echoing clang draws a blind, sound-hunting predator from the depths.",
+    "emoji": "⛏️",
+    "accentColor": "#f59e0b",
+    "tags": [
+        "Three.js",
+        "Horror",
+        "Stealth",
+        "Mining",
+        "First-Person",
+        "Web Audio"
+    ],
+    "featured": true
+}
