@@ -1,0 +1,17 @@
+{
+    "id": "orbital-station",
+    "title": "Helios-4 Orbital",
+    "category": "Survival",
+    "description": "First-person 3D solo astronaut survival aboard a compact ISS-class orbital space station surrounded by stars, a distant blazing sun, and orbiting asteroids. Monitor failing interior life-support modules, cycle the pressurized airlock for tethered zero-G EVA spacewalks to repair exterior solar arrays via timing-calibration mini-games, and prevent catastrophic station detonation.",
+    "emoji": "🛰️",
+    "accentColor": "#38bdf8",
+    "tags": [
+        "Three.js",
+        "Space",
+        "Survival",
+        "First-Person",
+        "Simulation",
+        "Web Audio"
+    ],
+    "featured": true
+}
