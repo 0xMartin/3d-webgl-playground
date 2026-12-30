@@ -1,0 +1,3006 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Thornveil Labyrinth — First-Person Horror Maze</title>
+    <script src="../../lib/game_base.js"></script>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700;900&family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet">
+
+    <!-- Three.js v0.160.0 ES Modules -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
+            }
+        }
+    </script>
+
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            font-family: 'Inter', sans-serif;
+            background-color: #04070a;
+            color: #f1f5f9;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: none;
+        }
+
+        .font-display { font-family: 'Cinzel', serif; }
+        .font-mono-num {
+            font-family: 'JetBrains Mono', monospace;
+            font-variant-numeric: tabular-nums;
+        }
+
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+            cursor: crosshair;
+        }
+        #canvas-container.locked { cursor: none; }
+
+        .maze-glass {
+            background: rgba(8, 12, 18, 0.82);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            border: 1px solid rgba(251, 191, 36, 0.24);
+            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.72);
+        }
+
+        #reticle {
+            position: fixed;
+            left: 50%;
+            top: 50%;
+            transform: translate(-50%, -50%);
+            pointer-events: none;
+            z-index: 22;
+        }
+
+        #interact-prompt {
+            z-index: 32;
+        }
+
+        #toast-layer {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 46;
+        }
+
+        #damage-vignette {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 16;
+            background: radial-gradient(circle, transparent 42%, rgba(185, 28, 28, 0.74) 100%);
+            opacity: 0;
+            transition: opacity 0.14s ease-out;
+        }
+
+        #wraith-vignette {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 15;
+            background: radial-gradient(circle, transparent 44%, rgba(30, 27, 75, 0.82) 100%);
+            opacity: 0;
+            transition: opacity 0.2s ease;
+        }
+
+        #mist-vignette {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 14;
+            background: radial-gradient(circle, rgba(245, 158, 11, 0.12) 20%, rgba(217, 119, 6, 0.55) 100%);
+            opacity: 0;
+            transition: opacity 0.35s ease;
+        }
+
+        .diff-btn {
+            transition: transform 0.14s ease, border-color 0.14s ease, background-color 0.14s ease;
+        }
+        .diff-btn.active {
+            background: rgba(245, 158, 11, 0.24);
+            border-color: #fbbf24;
+            transform: translateY(-2px);
+        }
+
+        @keyframes fadeToast {
+            0% { opacity: 0; transform: translate(-50%, 8px) scale(0.92); }
+            15% { opacity: 1; transform: translate(-50%, 0) scale(1.02); }
+            85% { opacity: 1; transform: translate(-50%, -2px) scale(1); }
+            100% { opacity: 0; transform: translate(-50%, -18px) scale(0.96); }
+        }
+        .maze-toast {
+            position: fixed;
+            left: 50%;
+            top: 14%;
+            z-index: 46;
+            pointer-events: none;
+            animation: fadeToast 2.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- 3D Plaza & Hedge Labyrinth Viewport -->
+    <div id="canvas-container"></div>
+
+    <!-- Atmospheric Horror Vignettes -->
+    <div id="mist-vignette"></div>
+    <div id="wraith-vignette"></div>
+    <div id="damage-vignette"></div>
+
+    <!-- Floating Notifications -->
+    <div id="toast-layer"></div>
+
+    <!-- Center Crosshair -->
+    <div id="reticle" class="hidden flex items-center justify-center">
+        <div class="w-1.5 h-1.5 rounded-full bg-amber-100/95 shadow-[0_0_5px_#000]"></div>
+    </div>
+
+    <!-- 3D-Projected Floating Contextual Card -->
+    <div id="interact-prompt" class="hidden fixed pointer-events-none" style="left:50%; top:55%; transform:translate(-50%, -100%);">
+        <div class="relative maze-glass rounded-2xl px-3.5 py-2 border border-amber-400/65 text-center min-w-[200px] max-w-[310px] shadow-2xl">
+            <div id="interact-title" class="text-xs font-black text-amber-300 leading-tight">🏆 Eternal Goblet</div>
+            <div id="interact-sub" class="text-[10px] text-slate-200 font-semibold mt-1 leading-snug"></div>
+            <div id="interact-keys" class="hidden mt-1.5 pt-1.5 border-t border-white/15 flex flex-wrap items-center justify-center gap-2 text-[10px] font-bold"></div>
+            <div id="interact-arrow" class="w-2.5 h-2.5 rotate-45 bg-[#080c12] border-r border-b border-amber-400/65 absolute left-1/2 -bottom-[6px] -translate-x-1/2"></div>
+        </div>
+    </div>
+
+    <!-- ========================================================================
+         MAIN IN-GAME HUD
+         ======================================================================== -->
+    <div id="game-hud" class="hidden fixed inset-0 pointer-events-none z-20 p-3 sm:p-4 flex flex-col justify-between">
+
+        <!-- TOP ROW -->
+        <div class="flex items-start justify-between gap-2.5">
+
+            <!-- TOP-LEFT: Zone Status, Difficulty & Timer -->
+            <div class="maze-glass rounded-2xl px-3.5 py-2 flex items-center gap-3 text-xs">
+                <span id="hud-zone-icon" class="text-2xl leading-none">🏮</span>
+                <div>
+                    <div class="flex items-center gap-2">
+                        <span id="hud-zone-name" class="font-black text-amber-200">Festival Courtyard</span>
+                        <span id="hud-diff-tag" class="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-[9px] font-black uppercase text-amber-300">Medium</span>
+                    </div>
+                    <div class="flex items-center gap-2 text-[10px] font-mono-num font-bold text-slate-300 mt-0.5">
+                        <span id="hud-timer">00:00</span>
+                        <span class="text-white/20">•</span>
+                        <span id="hud-objective" class="text-emerald-300">Enter the Hedge Gate</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- TOP-CENTER: Lock Reminder & Wraith Proximity Warning -->
+            <div class="flex flex-col items-center gap-1.5">
+                <div id="wraith-warning" class="hidden maze-glass rounded-full px-4 py-1 border-2 border-indigo-400/70 text-[11px] font-black text-indigo-200 animate-pulse">
+                    👁️ SOMETHING STALKS NEARBY — Cast Stupefy [LMB] or Run!
+                </div>
+                <div id="lock-banner" class="hidden maze-glass rounded-full px-4 py-1 border border-amber-400/55 text-[11px] font-extrabold text-amber-200 animate-pulse">
+                    Click viewport to lock mouse (ESC to pause)
+                </div>
+            </div>
+
+            <!-- TOP-RIGHT: Audio & Restart -->
+            <div class="pointer-events-auto maze-glass rounded-2xl p-1.5 flex items-center gap-1.5 text-xs">
+                <button id="btn-audio" type="button" title="Toggle Sound (M)" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/10 font-bold cursor-pointer">
+                    <span id="audio-icon">🔊</span>
+                </button>
+                <button id="btn-restart" type="button" title="Back to Courtyard / Restart" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-rose-500/30 text-rose-200 border border-white/10 font-bold cursor-pointer">
+                    ↺
+                </button>
+            </div>
+        </div>
+
+        <!-- BOTTOM ROW: Vitals & Wand Spells -->
+        <div class="flex items-end justify-between gap-3 mt-auto">
+
+            <!-- BOTTOM-LEFT: Health, Stamina & Arcane Mana -->
+            <div class="maze-glass rounded-2xl p-3 w-52 sm:w-60 space-y-1.5 text-[10px]">
+                <div>
+                    <div class="flex justify-between font-bold mb-0.5">
+                        <span class="text-rose-300">❤️ Health</span>
+                        <span id="val-hp" class="font-mono-num text-white">100</span>
+                    </div>
+                    <div class="h-2 bg-black/65 rounded-full overflow-hidden border border-white/10">
+                        <div id="bar-hp" class="h-full bg-gradient-to-r from-rose-600 to-rose-400 rounded-full transition-all duration-100" style="width:100%"></div>
+                    </div>
+                </div>
+                <div class="grid grid-cols-2 gap-2 pt-0.5">
+                    <div>
+                        <div class="flex justify-between font-bold mb-0.5 text-[9px]">
+                            <span class="text-emerald-300">⚡ Stamina</span>
+                        </div>
+                        <div class="h-1.5 bg-black/65 rounded-full overflow-hidden">
+                            <div id="bar-stam" class="h-full bg-emerald-400 rounded-full" style="width:100%"></div>
+                        </div>
+                    </div>
+                    <div>
+                        <div class="flex justify-between font-bold mb-0.5 text-[9px]">
+                            <span class="text-sky-300">✨ Mana</span>
+                        </div>
+                        <div class="h-1.5 bg-black/65 rounded-full overflow-hidden">
+                            <div id="bar-mana" class="h-full bg-sky-400 rounded-full" style="width:100%"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- BOTTOM-CENTER: Wand Spell Hotbar -->
+            <div class="flex flex-col items-center gap-1.5">
+                <div class="maze-glass rounded-2xl p-1.5 flex items-center gap-1.5 text-[10px]">
+                    <div id="spell-lumos" class="px-2.5 py-1.5 rounded-xl border border-sky-400/50 bg-sky-500/20 text-center min-w-[74px]">
+                        <div class="text-base leading-none">🪄</div>
+                        <div id="lumos-lbl" class="font-black text-sky-200 mt-0.5">[L] Lumos</div>
+                    </div>
+                    <div class="px-2.5 py-1.5 rounded-xl border border-rose-400/35 bg-rose-500/10 text-center min-w-[78px]">
+                        <div class="text-base leading-none">⚡</div>
+                        <div class="font-black text-rose-200 mt-0.5">[LMB] Stupefy</div>
+                    </div>
+                    <div id="spell-point" class="px-2.5 py-1.5 rounded-xl border border-amber-400/45 bg-amber-500/15 text-center min-w-[82px]">
+                        <div class="text-base leading-none">🧭</div>
+                        <div id="point-lbl" class="font-black text-amber-200 mt-0.5">[Q] Point Me</div>
+                    </div>
+                    <div class="px-2.5 py-1.5 rounded-xl border border-cyan-400/35 bg-cyan-500/10 text-center min-w-[78px]">
+                        <div class="text-base leading-none">💠</div>
+                        <div id="rune-lbl" class="font-black text-cyan-200 mt-0.5">[F] Rune (0)</div>
+                    </div>
+                </div>
+
+                <div class="maze-glass rounded-full px-3.5 py-1 text-[10px] text-slate-300 text-center hidden md:block">
+                    <strong class="text-amber-300">WASD</strong> Move •
+                    <strong class="text-emerald-300">Shift</strong> Sprint •
+                    <strong class="text-cyan-300">Space</strong> Jump Traps •
+                    <strong class="text-rose-300">LMB</strong> Stupefy •
+                    <strong class="text-sky-300">L</strong> Lumos •
+                    <strong class="text-amber-200">Q</strong> Point Me •
+                    <strong class="text-cyan-200">F</strong> Mark Path •
+                    <strong class="text-white">E</strong> Interact
+                </div>
+            </div>
+
+            <!-- BOTTOM-RIGHT: Compass Bearing & Blessing Status -->
+            <div class="maze-glass rounded-2xl px-3.5 py-2.5 w-44 hidden sm:block text-[10px]">
+                <div class="flex items-center justify-between font-bold text-slate-400 mb-1">
+                    <span>WAND COMPASS</span>
+                    <span id="hud-bearing" class="font-mono-num text-amber-300 font-black">N</span>
+                </div>
+                <div id="hud-blessing" class="text-[10px] font-bold text-slate-400">
+                    Explore &amp; survive the labyrinth.
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================================
+         SPHINX RIDDLE DIALOG MODAL
+         ======================================================================== -->
+    <div id="riddle-modal" class="hidden fixed inset-0 z-40 bg-black/78 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="maze-glass rounded-3xl p-6 max-w-lg w-full border-2 border-amber-400/65 text-center shadow-2xl">
+            <div class="text-4xl mb-1">🦁✨</div>
+            <div class="text-[10px] font-black uppercase tracking-[0.25em] text-amber-300">Guardian of the Inner Path</div>
+            <h2 class="font-display text-2xl font-black text-white mt-0.5">The Stone Sphinx</h2>
+
+            <p id="riddle-text" class="text-sm text-amber-100 italic font-medium leading-relaxed bg-black/45 border border-amber-400/25 rounded-2xl p-4 my-4">
+                "First think of the person who lives in disguise..."
+            </p>
+
+            <div id="riddle-choices" class="space-y-2 mb-3"></div>
+            <button id="riddle-leave-btn" type="button" class="text-xs font-bold text-slate-400 hover:text-white cursor-pointer mt-1">Step Back [ESC]</button>
+        </div>
+    </div>
+
+    <!-- ========================================================================
+         START SCREEN MODAL (DIFFICULTY SELECTION)
+         ======================================================================== -->
+    <div id="start-modal" class="fixed inset-0 z-40 bg-black/82 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="maze-glass rounded-3xl p-6 max-w-xl w-full border-2 border-amber-400/50 text-center shadow-2xl">
+            <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/15 border border-amber-400/40 text-amber-300 text-[11px] font-extrabold uppercase tracking-wider mb-2">
+                <span>🏆🌿</span><span>The Third Task • First-Person Horror Maze</span>
+            </div>
+            <h1 class="font-display text-3xl sm:text-4xl font-black text-amber-100 tracking-tight">Thornveil Labyrinth</h1>
+            <p class="text-xs sm:text-sm text-slate-300 mt-2 leading-relaxed">
+                Step out from the warm, lantern-lit festival courtyard through the stone archway into a towering living hedge labyrinth. Leap over thorn snares and arcane spikes, banish stalking Shadow Wraiths with your wand, solve the Stone Sphinx's riddle—and claim the glowing Eternal Goblet hidden deep inside.
+            </p>
+
+            <!-- Difficulty Selector -->
+            <div class="grid grid-cols-3 gap-2.5 my-4 text-left">
+                <button data-diff="easy" type="button" class="diff-btn rounded-2xl p-3 bg-white/5 border-2 border-white/15 hover:border-emerald-400/60 cursor-pointer">
+                    <div class="font-black text-xs text-emerald-300">🌿 EASY</div>
+                    <div class="font-mono-num text-[10px] text-white font-bold mt-0.5">11 × 11 Maze</div>
+                    <div class="text-[10px] text-slate-400 mt-1">~2 min • 1 Wraith • Fast Point Me (8s)</div>
+                </button>
+                <button data-diff="medium" type="button" class="diff-btn active rounded-2xl p-3 bg-white/5 border-2 border-white/15 hover:border-amber-400/60 cursor-pointer">
+                    <div class="font-black text-xs text-amber-300">🏆 MEDIUM</div>
+                    <div class="font-mono-num text-[10px] text-white font-bold mt-0.5">21 × 21 Maze</div>
+                    <div class="text-[10px] text-slate-400 mt-1">~5 min • 2 Wraiths • Shifting Hedges</div>
+                </button>
+                <button data-diff="hard" type="button" class="diff-btn rounded-2xl p-3 bg-white/5 border-2 border-white/15 hover:border-rose-400/60 cursor-pointer">
+                    <div class="font-black text-xs text-rose-400">💀 HARD</div>
+                    <div class="font-mono-num text-[10px] text-white font-bold mt-0.5">29 × 29 Maze</div>
+                    <div class="text-[10px] text-slate-400 mt-1">~10 min • 3 Wraiths • Thick Horror Fog</div>
+                </button>
+            </div>
+
+            <button id="btn-start" type="button" class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-amber-400 via-orange-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-slate-950 font-black text-sm uppercase tracking-wider shadow-xl cursor-pointer transition">
+                Step Into the Festival Courtyard
+            </button>
+        </div>
+    </div>
+
+    <!-- ========================================================================
+         DEATH MODAL
+         ======================================================================== -->
+    <div id="gameover-modal" class="hidden fixed inset-0 z-50 bg-black/88 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="maze-glass rounded-3xl p-6 max-w-md w-full border-2 border-rose-500/60 text-center shadow-2xl">
+            <div class="text-5xl mb-2">💀🌿</div>
+            <h2 class="font-display text-3xl font-black text-rose-400 uppercase tracking-tight">Claimed by the Maze</h2>
+            <p id="go-cause" class="text-xs sm:text-sm text-slate-300 font-semibold mt-1">The labyrinth swallowed another champion.</p>
+
+            <div class="grid grid-cols-3 gap-2 my-5">
+                <div class="rounded-2xl bg-white/5 border border-white/10 p-3">
+                    <div class="text-[9px] uppercase text-slate-400 font-bold">Time Inside</div>
+                    <div id="go-time" class="font-mono-num text-xl font-black text-amber-300 mt-0.5">03:12</div>
+                </div>
+                <div class="rounded-2xl bg-white/5 border border-white/10 p-3">
+                    <div class="text-[9px] uppercase text-slate-400 font-bold">Difficulty</div>
+                    <div id="go-diff" class="font-mono-num text-lg font-black text-rose-300 mt-0.5">MEDIUM</div>
+                </div>
+                <div class="rounded-2xl bg-white/5 border border-white/10 p-3">
+                    <div class="text-[9px] uppercase text-slate-400 font-bold">Runes Left</div>
+                    <div id="go-runes" class="font-mono-num text-xl font-black text-cyan-300 mt-0.5">14</div>
+                </div>
+            </div>
+
+            <button id="btn-retry" type="button" class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-amber-400 to-rose-400 hover:from-amber-300 hover:to-rose-300 text-slate-950 font-black text-sm uppercase tracking-wider shadow-xl cursor-pointer transition">
+                ↺ Return to Courtyard
+            </button>
+        </div>
+    </div>
+
+    <!-- ========================================================================
+         VICTORY MODAL (ETERNAL GOBLET CLAIMED!)
+         ======================================================================== -->
+    <div id="victory-modal" class="hidden fixed inset-0 z-50 bg-black/82 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="maze-glass rounded-3xl p-6 max-w-md w-full border-2 border-cyan-400/70 text-center shadow-2xl">
+            <div class="text-5xl mb-2">🏆✨</div>
+            <h2 class="font-display text-3xl font-black text-cyan-300 uppercase tracking-tight">Eternal Champion!</h2>
+            <p class="text-xs sm:text-sm text-slate-200 font-semibold mt-1">
+                You survived the living hedges, conquered the traps, and seized the glowing Eternal Goblet!
+            </p>
+
+            <div class="grid grid-cols-3 gap-2 my-5">
+                <div class="rounded-2xl bg-white/5 border border-white/10 p-3">
+                    <div class="text-[9px] uppercase text-slate-400 font-bold">Escape Time</div>
+                    <div id="vic-time" class="font-mono-num text-xl font-black text-amber-300 mt-0.5">05:14</div>
+                </div>
+                <div class="rounded-2xl bg-white/5 border border-white/10 p-3">
+                    <div class="text-[9px] uppercase text-slate-400 font-bold">Difficulty</div>
+                    <div id="vic-diff" class="font-mono-num text-lg font-black text-emerald-300 mt-0.5">MEDIUM</div>
+                </div>
+                <div class="rounded-2xl bg-white/5 border border-white/10 p-3">
+                    <div class="text-[9px] uppercase text-slate-400 font-bold">Wraiths Stunned</div>
+                    <div id="vic-stuns" class="font-mono-num text-xl font-black text-sky-300 mt-0.5">3</div>
+                </div>
+            </div>
+
+            <button id="btn-victory-replay" type="button" class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-cyan-400 via-sky-400 to-amber-400 hover:from-cyan-300 hover:to-amber-300 text-slate-950 font-black text-sm uppercase tracking-wider shadow-xl cursor-pointer transition">
+                ↺ Enter a Fresh Labyrinth
+            </button>
+        </div>
+    </div>
+
+    <!-- ========================================================================
+         MAIN 3D HORROR HEDGE LABYRINTH ENGINE
+         ======================================================================== -->
+    <script type="module">
+        import * as THREE from 'three';
+
+        const $ = (id) => document.getElementById(id);
+
+        // ============================================================================
+        // DIFFICULTY PRESETS & MAZE DIMENSIONS
+        // ============================================================================
+        const CELL = 5.4;
+        const WALL_T = 1.16;
+        const HEDGE_H = 6.2;
+        const EYE_H = 1.66;
+
+        const DIFFICULTIES = {
+            easy:   { label: 'EASY',   N: 11, loopRatio: 0.08, trapChance: 0.14, wraiths: 1, wraithSpd: 3.1, fogDensity: 0.036, pointCD: 8,  mistCount: 3, shiftCount: 3 },
+            medium: { label: 'MEDIUM', N: 21, loopRatio: 0.06, trapChance: 0.20, wraiths: 2, wraithSpd: 3.9, fogDensity: 0.052, pointCD: 18, mistCount: 8, shiftCount: 7 },
+            hard:   { label: 'HARD',   N: 29, loopRatio: 0.04, trapChance: 0.26, wraiths: 3, wraithSpd: 4.6, fogDensity: 0.068, pointCD: 32, mistCount: 14, shiftCount: 12 }
+        };
+
+        const SPHINX_RIDDLES = [
+            { q: '"I have cities, yet no houses. I have forests, yet no trees. I have water, yet no fish. What am I?"', choices: ['A Mirage', 'A Map', 'A Dream'], ans: 1 },
+            { q: '"The more of me there is, the less you can see. What am I?"', choices: ['Darkness', 'Glass', 'Moonlight'], ans: 0 },
+            { q: '"I speak without a mouth and hear without ears. I have no body, yet I come alive with the wind. What am I?"', choices: ['A Shadow', 'An Echo', 'A Spell'], ans: 1 },
+            { q: '"What has keys that open no locks, space yet no room, and lets you enter yet never go inside?"', choices: ['A Piano', 'A Riddle', 'A Compass'], ans: 0 },
+            { q: '"I follow you in sunlight, vanish in pitch darkness, and weigh nothing at all. What am I?"', choices: ['A Wraith', 'Your Shadow', 'A Breath'], ans: 1 },
+            { q: '"Feed me and I live, give me a drink and I die. What am I?"', choices: ['Fire', 'A Root', 'Time'], ans: 0 },
+            { q: '"What disappears the moment you whisper its name?"', choices: ['Smoke', 'Silence', 'Fog'], ans: 1 }
+        ];
+
+        // ============================================================================
+        // GLOBAL THREE.JS & WORLD STATE
+        // ============================================================================
+        let scene, camera, renderer, clock;
+        let skyMat, hemiLight, moonSunLight;
+        let courtyardGroup = null, mazeGroup = null;
+        let entryGateL = null, entryGateR = null;
+
+        // Pre-allocated PointLights (zero runtime shader recompilation!)
+        let wandLight = null, gobletLight = null, wraithLight = null, plazaLights = [];
+        let fpWandRig = null, wandTipMesh = null, wandGlowMesh = null;
+
+        // Maze Data
+        let mazeN = 21;
+        let grid = [];             // [cz][cx] = { n, s, e, w, vis }
+        let startCell = { x: 10, z: 0 };
+        let goalCell  = { x: 10, z: 20 };
+        let solutionPath = [];     // array of { x, z } from entrance to goal
+        let mazeDistFromGoal = []; // [cz][cx] exact BFS distance to goal (for Point Me wisp!)
+
+        // Dynamic Interactive Maze Elements
+        let traps = [];            // { kind:'thorn'|'spike'|'beam', cx, cz, x, z, rotY, phase, cooldown, retractedTimer, group, movingPart, mat }
+        let shiftingWalls = [];    // { cx, cz, dir, x, z, rotY, phase, closedFrac, mesh }
+        let mistZones = [];        // { x, z, r, group }
+        let wraiths = [];          // { x, z, y, cx, cz, targetX, targetZ, stunTimer, attackCD, group, cloakMat }
+        let pickups = [];          // { kind:'elixir'|'crystal', x, z, taken, mesh }
+        let runes = [];            // Player-dropped luminous floor trail markers
+        let bolts = [];            // Fired Stupefy spell bolts
+        let wisp = null;           // Active Point Me golden guiding wisp
+        let particles = [];
+        let sphinx = null;         // { cx, cz, x, z, rotY, solved, barrierMesh, group, riddle }
+        let gobletObj = null;      // { x, z, group, cupMesh }
+        let plazaPedestals = [];   // Interactive Easy/Medium/Hard pillars in the cozy square!
+        let plazaColliders = [];   // Solid AABB/circle colliders for benches, stalls & lampposts in the courtyard
+        let fountainDrops = [];    // Animated sparkling fountain water droplets
+        let chimneySmokes = [];    // Soft rising smoke puffs from cozy village chimneys
+        let barrierBounceCD = 0;
+
+        // Controls & Player
+        const keys = { w: false, s: false, a: false, d: false, shift: false, space: false };
+        let pointerLocked = false;
+
+        const player = {
+            x: 0, y: 0, z: 18,
+            vy: 0, yaw: 0, pitch: 0,
+            onGround: true,
+            hp: 100, stamina: 100, mana: 100,
+            bobPhase: 0, stepCD: 0,
+            snareTimer: 0,
+            mistIntensity: 0,
+            blessingTimer: 0,
+            wandRecoil: 0
+        };
+
+        const state = {
+            phase: 'START',        // 'START' | 'PLAYING' | 'RIDDLE' | 'VICTORY' | 'DEAD'
+            difficulty: 'medium',
+            audioEnabled: true,
+            inMaze: false,
+            gateClosedFrac: 0,
+            atmoBlend: 0,          // 0 = cozy golden festival square, 1 = dark misty horror maze!
+            lumosOn: true,
+            pointCD: 0,
+            mazeTimer: 0,
+            wraithsStunned: 0,
+            damageFlash: 0,
+            heartbeatCD: 0,
+            whisperCD: 12,
+            elapsed: 0
+        };
+
+        // ============================================================================
+        // COORDINATE HELPERS (Maze Grid <-> 3D World)
+        // ============================================================================
+        function cellToWorld(cx, cz) {
+            return {
+                x: (cx - (mazeN - 1) * 0.5) * CELL,
+                z: -(cz + 0.5) * CELL
+            };
+        }
+
+        function worldToCell(wx, wz) {
+            const cx = Math.round(wx / CELL + (mazeN - 1) * 0.5);
+            const cz = Math.floor(-wz / CELL);
+            return { cx, cz };
+        }
+
+        // ============================================================================
+        // PROCEDURAL WEB AUDIO (Cozy Festival Chimes -> Eerie Wind, Whispers, Heartbeat, Spells)
+        // ============================================================================
+        let audioCtx = null;
+        let noiseBuf = null;
+        let windGain = null;
+        let festivalTimer = 0;
+
+        function ensureAudio() {
+            if (!state.audioEnabled) return null;
+            try {
+                if (!audioCtx) {
+                    const AC = window.AudioContext || window.webkitAudioContext;
+                    if (AC) audioCtx = new AC();
+                }
+                if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+                if (audioCtx && !noiseBuf) {
+                    const len = audioCtx.sampleRate * 2;
+                    noiseBuf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+                    const d = noiseBuf.getChannelData(0);
+                    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+                }
+                if (audioCtx && !windGain) {
+                    const src = audioCtx.createBufferSource();
+                    src.buffer = noiseBuf;
+                    src.loop = true;
+                    const bp = audioCtx.createBiquadFilter();
+                    bp.type = 'bandpass'; bp.frequency.value = 260; bp.Q.value = 1.8;
+                    windGain = audioCtx.createGain();
+                    windGain.gain.value = 0;
+                    src.connect(bp); bp.connect(windGain); windGain.connect(audioCtx.destination);
+                    src.start();
+                }
+                return audioCtx;
+            } catch (_) { return null; }
+        }
+
+        function playTone(freq, dur = 0.14, type = 'sine', vol = 0.08, endFreq = null) {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = type;
+            osc.frequency.setValueAtTime(freq, now);
+            if (endFreq) osc.frequency.exponentialRampToValueAtTime(endFreq, now + dur);
+            g.gain.setValueAtTime(vol, now);
+            g.gain.exponentialRampToValueAtTime(0.0008, now + dur);
+            osc.connect(g); g.connect(ctx.destination);
+            osc.start(now); osc.stop(now + dur + 0.02);
+        }
+
+        function playFestivalPluck() {
+            const notes = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5];
+            const f = notes[Math.floor(Math.random() * notes.length)];
+            playTone(f, 0.42, 'triangle', 0.028, f * 0.99);
+        }
+
+        function playGateSlam() {
+            const ctx = ensureAudio();
+            if (!ctx || !noiseBuf) return;
+            const now = ctx.currentTime;
+            const src = ctx.createBufferSource();
+            src.buffer = noiseBuf;
+            const lp = ctx.createBiquadFilter();
+            lp.type = 'lowpass';
+            lp.frequency.setValueAtTime(650, now);
+            lp.frequency.exponentialRampToValueAtTime(95, now + 0.95);
+            const g = ctx.createGain();
+            g.gain.setValueAtTime(0.32, now);
+            g.gain.exponentialRampToValueAtTime(0.001, now + 1.05);
+            src.connect(lp); lp.connect(g); g.connect(ctx.destination);
+            src.start(now, 0, 1.1);
+            playTone(95, 0.85, 'sawtooth', 0.14, 34);
+        }
+
+        function playSpellCast() {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            playTone(880, 0.18, 'triangle', 0.10, 260);
+            playTone(1320, 0.14, 'sine', 0.07, 480);
+        }
+
+        function playHeartbeat(intensity = 0.6) {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const v = THREE.MathUtils.clamp(intensity, 0.15, 1.0);
+            playTone(62, 0.14, 'sine', 0.18 * v, 36);
+            setTimeout(() => playTone(56, 0.18, 'sine', 0.13 * v, 32), 185);
+        }
+
+        function playEerieWhisper() {
+            const ctx = ensureAudio();
+            if (!ctx || !noiseBuf) return;
+            const now = ctx.currentTime;
+            const src = ctx.createBufferSource();
+            src.buffer = noiseBuf;
+            const bp = ctx.createBiquadFilter();
+            bp.type = 'bandpass';
+            bp.frequency.setValueAtTime(900 + Math.random() * 500, now);
+            bp.frequency.linearRampToValueAtTime(420, now + 0.9);
+            bp.Q.value = 5.5;
+            const g = ctx.createGain();
+            g.gain.setValueAtTime(0.001, now);
+            g.gain.linearRampToValueAtTime(0.06, now + 0.25);
+            g.gain.exponentialRampToValueAtTime(0.0008, now + 0.95);
+            src.connect(bp); bp.connect(g); g.connect(ctx.destination);
+            src.start(now, Math.random(), 1.0);
+        }
+
+        function playVictoryChord() {
+            [392.0, 493.88, 587.33, 783.99].forEach((f, idx) => {
+                setTimeout(() => playTone(f, 0.9, 'triangle', 0.09), idx * 110);
+            });
+        }
+
+        // ============================================================================
+        // PROCEDURAL TEXTURES (Trimmed Boxwood Hedge, Cobblestone Plaza, Stone Arch)
+        // ============================================================================
+        let texHedge, texPlaza, texMazeFloor, texStone, texTimber;
+
+        function createTextures() {
+            // 1. Dense Trimmed Ornamental Boxwood / Yew Hedge Foliage
+            {
+                const c = document.createElement('canvas'); c.width = 256; c.height = 256;
+                const ctx = c.getContext('2d');
+                ctx.fillStyle = '#0e2414';
+                ctx.fillRect(0, 0, 256, 256);
+                const leafPalette = ['#15381d', '#1c4a26', '#245c2f', '#0c1f11', '#2c6835'];
+                for (let i = 0; i < 1600; i++) {
+                    ctx.fillStyle = leafPalette[i % leafPalette.length];
+                    const lx = Math.random() * 256, ly = Math.random() * 256;
+                    ctx.beginPath();
+                    ctx.ellipse(lx, ly, 4 + Math.random() * 5, 2.5 + Math.random() * 3.5, Math.random() * Math.PI, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+                // Subtle manicured horizontal clip lines
+                ctx.strokeStyle = 'rgba(0,0,0,0.18)';
+                ctx.lineWidth = 2;
+                for (let y = 32; y < 256; y += 64) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(256, y); ctx.stroke(); }
+                texHedge = new THREE.CanvasTexture(c);
+                texHedge.wrapS = texHedge.wrapT = THREE.RepeatWrapping;
+                texHedge.repeat.set(2, 2);
+                texHedge.colorSpace = THREE.SRGBColorSpace;
+            }
+            // 2. Warm Cozy Cobblestone Plaza
+            {
+                const c = document.createElement('canvas'); c.width = 256; c.height = 256;
+                const ctx = c.getContext('2d');
+                ctx.fillStyle = '#6c6358';
+                ctx.fillRect(0, 0, 256, 256);
+                const shades = ['#9c8f7e', '#b0a28f', '#8a7e6e', '#a39787', '#7d7265'];
+                for (let row = 0; row < 8; row++) {
+                    for (let col = 0; col < 8; col++) {
+                        const ox = (row % 2) * 16;
+                        ctx.fillStyle = shades[(row * 7 + col * 3) % shades.length];
+                        ctx.fillRect((col * 32 + ox) % 256 + 2, row * 32 + 2, 28, 28);
+                    }
+                }
+                texPlaza = new THREE.CanvasTexture(c);
+                texPlaza.wrapS = texPlaza.wrapT = THREE.RepeatWrapping;
+                texPlaza.repeat.set(8, 7);
+                texPlaza.colorSpace = THREE.SRGBColorSpace;
+            }
+            // 3. Dark Damp Mossy Labyrinth Flagstone Floor
+            {
+                const c = document.createElement('canvas'); c.width = 256; c.height = 256;
+                const ctx = c.getContext('2d');
+                ctx.fillStyle = '#1b241d';
+                ctx.fillRect(0, 0, 256, 256);
+                for (let row = 0; row < 4; row++) {
+                    for (let col = 0; col < 4; col++) {
+                        ctx.fillStyle = (row + col) % 2 === 0 ? '#2b332f' : '#252d29';
+                        ctx.fillRect(col * 64 + 3, row * 64 + 3, 58, 58);
+                    }
+                }
+                for (let i = 0; i < 90; i++) {
+                    ctx.fillStyle = 'rgba(34, 72, 36, 0.35)';
+                    ctx.beginPath(); ctx.arc(Math.random() * 256, Math.random() * 256, 4 + Math.random() * 14, 0, Math.PI * 2); ctx.fill();
+                }
+                texMazeFloor = new THREE.CanvasTexture(c);
+                texMazeFloor.wrapS = texMazeFloor.wrapT = THREE.RepeatWrapping;
+                texMazeFloor.repeat.set(28, 28);
+                texMazeFloor.colorSpace = THREE.SRGBColorSpace;
+            }
+            // 4. Carved Sandstone / Castle Ashlar Stone
+            {
+                const c = document.createElement('canvas'); c.width = 256; c.height = 256;
+                const ctx = c.getContext('2d');
+                ctx.fillStyle = '#8b8378';
+                ctx.fillRect(0, 0, 256, 256);
+                ctx.strokeStyle = 'rgba(40,35,30,0.45)';
+                ctx.lineWidth = 3;
+                for (let r = 0; r < 6; r++) {
+                    const y = r * 43;
+                    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(256, y); ctx.stroke();
+                    for (let k = 0; k < 4; k++) {
+                        const x = k * 64 + (r % 2) * 32;
+                        ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y + 43); ctx.stroke();
+                    }
+                }
+                texStone = new THREE.CanvasTexture(c);
+                texStone.wrapS = texStone.wrapT = THREE.RepeatWrapping;
+                texStone.colorSpace = THREE.SRGBColorSpace;
+            }
+            // 5. Half-Timbered Cozy Cottage Wall
+            {
+                const c = document.createElement('canvas'); c.width = 256; c.height = 256;
+                const ctx = c.getContext('2d');
+                ctx.fillStyle = '#efe3c8';
+                ctx.fillRect(0, 0, 256, 256);
+                ctx.fillStyle = '#5c3a21';
+                ctx.fillRect(0, 0, 256, 16);
+                ctx.fillRect(0, 120, 256, 16);
+                ctx.fillRect(0, 240, 256, 16);
+                ctx.fillRect(0, 0, 16, 256);
+                ctx.fillRect(120, 0, 16, 256);
+                ctx.fillRect(240, 0, 16, 256);
+                texTimber = new THREE.CanvasTexture(c);
+                texTimber.colorSpace = THREE.SRGBColorSpace;
+            }
+        }
+
+        // ============================================================================
+        // COZY CHEERFUL FESTIVAL COURTYARD (z = 0 to +30) & SKY/LIGHTS
+        // ============================================================================
+        function buildSkyAndLights() {
+            skyMat = new THREE.ShaderMaterial({
+                side: THREE.BackSide,
+                depthWrite: false,
+                uniforms: {
+                    uTop: { value: new THREE.Color(0x3b82f6) },
+                    uHor: { value: new THREE.Color(0xfdba74) }
+                },
+                vertexShader: `
+                    varying vec3 vPos;
+                    void main() { vPos = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
+                `,
+                fragmentShader: `
+                    uniform vec3 uTop;
+                    uniform vec3 uHor;
+                    varying vec3 vPos;
+                    void main() {
+                        float h = max(normalize(vPos).y, 0.0);
+                        gl_FragColor = vec4(mix(uHor, uTop, pow(h, 0.58)), 1.0);
+                    }
+                `
+            });
+            scene.add(new THREE.Mesh(new THREE.SphereGeometry(280, 20, 14), skyMat));
+            scene.fog = new THREE.FogExp2(0xfdba74, 0.008);
+
+            // Pale Eerie Full Moon hanging high above the dark labyrinth (-Z)
+            const moon = new THREE.Mesh(
+                new THREE.SphereGeometry(9.0, 20, 16),
+                new THREE.MeshBasicMaterial({ color: 0xe2e8f0 })
+            );
+            moon.position.set(22, 92, -160);
+            scene.add(moon);
+
+            hemiLight = new THREE.HemisphereLight(0xfef3c7, 0x3b2f2f, 1.05);
+            scene.add(hemiLight);
+
+            moonSunLight = new THREE.DirectionalLight(0xffe6b3, 1.25);
+            moonSunLight.position.set(32, 48, 35);
+            moonSunLight.castShadow = true;
+            moonSunLight.shadow.mapSize.width = 2048;
+            moonSunLight.shadow.mapSize.height = 2048;
+            moonSunLight.shadow.camera.near = 4;
+            moonSunLight.shadow.camera.far = 140;
+            const sd = 42;
+            moonSunLight.shadow.camera.left = -sd; moonSunLight.shadow.camera.right = sd;
+            moonSunLight.shadow.camera.top = sd; moonSunLight.shadow.camera.bottom = -sd;
+            moonSunLight.shadow.bias = -0.0006;
+            scene.add(moonSunLight);
+
+            // Pre-allocate ALL dynamic PointLights ONCE at startup -> zero shader stutter!
+            plazaLights = [];
+            [[-9, 4.6, 13], [9, 4.6, 13], [0, 4.8, 3.2]].forEach(([lx, ly, lz]) => {
+                const pl = new THREE.PointLight(0xffb347, 14, 24, 1.5);
+                pl.position.set(lx, ly, lz);
+                scene.add(pl);
+                plazaLights.push(pl);
+            });
+
+            gobletLight = new THREE.PointLight(0x38bdf8, 18, 28, 1.4);
+            gobletLight.position.set(0, -50, 0);
+            scene.add(gobletLight);
+
+            wraithLight = new THREE.PointLight(0x6366f1, 0, 16, 1.5);
+            wraithLight.position.set(0, -50, 0);
+            scene.add(wraithLight);
+        }
+
+        function buildSurroundingTerrain() {
+            // Vast rolling countryside meadow & wooded hills surrounding the courtyard & labyrinth!
+            const size = 380;
+            const segs = 88;
+            const geo = new THREE.PlaneGeometry(size, size, segs, segs);
+            geo.rotateX(-Math.PI / 2);
+
+            const pos = geo.attributes.position;
+            const cols = new Float32Array(pos.count * 3);
+            const cMeadow = new THREE.Color(0x3f6d34);
+            const cLush   = new THREE.Color(0x2d5427);
+            const cHill   = new THREE.Color(0x4b7438);
+            const cRidge  = new THREE.Color(0x274229);
+            const tmpC    = new THREE.Color();
+
+            const getCountrysideH = (x, z) => {
+                // Keep footprint of Courtyard (x in [-24..24], z in [-2..32]) AND max Labyrinth (x in [-82..82], z in [-162..0]) flat below plaza!
+                const inPlaza = (Math.abs(x) < 25 && z > -2 && z < 33);
+                const inMazeArea = (Math.abs(x) < 84 && z <= 0 && z > -165);
+                if (inPlaza || inMazeArea) return -0.10;
+
+                // Distance outside the combined flat estate footprint
+                const dxP = Math.max(0, Math.abs(x) - 25);
+                const dzP = z < -2 ? (-2 - z) : (z > 33 ? (z - 33) : 0);
+                const distPlaza = Math.hypot(dxP, dzP);
+
+                const dxM = Math.max(0, Math.abs(x) - 84);
+                const dzM = z > 0 ? z : (z < -165 ? (-165 - z) : 0);
+                const distMaze = Math.hypot(dxM, dzM);
+
+                const edgeDist = Math.min(distPlaza, distMaze);
+                const blend = THREE.MathUtils.smoothstep(edgeDist, 0, 26);
+                const baseHills =
+                    Math.sin(x * 0.032 + 0.4) * Math.cos(z * 0.028 - 0.3) * 7.5 +
+                    Math.sin(x * 0.015 - z * 0.018) * 6.5 +
+                    Math.cos(x * 0.075 + z * 0.065) * 1.6;
+                const rise = THREE.MathUtils.smoothstep(edgeDist, 6, 95) * 14.0;
+                return -0.10 + blend * (Math.max(0.2, 4.2 + baseHills) + rise);
+            };
+
+            for (let i = 0; i < pos.count; i++) {
+                const vx = pos.getX(i);
+                const vz = pos.getZ(i) - 38; // Center terrain nicely around courtyard + maze
+                const vy = getCountrysideH(vx, vz);
+                pos.setXYZ(i, vx, vy, vz);
+
+                const n = 0.5 + 0.5 * Math.sin(vx * 0.09) * Math.cos(vz * 0.09);
+                tmpC.copy(cMeadow).lerp(cLush, n);
+                if (vy > 6) tmpC.lerp(cHill, THREE.MathUtils.smoothstep(vy, 6, 15));
+                if (vy > 14) tmpC.lerp(cRidge, THREE.MathUtils.smoothstep(vy, 14, 24));
+                cols[i * 3] = tmpC.r; cols[i * 3 + 1] = tmpC.g; cols[i * 3 + 2] = tmpC.b;
+            }
+            geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+            geo.computeVertexNormals();
+
+            const terrainMesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true }));
+            terrainMesh.receiveShadow = true;
+            courtyardGroup.add(terrainMesh);
+
+            // Scatter 140 Stylized Woodland Pines & Countryside Trees across the surrounding hills (InstancedMesh -> 60 FPS!)
+            const treeSpots = [];
+            for (let tries = 0; tries < 900 && treeSpots.length < 140; tries++) {
+                const tx = (Math.random() - 0.5) * 290;
+                const tz = -150 + Math.random() * 255;
+                // Keep outside the immediate cobblestone plaza & maze interior
+                if (Math.abs(tx) < 26 && tz > -3 && tz < 35) continue;
+                if (Math.abs(tx) < 84 && tz <= 2 && tz > -166) continue;
+                const ty = getCountrysideH(tx, tz);
+                if (ty < -0.05) continue;
+                treeSpots.push({ x: tx, y: ty, z: tz, s: 0.85 + Math.random() * 0.95 });
+            }
+
+            const trunkGeo = new THREE.CylinderGeometry(0.24, 0.42, 4.2, 6);
+            const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4a321f, roughness: 0.92 });
+            const crownGeo = new THREE.ConeGeometry(2.3, 6.8, 7);
+            const crownMat = new THREE.MeshStandardMaterial({ color: 0x1d4524, roughness: 0.9 });
+            const crownTopGeo = new THREE.ConeGeometry(1.65, 5.2, 7);
+            const crownTopMat = new THREE.MeshStandardMaterial({ color: 0x285c2d, roughness: 0.9 });
+
+            const tInst = new THREE.InstancedMesh(trunkGeo, trunkMat, treeSpots.length);
+            const c1Inst = new THREE.InstancedMesh(crownGeo, crownMat, treeSpots.length);
+            const c2Inst = new THREE.InstancedMesh(crownTopGeo, crownTopMat, treeSpots.length);
+            const dummy = new THREE.Object3D();
+
+            treeSpots.forEach((t, i) => {
+                dummy.position.set(t.x, t.y + 2.0 * t.s, t.z);
+                dummy.rotation.set(0, i * 1.1, 0);
+                dummy.scale.setScalar(t.s);
+                dummy.updateMatrix();
+                tInst.setMatrixAt(i, dummy.matrix);
+
+                dummy.position.set(t.x, t.y + 5.2 * t.s, t.z);
+                dummy.updateMatrix();
+                c1Inst.setMatrixAt(i, dummy.matrix);
+
+                dummy.position.set(t.x, t.y + 8.1 * t.s, t.z);
+                dummy.updateMatrix();
+                c2Inst.setMatrixAt(i, dummy.matrix);
+            });
+            tInst.instanceMatrix.needsUpdate = true;
+            c1Inst.instanceMatrix.needsUpdate = true;
+            c2Inst.instanceMatrix.needsUpdate = true;
+            courtyardGroup.add(tInst, c1Inst, c2Inst);
+        }
+
+        function buildCozyCourtyard() {
+            if (courtyardGroup) scene.remove(courtyardGroup);
+            courtyardGroup = new THREE.Group();
+            scene.add(courtyardGroup);
+            plazaPedestals = [];
+            plazaColliders = [];
+            fountainDrops = [];
+            chimneySmokes = [];
+
+            // 0. Surrounding Rolling Hills, Meadows & Distant Pine Woods
+            buildSurroundingTerrain();
+
+            const stoneMat   = new THREE.MeshStandardMaterial({ map: texStone, roughness: 0.82 });
+            const curbMat    = new THREE.MeshStandardMaterial({ color: 0xbcb09e, roughness: 0.85 });
+            const timberMat  = new THREE.MeshStandardMaterial({ map: texTimber, roughness: 0.85 });
+            const roofMat1   = new THREE.MeshStandardMaterial({ color: 0x9a3412, roughness: 0.82 });
+            const roofMat2   = new THREE.MeshStandardMaterial({ color: 0x1e3a5f, roughness: 0.82 });
+            const woodMat    = new THREE.MeshStandardMaterial({ color: 0x7a4b2a, roughness: 0.86 });
+            const darkWood   = new THREE.MeshStandardMaterial({ color: 0x4b2e19, roughness: 0.90 });
+            const ironMat    = new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.42, metalness: 0.78 });
+            const winGlow    = new THREE.MeshBasicMaterial({ color: 0xfde68a });
+            const hedgeMat   = new THREE.MeshStandardMaterial({ map: texHedge, roughness: 0.92 });
+            const flowerCols = [0xf43f5e, 0xfacc15, 0xa855f7, 0xfb923c, 0x38bdf8];
+
+            // 1. Cobblestone Plaza Ground (x = -21..+21, z = 0..+30) + Decorative Sandstone Walkways
+            const floor = new THREE.Mesh(new THREE.PlaneGeometry(44, 32), new THREE.MeshStandardMaterial({ map: texPlaza, roughness: 0.86 }));
+            floor.rotation.x = -Math.PI / 2;
+            floor.position.set(0, 0, 15.5);
+            floor.receiveShadow = true;
+            courtyardGroup.add(floor);
+
+            // Ornamental pale stone promenade leading from South Square -> Fountain -> Grand Labyrinth Archway
+            const promNS = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.03, 28.5), curbMat);
+            promNS.position.set(0, 0.015, 14.5); promNS.receiveShadow = true;
+            const promEW = new THREE.Mesh(new THREE.BoxGeometry(30.5, 0.03, 3.2), curbMat);
+            promEW.position.set(0, 0.015, 15.0); promEW.receiveShadow = true;
+            const plazaRing = new THREE.Mesh(new THREE.CylinderGeometry(5.6, 5.8, 0.04, 28), curbMat);
+            plazaRing.position.set(0, 0.02, 15.0); plazaRing.receiveShadow = true;
+            courtyardGroup.add(promNS, promEW, plazaRing);
+
+            // 2. Central Cheerful Tiered Stone Fountain with Animated Water Droplets & Flowerbed Rim at (0, 15)
+            const fGrp = new THREE.Group();
+            fGrp.position.set(0, 0, 15);
+            const stepBase = new THREE.Mesh(new THREE.CylinderGeometry(3.65, 3.85, 0.18, 20), curbMat);
+            stepBase.position.y = 0.09; stepBase.receiveShadow = true;
+            const basin = new THREE.Mesh(new THREE.CylinderGeometry(2.85, 3.10, 0.72, 18), stoneMat);
+            basin.position.y = 0.48; basin.castShadow = true; basin.receiveShadow = true;
+            const water = new THREE.Mesh(new THREE.CylinderGeometry(2.50, 2.50, 0.08, 18), new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0369a1, emissiveIntensity: 0.4, roughness: 0.12 }));
+            water.position.y = 0.78;
+            const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.58, 2.05, 12), stoneMat);
+            pillar.position.y = 1.22; pillar.castShadow = true;
+            const midBowl = new THREE.Mesh(new THREE.CylinderGeometry(1.32, 0.48, 0.36, 14), stoneMat);
+            midBowl.position.y = 1.85; midBowl.castShadow = true;
+            const topBowl = new THREE.Mesh(new THREE.CylinderGeometry(0.76, 0.30, 0.32, 12), stoneMat);
+            topBowl.position.y = 2.48;
+            const finial = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8), new THREE.MeshBasicMaterial({ color: 0xbae6fd }));
+            finial.position.y = 2.82;
+            fGrp.add(stepBase, basin, water, pillar, midBowl, topBowl, finial);
+
+            // Animated sparkling water drops arcing out of the fountain!
+            const dropGeo = new THREE.SphereGeometry(0.065, 5, 5);
+            const dropMat = new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.85 });
+            for (let k = 0; k < 22; k++) {
+                const dm = new THREE.Mesh(dropGeo, dropMat);
+                const ang = (k / 22) * Math.PI * 2;
+                fGrp.add(dm);
+                fountainDrops.push({ mesh: dm, ang, phase: Math.random() });
+            }
+
+            // Lush Flower Ring around the Fountain Step
+            for (let k = 0; k < 22; k++) {
+                const a = (k / 22) * Math.PI * 2;
+                const bush = new THREE.Mesh(new THREE.DodecahedronGeometry(0.32, 0), hedgeMat);
+                bush.position.set(Math.cos(a) * 3.35, 0.32, Math.sin(a) * 3.35);
+                const fl = new THREE.Mesh(new THREE.SphereGeometry(0.13, 6, 6), new THREE.MeshBasicMaterial({ color: flowerCols[k % flowerCols.length] }));
+                fl.position.set(Math.cos(a) * 3.35, 0.58, Math.sin(a) * 3.35);
+                fGrp.add(bush, fl);
+            }
+            courtyardGroup.add(fGrp);
+
+            // 3. Detailed Half-Timbered Storybook Cottages (Stone Plinth, Door, Shutters, Chimneys & Warm Windows!)
+            const addCottage = (cx, cz, rotY, w, h, d, rMat) => {
+                const g = new THREE.Group();
+                g.position.set(cx, 0, cz);
+                g.rotation.y = rotY;
+
+                // Grounded stone foundation plinth
+                const plinth = new THREE.Mesh(new THREE.BoxGeometry(w + 0.35, 0.72, d + 0.35), stoneMat);
+                plinth.position.y = 0.36; plinth.castShadow = true; plinth.receiveShadow = true;
+                // Main half-timbered body
+                const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), timberMat);
+                body.position.y = 0.70 + h * 0.5; body.castShadow = true; body.receiveShadow = true;
+                // Overhanging steep roof
+                const roof = new THREE.Mesh(new THREE.ConeGeometry(Math.max(w, d) * 0.80, 3.5, 4), rMat);
+                roof.rotation.y = Math.PI / 4;
+                roof.position.y = 0.70 + h + 1.72; roof.castShadow = true;
+                // Cozy arched wooden front door & stone step
+                const door = new THREE.Mesh(new THREE.BoxGeometry(1.15, 2.05, 0.16), darkWood);
+                door.position.set(0, 1.05, d * 0.5 + 0.04);
+                const doorStep = new THREE.Mesh(new THREE.BoxGeometry(1.65, 0.24, 0.72), curbMat);
+                doorStep.position.set(0, 0.12, d * 0.5 + 0.32);
+                // Stone chimney with gently drifting smoke puffs!
+                const chim = new THREE.Mesh(new THREE.BoxGeometry(0.92, 2.5, 0.92), stoneMat);
+                chim.position.set(w * 0.28, 0.70 + h + 1.8, -d * 0.18);
+                g.add(plinth, body, roof, door, doorStep, chim);
+
+                // Glowing windows + dark wood shutters + flower window-boxes!
+                [-w * 0.30, w * 0.30].forEach((wx, idx) => {
+                    const frame = new THREE.Mesh(new THREE.BoxGeometry(1.26, 1.44, 0.14), darkWood);
+                    frame.position.set(wx, 0.70 + h * 0.54, d * 0.5 + 0.03);
+                    const win = new THREE.Mesh(new THREE.BoxGeometry(1.06, 1.24, 0.16), winGlow);
+                    win.position.set(wx, 0.70 + h * 0.54, d * 0.5 + 0.04);
+                    const box = new THREE.Mesh(new THREE.BoxGeometry(1.28, 0.26, 0.34), woodMat);
+                    box.position.set(wx, 0.70 + h * 0.54 - 0.76, d * 0.5 + 0.18);
+                    const fl = new THREE.Mesh(new THREE.SphereGeometry(0.16, 6, 5), new THREE.MeshBasicMaterial({ color: flowerCols[(idx * 2 + Math.abs(Math.round(cx))) % flowerCols.length] }));
+                    fl.position.set(wx, 0.70 + h * 0.54 - 0.56, d * 0.5 + 0.22);
+                    g.add(frame, win, box, fl);
+                });
+
+                // Subtle chimney smoke puffs in world space
+                const puffMat = new THREE.MeshBasicMaterial({ color: 0xe2e8f0, transparent: true, opacity: 0.28, depthWrite: false });
+                const baseSmokeWorld = new THREE.Vector3(w * 0.28, 0.70 + h + 3.15, -d * 0.18).applyAxisAngle(new THREE.Vector3(0, 1, 0), rotY).add(new THREE.Vector3(cx, 0, cz));
+                for (let s = 0; s < 3; s++) {
+                    const sm = new THREE.Mesh(new THREE.SphereGeometry(0.42, 7, 6), puffMat);
+                    sm.position.copy(baseSmokeWorld);
+                    courtyardGroup.add(sm);
+                    chimneySmokes.push({ mesh: sm, origin: baseSmokeWorld.clone(), phase: s / 3 + Math.random() * 0.2 });
+                }
+
+                courtyardGroup.add(g);
+            };
+            addCottage(-19.0,  7.5,  Math.PI / 2, 7.0, 4.6, 5.4, roofMat1);
+            addCottage(-19.0, 20.5,  Math.PI / 2, 7.4, 5.0, 5.4, roofMat2);
+            addCottage( 19.0,  7.5, -Math.PI / 2, 7.0, 4.6, 5.4, roofMat2);
+            addCottage( 19.0, 20.5, -Math.PI / 2, 7.4, 5.0, 5.4, roofMat1);
+            addCottage( -8.5, 29.5,  Math.PI,     8.0, 4.8, 5.2, roofMat1);
+            addCottage(  8.5, 29.5,  Math.PI,     8.0, 4.8, 5.2, roofMat2);
+
+            // Low Ornamental Stone Courtyard Walls & Wrought-Iron Railings connecting cottages (so the hills & pines frame the square!)
+            const addCourtyardFence = (fx, fz, len, rotY) => {
+                const fg = new THREE.Group();
+                fg.position.set(fx, 0, fz);
+                fg.rotation.y = rotY;
+                const lowWall = new THREE.Mesh(new THREE.BoxGeometry(len, 0.95, 0.48), stoneMat);
+                lowWall.position.y = 0.475; lowWall.castShadow = true; lowWall.receiveShadow = true;
+                const cap = new THREE.Mesh(new THREE.BoxGeometry(len + 0.1, 0.12, 0.58), curbMat);
+                cap.position.y = 0.98;
+                const topRail = new THREE.Mesh(new THREE.BoxGeometry(len, 0.06, 0.06), ironMat);
+                topRail.position.y = 1.62;
+                fg.add(lowWall, cap, topRail);
+                const pickets = Math.max(3, Math.floor(len / 0.55));
+                for (let p = 0; p < pickets; p++) {
+                    const px = -len * 0.46 + (p / Math.max(1, pickets - 1)) * (len * 0.92);
+                    const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.65, 5), ironMat);
+                    bar.position.set(px, 1.30, 0);
+                    fg.add(bar);
+                }
+                courtyardGroup.add(fg);
+            };
+            addCourtyardFence(-16.2, 14.0, 6.2, Math.PI / 2);
+            addCourtyardFence( 16.2, 14.0, 6.2, Math.PI / 2);
+            addCourtyardFence(  0.0, 27.6, 8.8, 0);
+            addCourtyardFence(-14.6, 27.6, 4.4, 0);
+            addCourtyardFence( 14.6, 27.6, 4.4, 0);
+
+            // 4. Grounded Wrought-Iron Street Lamp Posts supporting Festive Overhead Lantern Strings!
+            const bannerCols = [0xdc2626, 0x2563eb, 0x16a34a, 0xeab308];
+            const bulbMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+            const lampRows = [5.2, 15.0, 24.0];
+
+            const addLampPost = (lx, lz) => {
+                const lg = new THREE.Group();
+                lg.position.set(lx, 0, lz);
+                const base = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.28, 0.72, 8), ironMat);
+                base.position.y = 0.36; base.castShadow = true;
+                const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.11, 5.15, 8), ironMat);
+                pole.position.y = 2.95; pole.castShadow = true;
+                const cap = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.34, 6), ironMat);
+                cap.position.y = 5.95;
+                const lantern = new THREE.Mesh(new THREE.CylinderGeometry(0.20, 0.16, 0.44, 6), bulbMat);
+                lantern.position.y = 5.58;
+                lg.add(base, pole, cap, lantern);
+                courtyardGroup.add(lg);
+                plazaColliders.push({ x: lx, z: lz, r: 0.45 });
+            };
+
+            lampRows.forEach((lz, rowIdx) => {
+                addLampPost(-13.8, lz);
+                addLampPost( 13.8, lz);
+
+                // Smooth catenary sagging overhead lantern cable spanning between the two real lampposts!
+                const sagPoints = [];
+                for (let s = 0; s <= 12; s++) {
+                    const u = s / 12;
+                    const x = THREE.MathUtils.lerp(-13.8, 13.8, u);
+                    const sag = Math.sin(u * Math.PI) * 0.65;
+                    sagPoints.push(new THREE.Vector3(x, 5.35 - sag, lz));
+                }
+                const cableCurve = new THREE.CatmullRomCurve3(sagPoints);
+                const cable = new THREE.Mesh(new THREE.TubeGeometry(cableCurve, 24, 0.022, 5, false), ironMat);
+                courtyardGroup.add(cable);
+
+                for (let k = 1; k <= 11; k++) {
+                    const u = k / 12;
+                    const pt = cableCurve.getPoint(u);
+                    if (k % 2 === 1) {
+                        const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 6), bulbMat);
+                        bulb.position.set(pt.x, pt.y - 0.22, pt.z);
+                        courtyardGroup.add(bulb);
+                    } else {
+                        const flag = new THREE.Mesh(
+                            new THREE.ConeGeometry(0.30, 0.62, 3),
+                            new THREE.MeshBasicMaterial({ color: bannerCols[(k + rowIdx) % 4] })
+                        );
+                        flag.rotation.x = Math.PI;
+                        flag.position.set(pt.x, pt.y - 0.34, pt.z);
+                        courtyardGroup.add(flag);
+                    }
+                }
+            });
+
+            // 5. Properly Grounded, Slatted Wooden Park Benches with Cast-Iron Legs facing the Fountain!
+            const addParkBench = (bx, bz, rotY) => {
+                const bg = new THREE.Group();
+                bg.position.set(bx, 0, bz);
+                bg.rotation.y = rotY;
+
+                // 4 Grounded Cast-Iron Legs + Side Frames & Armrests (planted solidly at y = 0!)
+                [-0.95, 0.95].forEach(lx => {
+                    const legF = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.48, 0.09), ironMat);
+                    legF.position.set(lx, 0.24,  0.26); legF.castShadow = true;
+                    const legB = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.48, 0.09), ironMat);
+                    legB.position.set(lx, 0.24, -0.26); legB.castShadow = true;
+                    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.08, 0.62), ironMat);
+                    rail.position.set(lx, 0.46, 0);
+                    const backPost = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.64, 0.08), ironMat);
+                    backPost.position.set(lx, 0.76, -0.32);
+                    backPost.rotation.x = -0.18; backPost.castShadow = true;
+                    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.06, 0.56), darkWood);
+                    arm.position.set(lx, 0.68, -0.02);
+                    const armPost = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.22, 0.07), ironMat);
+                    armPost.position.set(lx, 0.56, 0.22);
+                    bg.add(legF, legB, rail, backPost, arm, armPost);
+                });
+
+                // 3 Warm Oak Seat Slats
+                [-0.18, 0.0, 0.18].forEach(sz => {
+                    const slat = new THREE.Mesh(new THREE.BoxGeometry(2.25, 0.065, 0.14), woodMat);
+                    slat.position.set(0, 0.50, sz); slat.castShadow = true; slat.receiveShadow = true;
+                    bg.add(slat);
+                });
+                // 2 Angled Oak Backrest Slats
+                [0.74, 0.94].forEach((sy, idx) => {
+                    const bSlat = new THREE.Mesh(new THREE.BoxGeometry(2.25, 0.14, 0.06), woodMat);
+                    bSlat.position.set(0, sy, -0.30 - idx * 0.04);
+                    bSlat.rotation.x = -0.18; bSlat.castShadow = true;
+                    bg.add(bSlat);
+                });
+
+                courtyardGroup.add(bg);
+                plazaColliders.push({ x: bx, z: bz, r: 1.15 });
+            };
+
+            // Arrange 4 Park Benches neatly around the Fountain Ring — each cleanly facing the fountain!
+            [
+                [-6.8, 11.2],
+                [ 6.8, 11.2],
+                [-6.8, 18.8],
+                [ 6.8, 18.8]
+            ].forEach(([bx, bz]) => {
+                // Local +Z is the front of the bench; face directly toward fountain center (0, 15)!
+                const rotY = Math.atan2(0 - bx, 15 - bz);
+                addParkBench(bx, bz, rotY);
+            });
+
+            // 5B. Cozy Festival Market Canopy Stalls & Flower Planters on Left & Right Sides
+            const addMarketStall = (sx, sz, rotY, stripeHex) => {
+                const sg = new THREE.Group();
+                sg.position.set(sx, 0, sz);
+                sg.rotation.y = rotY;
+                const counter = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.98, 1.15), woodMat);
+                counter.position.y = 0.49; counter.castShadow = true; counter.receiveShadow = true;
+                sg.add(counter);
+                [[-1.45, -0.48], [1.45, -0.48], [-1.45, 0.48], [1.45, 0.48]].forEach(([px, pz]) => {
+                    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.075, 2.75, 6), darkWood);
+                    post.position.set(px, 1.375, pz); post.castShadow = true;
+                    sg.add(post);
+                });
+                const awning = new THREE.Mesh(new THREE.BoxGeometry(3.55, 0.12, 1.85), new THREE.MeshStandardMaterial({ color: stripeHex, roughness: 0.85 }));
+                awning.position.set(0, 2.75, 0.08); awning.rotation.x = 0.18; awning.castShadow = true;
+                // Decorative potion jars & glowing lantern on counter
+                const jar1 = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.12, 0.28, 8), new THREE.MeshBasicMaterial({ color: 0xf43f5e }));
+                jar1.position.set(-0.7, 1.12, 0.1);
+                const jar2 = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.12, 0.28, 8), new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
+                jar2.position.set(-0.32, 1.12, -0.05);
+                const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 6), bulbMat);
+                lamp.position.set(0.95, 1.14, 0.12);
+                sg.add(awning, jar1, jar2, lamp);
+                courtyardGroup.add(sg);
+                plazaColliders.push({ x: sx, z: sz, r: 1.65 });
+            };
+            addMarketStall(-12.2, 19.5,  Math.PI * 0.42, 0xb91c1c);
+            addMarketStall( 12.2, 19.5, -Math.PI * 0.42, 0x1d4ed8);
+
+            // Ornamental Topiary Planters flanking the southern plaza entrance
+            [[-5.2, 24.5], [5.2, 24.5], [-10.5, 6.2], [10.5, 6.2]].forEach(([px, pz], idx) => {
+                const pot = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.65, 1.1), stoneMat);
+                pot.position.set(px, 0.325, pz); pot.castShadow = true;
+                const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.15, 0.8, 6), darkWood);
+                stem.position.set(px, 0.85, pz);
+                const bush = new THREE.Mesh(new THREE.DodecahedronGeometry(0.65, 1), hedgeMat);
+                bush.position.set(px, 1.55, pz); bush.castShadow = true;
+                const fl = new THREE.Mesh(new THREE.SphereGeometry(0.14, 6, 6), new THREE.MeshBasicMaterial({ color: flowerCols[idx % flowerCols.length] }));
+                fl.position.set(px, 2.22, pz);
+                courtyardGroup.add(pot, stem, bush, fl);
+                plazaColliders.push({ x: px, z: pz, r: 0.72 });
+            });
+
+            // 6. Three Interactive Difficulty Pedestals along the North Promenade (z = 6.8)!
+            const pedConfigs = [
+                { diff: 'easy',   x: -4.2, col: 0x22c55e, title: '🌿 Easy Labyrinth (11×11)' },
+                { diff: 'medium', x:  0.0, col: 0xf59e0b, title: '🏆 Medium Labyrinth (21×21 • ~5 min)' },
+                { diff: 'hard',   x:  4.2, col: 0xef4444, title: '💀 Hard Labyrinth (29×29 • ~10 min)' }
+            ];
+            pedConfigs.forEach(pc => {
+                const g = new THREE.Group();
+                g.position.set(pc.x, 0, 6.8);
+                const step = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.70, 0.18, 8), curbMat);
+                step.position.y = 0.09;
+                const base = new THREE.Mesh(new THREE.CylinderGeometry(0.40, 0.48, 1.05, 8), stoneMat);
+                base.position.y = 0.68; base.castShadow = true;
+                const ring = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.045, 6, 16), new THREE.MeshBasicMaterial({ color: pc.col }));
+                ring.rotation.x = Math.PI / 2; ring.position.y = 1.22;
+                const orbMat = new THREE.MeshBasicMaterial({ color: pc.col });
+                const orb = new THREE.Mesh(new THREE.OctahedronGeometry(0.28, 0), orbMat);
+                orb.position.y = 1.68;
+                g.add(step, base, ring, orb);
+                courtyardGroup.add(g);
+                plazaPedestals.push({ diff: pc.diff, x: pc.x, z: 6.8, title: pc.title, orb, orbMat });
+                plazaColliders.push({ x: pc.x, z: 6.8, r: 0.72 });
+            });
+
+            // 7. GRAND STONE LABYRINTH ARCHWAY ENTRANCE at z = 0 (Flanked by Flaming Braziers!)
+            const archL = new THREE.Mesh(new THREE.BoxGeometry(1.4, 6.6, 1.8), stoneMat);
+            archL.position.set(-2.7, 3.3, 0); archL.castShadow = true;
+            const archR = new THREE.Mesh(new THREE.BoxGeometry(1.4, 6.6, 1.8), stoneMat);
+            archR.position.set( 2.7, 3.3, 0); archR.castShadow = true;
+            const archTop = new THREE.Mesh(new THREE.BoxGeometry(7.4, 1.45, 2.0), stoneMat);
+            archTop.position.set(0, 6.45, 0); archTop.castShadow = true;
+            // Golden Tournament Emblem Crest atop Archway
+            const crest = new THREE.Mesh(new THREE.OctahedronGeometry(0.68, 0), new THREE.MeshStandardMaterial({ color: 0xfbbf24, emissive: 0x92400e, emissiveIntensity: 0.45, metalness: 0.75, roughness: 0.25 }));
+            crest.position.set(0, 7.6, 0.2);
+            courtyardGroup.add(archL, archR, archTop, crest);
+
+            // Tall Ornamental Hedge Wall enclosing the north edge of the square around the archway
+            [-12.5, 12.5].forEach(hx => {
+                const hw = new THREE.Mesh(new THREE.BoxGeometry(18.5, HEDGE_H, 1.4), hedgeMat);
+                hw.position.set(hx, HEDGE_H * 0.5, -0.1); hw.castShadow = true;
+                courtyardGroup.add(hw);
+            });
+
+            // Twin Warm Flaming Braziers flanking the Archway
+            [-3.9, 3.9].forEach(bx => {
+                const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.46, 1.45, 8), stoneMat);
+                stand.position.set(bx, 0.72, 1.65); stand.castShadow = true;
+                const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.52, 0.30, 0.32, 8), ironMat);
+                bowl.position.set(bx, 1.48, 1.65);
+                const flame = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.78, 7), new THREE.MeshBasicMaterial({ color: 0xff8c1a }));
+                flame.position.set(bx, 1.92, 1.65);
+                courtyardGroup.add(stand, bowl, flame);
+                plazaColliders.push({ x: bx, z: 1.65, r: 0.55 });
+            });
+
+            // Living Slamming Hedge Gates right inside the archway (z = -0.35)!
+            entryGateL = new THREE.Mesh(new THREE.BoxGeometry(2.15, HEDGE_H - 0.3, 1.15), hedgeMat);
+            entryGateR = new THREE.Mesh(new THREE.BoxGeometry(2.15, HEDGE_H - 0.3, 1.15), hedgeMat);
+            entryGateL.position.set(-3.1, (HEDGE_H - 0.3) * 0.5, -0.35);
+            entryGateR.position.set( 3.1, (HEDGE_H - 0.3) * 0.5, -0.35);
+            courtyardGroup.add(entryGateL, entryGateR);
+        }
+
+        // ============================================================================
+        // PROCEDURAL LABYRINTH GENERATOR + BFS + TRAPS + SPHINX + WRAITHS + GOBLET
+        // ============================================================================
+        function generateLabyrinth(diffKey) {
+            const cfg = DIFFICULTIES[diffKey];
+            mazeN = cfg.N;
+            startCell = { x: Math.floor(mazeN / 2), z: 0 };
+
+            // 1. Recursive Backtracker Maze Generation
+            grid = Array.from({ length: mazeN }, () =>
+                Array.from({ length: mazeN }, () => ({ n: true, s: true, e: true, w: true, vis: false }))
+            );
+
+            const dirs = [
+                { k: 'n', dx: 0, dz: 1, opp: 's' },
+                { k: 's', dx: 0, dz: -1, opp: 'n' },
+                { k: 'e', dx: 1, dz: 0, opp: 'w' },
+                { k: 'w', dx: -1, dz: 0, opp: 'e' }
+            ];
+
+            const stack = [{ x: startCell.x, z: startCell.z }];
+            grid[startCell.z][startCell.x].vis = true;
+
+            while (stack.length > 0) {
+                const cur = stack[stack.length - 1];
+                const nbrs = [];
+                for (const d of dirs) {
+                    const nx = cur.x + d.dx, nz = cur.z + d.dz;
+                    if (nx >= 0 && nx < mazeN && nz >= 0 && nz < mazeN && !grid[nz][nx].vis) {
+                        nbrs.push({ d, nx, nz });
+                    }
+                }
+                if (nbrs.length > 0) {
+                    const pick = nbrs[Math.floor(Math.random() * nbrs.length)];
+                    grid[cur.z][cur.x][pick.d.k] = false;
+                    grid[pick.nz][pick.nx][pick.d.opp] = false;
+                    grid[pick.nz][pick.nx].vis = true;
+                    stack.push({ x: pick.nx, z: pick.nz });
+                } else {
+                    stack.pop();
+                }
+            }
+
+            // Open entrance south wall at (startCell.x, 0)
+            grid[0][startCell.x].s = false;
+
+            // 2. BFS on the pure spanning tree FIRST to find the true deepest Goal & Sphinx Chokepoint!
+            const distStart = Array.from({ length: mazeN }, () => Array(mazeN).fill(-1));
+            const parentMap = Array.from({ length: mazeN }, () => Array(mazeN).fill(null));
+            const q = [{ x: startCell.x, z: startCell.z }];
+            distStart[startCell.z][startCell.x] = 0;
+            let far = { x: startCell.x, z: startCell.z, d: 0 };
+
+            while (q.length > 0) {
+                const cur = q.shift();
+                const cd = distStart[cur.z][cur.x];
+                if (cd > far.d) far = { x: cur.x, z: cur.z, d: cd };
+                for (const d of dirs) {
+                    if (!grid[cur.z][cur.x][d.k]) {
+                        const nx = cur.x + d.dx, nz = cur.z + d.dz;
+                        if (nx >= 0 && nx < mazeN && nz >= 0 && nz < mazeN && distStart[nz][nx] === -1) {
+                            distStart[nz][nx] = cd + 1;
+                            parentMap[nz][nx] = cur;
+                            q.push({ x: nx, z: nz });
+                        }
+                    }
+                }
+            }
+            goalCell = { x: far.x, z: far.z };
+
+            // Reconstruct exact Solution Path (every edge is a guaranteed chokepoint!)
+            solutionPath = [];
+            let trace = goalCell;
+            while (trace) {
+                solutionPath.unshift(trace);
+                trace = parentMap[trace.z][trace.x];
+            }
+
+            // Partition the maze into Side 0 (before Sphinx) and Side 1 (Inner Sanctuary after Sphinx)
+            // so extra loops NEVER create a bypass around the Sphinx's Golden Barrier!
+            const spIdx = Math.max(4, Math.floor(solutionPath.length * 0.68));
+            const spA = solutionPath[spIdx];
+            const spB = solutionPath[Math.min(solutionPath.length - 1, spIdx + 1)];
+            const sideOfCell = Array.from({ length: mazeN }, () => Array(mazeN).fill(1));
+            const qSide = [{ x: startCell.x, z: startCell.z }];
+            sideOfCell[startCell.z][startCell.x] = 0;
+            while (qSide.length > 0) {
+                const cur = qSide.shift();
+                for (const d of dirs) {
+                    if (!grid[cur.z][cur.x][d.k]) {
+                        const nx = cur.x + d.dx, nz = cur.z + d.dz;
+                        if (spA && spB && ((cur.x === spA.x && cur.z === spA.z && nx === spB.x && nz === spB.z) ||
+                                           (cur.x === spB.x && cur.z === spB.z && nx === spA.x && nz === spA.z))) {
+                            continue; // Do not cross the Sphinx choke edge!
+                        }
+                        if (nx >= 0 && nx < mazeN && nz >= 0 && nz < mazeN && sideOfCell[nz][nx] === 1) {
+                            sideOfCell[nz][nx] = 0;
+                            qSide.push({ x: nx, z: nz });
+                        }
+                    }
+                }
+            }
+
+            // Add extra loops ONLY between cells on the same side of the Sphinx cut!
+            const extraLoops = Math.floor(mazeN * mazeN * cfg.loopRatio);
+            for (let i = 0; i < extraLoops; i++) {
+                const cx = 1 + Math.floor(Math.random() * (mazeN - 2));
+                const cz = 1 + Math.floor(Math.random() * (mazeN - 2));
+                const d = dirs[Math.floor(Math.random() * 4)];
+                const nx = cx + d.dx, nz = cz + d.dz;
+                if (sideOfCell[cz][cx] !== sideOfCell[nz][nx]) continue;
+                grid[cz][cx][d.k] = false;
+                grid[nz][nx][d.opp] = false;
+            }
+
+            // 3. BFS backwards from Goal so the *Point Me* spell ALWAYS guides along true shortest path!
+            mazeDistFromGoal = Array.from({ length: mazeN }, () => Array(mazeN).fill(9999));
+            const q2 = [goalCell];
+            mazeDistFromGoal[goalCell.z][goalCell.x] = 0;
+            while (q2.length > 0) {
+                const cur = q2.shift();
+                const cd = mazeDistFromGoal[cur.z][cur.x];
+                for (const d of dirs) {
+                    if (!grid[cur.z][cur.x][d.k]) {
+                        const nx = cur.x + d.dx, nz = cur.z + d.dz;
+                        if (nx >= 0 && nx < mazeN && nz >= 0 && nz < mazeN && mazeDistFromGoal[nz][nx] === 9999) {
+                            mazeDistFromGoal[nz][nx] = cd + 1;
+                            q2.push({ x: nx, z: nz });
+                        }
+                    }
+                }
+            }
+
+            // 4. Build 3D Geometry with InstancedMesh (60 FPS even on 29×29 Hard!)
+            buildMaze3D(cfg);
+        }
+
+        function buildMaze3D(cfg) {
+            if (mazeGroup) scene.remove(mazeGroup);
+            mazeGroup = new THREE.Group();
+            scene.add(mazeGroup);
+
+            traps = [];
+            shiftingWalls = [];
+            mistZones = [];
+            wraiths = [];
+            pickups = [];
+            runes = [];
+            bolts = [];
+            if (wisp) { scene.remove(wisp.group); wisp = null; }
+            sphinx = null;
+            gobletObj = null;
+
+            const span = mazeN * CELL;
+            // Damp mossy stone labyrinth floor
+            const floor = new THREE.Mesh(
+                new THREE.PlaneGeometry(span + 12, span + 12),
+                new THREE.MeshStandardMaterial({ map: texMazeFloor, roughness: 0.92 })
+            );
+            floor.rotation.x = -Math.PI / 2;
+            floor.position.set(0, -0.01, -span * 0.5);
+            floor.receiveShadow = true;
+            mazeGroup.add(floor);
+
+            // Collect all unique Hedge Wall Segments (horizontal & vertical) + Corner Topiary Finials!
+            const hWalls = []; // running along X (north/south edges)
+            const vWalls = []; // running along Z (east/west edges)
+
+            for (let cz = 0; cz < mazeN; cz++) {
+                for (let cx = 0; cx < mazeN; cx++) {
+                    const c = grid[cz][cx];
+                    const wPos = cellToWorld(cx, cz);
+                    // North wall (cz+1 edge)
+                    if (c.n) hWalls.push({ x: wPos.x, z: wPos.z - CELL * 0.5 });
+                    // South wall only for cz === 0 (outer southern border except entrance!)
+                    if (cz === 0 && c.s) hWalls.push({ x: wPos.x, z: wPos.z + CELL * 0.5 });
+                    // East wall
+                    if (c.e) vWalls.push({ x: wPos.x + CELL * 0.5, z: wPos.z });
+                    // West wall only for cx === 0 (outer western border)
+                    if (cx === 0 && c.w) vWalls.push({ x: wPos.x - CELL * 0.5, z: wPos.z });
+                }
+            }
+
+            const hedgeMat = new THREE.MeshStandardMaterial({ map: texHedge, roughness: 0.94 });
+            const hedgeTopMat = new THREE.MeshStandardMaterial({ color: 0x16381e, roughness: 0.95 });
+            const stoneMat = new THREE.MeshStandardMaterial({ map: texStone, roughness: 0.88 });
+
+            const totalWalls = hWalls.length + vWalls.length;
+            const wallGeo = new THREE.BoxGeometry(CELL + WALL_T * 0.85, HEDGE_H, WALL_T);
+            const wallInst = new THREE.InstancedMesh(wallGeo, hedgeMat, totalWalls);
+            wallInst.castShadow = true;
+            wallInst.receiveShadow = true;
+
+            const capGeo = new THREE.BoxGeometry(CELL + WALL_T * 0.6, 0.36, WALL_T * 0.78);
+            const capInst = new THREE.InstancedMesh(capGeo, hedgeTopMat, totalWalls);
+
+            const dummy = new THREE.Object3D();
+            let idx = 0;
+            hWalls.forEach(w => {
+                dummy.position.set(w.x, HEDGE_H * 0.5, w.z);
+                dummy.rotation.set(0, 0, 0);
+                dummy.scale.set(1, 1, 1);
+                dummy.updateMatrix();
+                wallInst.setMatrixAt(idx, dummy.matrix);
+                dummy.position.y = HEDGE_H + 0.16;
+                dummy.updateMatrix();
+                capInst.setMatrixAt(idx, dummy.matrix);
+                idx++;
+            });
+            vWalls.forEach(w => {
+                dummy.position.set(w.x, HEDGE_H * 0.5, w.z);
+                dummy.rotation.set(0, Math.PI / 2, 0);
+                dummy.scale.set(1, 1, 1);
+                dummy.updateMatrix();
+                wallInst.setMatrixAt(idx, dummy.matrix);
+                dummy.position.y = HEDGE_H + 0.16;
+                dummy.updateMatrix();
+                capInst.setMatrixAt(idx, dummy.matrix);
+                idx++;
+            });
+            wallInst.instanceMatrix.needsUpdate = true;
+            capInst.instanceMatrix.needsUpdate = true;
+            mazeGroup.add(wallInst, capInst);
+
+            // Ornamental Trimmed Topiary Spheres atop select maze grid corners (iconic aristocratic garden hedge look!)
+            const posts = [];
+            for (let cz = 0; cz <= mazeN; cz += 2) {
+                for (let cx = 0; cx <= mazeN; cx += 2) {
+                    const px = (cx - mazeN * 0.5) * CELL;
+                    const pz = -cz * CELL;
+                    if (cz === 0 && Math.abs(px) < 4.5) continue;
+                    posts.push({ x: px, z: pz });
+                }
+            }
+            const ballGeo = new THREE.DodecahedronGeometry(0.68, 1);
+            const ballInst = new THREE.InstancedMesh(ballGeo, hedgeTopMat, posts.length);
+            posts.forEach((p, i) => {
+                dummy.position.set(p.x, HEDGE_H + 0.78, p.z);
+                dummy.rotation.set(0, i * 0.7, 0);
+                dummy.scale.set(1, 1.15, 1);
+                dummy.updateMatrix();
+                ballInst.setMatrixAt(i, dummy.matrix);
+            });
+            ballInst.instanceMatrix.needsUpdate = true;
+            mazeGroup.add(ballInst);
+
+            // =========================================================================
+            // POPULATE SPHINX RIDDLE GUARDIAN (~68% along solution path — TRUE CHOKEPOINT!)
+            // =========================================================================
+            const sphinxIdx = Math.max(4, Math.floor(solutionPath.length * 0.68));
+            const sCell = solutionPath[sphinxIdx];
+            const sNext = solutionPath[Math.min(solutionPath.length - 1, sphinxIdx + 1)];
+            if (sCell && sNext) {
+                const spW = cellToWorld(sCell.x, sCell.z);
+                const nextW = cellToWorld(sNext.x, sNext.z);
+                const dirX = sNext.x - sCell.x, dirZ = sNext.z - sCell.z;
+                // Local -Z points straight toward sNext (where the Golden Gate seals the exact cell edge!)
+                const rotY = Math.atan2(-dirX, dirZ);
+                const sGrp = new THREE.Group();
+                sGrp.position.set(spW.x, 0, spW.z);
+                sGrp.rotation.y = rotY;
+
+                const goldMat = new THREE.MeshStandardMaterial({ color: 0xfbbf24, emissive: 0x92400e, emissiveIntensity: 0.5, metalness: 0.72, roughness: 0.25 });
+
+                // Sculpted Stone Sphinx on Pedestal guarding the Golden Gate (facing approaching champion at +Z)
+                const sx = 1.15;
+                const plinth = new THREE.Mesh(new THREE.BoxGeometry(1.35, 0.72, 2.25), stoneMat);
+                plinth.position.set(sx, 0.36, -0.45); plinth.castShadow = true;
+                const body = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.78, 1.38), stoneMat);
+                body.position.set(sx, 1.11, -0.62); body.castShadow = true;
+                // Outstretched Lion Paws
+                [-0.28, 0.28].forEach(px => {
+                    const paw = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.22, 0.85), stoneMat);
+                    paw.position.set(sx + px, 0.83, 0.24);
+                    sGrp.add(paw);
+                });
+                // Folded Stone Wings
+                [-0.50, 0.50].forEach(wx => {
+                    const wing = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.76, 1.05), stoneMat);
+                    wing.position.set(sx + wx, 1.38, -0.72);
+                    wing.rotation.x = 0.26;
+                    sGrp.add(wing);
+                });
+                // Head + Pharaoh Nemes Headdress + Glowing Golden Eyes
+                const head = new THREE.Mesh(new THREE.SphereGeometry(0.36, 10, 8), stoneMat);
+                head.position.set(sx, 1.78, -0.05);
+                const nemes = new THREE.Mesh(new THREE.ConeGeometry(0.56, 0.82, 4), goldMat);
+                nemes.rotation.y = Math.PI / 4;
+                nemes.position.set(sx, 1.82, -0.14);
+                const eyeMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+                [-0.12, 0.12].forEach(ex => {
+                    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.058, 6, 6), eyeMat);
+                    eye.position.set(sx + ex, 1.82, 0.28);
+                    sGrp.add(eye);
+                });
+                sGrp.add(plinth, body, head, nemes);
+
+                // Impenetrable Full-Corridor Golden Runic Gate right on the exact cell boundary (-CELL * 0.5)!
+                const gateW = CELL - WALL_T + 0.16;
+                const barrierGroup = new THREE.Group();
+                barrierGroup.position.set(0, 0, -CELL * 0.5);
+
+                const barrierMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.42, side: THREE.DoubleSide });
+                const curtain = new THREE.Mesh(new THREE.BoxGeometry(gateW, HEDGE_H - 0.5, 0.18), barrierMat);
+                curtain.position.y = (HEDGE_H - 0.5) * 0.5;
+
+                // Twin Golden-Trimmed Gate Pillars + Arcane Horizontal Energy Bars!
+                [-gateW * 0.48, gateW * 0.48].forEach(gx => {
+                    const pil = new THREE.Mesh(new THREE.BoxGeometry(0.36, HEDGE_H - 0.4, 0.44), stoneMat);
+                    pil.position.set(gx, (HEDGE_H - 0.4) * 0.5, 0);
+                    barrierGroup.add(pil);
+                });
+                const barMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+                [0.9, 1.9, 2.9, 3.9].forEach(by => {
+                    const bar = new THREE.Mesh(new THREE.BoxGeometry(gateW, 0.08, 0.24), barMat);
+                    bar.position.y = by;
+                    barrierGroup.add(bar);
+                });
+                const sealRing = new THREE.Mesh(new THREE.TorusGeometry(0.85, 0.07, 8, 24), barMat);
+                sealRing.position.set(0, 2.1, 0);
+                barrierGroup.add(curtain, sealRing);
+                sGrp.add(barrierGroup);
+                mazeGroup.add(sGrp);
+
+                // Exact grid edge direction blocked by this Sphinx Gate
+                let edgeKey = 'n', oppKey = 's';
+                if (dirZ ===  1) { edgeKey = 'n'; oppKey = 's'; }
+                else if (dirZ === -1) { edgeKey = 's'; oppKey = 'n'; }
+                else if (dirX ===  1) { edgeKey = 'e'; oppKey = 'w'; }
+                else if (dirX === -1) { edgeKey = 'w'; oppKey = 'e'; }
+
+                sphinx = {
+                    cx: sCell.x, cz: sCell.z,
+                    nextX: sNext.x, nextZ: sNext.z,
+                    edgeKey, oppKey,
+                    x: spW.x, z: spW.z,
+                    gateX: (spW.x + nextW.x) * 0.5,
+                    gateZ: (spW.z + nextW.z) * 0.5,
+                    rotY,
+                    solved: false,
+                    group: sGrp,
+                    barrier: barrierGroup,
+                    barrierMat,
+                    sealRing,
+                    flashTimer: 0,
+                    riddle: SPHINX_RIDDLES[Math.floor(Math.random() * SPHINX_RIDDLES.length)]
+                };
+            }
+
+            // =========================================================================
+            // POPULATE JUMPABLE TRAPS (Thorn Pits, Arcane Spikes, Violet Curse Beams!)
+            // =========================================================================
+            const trapCellsUsed = new Set([
+                `${startCell.x},${startCell.z}`,
+                `${goalCell.x},${goalCell.z}`,
+                sphinx ? `${sphinx.cx},${sphinx.cz}` : ''
+            ]);
+
+            for (let cz = 0; cz < mazeN; cz++) {
+                for (let cx = 0; cx < mazeN; cx++) {
+                    const key = `${cx},${cz}`;
+                    if (trapCellsUsed.has(key)) continue;
+                    const c = grid[cz][cx];
+                    const isNS = (!c.n && !c.s && c.e && c.w);
+                    const isEW = (!c.e && !c.w && c.n && c.s);
+                    if (!isNS && !isEW) continue; // Place jumpable corridor traps cleanly in straight corridors!
+                    if (Math.random() > cfg.trapChance) continue;
+
+                    trapCellsUsed.add(key);
+                    const wPos = cellToWorld(cx, cz);
+                    const rotY = isEW ? Math.PI / 2 : 0;
+                    const roll = Math.random();
+                    const kind = roll < 0.38 ? 'thorn' : (roll < 0.72 ? 'spike' : 'beam');
+                    spawnJumpableTrap(kind, cx, cz, wPos.x, wPos.z, rotY);
+                }
+            }
+
+            // =========================================================================
+            // POPULATE LIVING SHIFTING HEDGES (Animated Opening/Closing Hedge Gates!)
+            // =========================================================================
+            let shiftPlaced = 0;
+            for (let tries = 0; tries < 260 && shiftPlaced < cfg.shiftCount; tries++) {
+                const cx = 1 + Math.floor(Math.random() * (mazeN - 2));
+                const cz = 1 + Math.floor(Math.random() * (mazeN - 2));
+                if (trapCellsUsed.has(`${cx},${cz}`)) continue;
+                const c = grid[cz][cx];
+                const isNS = (!c.n && !c.s && c.e && c.w);
+                const isEW = (!c.e && !c.w && c.n && c.s);
+                if (!isNS && !isEW) continue;
+                trapCellsUsed.add(`${cx},${cz}`);
+
+                const wPos = cellToWorld(cx, cz);
+                const rotY = isEW ? Math.PI / 2 : 0;
+                const sMesh = new THREE.Mesh(new THREE.BoxGeometry(CELL - WALL_T + 0.1, HEDGE_H - 0.3, 0.95), hedgeMat);
+                sMesh.position.set(wPos.x, (HEDGE_H - 0.3) * 0.5, wPos.z);
+                sMesh.rotation.y = rotY;
+                mazeGroup.add(sMesh);
+                shiftingWalls.push({
+                    cx, cz, x: wPos.x, z: wPos.z, rotY,
+                    phase: Math.random() * Math.PI * 2,
+                    closedFrac: 0,
+                    mesh: sMesh
+                });
+                shiftPlaced++;
+            }
+
+            // =========================================================================
+            // POPULATE GOLDEN DISORIENTING MIST CLOUDS & DEAD-END REWARD PICKUPS!
+            // =========================================================================
+            const mistMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.18, depthWrite: false });
+            for (let i = 0; i < cfg.mistCount; i++) {
+                const cx = Math.floor(Math.random() * mazeN);
+                const cz = 2 + Math.floor(Math.random() * (mazeN - 2));
+                if (cx === goalCell.x && cz === goalCell.z) continue;
+                const wPos = cellToWorld(cx, cz);
+                const mg = new THREE.Group();
+                mg.position.set(wPos.x, 1.35, wPos.z);
+                for (let k = 0; k < 4; k++) {
+                    const puff = new THREE.Mesh(new THREE.SphereGeometry(1.4 + Math.random() * 0.6, 10, 8), mistMat);
+                    puff.position.set((Math.random() - 0.5) * 2.0, (Math.random() - 0.5) * 0.7, (Math.random() - 0.5) * 2.0);
+                    mg.add(puff);
+                }
+                mazeGroup.add(mg);
+                mistZones.push({ x: wPos.x, z: wPos.z, r: 2.8, group: mg });
+            }
+
+            // Reward dead-ends with Glowing Healing Elixirs & Arcane Crystals!
+            for (let cz = 1; cz < mazeN; cz++) {
+                for (let cx = 0; cx < mazeN; cx++) {
+                    if (cx === goalCell.x && cz === goalCell.z) continue;
+                    const c = grid[cz][cx];
+                    const wallCnt = (c.n ? 1 : 0) + (c.s ? 1 : 0) + (c.e ? 1 : 0) + (c.w ? 1 : 0);
+                    if (wallCnt === 3 && Math.random() < 0.42) {
+                        const wPos = cellToWorld(cx, cz);
+                        const kind = Math.random() < 0.55 ? 'elixir' : 'crystal';
+                        const m = new THREE.Mesh(
+                            kind === 'elixir' ? new THREE.OctahedronGeometry(0.28, 0) : new THREE.CylinderGeometry(0.14, 0.14, 0.52, 6),
+                            new THREE.MeshBasicMaterial({ color: kind === 'elixir' ? 0xf43f5e : 0x38bdf8 })
+                        );
+                        m.position.set(wPos.x, 0.95, wPos.z);
+                        mazeGroup.add(m);
+                        pickups.push({ kind, x: wPos.x, z: wPos.z, taken: false, mesh: m });
+                    }
+                }
+            }
+
+            // =========================================================================
+            // POPULATE SHADOW WRAITHS (Stalking Maze Guardians!)
+            // =========================================================================
+            for (let i = 0; i < cfg.wraiths; i++) {
+                const wxCell = Math.floor(Math.random() * mazeN);
+                const wzCell = Math.max(4, Math.floor(mazeN * 0.35) + Math.floor(Math.random() * Math.floor(mazeN * 0.55)));
+                spawnShadowWraith(wxCell, Math.min(mazeN - 1, wzCell), cfg.wraithSpd);
+            }
+
+            // =========================================================================
+            // BUILD THE ETERNAL GOBLET SANCTUARY AT THE DEEPEST GOAL CELL!
+            // =========================================================================
+            const gW = cellToWorld(goalCell.x, goalCell.z);
+            const gGrp = new THREE.Group();
+            gGrp.position.set(gW.x, 0, gW.z);
+
+            const dais = new THREE.Mesh(new THREE.CylinderGeometry(1.45, 1.85, 0.55, 12), stoneMat);
+            dais.position.y = 0.27; dais.receiveShadow = true;
+            const pedestal = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.62, 1.05, 10), stoneMat);
+            pedestal.position.y = 0.95;
+
+            // Iconic Glowing Sapphire-Blue Triwizard Goblet!
+            const cupMat = new THREE.MeshStandardMaterial({ color: 0x7dd3fc, emissive: 0x0284c7, emissiveIntensity: 1.4, metalness: 0.5, roughness: 0.15 });
+            const cupGrp = new THREE.Group();
+            cupGrp.position.y = 2.05;
+            const chalice = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.16, 0.62, 12), cupMat);
+            const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.24, 0.35, 10), cupMat);
+            stem.position.y = -0.45;
+            const handleL = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.04, 6, 12), cupMat);
+            handleL.position.set(-0.32, 0.05, 0);
+            const handleR = handleL.clone(); handleR.position.x = 0.32;
+            cupGrp.add(chalice, stem, handleL, handleR);
+
+            // Tall ethereal vertical blue light pillar visible above hedge tops when close!
+            const beam = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.45, 0.9, 18, 12, 1, true),
+                new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.16, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false })
+            );
+            beam.position.y = 9.0;
+
+            gGrp.add(dais, pedestal, cupGrp, beam);
+            mazeGroup.add(gGrp);
+            gobletLight.position.set(gW.x, 2.8, gW.z);
+            gobletObj = { x: gW.x, z: gW.z, group: gGrp, cupMesh: cupGrp };
+        }
+
+        function spawnJumpableTrap(kind, cx, cz, x, z, rotY) {
+            const grp = new THREE.Group();
+            grp.position.set(x, 0, z);
+            grp.rotation.y = rotY;
+            const w = CELL - WALL_T - 0.1;
+
+            let movingPart = null;
+            let mat = null;
+
+            if (kind === 'thorn') {
+                // Dark sunken trench with writhing glowing-tipped thorn vines!
+                const pit = new THREE.Mesh(new THREE.BoxGeometry(w, 0.08, 1.55), new THREE.MeshStandardMaterial({ color: 0x090d0a, roughness: 0.98 }));
+                pit.position.y = 0.02;
+                movingPart = new THREE.Group();
+                const vineMat = new THREE.MeshStandardMaterial({ color: 0x3b1f14, roughness: 0.9 });
+                mat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+                for (let k = -3; k <= 3; k++) {
+                    const v = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.08, 1.5, 6), vineMat);
+                    v.position.set(k * 0.52, 0.28, (k % 2) * 0.25);
+                    v.rotation.z = (k % 2 === 0 ? 0.45 : -0.45);
+                    v.rotation.x = 0.55;
+                    const thorn = new THREE.Mesh(new THREE.ConeGeometry(0.075, 0.24, 5), mat);
+                    thorn.position.set(0, 0.72, 0);
+                    v.add(thorn);
+                    movingPart.add(v);
+                }
+                grp.add(pit, movingPart);
+            } else if (kind === 'spike') {
+                // Runic stone grate with rhythmic erupting iron spikes!
+                const plate = new THREE.Mesh(new THREE.BoxGeometry(w - 0.2, 0.10, 1.45), new THREE.MeshStandardMaterial({ color: 0x262930, roughness: 0.75, metalness: 0.45 }));
+                plate.position.y = 0.04;
+                mat = new THREE.MeshBasicMaterial({ color: 0xf59e0b });
+                const runeBorder = new THREE.Mesh(new THREE.BoxGeometry(w - 0.12, 0.12, 0.14), mat);
+                runeBorder.position.set(0, 0.05, 0.70);
+                const runeBorder2 = runeBorder.clone(); runeBorder2.position.z = -0.70;
+
+                movingPart = new THREE.Group();
+                const ironMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.85, roughness: 0.25 });
+                for (let k = -3; k <= 3; k++) {
+                    for (let r = -1; r <= 1; r += 2) {
+                        const sp = new THREE.Mesh(new THREE.ConeGeometry(0.08, 1.05, 6), ironMat);
+                        sp.position.set(k * 0.52, 0.45, r * 0.34);
+                        movingPart.add(sp);
+                    }
+                }
+                movingPart.position.y = -0.95;
+                grp.add(plate, runeBorder, runeBorder2, movingPart);
+            } else {
+                // Knee-high glowing violet curse beam spanning across the corridor!
+                mat = new THREE.MeshBasicMaterial({ color: 0xc084fc });
+                const emitterMat = new THREE.MeshStandardMaterial({ color: 0x312e81, metalness: 0.6 });
+                [-w * 0.48, w * 0.48].forEach(ex => {
+                    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 1.1, 7), emitterMat);
+                    post.position.set(ex, 0.55, 0);
+                    grp.add(post);
+                });
+                movingPart = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, w, 8), mat);
+                movingPart.rotation.z = Math.PI / 2;
+                movingPart.position.y = 0.78;
+                grp.add(movingPart);
+            }
+
+            mazeGroup.add(grp);
+            traps.push({
+                kind, cx, cz, x, z, rotY,
+                phase: Math.random() * Math.PI * 2,
+                cooldown: 0,
+                retractedTimer: 0,
+                active: true,
+                group: grp,
+                movingPart,
+                mat
+            });
+        }
+
+        function spawnShadowWraith(cx, cz, speed) {
+            const wPos = cellToWorld(cx, cz);
+            const grp = new THREE.Group();
+            grp.position.set(wPos.x, 0, wPos.z);
+
+            const cloakMat = new THREE.MeshStandardMaterial({ color: 0x090b16, emissive: 0x1e1b4b, emissiveIntensity: 0.6, roughness: 0.9, transparent: true, opacity: 0.92 });
+            const robe = new THREE.Mesh(new THREE.ConeGeometry(0.75, 2.65, 9), cloakMat);
+            robe.position.y = 1.65;
+            const hood = new THREE.Mesh(new THREE.SphereGeometry(0.42, 10, 8), cloakMat);
+            hood.position.y = 2.85;
+            const eyeMat = new THREE.MeshBasicMaterial({ color: 0xa5f3fc });
+            [-0.14, 0.14].forEach(ex => {
+                const eye = new THREE.Mesh(new THREE.SphereGeometry(0.065, 6, 6), eyeMat);
+                eye.position.set(ex, 2.86, 0.36);
+                grp.add(eye);
+            });
+            // Floating dark tendrils
+            const armGeo = new THREE.CapsuleGeometry(0.09, 0.85, 4, 6);
+            const armL = new THREE.Mesh(armGeo, cloakMat); armL.position.set(-0.62, 2.15, 0.25); armL.rotation.x = 0.7;
+            const armR = new THREE.Mesh(armGeo, cloakMat); armR.position.set( 0.62, 2.15, 0.25); armR.rotation.x = 0.7;
+
+            grp.add(robe, hood, armL, armR);
+            mazeGroup.add(grp);
+
+            wraiths.push({
+                x: wPos.x, z: wPos.z,
+                cx, cz,
+                targetX: wPos.x, targetZ: wPos.z,
+                speed,
+                stunTimer: 0,
+                attackCD: 0,
+                group: grp,
+                cloakMat
+            });
+        }
+
+        // ============================================================================
+        // FIRST-PERSON MAGICAL WAND RIG & SPELL ACTIONS
+        // ============================================================================
+        function buildFirstPersonWand() {
+            fpWandRig = new THREE.Group();
+            camera.add(fpWandRig);
+            scene.add(camera);
+
+            const wand = new THREE.Group();
+            wand.position.set(0.32, -0.28, -0.55);
+            wand.rotation.set(0.28, -0.14, 0.08);
+
+            const woodMat = new THREE.MeshStandardMaterial({ color: 0x452715, roughness: 0.72 });
+            const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.022, 0.48, 8), woodMat);
+            shaft.rotation.x = Math.PI / 2;
+            const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.028, 0.14, 8), new THREE.MeshStandardMaterial({ color: 0x26150b, roughness: 0.85 }));
+            grip.rotation.x = Math.PI / 2; grip.position.z = 0.18;
+
+            wandTipMesh = new THREE.Mesh(new THREE.SphereGeometry(0.026, 8, 8), new THREE.MeshBasicMaterial({ color: 0xe0f2fe }));
+            wandTipMesh.position.z = -0.25;
+
+            wandGlowMesh = new THREE.Mesh(new THREE.SphereGeometry(0.068, 8, 8), new THREE.MeshBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending, depthWrite: false }));
+            wandGlowMesh.position.z = -0.25;
+
+            wandLight = new THREE.PointLight(0xbae6fd, 11, 20, 1.45);
+            wandLight.position.set(0, 0.02, -0.32);
+
+            wand.add(shaft, grip, wandTipMesh, wandGlowMesh, wandLight);
+            fpWandRig.add(wand);
+        }
+
+        function toggleLumos() {
+            state.lumosOn = !state.lumosOn;
+            wandTipMesh.visible = state.lumosOn;
+            wandGlowMesh.visible = state.lumosOn;
+            playTone(state.lumosOn ? 780 : 420, 0.12, 'sine', 0.06, state.lumosOn ? 1120 : 280);
+            $('lumos-lbl').textContent = state.lumosOn ? '[L] Lumos ON' : '[L] Lumos OFF';
+            $('spell-lumos').classList.toggle('bg-sky-500/20', state.lumosOn);
+        }
+
+        function castStupefy() {
+            if (player.mana < 26) {
+                showToast('✨ LOW MANA', 'Wait a moment for wand energy to recharge.');
+                return;
+            }
+            player.mana -= 26;
+            player.wandRecoil = 1.0;
+            playSpellCast();
+
+            const dir = new THREE.Vector3();
+            camera.getWorldDirection(dir);
+            const start = camera.position.clone().addScaledVector(dir, 0.65);
+
+            const bolt = new THREE.Mesh(
+                new THREE.SphereGeometry(0.13, 8, 6),
+                new THREE.MeshBasicMaterial({ color: 0xff4444 })
+            );
+            bolt.position.copy(start);
+            scene.add(bolt);
+            bolts.push({ mesh: bolt, vel: dir.multiplyScalar(28), life: 1.4 });
+        }
+
+        function castPointMe() {
+            if (!state.inMaze) {
+                showToast('🧭 ENTER THE LABYRINTH', 'Walk through the Stone Archway to begin!');
+                return;
+            }
+            if (state.pointCD > 0) {
+                showToast('🧭 RECHARGING', `Point Me ready in ${Math.ceil(state.pointCD)}s.`);
+                return;
+            }
+            const cfg = DIFFICULTIES[state.difficulty];
+            state.pointCD = cfg.pointCD;
+            player.wandRecoil = 0.8;
+            playTone(587.33, 0.16, 'sine', 0.08, 880);
+            setTimeout(() => playTone(880, 0.25, 'triangle', 0.07, 1174.6), 110);
+
+            // Compute next 4 true BFS waypoints toward the Eternal Goblet!
+            const cur = worldToCell(player.x, player.z);
+            const waypoints = [];
+            let cx = THREE.MathUtils.clamp(cur.cx, 0, mazeN - 1);
+            let cz = THREE.MathUtils.clamp(cur.cz, 0, mazeN - 1);
+            const dirs = [{ k: 'n', dx: 0, dz: 1 }, { k: 's', dx: 0, dz: -1 }, { k: 'e', dx: 1, dz: 0 }, { k: 'w', dx: -1, dz: 0 }];
+
+            for (let step = 0; step < 5; step++) {
+                let bestD = mazeDistFromGoal[cz][cx];
+                let nextC = null;
+                for (const d of dirs) {
+                    if (!grid[cz][cx][d.k]) {
+                        const nx = cx + d.dx, nz = cz + d.dz;
+                        if (nx >= 0 && nx < mazeN && nz >= 0 && nz < mazeN && mazeDistFromGoal[nz][nx] < bestD) {
+                            bestD = mazeDistFromGoal[nz][nx];
+                            nextC = { x: nx, z: nz };
+                        }
+                    }
+                }
+                if (!nextC) break;
+                cx = nextC.x; cz = nextC.z;
+                const wp = cellToWorld(cx, cz);
+                waypoints.push(new THREE.Vector3(wp.x, 1.55, wp.z));
+            }
+
+            if (wisp) scene.remove(wisp.group);
+            const wg = new THREE.Group();
+            const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.18, 0), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
+            const halo = new THREE.Mesh(new THREE.SphereGeometry(0.36, 8, 8), new THREE.MeshBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending, depthWrite: false }));
+            wg.add(core, halo);
+            wg.position.set(player.x, 1.5, player.z);
+            scene.add(wg);
+
+            wisp = { group: wg, waypoints, wpIdx: 0, life: 4.5 };
+            showToast('🧭 POINT ME!', 'Follow the golden wisp toward the Eternal Goblet!');
+        }
+
+        function dropBreadcrumbRune() {
+            if (!state.inMaze) return;
+            if (runes.length >= 35) {
+                const old = runes.shift();
+                mazeGroup.remove(old);
+            }
+            const m = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.24, 0.28, 0.06, 6),
+                new THREE.MeshBasicMaterial({ color: 0x22d3ee })
+            );
+            m.position.set(player.x, 0.04, player.z);
+            mazeGroup.add(m);
+            runes.push(m);
+            $('rune-lbl').textContent = `[F] Rune (${runes.length})`;
+            playTone(640, 0.09, 'sine', 0.06, 820);
+        }
+
+        const pGeo = new THREE.SphereGeometry(0.08, 5, 5);
+        const pMats = new Map();
+        function spawnBurst(pos, hex, count = 8, spd = 3.2) {
+            if (!pMats.has(hex)) pMats.set(hex, new THREE.MeshBasicMaterial({ color: hex }));
+            const mat = pMats.get(hex);
+            for (let i = 0; i < count; i++) {
+                const m = new THREE.Mesh(pGeo, mat);
+                m.position.copy(pos);
+                scene.add(m);
+                const a = Math.random() * 6.28;
+                particles.push({
+                    mesh: m,
+                    vel: new THREE.Vector3(Math.cos(a) * spd * (0.4 + Math.random()), 1.0 + Math.random() * 2.5, Math.sin(a) * spd * (0.4 + Math.random())),
+                    life: 0.45 + Math.random() * 0.35, maxLife: 0.8
+                });
+            }
+        }
+
+        // ============================================================================
+        // CONTEXTUAL 3D INTERACTIONS & SPHINX RIDDLE MODAL
+        // ============================================================================
+        const _camFwd = new THREE.Vector3();
+        const _proj = new THREE.Vector3();
+        function kbdTag(key, cls = 'bg-amber-400 text-slate-950') {
+            return `<kbd class="inline-block px-1.5 py-0.5 rounded font-mono-num text-[9px] font-black ${cls} mr-1">${key}</kbd>`;
+        }
+
+        function findBestInteraction() {
+            camera.getWorldDirection(_camFwd);
+            let best = null, bestScore = Infinity;
+            const pick = (cand, sc) => { if (sc < bestScore) { bestScore = sc; best = cand; } };
+
+            // 1. Courtyard Difficulty Pedestals (when still outside in the Festival Square!)
+            if (!state.inMaze) {
+                plazaPedestals.forEach(p => {
+                    const d = Math.hypot(p.x - player.x, p.z - player.z);
+                    if (d < 3.0) {
+                        const isCur = (state.difficulty === p.diff);
+                        pick({
+                            kind: 'pedestal', obj: p,
+                            worldPos: new THREE.Vector3(p.x, 2.0, p.z),
+                            title: p.title,
+                            subHtml: isCur ? `<span class="text-emerald-300">Currently Active Labyrinth</span>` : `<span class="text-slate-300">Switch difficulty before entering</span>`,
+                            keysHtml: isCur ? `<span class="text-amber-300">Walk north through the Archway!</span>` : `<span class="text-amber-300">${kbdTag('E')}Select ${p.diff.toUpperCase()}</span>`
+                        }, d);
+                    }
+                });
+            }
+
+            // 2. Eternal Goblet!
+            if (gobletObj) {
+                const dG = Math.hypot(gobletObj.x - player.x, gobletObj.z - player.z);
+                if (dG < 3.4) {
+                    pick({
+                        kind: 'goblet',
+                        worldPos: new THREE.Vector3(gobletObj.x, 2.7, gobletObj.z),
+                        title: `🏆 The Eternal Goblet`,
+                        subHtml: `<span class="text-cyan-200">You reached the heart of the Labyrinth!</span>`,
+                        keysHtml: `<span class="text-cyan-300">${kbdTag('E', 'bg-cyan-400 text-slate-950')}Claim the Goblet &amp; Escape!</span>`
+                    }, dG - 1.0);
+                }
+            }
+
+            // 3. Stone Sphinx Statue (Guards the Golden Gate to the Eternal Goblet!)
+            if (sphinx && !sphinx.solved) {
+                const dS = Math.hypot(sphinx.x - player.x, sphinx.z - player.z);
+                const dG = Math.hypot(sphinx.gateX - player.x, sphinx.gateZ - player.z);
+                if (dS < 4.5 || dG < 3.6) {
+                    pick({
+                        kind: 'sphinx',
+                        worldPos: new THREE.Vector3(sphinx.x, 2.45, sphinx.z),
+                        title: `🦁 Guardian Sphinx — Golden Gate Sealed`,
+                        subHtml: `<span class="text-amber-200">Blocks the path to the Goblet. Solve its riddle to open the Golden Gate!</span>`,
+                        keysHtml: `<span class="text-amber-300">${kbdTag('E')}Answer Sphinx's Riddle</span>`
+                    }, Math.min(dS, dG) - 0.6);
+                }
+            }
+
+            // 4. Dead-End Elixirs & Arcane Crystals
+            for (let i = 0; i < pickups.length; i++) {
+                const pk = pickups[i];
+                if (pk.taken) continue;
+                const d = Math.hypot(pk.x - player.x, pk.z - player.z);
+                if (d < 2.8) {
+                    pick({
+                        kind: 'pickup', obj: pk,
+                        worldPos: new THREE.Vector3(pk.x, 1.45, pk.z),
+                        title: pk.kind === 'elixir' ? `🧪 Crimson Elixir` : `💎 Arcane Crystal`,
+                        subHtml: pk.kind === 'elixir' ? `<span class="text-rose-200">Restores +40 Health</span>` : `<span class="text-sky-200">Full Mana &amp; Resets Point Me!</span>`,
+                        keysHtml: `<span class="text-amber-300">${kbdTag('E')}Collect</span>`
+                    }, d);
+                }
+            }
+
+            return best;
+        }
+
+        function triggerInteract() {
+            const inter = findBestInteraction();
+            if (!inter) return;
+
+            if (inter.kind === 'pedestal') {
+                if (state.difficulty !== inter.obj.diff) {
+                    selectDifficulty(inter.obj.diff);
+                    generateLabyrinth(state.difficulty);
+                    playTone(580, 0.16, 'triangle', 0.08, 860);
+                    showToast(`🌿 LABYRINTH REBUILT`, `Difficulty set to ${DIFFICULTIES[state.difficulty].label} (${mazeN}×${mazeN})`);
+                }
+            } else if (inter.kind === 'pickup') {
+                const pk = inter.obj;
+                pk.taken = true;
+                pk.mesh.visible = false;
+                playTone(720, 0.14, 'sine', 0.08, 1120);
+                if (pk.kind === 'elixir') {
+                    player.hp = Math.min(100, player.hp + 40);
+                    showToast('🧪 CRIMSON ELIXIR', '+40 Health restored!');
+                } else {
+                    player.mana = 100;
+                    state.pointCD = 0;
+                    showToast('💎 ARCANE CRYSTAL', 'Full Mana & Point Me [Q] ready!');
+                }
+            } else if (inter.kind === 'sphinx') {
+                openSphinxRiddle();
+            } else if (inter.kind === 'goblet') {
+                triggerVictory();
+            }
+        }
+
+        function openSphinxRiddle() {
+            if (!sphinx || sphinx.solved) return;
+            state.phase = 'RIDDLE';
+            if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock();
+            $('interact-prompt').classList.add('hidden');
+            $('riddle-text').textContent = sphinx.riddle.q;
+            const cDiv = $('riddle-choices');
+            cDiv.innerHTML = '';
+            sphinx.riddle.choices.forEach((choice, idx) => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'w-full py-2.5 px-4 rounded-xl bg-white/10 hover:bg-amber-500/30 border border-amber-400/30 text-sm font-bold text-white cursor-pointer transition';
+                btn.textContent = choice;
+                btn.addEventListener('click', () => resolveSphinxAnswer(idx === sphinx.riddle.ans));
+                cDiv.appendChild(btn);
+            });
+            $('riddle-modal').classList.remove('hidden');
+        }
+
+        function resolveSphinxAnswer(correct) {
+            $('riddle-modal').classList.add('hidden');
+            state.phase = 'PLAYING';
+            if (sphinx) {
+                sphinx.solved = true;
+                sphinx.barrier.visible = false;
+            }
+            const c = $('canvas-container');
+            if (c.requestPointerLock) try { c.requestPointerLock(); } catch (_) {}
+
+            if (correct) {
+                player.hp = 100;
+                player.mana = 100;
+                player.blessingTimer = 28;
+                state.pointCD = 0;
+                playVictoryChord();
+                spawnBurst(new THREE.Vector3(sphinx.x, 1.8, sphinx.z), 0xfbbf24, 24, 5.2);
+                showToast('✨ RIDDLE SOLVED!', 'Barrier shattered • Champion Blessing (+Speed & Full Health)!');
+            } else {
+                player.hp = Math.max(10, player.hp - 20);
+                state.damageFlash = 0.85;
+                playGateSlam();
+                spawnBurst(new THREE.Vector3(sphinx.x, 1.8, sphinx.z), 0xef4444, 20, 4.5);
+                showToast('💀 WRONG ANSWER!', 'The barrier broke with a curse (-20 HP) and drew the Wraiths!');
+            }
+        }
+
+        // ============================================================================
+        // MAZE COLLISION, TRAPS, WRAITH AI & SIMULATION LOOP
+        // ============================================================================
+        function resolvePlayerCollisions() {
+            const R = 0.44;
+            if (!state.inMaze) {
+                // Inside Cozy Festival Courtyard (x in [-15.2, 15.2], z in [0, 25.5] or passing through Archway |x| < 1.65)
+                player.x = THREE.MathUtils.clamp(player.x, -15.2, 15.2);
+                player.z = Math.min(25.5, player.z);
+                if (player.z < 0.7 && Math.abs(player.x) > 1.62) player.z = 0.7;
+                // Fountain collision at (0, 15) radius 3.65
+                const df = Math.hypot(player.x, player.z - 15);
+                if (df < 3.75 && df > 0.001) {
+                    player.x = (player.x / df) * 3.75;
+                    player.z = 15 + ((player.z - 15) / df) * 3.75;
+                }
+                // Grounded courtyard benches, market stalls, lampposts & pedestals collision!
+                for (let i = 0; i < plazaColliders.length; i++) {
+                    const col = plazaColliders[i];
+                    const dx = player.x - col.x, dz = player.z - col.z;
+                    const minD = col.r + R;
+                    const d = Math.hypot(dx, dz);
+                    if (d < minD && d > 0.001) {
+                        player.x = col.x + (dx / d) * minD;
+                        player.z = col.z + (dz / d) * minD;
+                    }
+                }
+                // Crossed through the Stone Archway into the Labyrinth -> SLAM THE LIVING HEDGES SHUT!
+                if (player.z < -2.15) {
+                    state.inMaze = true;
+                    playGateSlam();
+                    spawnBurst(new THREE.Vector3(0, 2.0, -0.4), 0x1c4a26, 28, 5.5);
+                    $('hud-zone-icon').textContent = '🌙';
+                    $('hud-zone-name').textContent = 'Thornveil Labyrinth';
+                    $('hud-objective').textContent = 'Find the Eternal Goblet 🏆';
+                    showToast('🌿 THE LABYRINTH SEALED BEHIND YOU!', 'Press [Q] for Point Me • [F] Drop Rune • [Space] Jump Traps');
+                }
+                return;
+            }
+
+            // Inside the Maze: Prevent escaping back through slammed archway (z >= -0.95)
+            if (player.z > -1.05) player.z = -1.05;
+
+            // O(1) Grid Wall Collision around current cell!
+            const { cx, cz } = worldToCell(player.x, player.z);
+            const ccx = THREE.MathUtils.clamp(cx, 0, mazeN - 1);
+            const ccz = THREE.MathUtils.clamp(cz, 0, mazeN - 1);
+            const c = grid[ccz][ccx];
+            const wPos = cellToWorld(ccx, ccz);
+            const halfClear = CELL * 0.5 - WALL_T * 0.5 - R;
+
+            if (c.n && player.z < wPos.z - halfClear) player.z = wPos.z - halfClear;
+            if (c.s && player.z > wPos.z + halfClear) player.z = wPos.z + halfClear;
+            if (c.e && player.x > wPos.x + halfClear) player.x = wPos.x + halfClear;
+            if (c.w && player.x < wPos.x - halfClear) player.x = wPos.x - halfClear;
+
+            // Also enforce corner post clearance so player never clips diagonally into hedge corners
+            const cornerLim = CELL * 0.5 - WALL_T * 0.48;
+            [-1, 1].forEach(sx => {
+                [-1, 1].forEach(sz => {
+                    const px = wPos.x + sx * cornerLim;
+                    const pz = wPos.z + sz * cornerLim;
+                    const dx = player.x - px, dz = player.z - pz;
+                    const d = Math.hypot(dx, dz);
+                    if (d < R && d > 0.001) {
+                        player.x = px + (dx / d) * R;
+                        player.z = pz + (dz / d) * R;
+                    }
+                });
+            });
+
+            // Helper: Full-Corridor Oriented Rectangular Wall Collision (100% impassable across entire corridor width!)
+            const resolveOrientedWall = (wx, wz, rotY, halfW, halfD) => {
+                const dx = player.x - wx;
+                const dz = player.z - wz;
+                const c = Math.cos(rotY), s = Math.sin(rotY);
+                // Exact inverse of Three.js Y-rotation: local X = across corridor, local Z = corridor depth
+                const lx =  dx * c - dz * s;
+                const lz =  dx * s + dz * c;
+                const limX = halfW + R;
+                const limZ = halfD + R;
+                if (Math.abs(lx) < limX && Math.abs(lz) < limZ) {
+                    // Push out strictly along the corridor axis (local Z) so player can NEVER slip past the barrier!
+                    const newLz = (lz >= 0 ? 1 : -1) * (limZ + 0.01);
+                    player.x = wx + (lx * c + newLz * s);
+                    player.z = wz + (-lx * s + newLz * c);
+                    return true;
+                }
+                return false;
+            };
+
+            // Sphinx Golden Runic Gate: 100% SOLID across full corridor width until Riddle is solved!
+            if (sphinx && !sphinx.solved) {
+                let hitBarrier = false;
+                // 1) Exact grid-edge wall enforcement on both sides of the Sphinx chokepoint
+                if (ccx === sphinx.cx && ccz === sphinx.cz) {
+                    if (sphinx.edgeKey === 'n' && player.z < wPos.z - halfClear) { player.z = wPos.z - halfClear; hitBarrier = true; }
+                    if (sphinx.edgeKey === 's' && player.z > wPos.z + halfClear) { player.z = wPos.z + halfClear; hitBarrier = true; }
+                    if (sphinx.edgeKey === 'e' && player.x > wPos.x + halfClear) { player.x = wPos.x + halfClear; hitBarrier = true; }
+                    if (sphinx.edgeKey === 'w' && player.x < wPos.x - halfClear) { player.x = wPos.x - halfClear; hitBarrier = true; }
+                } else if (ccx === sphinx.nextX && ccz === sphinx.nextZ) {
+                    if (sphinx.oppKey === 'n' && player.z < wPos.z - halfClear) { player.z = wPos.z - halfClear; hitBarrier = true; }
+                    if (sphinx.oppKey === 's' && player.z > wPos.z + halfClear) { player.z = wPos.z + halfClear; hitBarrier = true; }
+                    if (sphinx.oppKey === 'e' && player.x > wPos.x + halfClear) { player.x = wPos.x + halfClear; hitBarrier = true; }
+                    if (sphinx.oppKey === 'w' && player.x < wPos.x - halfClear) { player.x = wPos.x - halfClear; hitBarrier = true; }
+                }
+                // 2) Secondary full-width oriented slab check right on the golden curtain
+                if (resolveOrientedWall(sphinx.gateX, sphinx.gateZ, sphinx.rotY, CELL * 0.52, 0.36)) {
+                    hitBarrier = true;
+                }
+                if (hitBarrier && barrierBounceCD <= 0) {
+                    barrierBounceCD = 2.4;
+                    sphinx.flashTimer = 0.45;
+                    playTone(320, 0.25, 'triangle', 0.11, 210);
+                    showToast('✨ SEALED BY THE STONE SPHINX', 'Speak to the Sphinx [E] beside the gate & answer its riddle to pass!');
+                }
+            }
+
+            // Closed Living Shifting Hedge Walls: Full-corridor solid oriented box collision!
+            for (let i = 0; i < shiftingWalls.length; i++) {
+                const sw = shiftingWalls[i];
+                if (sw.closedFrac < 0.55) continue;
+                resolveOrientedWall(sw.x, sw.z, sw.rotY, CELL * 0.5, 0.52);
+            }
+        }
+
+        function updateAtmosphere(dt) {
+            const targetAtmo = state.inMaze ? 1.0 : 0.0;
+            state.atmoBlend = THREE.MathUtils.lerp(state.atmoBlend, targetAtmo, Math.min(1, dt * 1.4));
+            const b = state.atmoBlend;
+            const cfg = DIFFICULTIES[state.difficulty];
+
+            // Smoothly morph Sky, Fog, Lights & Sound from Warm Cozy Square -> Pitch-Dark Horror Maze!
+            const plazaTop = new THREE.Color(0x3b82f6), mazeTop = new THREE.Color(0x030712);
+            const plazaHor = new THREE.Color(0xfdba74), mazeHor = new THREE.Color(0x071219);
+
+            skyMat.uniforms.uTop.value.copy(plazaTop).lerp(mazeTop, b);
+            skyMat.uniforms.uHor.value.copy(plazaHor).lerp(mazeHor, b);
+            scene.fog.color.copy(plazaHor).lerp(mazeHor, b);
+            scene.fog.density = THREE.MathUtils.lerp(0.007, cfg.fogDensity, b);
+
+            hemiLight.intensity = THREE.MathUtils.lerp(1.05, 0.16, b);
+            hemiLight.color.setHex(0xfef3c7).lerp(new THREE.Color(0x334155), b);
+            moonSunLight.intensity = THREE.MathUtils.lerp(1.25, 0.24, b);
+            moonSunLight.color.setHex(0xffe6b3).lerp(new THREE.Color(0x93c5fd), b);
+
+            plazaLights.forEach(pl => { pl.intensity = (1 - b) * 14; });
+
+            if (windGain) {
+                windGain.gain.value = state.audioEnabled ? (b * 0.055) : 0;
+            }
+            // Cheerful cozy festival chimes while strolling in the courtyard!
+            if (!state.inMaze && state.phase === 'PLAYING') {
+                festivalTimer -= dt;
+                if (festivalTimer <= 0) {
+                    festivalTimer = 1.6 + Math.random() * 1.8;
+                    playFestivalPluck();
+                }
+            }
+
+            // Animate entry hedge gates slamming shut behind the player!
+            if (entryGateL && entryGateR) {
+                state.gateClosedFrac = THREE.MathUtils.lerp(state.gateClosedFrac, state.inMaze ? 1 : 0, Math.min(1, dt * 6.5));
+                entryGateL.position.x = THREE.MathUtils.lerp(-3.1, -1.06, state.gateClosedFrac);
+                entryGateR.position.x = THREE.MathUtils.lerp( 3.1,  1.06, state.gateClosedFrac);
+            }
+        }
+
+        function updateSimulation(dt) {
+            if (state.inMaze) {
+                state.mazeTimer += dt;
+                const m = Math.floor(state.mazeTimer / 60);
+                const s = Math.floor(state.mazeTimer % 60);
+                $('hud-timer').textContent = `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+            }
+
+            if (state.pointCD > 0) {
+                state.pointCD = Math.max(0, state.pointCD - dt);
+                $('point-lbl').textContent = `[Q] ${Math.ceil(state.pointCD)}s`;
+            } else {
+                $('point-lbl').textContent = `[Q] Point Me`;
+            }
+
+            // 1. Player Movement, Jump & Stamina
+            const moveF = (keys.w ? 1 : 0) - (keys.s ? 1 : 0);
+            const moveR = (keys.d ? 1 : 0) - (keys.a ? 1 : 0);
+            const isMoving = (moveF !== 0 || moveR !== 0);
+            const sprinting = keys.shift && moveF > 0 && player.stamina > 3 && player.snareTimer <= 0;
+
+            if (player.snareTimer > 0) player.snareTimer = Math.max(0, player.snareTimer - dt);
+            if (player.blessingTimer > 0) {
+                player.blessingTimer = Math.max(0, player.blessingTimer - dt);
+                $('hud-blessing').innerHTML = `<span class="text-amber-300">✨ Sphinx Blessing (${Math.ceil(player.blessingTimer)}s)</span>`;
+            } else {
+                $('hud-blessing').textContent = state.inMaze ? 'Jump traps [Space] • Mark [F]' : 'Choose difficulty & enter gate';
+            }
+
+            const blessMul = player.blessingTimer > 0 ? 1.24 : 1.0;
+            const snareMul = player.snareTimer > 0 ? 0.35 : 1.0;
+            const spd = (sprinting ? 7.4 : 4.8) * blessMul * snareMul;
+
+            if (isMoving) {
+                const fwdX = -Math.sin(player.yaw), fwdZ = -Math.cos(player.yaw);
+                const rgtX =  Math.cos(player.yaw), rgtZ = -Math.sin(player.yaw);
+                let dx = fwdX * moveF + rgtX * moveR;
+                let dz = fwdZ * moveF + rgtZ * moveR;
+                const len = Math.hypot(dx, dz) || 1;
+                player.x += (dx / len) * spd * dt;
+                player.z += (dz / len) * spd * dt;
+                player.bobPhase += dt * (sprinting ? 14 : 9.5);
+                if (sprinting) player.stamina = Math.max(0, player.stamina - 17 * dt);
+            }
+            if (!sprinting) player.stamina = Math.min(100, player.stamina + (isMoving ? 9 : 18) * dt);
+            player.mana = Math.min(100, player.mana + 11 * dt);
+
+            // Crisp Jump Physics for leaping over Floor Traps!
+            if (keys.space && player.onGround && player.stamina >= 6 && player.snareTimer <= 0) {
+                player.vy = 7.8;
+                player.onGround = false;
+                player.stamina = Math.max(0, player.stamina - 6);
+                playTone(220, 0.08, 'sine', 0.04, 340);
+            }
+            player.vy -= 21.0 * dt;
+            player.y += player.vy * dt;
+            if (player.y <= 0) { player.y = 0; player.vy = 0; player.onGround = true; }
+
+            resolvePlayerCollisions();
+
+            // Golden Disorienting Mist Check (mild eerie sway!)
+            const inMist = mistZones.some(mz => Math.hypot(player.x - mz.x, player.z - mz.z) < mz.r);
+            player.mistIntensity = THREE.MathUtils.lerp(player.mistIntensity, inMist ? 1 : 0, Math.min(1, dt * 3));
+            $('mist-vignette').style.opacity = String(player.mistIntensity * 0.9);
+            const mistRoll = player.mistIntensity * Math.sin(state.elapsed * 2.6) * 0.12;
+
+            // Camera Transform (explicit roll = mistRoll, cleanly 0 outside mist!)
+            const bobY = isMoving && player.onGround ? Math.sin(player.bobPhase) * 0.055 : 0;
+            camera.position.set(player.x, player.y + EYE_H + bobY, player.z);
+            camera.rotation.set(player.pitch, player.yaw, mistRoll, 'YXZ');
+            camera.updateMatrixWorld();
+
+            // Compass Bearing HUD
+            const deg = ((Math.round((-player.yaw * 180) / Math.PI) % 360) + 360) % 360;
+            const dirsLbl = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+            $('hud-bearing').textContent = dirsLbl[Math.round(deg / 45) % 8];
+
+            // Wand Lumos Flicker & Spell Recoil
+            if (player.wandRecoil > 0) player.wandRecoil = Math.max(0, player.wandRecoil - dt * 4.5);
+            fpWandRig.position.set(0, Math.sin(state.elapsed * 2.2) * 0.008 + player.wandRecoil * 0.04, player.wandRecoil * 0.08);
+            fpWandRig.rotation.x = player.wandRecoil * 0.25;
+            if (state.lumosOn) {
+                const lumoBoost = player.blessingTimer > 0 ? 18 : 12;
+                wandLight.intensity = lumoBoost + Math.sin(state.elapsed * 14) * 0.9;
+            } else {
+                wandLight.intensity = 0;
+            }
+
+            // 2. Animate Courtyard Pedestals, Fountain Water, Chimney Smoke, Sphinx Seal, Pickups & Goblet!
+            if (barrierBounceCD > 0) barrierBounceCD = Math.max(0, barrierBounceCD - dt);
+
+            plazaPedestals.forEach((p, idx) => {
+                p.orb.rotation.y += dt * 1.4;
+                p.orb.position.y = 1.68 + Math.sin(state.elapsed * 2.4 + idx) * 0.12;
+                p.orb.scale.setScalar(state.difficulty === p.diff ? 1.32 : 0.9);
+            });
+
+            if (!state.inMaze) {
+                fountainDrops.forEach(fd => {
+                    fd.phase = (fd.phase + dt * 0.85) % 1.0;
+                    const u = fd.phase;
+                    const r = 0.25 + u * 1.65;
+                    const y = 2.82 + u * 1.15 - u * u * 3.15;
+                    fd.mesh.position.set(Math.cos(fd.ang) * r, Math.max(0.80, y), Math.sin(fd.ang) * r);
+                });
+                chimneySmokes.forEach(sm => {
+                    sm.phase = (sm.phase + dt * 0.22) % 1.0;
+                    const u = sm.phase;
+                    sm.mesh.position.set(sm.origin.x + u * 1.6, sm.origin.y + u * 3.8, sm.origin.z + Math.sin(u * 4) * 0.35);
+                    sm.mesh.scale.setScalar(0.65 + u * 1.5);
+                });
+            }
+
+            if (sphinx && !sphinx.solved && sphinx.sealRing) {
+                sphinx.sealRing.rotation.z += dt * 1.1;
+                if (sphinx.flashTimer > 0) {
+                    sphinx.flashTimer = Math.max(0, sphinx.flashTimer - dt);
+                    sphinx.barrierMat.opacity = 0.42 + (sphinx.flashTimer / 0.45) * 0.45;
+                } else {
+                    sphinx.barrierMat.opacity = 0.38 + Math.sin(state.elapsed * 3.2) * 0.08;
+                }
+            }
+            pickups.forEach((pk, idx) => {
+                if (!pk.taken) {
+                    pk.mesh.rotation.y += dt * 1.8;
+                    pk.mesh.position.y = 0.92 + Math.sin(state.elapsed * 2.8 + idx) * 0.14;
+                }
+            });
+            if (gobletObj) {
+                gobletObj.cupMesh.rotation.y += dt * 1.2;
+                gobletObj.cupMesh.position.y = 2.05 + Math.sin(state.elapsed * 2.2) * 0.16;
+                gobletLight.intensity = 18 + Math.sin(state.elapsed * 5.0) * 3.5;
+            }
+            mistZones.forEach(mz => { mz.group.rotation.y += dt * 0.45; });
+
+            // 3. Update Living Shifting Hedge Walls!
+            shiftingWalls.forEach(sw => {
+                // Smoothly cycles open (6s) -> closing -> closed (4s) -> opening!
+                const wave = Math.sin(state.elapsed * 0.42 + sw.phase);
+                const target = wave > 0.25 ? 1.0 : 0.0;
+                sw.closedFrac = THREE.MathUtils.lerp(sw.closedFrac, target, Math.min(1, dt * 1.8));
+                sw.mesh.scale.y = Math.max(0.03, sw.closedFrac);
+                sw.mesh.position.y = ((HEDGE_H - 0.3) * 0.5) * sw.mesh.scale.y;
+                sw.mesh.visible = sw.closedFrac > 0.04;
+            });
+
+            // 4. Update Jumpable Floor Traps (Check jump height clearance!)
+            for (let i = 0; i < traps.length; i++) {
+                const tr = traps[i];
+                if (tr.cooldown > 0) tr.cooldown -= dt;
+                if (tr.retractedTimer > 0) tr.retractedTimer -= dt;
+
+                if (tr.kind === 'thorn') {
+                    const up = tr.retractedTimer <= 0;
+                    tr.active = up;
+                    tr.movingPart.scale.y = THREE.MathUtils.lerp(tr.movingPart.scale.y, up ? 1.0 : 0.08, Math.min(1, dt * 8));
+                    tr.movingPart.rotation.y = Math.sin(state.elapsed * 3.2 + tr.phase) * 0.08;
+                } else if (tr.kind === 'spike') {
+                    const cyc = (state.elapsed * 0.55 + tr.phase) % 4.0; // 0..2 safe, 2..2.7 warn, 2.7..4.0 SPIKES UP!
+                    const isUp = (cyc >= 2.7) && tr.retractedTimer <= 0;
+                    const isWarn = (cyc >= 2.0 && cyc < 2.7);
+                    tr.active = isUp;
+                    tr.movingPart.position.y = THREE.MathUtils.lerp(tr.movingPart.position.y, isUp ? 0.02 : -0.95, Math.min(1, dt * 18));
+                    tr.mat.color.setHex(isUp ? 0xef4444 : (isWarn ? 0xfbbf24 : 0x334155));
+                } else {
+                    const up = tr.retractedTimer <= 0;
+                    tr.active = up;
+                    tr.movingPart.visible = up;
+                    tr.mat.color.setHex(Math.sin(state.elapsed * 18 + tr.phase) > 0 ? 0xc084fc : 0xe879f9);
+                }
+
+                // Player Trap Trigger Check — Jumping cleanly clears all floor traps!
+                if (tr.active && tr.cooldown <= 0 && state.inMaze) {
+                    const d = Math.hypot(player.x - tr.x, player.z - tr.z);
+                    if (d < 1.15 && player.y < 0.72) {
+                        tr.cooldown = 1.45;
+                        const dmg = tr.kind === 'spike' ? 22 : (tr.kind === 'thorn' ? 18 : 16);
+                        player.hp -= dmg;
+                        state.damageFlash = 0.85;
+                        playTone(135, 0.22, 'sawtooth', 0.14, 58);
+                        if (tr.kind === 'thorn') {
+                            player.snareTimer = 1.3;
+                            showToast('🌿 SNARED BY THORNS!', `-${dmg} HP • Jump [Space] over thorn pits!`);
+                        } else if (tr.kind === 'spike') {
+                            showToast('⚔️ IMPALED BY SPIKES!', `-${dmg} HP • Time your jump [Space]!`);
+                        } else {
+                            showToast('⚡ CURSE SHOCK!', `-${dmg} HP • Leap [Space] over violet beams!`);
+                        }
+                    }
+                }
+            }
+
+            // 5. Update Shadow Wraiths (Maze Corridor Patrol + Chase + Heartbeat Horror!)
+            let nearestWraithDist = 999;
+            let nearestWraithPos = null;
+            const dirs4 = [{ k: 'n', dx: 0, dz: 1 }, { k: 's', dx: 0, dz: -1 }, { k: 'e', dx: 1, dz: 0 }, { k: 'w', dx: -1, dz: 0 }];
+
+            for (let i = 0; i < wraiths.length; i++) {
+                const wr = wraiths[i];
+                if (wr.attackCD > 0) wr.attackCD -= dt;
+
+                if (wr.stunTimer > 0) {
+                    wr.stunTimer -= dt;
+                    wr.group.visible = Math.sin(state.elapsed * 22) > 0;
+                    wr.cloakMat.emissive.setHex(0x38bdf8);
+                    continue;
+                } else {
+                    wr.group.visible = true;
+                    wr.cloakMat.emissive.setHex(0x1e1b4b);
+                }
+
+                const dP = Math.hypot(player.x - wr.x, player.z - wr.z);
+                if (state.inMaze && dP < nearestWraithDist) {
+                    nearestWraithDist = dP;
+                    nearestWraithPos = wr;
+                }
+
+                // Navigate maze corridor cell-to-cell (pursues player when within 16m!)
+                if (Math.hypot(wr.targetX - wr.x, wr.targetZ - wr.z) < 0.35) {
+                    const cur = worldToCell(wr.x, wr.z);
+                    wr.cx = THREE.MathUtils.clamp(cur.cx, 0, mazeN - 1);
+                    wr.cz = THREE.MathUtils.clamp(cur.cz, 0, mazeN - 1);
+                    const openNbrs = [];
+                    dirs4.forEach(d => {
+                        if (!grid[wr.cz][wr.cx][d.k]) {
+                            const nx = wr.cx + d.dx, nz = wr.cz + d.dz;
+                            if (nx >= 0 && nx < mazeN && nz >= 0 && nz < mazeN) openNbrs.push({ x: nx, z: nz });
+                        }
+                    });
+                    if (openNbrs.length > 0) {
+                        let chosen = openNbrs[Math.floor(Math.random() * openNbrs.length)];
+                        if (state.inMaze && dP < 18) {
+                            // Greedily pick corridor step closer to player!
+                            let bestD = 9999;
+                            openNbrs.forEach(nb => {
+                                const wp = cellToWorld(nb.x, nb.z);
+                                const dd = Math.hypot(wp.x - player.x, wp.z - player.z);
+                                if (dd < bestD) { bestD = dd; chosen = nb; }
+                            });
+                        }
+                        const wp = cellToWorld(chosen.x, chosen.z);
+                        wr.targetX = wp.x; wr.targetZ = wp.z;
+                    }
+                }
+
+                const tx = (state.inMaze && dP < 6.5) ? player.x : wr.targetX;
+                const tz = (state.inMaze && dP < 6.5) ? player.z : wr.targetZ;
+                const dx = tx - wr.x, dz = tz - wr.z;
+                const dl = Math.hypot(dx, dz) || 1;
+                const spd = (state.inMaze && dP < 15) ? wr.speed * 1.15 : wr.speed * 0.78;
+                wr.x += (dx / dl) * spd * dt;
+                wr.z += (dz / dl) * spd * dt;
+
+                wr.group.position.set(wr.x, Math.sin(state.elapsed * 2.8 + i) * 0.22, wr.z);
+                wr.group.rotation.y = Math.atan2(dx, dz);
+
+                if (state.inMaze && dP < 1.55 && wr.attackCD <= 0) {
+                    wr.attackCD = 1.6;
+                    player.hp -= 28;
+                    state.damageFlash = 0.95;
+                    playTone(110, 0.38, 'sawtooth', 0.16, 42);
+                    showToast('👁️ WRAITH DRAIN!', '-28 HP • Blast it with Stupefy [LMB]!');
+                }
+            }
+
+            // Position pooled Wraith eerie light + Heartbeat & Chill Vignette!
+            if (nearestWraithPos && nearestWraithDist < 18) {
+                wraithLight.position.set(nearestWraithPos.x, 2.4, nearestWraithPos.z);
+                wraithLight.intensity = 10;
+                const danger = 1 - THREE.MathUtils.clamp((nearestWraithDist - 3) / 14, 0, 1);
+                $('wraith-vignette').style.opacity = String(danger * 0.85);
+                $('wraith-warning').classList.toggle('hidden', nearestWraithDist > 12);
+
+                state.heartbeatCD -= dt;
+                if (state.heartbeatCD <= 0) {
+                    state.heartbeatCD = Math.max(0.42, 1.25 - danger * 0.8);
+                    playHeartbeat(danger);
+                }
+            } else {
+                wraithLight.intensity = 0;
+                $('wraith-vignette').style.opacity = '0';
+                $('wraith-warning').classList.add('hidden');
+            }
+
+            // Eerie random maze whispers
+            if (state.inMaze) {
+                state.whisperCD -= dt;
+                if (state.whisperCD <= 0) {
+                    state.whisperCD = 11 + Math.random() * 14;
+                    playEerieWhisper();
+                }
+            }
+
+            // 6. Update Stupefy Spell Bolts & Point Me Golden Wisp
+            for (let i = bolts.length - 1; i >= 0; i--) {
+                const b = bolts[i];
+                b.life -= dt;
+                b.mesh.position.addScaledVector(b.vel, dt);
+                let hit = false;
+
+                // Hit Wraiths -> Banish / Stun for 14 seconds!
+                for (let j = 0; j < wraiths.length; j++) {
+                    const wr = wraiths[j];
+                    if (wr.stunTimer > 0) continue;
+                    if (Math.hypot(b.mesh.position.x - wr.x, b.mesh.position.z - wr.z) < 1.25) {
+                        wr.stunTimer = 14.0;
+                        state.wraithsStunned++;
+                        spawnBurst(b.mesh.position, 0x38bdf8, 18, 5.0);
+                        playTone(620, 0.22, 'triangle', 0.12, 220);
+                        showToast('⚡ STUPEFY HIT!', 'Shadow Wraith banished for 14 seconds!');
+                        hit = true;
+                        break;
+                    }
+                }
+                // Hit Floor Traps -> Temporarily disable/retract for 6 seconds!
+                if (!hit) {
+                    for (let j = 0; j < traps.length; j++) {
+                        const tr = traps[j];
+                        if (Math.hypot(b.mesh.position.x - tr.x, b.mesh.position.z - tr.z) < 1.35) {
+                            tr.retractedTimer = 6.5;
+                            spawnBurst(b.mesh.position, 0xfbbf24, 12, 3.6);
+                            showToast('✨ TRAP DISPELLED', 'Disabled for 6 seconds — run past!');
+                            hit = true;
+                            break;
+                        }
+                    }
+                }
+                if (hit || b.life <= 0) { scene.remove(b.mesh); bolts.splice(i, 1); }
+            }
+
+            if (wisp) {
+                wisp.life -= dt;
+                if (wisp.wpIdx < wisp.waypoints.length) {
+                    const tgt = wisp.waypoints[wisp.wpIdx];
+                    const toT = tgt.clone().sub(wisp.group.position);
+                    if (toT.length() < 0.45) wisp.wpIdx++;
+                    else wisp.group.position.addScaledVector(toT.normalize(), 8.5 * dt);
+                }
+                wisp.group.rotation.y += dt * 5.0;
+                if (wisp.life <= 0) { scene.remove(wisp.group); wisp = null; }
+            }
+
+            // 7. Check Player Death
+            if (player.hp <= 0) {
+                triggerDeath('Overwhelmed by the cursed hazards of Thornveil Labyrinth.');
+                return;
+            }
+
+            // 8. 3D-Projected Contextual Card & Vitals Refresh
+            const inter = findBestInteraction();
+            const ip = $('interact-prompt');
+            if (inter) {
+                ip.classList.remove('hidden');
+                $('interact-title').textContent = inter.title;
+                $('interact-sub').innerHTML = inter.subHtml || '';
+                const ke = $('interact-keys');
+                if (inter.keysHtml) { ke.classList.remove('hidden'); ke.innerHTML = inter.keysHtml; }
+                else { ke.classList.add('hidden'); }
+
+                let okP = false;
+                if (inter.worldPos) {
+                    _proj.copy(inter.worldPos).project(camera);
+                    if (_proj.z > -1 && _proj.z < 1) {
+                        const rx = (_proj.x * 0.5 + 0.5) * window.innerWidth;
+                        const ry = (-_proj.y * 0.5 + 0.5) * window.innerHeight;
+                        ip.style.left = `${THREE.MathUtils.clamp(rx, 140, window.innerWidth - 140)}px`;
+                        ip.style.top  = `${THREE.MathUtils.clamp(ry, 120, window.innerHeight - 120)}px`;
+                        $('interact-arrow').classList.remove('hidden');
+                        okP = true;
+                    }
+                }
+                if (!okP) { ip.style.left = '50%'; ip.style.top = '56%'; $('interact-arrow').classList.add('hidden'); }
+            } else {
+                ip.classList.add('hidden');
+            }
+
+            $('val-hp').textContent = Math.max(0, Math.round(player.hp));
+            $('bar-hp').style.width = `${Math.max(0, player.hp)}%`;
+            $('bar-stam').style.width = `${player.stamina}%`;
+            $('bar-mana').style.width = `${player.mana}%`;
+            if (state.damageFlash > 0) {
+                state.damageFlash = Math.max(0, state.damageFlash - dt * 2.5);
+                $('damage-vignette').style.opacity = String(state.damageFlash);
+            }
+        }
+
+        // ============================================================================
+        // START / VICTORY / DEATH FLOW & EVENTS
+        // ============================================================================
+        function selectDifficulty(diffKey) {
+            state.difficulty = diffKey;
+            document.querySelectorAll('.diff-btn').forEach(btn => {
+                btn.classList.toggle('active', btn.dataset.diff === diffKey);
+            });
+            $('hud-diff-tag').textContent = DIFFICULTIES[diffKey].label;
+        }
+
+        function showToast(title, sub) {
+            const el = document.createElement('div');
+            el.className = 'maze-toast maze-glass rounded-2xl px-4 py-2 text-center border border-amber-400/55';
+            el.innerHTML = `<div class="text-xs font-black text-amber-300 uppercase tracking-tight">${title}</div><div class="text-[11px] text-white/90 font-semibold">${sub}</div>`;
+            $('toast-layer').appendChild(el);
+            setTimeout(() => el.remove(), 2350);
+        }
+
+        function startRun() {
+            ensureAudio();
+            generateLabyrinth(state.difficulty);
+
+            player.x = 0; player.y = 0; player.z = 21.5; // Start in the cozy sunny Festival Square facing fountain & maze archway!
+            player.vy = 0; player.yaw = 0; player.pitch = 0;
+            player.onGround = true;
+            player.hp = 100; player.stamina = 100; player.mana = 100;
+            player.snareTimer = 0; player.mistIntensity = 0; player.blessingTimer = 0;
+
+            state.phase = 'PLAYING';
+            state.inMaze = false;
+            state.gateClosedFrac = 0;
+            state.atmoBlend = 0;
+            state.lumosOn = true;
+            state.pointCD = 0;
+            state.mazeTimer = 0;
+            state.wraithsStunned = 0;
+            state.damageFlash = 0;
+
+            wandTipMesh.visible = true;
+            wandGlowMesh.visible = true;
+            $('lumos-lbl').textContent = '[L] Lumos ON';
+            $('rune-lbl').textContent = '[F] Rune (0)';
+            $('hud-zone-icon').textContent = '🏮';
+            $('hud-zone-name').textContent = 'Festival Courtyard';
+            $('hud-objective').textContent = 'Enter the Hedge Gate';
+            $('hud-timer').textContent = '00:00';
+            $('hud-diff-tag').textContent = DIFFICULTIES[state.difficulty].label;
+
+            $('start-modal').classList.add('hidden');
+            $('gameover-modal').classList.add('hidden');
+            $('victory-modal').classList.add('hidden');
+            $('riddle-modal').classList.add('hidden');
+            $('game-hud').classList.remove('hidden');
+            $('reticle').classList.remove('hidden');
+
+            const c = $('canvas-container');
+            if (c.requestPointerLock) try { c.requestPointerLock(); } catch (_) {}
+            showToast('🏮 WELCOME, CHAMPION!', 'Walk north past the fountain & enter the Hedge Archway!');
+        }
+
+        function triggerDeath(cause) {
+            state.phase = 'DEAD';
+            if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock();
+            const m = Math.floor(state.mazeTimer / 60), s = Math.floor(state.mazeTimer % 60);
+            $('go-cause').textContent = cause;
+            $('go-time').textContent = `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+            $('go-diff').textContent = DIFFICULTIES[state.difficulty].label;
+            $('go-runes').textContent = runes.length;
+            $('interact-prompt').classList.add('hidden');
+            $('reticle').classList.add('hidden');
+            $('gameover-modal').classList.remove('hidden');
+        }
+
+        function triggerVictory() {
+            state.phase = 'VICTORY';
+            if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock();
+            playVictoryChord();
+            const m = Math.floor(state.mazeTimer / 60), s = Math.floor(state.mazeTimer % 60);
+            $('vic-time').textContent = `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+            $('vic-diff').textContent = DIFFICULTIES[state.difficulty].label;
+            $('vic-stuns').textContent = state.wraithsStunned;
+            $('interact-prompt').classList.add('hidden');
+            $('reticle').classList.add('hidden');
+            $('victory-modal').classList.remove('hidden');
+        }
+
+        function setupEvents() {
+            const container = $('canvas-container');
+
+            document.addEventListener('pointerlockchange', () => {
+                pointerLocked = (document.pointerLockElement === container);
+                container.classList.toggle('locked', pointerLocked);
+                $('lock-banner').classList.toggle('hidden', pointerLocked || state.phase !== 'PLAYING');
+            });
+
+            container.addEventListener('pointerdown', (e) => {
+                if (state.phase !== 'PLAYING') return;
+                ensureAudio();
+                if (!pointerLocked) {
+                    if (container.requestPointerLock) try { container.requestPointerLock(); } catch (_) {}
+                    return;
+                }
+                if (e.button === 0) castStupefy();
+                else if (e.button === 2) toggleLumos();
+            });
+            container.addEventListener('contextmenu', (e) => e.preventDefault());
+
+            window.addEventListener('pointermove', (e) => {
+                if (!pointerLocked || state.phase !== 'PLAYING') return;
+                player.yaw -= (e.movementX || 0) * 0.0022;
+                player.pitch = THREE.MathUtils.clamp(player.pitch - (e.movementY || 0) * 0.0022, -1.25, 1.25);
+            });
+
+            window.addEventListener('keydown', (e) => {
+                const c = e.code;
+                if (state.phase === 'RIDDLE') {
+                    if (c === 'Escape') {
+                        $('riddle-modal').classList.add('hidden');
+                        state.phase = 'PLAYING';
+                    }
+                    return;
+                }
+
+                if (c === 'KeyW' || c === 'ArrowUp')    keys.w = true;
+                if (c === 'KeyS' || c === 'ArrowDown')  keys.s = true;
+                if (c === 'KeyA' || c === 'ArrowLeft')  keys.a = true;
+                if (c === 'KeyD' || c === 'ArrowRight') keys.d = true;
+                if (c === 'ShiftLeft' || c === 'ShiftRight') keys.shift = true;
+                if (c === 'Space') { keys.space = true; if (state.phase === 'PLAYING') e.preventDefault(); }
+
+                if (e.repeat) return;
+                if (c === 'KeyM') {
+                    state.audioEnabled = !state.audioEnabled;
+                    $('audio-icon').textContent = state.audioEnabled ? '🔊' : '🔇';
+                    if (windGain && !state.audioEnabled) windGain.gain.value = 0;
+                }
+                if (state.phase !== 'PLAYING') return;
+
+                if (c === 'KeyE') triggerInteract();
+                else if (c === 'KeyL') toggleLumos();
+                else if (c === 'KeyQ') castPointMe();
+                else if (c === 'KeyF') dropBreadcrumbRune();
+            });
+
+            window.addEventListener('keyup', (e) => {
+                const c = e.code;
+                if (c === 'KeyW' || c === 'ArrowUp')    keys.w = false;
+                if (c === 'KeyS' || c === 'ArrowDown')  keys.s = false;
+                if (c === 'KeyA' || c === 'ArrowLeft')  keys.a = false;
+                if (c === 'KeyD' || c === 'ArrowRight') keys.d = false;
+                if (c === 'ShiftLeft' || c === 'ShiftRight') keys.shift = false;
+                if (c === 'Space') keys.space = false;
+            });
+
+            document.querySelectorAll('.diff-btn').forEach(btn => {
+                btn.addEventListener('click', () => selectDifficulty(btn.dataset.diff));
+            });
+            $('btn-start').addEventListener('click', startRun);
+            $('btn-retry').addEventListener('click', startRun);
+            $('btn-restart').addEventListener('click', startRun);
+            $('btn-victory-replay').addEventListener('click', startRun);
+            $('riddle-leave-btn').addEventListener('click', () => {
+                $('riddle-modal').classList.add('hidden');
+                state.phase = 'PLAYING';
+            });
+            $('btn-audio').addEventListener('click', () => {
+                state.audioEnabled = !state.audioEnabled;
+                $('audio-icon').textContent = state.audioEnabled ? '🔊' : '🔇';
+                if (windGain && !state.audioEnabled) windGain.gain.value = 0;
+            });
+        }
+
+        // ============================================================================
+        // INIT & 60 FPS RENDER LOOP
+        // ============================================================================
+        function init() {
+            const container = $('canvas-container');
+            scene = new THREE.Scene();
+
+            camera = new THREE.PerspectiveCamera(66, window.innerWidth / window.innerHeight, 0.1, 300);
+            camera.rotation.order = 'YXZ';
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer.toneMappingExposure = 1.08;
+            container.appendChild(renderer.domElement);
+
+            clock = new THREE.Clock();
+            createTextures();
+            buildSkyAndLights();
+            buildFirstPersonWand();
+            buildCozyCourtyard();
+            generateLabyrinth('medium');
+            setupEvents();
+
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            });
+
+            animate();
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const dt = Math.min(clock.getDelta(), 0.05);
+            state.elapsed += dt;
+
+            updateAtmosphere(dt);
+
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.life -= dt;
+                p.vel.y -= 7.5 * dt;
+                p.mesh.position.addScaledVector(p.vel, dt);
+                p.mesh.scale.setScalar(Math.max(0.05, p.life / p.maxLife));
+                if (p.life <= 0) { scene.remove(p.mesh); particles.splice(i, 1); }
+            }
+
+            if (state.phase === 'PLAYING') {
+                updateSimulation(dt);
+            } else if (state.phase === 'START') {
+                // Warm scenic pan over the cheerful Festival Courtyard & looming Hedge Archway!
+                const a = Math.sin(state.elapsed * 0.25) * 0.55;
+                camera.position.set(Math.sin(a) * 10, 4.8, 19.5 + Math.cos(a) * 3.5);
+                camera.lookAt(0, 2.2, 0);
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        window.addEventListener('load', init);
+    </script>
+</body>
+</html>

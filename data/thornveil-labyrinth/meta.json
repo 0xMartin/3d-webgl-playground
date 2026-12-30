@@ -1,0 +1,17 @@
+{
+    "id": "thornveil-labyrinth",
+    "title": "Thornveil Labyrinth 3D",
+    "category": "Horror",
+    "description": "First-person 3D horror hedge labyrinth inspired by the Triwizard Third Task. Begin in a warm lantern-lit festival courtyard, choose Easy, Medium (~5 min), or Hard, then step through the stone archway as the living hedges seal behind you. Leap over thorn snares, spike grates, and curse beams, solve the Stone Sphinx's riddle, banish stalking Shadow Wraiths with your wand, mark corridors with glowing runes, cast Point Me to guide your way, and claim the Eternal Goblet.",
+    "emoji": "🏆",
+    "accentColor": "#f59e0b",
+    "tags": [
+        "Three.js",
+        "Horror",
+        "Maze",
+        "First-Person",
+        "Magic",
+        "Web Audio"
+    ],
+    "featured": true
+}

@@ -4,7 +4,7 @@
 
 # 3D WebGL Playground
 
-**A growing collection of 50+ interactive 3D simulations, physics sandboxes, and browser games built with Three.js in self-contained single-file HTML.**
+**A growing collection of 60+ interactive 3D simulations, physics sandboxes, and browser games built with Three.js in self-contained single-file HTML.**
 
 [![Live Demo](https://img.shields.io/badge/Live_Demo-GitHub_Pages-0ea5e9?style=for-the-badge&logo=githubpages&logoColor=white)](https://0xMartin.github.io/3d-webgl-playground/) [![Three.js](https://img.shields.io/badge/Three.js-WebGL-000000?style=for-the-badge&logo=threedotjs&logoColor=white)](https://threejs.org/) [![Zero Build](https://img.shields.io/badge/Zero_Build-Single--File_HTML-10b981?style=for-the-badge)](#about-the-project) [![License: MIT](https://img.shields.io/badge/License-MIT-f59e0b?style=for-the-badge)](LICENSE)
 
