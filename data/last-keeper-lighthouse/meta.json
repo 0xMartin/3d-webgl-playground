@@ -1,0 +1,17 @@
+{
+    "id": "last-keeper",
+    "title": "The Last Keeper",
+    "category": "Horror",
+    "description": "First-person 3D maritime horror set on a storm-battered rocky islet. Carry heavy oil canisters from the old shed up the stone lighthouse's spiral staircase, wipe salt soot off the Fresnel lens, crank the clockwork gears to keep the beam sweeping, guide passing ships past the jagged reefs until 05:00 Dawn, relight extinguished coastal lanterns, and banish creeping sea phantoms with your brass storm lamp.",
+    "emoji": "🗼",
+    "accentColor": "#f59e0b",
+    "tags": [
+        "Three.js",
+        "Horror",
+        "Lighthouse",
+        "Survival",
+        "First-Person",
+        "Web Audio"
+    ],
+    "featured": true
+}

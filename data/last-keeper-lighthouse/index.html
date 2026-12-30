@@ -1,0 +1,2608 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>The Last Keeper — Abandoned Lighthouse Horror</title>
+    <script src="../../lib/fps_limiter.js"></script>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700;900&family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet">
+
+    <!-- Three.js v0.160.0 ES Modules -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
+            }
+        }
+    </script>
+
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            font-family: 'Inter', sans-serif;
+            background-color: #03070c;
+            color: #f1f5f9;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: none;
+        }
+
+        .font-display { font-family: 'Cinzel', serif; }
+        .font-mono-num {
+            font-family: 'JetBrains Mono', monospace;
+            font-variant-numeric: tabular-nums;
+        }
+
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+            cursor: crosshair;
+        }
+        #canvas-container.locked { cursor: none; }
+
+        .sea-glass {
+            background: rgba(6, 12, 18, 0.84);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            border: 1px solid rgba(251, 191, 36, 0.24);
+            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.78);
+        }
+
+        #reticle {
+            position: fixed;
+            left: 50%;
+            top: 50%;
+            transform: translate(-50%, -50%);
+            pointer-events: none;
+            z-index: 22;
+        }
+
+        #interact-prompt {
+            z-index: 32;
+        }
+
+        #alert-beacons-layer {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 24;
+            overflow: hidden;
+        }
+        .world-beacon {
+            position: absolute;
+            transform: translate(-50%, -100%);
+            pointer-events: none;
+            white-space: nowrap;
+        }
+
+        #toast-layer {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 46;
+        }
+
+        #damage-vignette {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 16;
+            background: radial-gradient(circle, transparent 40%, rgba(185, 28, 28, 0.76) 100%);
+            opacity: 0;
+            transition: opacity 0.14s ease-out;
+        }
+
+        #dread-vignette {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 15;
+            background: radial-gradient(circle, transparent 36%, rgba(8, 28, 34, 0.90) 100%);
+            opacity: 0;
+            transition: opacity 0.20s ease;
+        }
+
+        #lightning-flash {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 13;
+            background: rgba(219, 234, 254, 0.45);
+            opacity: 0;
+        }
+
+        @keyframes fadeToast {
+            0% { opacity: 0; transform: translate(-50%, 8px) scale(0.92); }
+            15% { opacity: 1; transform: translate(-50%, 0) scale(1.02); }
+            85% { opacity: 1; transform: translate(-50%, -2px) scale(1); }
+            100% { opacity: 0; transform: translate(-50%, -18px) scale(0.96); }
+        }
+        .sea-toast {
+            position: fixed;
+            left: 50%;
+            top: 14%;
+            z-index: 46;
+            pointer-events: none;
+            animation: fadeToast 2.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- 3D Stormy Lighthouse Island Viewport -->
+    <div id="canvas-container"></div>
+
+    <!-- Storm & Dread Screen Overlays -->
+    <div id="lightning-flash"></div>
+    <div id="dread-vignette"></div>
+    <div id="damage-vignette"></div>
+
+    <!-- 3D Floating Alerts (Snuffed Shore Lights / Incoming Ships) -->
+    <div id="alert-beacons-layer"></div>
+
+    <!-- Floating Mission Toasts -->
+    <div id="toast-layer"></div>
+
+    <!-- Center Reticle & Lantern Surge Ring -->
+    <div id="reticle" class="hidden flex items-center justify-center">
+        <div class="w-1.5 h-1.5 rounded-full bg-amber-100/95 shadow-[0_0_5px_#000]"></div>
+        <div id="flare-ring" class="hidden absolute w-8 h-8 rounded-full border-2 border-amber-300/90 animate-ping"></div>
+    </div>
+
+    <!-- 3D-Projected Floating Contextual Card -->
+    <div id="interact-prompt" class="hidden fixed pointer-events-none" style="left:50%; top:55%; transform:translate(-50%, -100%);">
+        <div class="relative sea-glass rounded-2xl px-3.5 py-2 border border-amber-400/65 text-center min-w-[205px] max-w-[320px] shadow-2xl">
+            <div id="interact-title" class="text-xs font-black text-amber-300 leading-tight">⛽ Oil Reservoir</div>
+            <div id="interact-sub" class="text-[10px] text-slate-200 font-semibold mt-1 leading-snug"></div>
+            <div id="interact-bar-wrap" class="hidden mt-1.5">
+                <div class="flex justify-between text-[9px] font-mono-num font-bold text-amber-300 mb-0.5">
+                    <span id="interact-bar-lbl">Level</span>
+                    <span id="interact-pct">0%</span>
+                </div>
+                <div class="h-2 w-full bg-black/75 rounded-full overflow-hidden border border-white/15">
+                    <div id="interact-bar" class="h-full bg-gradient-to-r from-amber-400 to-emerald-400 rounded-full transition-all duration-100" style="width: 0%;"></div>
+                </div>
+            </div>
+            <div id="interact-keys" class="hidden mt-1.5 pt-1.5 border-t border-white/15 flex flex-wrap items-center justify-center gap-2 text-[10px] font-bold"></div>
+            <div id="interact-arrow" class="w-2.5 h-2.5 rotate-45 bg-[#060c12] border-r border-b border-amber-400/65 absolute left-1/2 -bottom-[6px] -translate-x-1/2"></div>
+        </div>
+    </div>
+
+    <!-- ========================================================================
+         MAIN LIGHTHOUSE KEEPER HUD
+         ======================================================================== -->
+    <div id="game-hud" class="hidden fixed inset-0 pointer-events-none z-20 p-3 sm:p-4 flex flex-col justify-between">
+
+        <!-- TOP ROW -->
+        <div class="flex items-start justify-between gap-2.5">
+
+            <!-- TOP-LEFT: Night Watch Clock & Maritime Guidance Record -->
+            <div class="sea-glass rounded-2xl px-3.5 py-2.5 flex items-center gap-3 text-xs">
+                <span id="hud-watch-icon" class="text-2xl leading-none">⛈️</span>
+                <div>
+                    <div class="flex items-center gap-2">
+                        <span id="hud-clock" class="font-mono-num font-black text-amber-200 text-sm">22:00</span>
+                        <span class="text-[10px] font-bold text-slate-400">→ 05:00 DAWN</span>
+                    </div>
+                    <div class="flex items-center gap-2 text-[10px] font-mono-num font-bold mt-0.5">
+                        <span class="text-emerald-300">⛵ Guided: <strong id="hud-saved">0</strong></span>
+                        <span class="text-white/20">•</span>
+                        <span class="text-rose-300">💥 Wrecked: <strong id="hud-wrecked">0/3</strong></span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- TOP-CENTER: Carry Status + Incoming Ship & Phantom Alerts -->
+            <div class="flex flex-col items-center gap-1.5">
+                <div class="sea-glass rounded-2xl px-4 py-1.5 flex flex-wrap items-center justify-center gap-3 text-[11px] font-mono-num font-bold">
+                    <span id="hud-location" class="text-amber-200">🪨 Island Courtyard</span>
+                    <span class="text-white/20">|</span>
+                    <span id="hud-carry" class="text-slate-300">⛽ Empty Hands</span>
+                    <span class="text-white/20">|</span>
+                    <span id="hud-shore-lights" class="text-emerald-300">🏮 Shore Lights: 3/3</span>
+                </div>
+
+                <!-- Ship Approaching Warning -->
+                <div id="ship-banner" class="hidden sea-glass rounded-full px-4 py-1 border border-cyan-400/75 bg-cyan-950/75 text-[11px] font-black text-cyan-200 animate-pulse">
+                    🚢 VESSEL APPROACHING REEFS — Keep the Lighthouse Lit, Clean &amp; Spinning!
+                </div>
+
+                <!-- Phantom Ashore Warning -->
+                <div id="phantom-banner" class="hidden sea-glass rounded-full px-4 py-1 border-2 border-teal-400/80 bg-teal-950/80 text-[11px] font-black text-teal-200 animate-pulse">
+                    👁️ SEA PHANTOM ASHORE — Aim Lantern &amp; Press [LMB] to Banish!
+                </div>
+
+                <!-- Pointer Lock Reminder -->
+                <div id="lock-banner" class="hidden sea-glass rounded-full px-4 py-1 border border-amber-400/55 text-[11px] font-extrabold text-amber-200 animate-pulse">
+                    Click viewport to lock mouse (ESC to pause)
+                </div>
+            </div>
+
+            <!-- TOP-RIGHT: Utility Buttons -->
+            <div class="pointer-events-auto sea-glass rounded-2xl p-1.5 flex items-center gap-1.5 text-xs">
+                <button id="btn-audio" type="button" title="Toggle Sound (M)" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/10 font-bold cursor-pointer">
+                    <span id="audio-icon">🔊</span>
+                </button>
+                <button id="btn-restart" type="button" title="Restart Night Watch" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-rose-500/30 text-rose-200 border border-white/10 font-bold cursor-pointer">
+                    ↺
+                </button>
+            </div>
+        </div>
+
+        <!-- BOTTOM ROW: Keeper Vitals, Controls & Lighthouse Telemetry -->
+        <div class="flex items-end justify-between gap-3 mt-auto">
+
+            <!-- BOTTOM-LEFT: Keeper Health, Sanity & Brass Lantern Surge -->
+            <div class="sea-glass rounded-2xl p-3 w-56 sm:w-60 space-y-1.5 text-[10px]">
+                <div>
+                    <div class="flex justify-between font-bold mb-0.5">
+                        <span class="text-rose-300">❤️ Vitality</span>
+                        <span id="val-hp" class="font-mono-num text-white">100</span>
+                    </div>
+                    <div class="h-2 bg-black/70 rounded-full overflow-hidden border border-white/10">
+                        <div id="bar-hp" class="h-full bg-gradient-to-r from-rose-600 to-rose-400 rounded-full transition-all duration-100" style="width:100%"></div>
+                    </div>
+                </div>
+                <div>
+                    <div class="flex justify-between font-bold mb-0.5">
+                        <span id="lbl-surge" class="text-amber-300">🔥 Lantern Surge [LMB]</span>
+                        <span id="val-surge" class="font-mono-num text-emerald-300">READY</span>
+                    </div>
+                    <div class="h-1.5 bg-black/70 rounded-full overflow-hidden border border-white/10">
+                        <div id="bar-surge" class="h-full bg-amber-400 rounded-full transition-all duration-75" style="width:100%"></div>
+                    </div>
+                </div>
+                <div class="flex justify-between text-[9px] font-bold text-slate-300 pt-0.5">
+                    <span id="lamp-toggle-lbl">🏮 Storm Lamp [L]: ON</span>
+                    <span id="beacon-power-lbl" class="text-cyan-300">Beacon: 100%</span>
+                </div>
+            </div>
+
+            <!-- BOTTOM-CENTER: Controls Strip -->
+            <div class="sea-glass rounded-full px-4 py-1.5 text-[10px] text-slate-300 text-center hidden md:block">
+                <strong class="text-amber-300">WASD</strong> Move / Climb Spiral Stairs •
+                <strong class="text-emerald-300">Shift</strong> Sprint •
+                <kbd class="px-1 rounded bg-white/15 text-white font-mono-num">E</kbd> Carry Oil / Pour / Clean Lens / Crank / Relight •
+                <strong class="text-amber-200">LMB</strong> Banish Phantom Flash •
+                <kbd class="px-1 rounded bg-white/15 text-white font-mono-num">L</kbd> Storm Lamp
+            </div>
+
+            <!-- BOTTOM-RIGHT: Live Lighthouse Systems Monitor (Always Visible!) -->
+            <div class="sea-glass rounded-2xl p-3 w-52 sm:w-56 space-y-1.5 text-[10px]">
+                <div class="text-[9px] font-black uppercase tracking-widest text-amber-300/95 flex justify-between">
+                    <span>🗼 Lighthouse Status</span>
+                    <span id="lh-state-tag" class="font-mono-num text-emerald-300">ACTIVE</span>
+                </div>
+                <div>
+                    <div class="flex justify-between font-bold mb-0.5">
+                        <span id="lbl-oil" class="text-orange-300">⛽ Oil Tank</span>
+                        <span id="val-oil" class="font-mono-num text-white">85%</span>
+                    </div>
+                    <div class="h-1.5 bg-black/70 rounded-full overflow-hidden">
+                        <div id="bar-oil" class="h-full bg-orange-400 rounded-full transition-all duration-100" style="width:85%"></div>
+                    </div>
+                </div>
+                <div>
+                    <div class="flex justify-between font-bold mb-0.5">
+                        <span id="lbl-clean" class="text-sky-300">🧼 Lens Clarity</span>
+                        <span id="val-clean" class="font-mono-num text-white">95%</span>
+                    </div>
+                    <div class="h-1.5 bg-black/70 rounded-full overflow-hidden">
+                        <div id="bar-clean" class="h-full bg-sky-400 rounded-full transition-all duration-100" style="width:95%"></div>
+                    </div>
+                </div>
+                <div>
+                    <div class="flex justify-between font-bold mb-0.5">
+                        <span id="lbl-rot" class="text-amber-200">⚙️ Gear Rotation</span>
+                        <span id="val-rot" class="font-mono-num text-white">90%</span>
+                    </div>
+                    <div class="h-1.5 bg-black/70 rounded-full overflow-hidden">
+                        <div id="bar-rot" class="h-full bg-amber-300 rounded-full transition-all duration-100" style="width:90%"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================================
+         START SCREEN MODAL
+         ======================================================================== -->
+    <div id="start-modal" class="fixed inset-0 z-40 bg-black/86 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="sea-glass rounded-3xl p-6 max-w-xl w-full border-2 border-amber-400/50 text-center shadow-2xl">
+            <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/15 border border-amber-400/40 text-amber-300 text-[11px] font-extrabold uppercase tracking-wider mb-2">
+                <span>🗼⛈️</span><span>First-Person Maritime Horror</span>
+            </div>
+            <h1 class="font-display text-3xl sm:text-4xl font-black text-amber-100 tracking-tight">The Last Keeper</h1>
+            <p class="text-xs sm:text-sm text-slate-300 mt-2 leading-relaxed">
+                A violent storm batters a lonely rocky islet. Haul heavy oil canisters from the old wooden shed up the stone lighthouse's spiral staircase, scrub salt soot off the giant Fresnel lens, wind the rusty rotation gears, and guide passing ships clear of the jagged reefs until <strong class="text-amber-300">05:00 Dawn</strong>—while eerie sea phantoms wade ashore from the fog to snuff out the coastal lights.
+            </p>
+
+            <div class="grid grid-cols-3 gap-2 my-4 text-left text-[10px]">
+                <div class="rounded-xl bg-white/5 border border-white/10 p-2.5">
+                    <div class="font-extrabold text-amber-300">⛽ Haul &amp; Climb</div>
+                    <div class="text-slate-300 mt-0.5">Grab oil canisters in the West Shed [E] and climb the spiral stairs to refuel the beacon.</div>
+                </div>
+                <div class="rounded-xl bg-white/5 border border-white/10 p-2.5">
+                    <div class="font-extrabold text-cyan-300">🧼 Clean &amp; Crank</div>
+                    <div class="text-slate-300 mt-0.5">Scrub soot from the lens [E] and wind the gears [E] so ships spot the beam &amp; avoid the reefs!</div>
+                </div>
+                <div class="rounded-xl bg-white/5 border border-white/10 p-2.5">
+                    <div class="font-extrabold text-teal-300">👁️ Fog Phantoms</div>
+                    <div class="text-slate-300 mt-0.5">Phantoms creep in to snuff shore lanterns. Relight lamps [E] and banish phantoms with [LMB] flash!</div>
+                </div>
+            </div>
+
+            <button id="btn-start" type="button" class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-amber-400 via-orange-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-slate-950 font-black text-sm uppercase tracking-wider shadow-xl cursor-pointer transition">
+                Begin the Night Watch (22:00)
+            </button>
+        </div>
+    </div>
+
+    <!-- ========================================================================
+         GAME OVER MODAL
+         ======================================================================== -->
+    <div id="gameover-modal" class="hidden fixed inset-0 z-50 bg-black/90 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="sea-glass rounded-3xl p-6 max-w-md w-full border-2 border-rose-500/60 text-center shadow-2xl">
+            <div class="text-5xl mb-2">🌊💀</div>
+            <h2 class="font-display text-3xl font-black text-rose-400 uppercase tracking-tight">Swallowed by the Fog</h2>
+            <p id="go-cause" class="text-xs sm:text-sm text-slate-300 font-semibold mt-1">Too many vessels were lost on the jagged reefs.</p>
+
+            <div class="grid grid-cols-3 gap-2 my-5">
+                <div class="rounded-2xl bg-white/5 border border-white/10 p-3">
+                    <div class="text-[9px] uppercase text-slate-400 font-bold">Time Reached</div>
+                    <div id="go-clock" class="font-mono-num text-xl font-black text-amber-300 mt-0.5">01:40</div>
+                </div>
+                <div class="rounded-2xl bg-white/5 border border-white/10 p-3">
+                    <div class="text-[9px] uppercase text-slate-400 font-bold">Ships Guided</div>
+                    <div id="go-saved" class="font-mono-num text-xl font-black text-emerald-300 mt-0.5">3</div>
+                </div>
+                <div class="rounded-2xl bg-white/5 border border-white/10 p-3">
+                    <div class="text-[9px] uppercase text-slate-400 font-bold">Phantoms Banished</div>
+                    <div id="go-banished" class="font-mono-num text-xl font-black text-teal-300 mt-0.5">4</div>
+                </div>
+            </div>
+
+            <button id="btn-retry" type="button" class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-amber-400 to-rose-400 hover:from-amber-300 hover:to-rose-300 text-slate-950 font-black text-sm uppercase tracking-wider shadow-xl cursor-pointer transition">
+                ↺ Start Night Watch Again
+            </button>
+        </div>
+    </div>
+
+    <!-- ========================================================================
+         VICTORY MODAL (SURVIVED UNTIL 05:00 DAWN!)
+         ======================================================================== -->
+    <div id="victory-modal" class="hidden fixed inset-0 z-50 bg-black/82 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="sea-glass rounded-3xl p-6 max-w-md w-full border-2 border-amber-400/75 text-center shadow-2xl">
+            <div class="text-5xl mb-2">🌅🗼</div>
+            <h2 class="font-display text-3xl font-black text-amber-300 uppercase tracking-tight">Dawn Breaks!</h2>
+            <p class="text-xs sm:text-sm text-slate-200 font-semibold mt-1">
+                The storm subsides and the pale sea phantoms melt back into the abyss. Your beacon held through the darkest night!
+            </p>
+
+            <div class="grid grid-cols-3 gap-2 my-5">
+                <div class="rounded-2xl bg-white/5 border border-white/10 p-3">
+                    <div class="text-[9px] uppercase text-slate-400 font-bold">Ships Guided</div>
+                    <div id="vic-saved" class="font-mono-num text-xl font-black text-emerald-300 mt-0.5">6</div>
+                </div>
+                <div class="rounded-2xl bg-white/5 border border-white/10 p-3">
+                    <div class="text-[9px] uppercase text-slate-400 font-bold">Ships Wrecked</div>
+                    <div id="vic-wrecked" class="font-mono-num text-xl font-black text-rose-300 mt-0.5">0</div>
+                </div>
+                <div class="rounded-2xl bg-white/5 border border-white/10 p-3">
+                    <div class="text-[9px] uppercase text-slate-400 font-bold">Phantoms Banished</div>
+                    <div id="vic-banished" class="font-mono-num text-xl font-black text-teal-300 mt-0.5">7</div>
+                </div>
+            </div>
+
+            <button id="btn-victory-replay" type="button" class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-amber-400 via-orange-400 to-cyan-400 hover:from-amber-300 hover:to-cyan-300 text-slate-950 font-black text-sm uppercase tracking-wider shadow-xl cursor-pointer transition">
+                ↺ Stand Another Stormy Watch
+            </button>
+        </div>
+    </div>
+
+    <!-- ========================================================================
+         MAIN 3D LIGHTHOUSE HORROR SIMULATION ENGINE
+         ======================================================================== -->
+    <script type="module">
+        import * as THREE from 'three';
+
+        const $ = (id) => document.getElementById(id);
+
+        // ============================================================================
+        // WORLD, TOWER & SPIRAL STAIRCASE CONSTANTS
+        // ============================================================================
+        const NIGHT_DURATION_SEC = 270; // 22:00 -> 05:00 = 7 in-game hours in 4.5 minutes!
+        const SURGE_COOLDOWN = 10.0;    // 10s recharge so Lantern Flash must be used tactically!
+        const LH_MIN_OIL   = 15;        // Below 15% Oil -> flame sputters out, ships cannot see beacon!
+        const LH_MIN_CLEAN = 20;        // Below 20% Clarity -> heavy soot blocks beacon!
+        const LH_MIN_ROT   = 10;        // Below 10% Gears -> Fresnel stalls!
+        const EYE_H = 1.66;
+        const TOWER_OUT_R = 3.95;
+        const TOWER_IN_R  = 3.15;
+        const TOWER_COL_R = 0.88;
+        const BASE_Y = 2.20;            // Ground floor of lighthouse & stone courtyard
+        const TOP_Y  = 14.20;           // Lantern Room deck (12.0 m climb!)
+        const STAIR_TURNS = 2.5;
+        const STAIR_TOTAL_ANG = STAIR_TURNS * Math.PI * 2;
+        const STAIR_RISE_PER_RAD = (TOP_Y - BASE_Y) / STAIR_TOTAL_ANG;
+        const STAIR_THETA0 = 0.55;      // Starts cleanly East of South doorway (theta=0)!
+
+        // ============================================================================
+        // GLOBAL THREE.JS & WORLD COLLECTIONS
+        // ============================================================================
+        let scene, camera, renderer, clock;
+        let skyMat, oceanMat, hemiLight, moonLight;
+        let rainPoints = null;
+
+        // Pre-allocated Point/Spot Lights (zero runtime shader recompilation!)
+        let beaconSpot = null, lanternRoomLight = null, handLanternLight = null;
+        let shoreLights = []; // 3 coastal lanterns { id, name, x, y, z, lit, light, bulbMat, alertEl }
+
+        // Lighthouse Mechanisms & Volumetric Beam
+        let fresnelAssembly = null, beamConeA = null, beamConeB = null, sootMat = null;
+        let gearWheelMesh = null, crankHandlePivot = null;
+        let fpRig = null, brassLanternRig = null, handFlameMesh = null, carriedCanRig = null;
+
+        // World Interactive & Atmospheric Entities
+        let oilCanisters = [];          // Pickable canisters in the Oil Shed
+        let ships = [];                 // Passing trawlers & freighters needing guidance!
+        let phantoms = [];              // Creeping Abyssal Sea Phantoms
+        let reefs = [];                 // Jagged rock sea-stacks out in the ocean
+        let leviathan = null;           // Distant looming Dredge-style abyssal shadow surfacing during lightning!
+        let particles = [];
+        let rowboat = null;
+        let shedCollider = { xMin: -15.4, xMax: -9.0, zMin: 2.6, zMax: 9.4 };
+
+        // Controls & Player
+        const keys = { w: false, s: false, a: false, d: false, shift: false };
+        let pointerLocked = false;
+
+        const player = {
+            x: 0, y: BASE_Y, z: 9.2,    // Foot Y! Eye is at player.y + EYE_H
+            yaw: Math.PI, pitch: 0.08,  // Start looking at the towering Lighthouse!
+            inTower: false,
+            inShed: false,
+            hp: 100,
+            carryingOil: false,
+            lampOn: true,
+            surgeCD: 0,
+            surgeFlash: 0,
+            bobPhase: 0,
+            stepCD: 0
+        };
+
+        // Lighthouse Beacon State
+        const lh = {
+            oil: 88,                    // 0..100
+            cleanliness: 96,            // 0..100 (soot dims the beam!)
+            rotationEnergy: 92,         // 0..100 (slows rotation until stalled!)
+            angle: 0,                   // Current Fresnel sweep angle (radians)
+            beamPower: 1.0              // Effective 0..1 brightness
+        };
+
+        const state = {
+            phase: 'START',             // 'START' | 'PLAYING' | 'VICTORY' | 'DEAD'
+            audioEnabled: true,
+            nightProgress: 0,           // 0.0 (22:00) -> 1.0 (05:00 Dawn)
+            shipsSaved: 0,
+            shipsWrecked: 0,
+            phantomsBanished: 0,
+            shipSpawnTimer: 16,
+            phantomSpawnTimer: 26,
+            lightningTimer: 9,
+            lightningAlpha: 0,
+            damageFlash: 0,
+            camShake: 0,
+            heartbeatCD: 0,
+            elapsed: 0
+        };
+
+        // ============================================================================
+        // ISLAND TERRAIN HEIGHTMAP (Smooth Courtyard, Sloping Path to Pier & Oil Shed)
+        // ============================================================================
+        function getIslandHeight(x, z) {
+            // Flat stone plateau around the Lighthouse (r < 6.5) -> y = BASE_Y (2.20)
+            const r = Math.hypot(x, z);
+            if (r < 6.5) return BASE_Y;
+
+            // Flat terrace around Oil Shed at (-12.2, 6.0) -> y = 1.65
+            const dShed = Math.hypot(x + 12.2, z - 6.0);
+            const shedMask = 1.0 - THREE.MathUtils.smoothstep(dShed, 3.8, 7.2);
+
+            // Gentle sloped path southward toward the Wooden Pier (x in [-4..4], z in [6..17])
+            const pierPathMask = (1.0 - THREE.MathUtils.smoothstep(Math.abs(x), 2.5, 6.5)) *
+                                 THREE.MathUtils.smoothstep(z, 5.0, 10.0) *
+                                 (1.0 - THREE.MathUtils.smoothstep(z, 15.5, 21.0));
+
+            // Natural rocky island profile tapering into the stormy sea around r = 21..27
+            const ridgeNoise =
+                Math.sin(x * 0.16 + 0.7) * Math.cos(z * 0.15 - 0.4) * 0.85 +
+                Math.cos(x * 0.31 - z * 0.27) * 0.32;
+            const islandFalloff = 1.0 - THREE.MathUtils.smoothstep(r, 7.0, 24.5);
+            let h = -2.2 + islandFalloff * (4.45 + ridgeNoise);
+
+            // Blend shed terrace & pier ramp smoothly
+            h = THREE.MathUtils.lerp(h, 1.65, shedMask * 0.92);
+            const pierSlope = THREE.MathUtils.lerp(BASE_Y, 1.08, THREE.MathUtils.clamp((z - 6.0) / 10.0, 0, 1));
+            h = THREE.MathUtils.lerp(h, pierSlope, pierPathMask * 0.95);
+            return h;
+        }
+
+        function isOnPier(x, z) {
+            return (Math.abs(x) <= 2.35 && z >= 14.5 && z <= 28.2);
+        }
+
+        function getExteriorGroundY(x, z) {
+            if (isOnPier(x, z)) return Math.max(1.12, getIslandHeight(x, z));
+            return getIslandHeight(x, z);
+        }
+
+        // ============================================================================
+        // PROCEDURAL WEB AUDIO (Storm Surf, Wind, Thunder, Foghorns, Gears, Phantoms)
+        // ============================================================================
+        let audioCtx = null;
+        let noiseBuf = null;
+        let stormGain = null;
+
+        function ensureAudio() {
+            if (!state.audioEnabled) return null;
+            try {
+                if (!audioCtx) {
+                    const AC = window.AudioContext || window.webkitAudioContext;
+                    if (AC) audioCtx = new AC();
+                }
+                if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+                if (audioCtx && !noiseBuf) {
+                    const len = audioCtx.sampleRate * 2;
+                    noiseBuf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+                    const d = noiseBuf.getChannelData(0);
+                    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+                }
+                if (audioCtx && !stormGain) {
+                    const src = audioCtx.createBufferSource();
+                    src.buffer = noiseBuf;
+                    src.loop = true;
+                    const lp = audioCtx.createBiquadFilter();
+                    lp.type = 'lowpass'; lp.frequency.value = 420;
+                    stormGain = audioCtx.createGain();
+                    stormGain.gain.value = state.audioEnabled ? 0.065 : 0;
+                    src.connect(lp); lp.connect(stormGain); stormGain.connect(audioCtx.destination);
+                    src.start();
+                }
+                return audioCtx;
+            } catch (_) { return null; }
+        }
+
+        function playTone(freq, dur = 0.14, type = 'sine', vol = 0.08, endFreq = null) {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = type;
+            osc.frequency.setValueAtTime(freq, now);
+            if (endFreq) osc.frequency.exponentialRampToValueAtTime(endFreq, now + dur);
+            g.gain.setValueAtTime(vol, now);
+            g.gain.exponentialRampToValueAtTime(0.0008, now + dur);
+            osc.connect(g); g.connect(ctx.destination);
+            osc.start(now); osc.stop(now + dur + 0.02);
+        }
+
+        function playThunder() {
+            const ctx = ensureAudio();
+            if (!ctx || !noiseBuf) return;
+            const now = ctx.currentTime;
+            const src = ctx.createBufferSource();
+            src.buffer = noiseBuf;
+            const lp = ctx.createBiquadFilter();
+            lp.type = 'lowpass';
+            lp.frequency.setValueAtTime(420, now);
+            lp.frequency.exponentialRampToValueAtTime(55, now + 2.4);
+            const g = ctx.createGain();
+            g.gain.setValueAtTime(0.01, now);
+            g.gain.linearRampToValueAtTime(0.32, now + 0.18);
+            g.gain.exponentialRampToValueAtTime(0.001, now + 2.6);
+            src.connect(lp); lp.connect(g); g.connect(ctx.destination);
+            src.start(now, 0, 2.7);
+        }
+
+        function playFoghorn(pitch = 82, dur = 1.6, vol = 0.15) {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            [1.0, 1.498].forEach((mult, idx) => {
+                const osc = ctx.createOscillator();
+                const g = ctx.createGain();
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(pitch * mult, now);
+                osc.frequency.linearRampToValueAtTime(pitch * mult * 0.96, now + dur);
+                const lp = ctx.createBiquadFilter();
+                lp.type = 'lowpass'; lp.frequency.value = 340;
+                g.gain.setValueAtTime(0.001, now);
+                g.gain.linearRampToValueAtTime(vol * (idx === 0 ? 1 : 0.45), now + 0.18);
+                g.gain.setValueAtTime(vol * (idx === 0 ? 1 : 0.45), now + dur * 0.72);
+                g.gain.exponentialRampToValueAtTime(0.0008, now + dur);
+                osc.connect(lp); lp.connect(g); g.connect(ctx.destination);
+                osc.start(now); osc.stop(now + dur + 0.05);
+            });
+        }
+
+        function playGearCrank() {
+            playTone(185, 0.08, 'square', 0.075, 115);
+            setTimeout(() => playTone(290, 0.10, 'triangle', 0.085, 220), 65);
+        }
+
+        function playGlassWipe() {
+            const ctx = ensureAudio();
+            if (!ctx || !noiseBuf) return;
+            const now = ctx.currentTime;
+            const src = ctx.createBufferSource();
+            src.buffer = noiseBuf;
+            const bp = ctx.createBiquadFilter();
+            bp.type = 'bandpass'; bp.frequency.setValueAtTime(1400, now); bp.frequency.linearRampToValueAtTime(2400, now + 0.2); bp.Q.value = 5.0;
+            const g = ctx.createGain();
+            g.gain.setValueAtTime(0.08, now);
+            g.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+            src.connect(bp); bp.connect(g); g.connect(ctx.destination);
+            src.start(now, Math.random(), 0.26);
+        }
+
+        function playOilPour() {
+            [0, 0.14, 0.28].forEach((off, i) => {
+                setTimeout(() => playTone(260 + i * 55, 0.11, 'sine', 0.09, 440 + i * 60), off * 1000);
+            });
+        }
+
+        function playPhantomHiss(vol = 0.8) {
+            const ctx = ensureAudio();
+            if (!ctx || !noiseBuf) return;
+            const now = ctx.currentTime;
+            const src = ctx.createBufferSource();
+            src.buffer = noiseBuf;
+            const bp = ctx.createBiquadFilter();
+            bp.type = 'bandpass'; bp.frequency.setValueAtTime(1600, now); bp.frequency.exponentialRampToValueAtTime(360, now + 0.75); bp.Q.value = 3.2;
+            const g = ctx.createGain();
+            g.gain.setValueAtTime(0.20 * vol, now);
+            g.gain.exponentialRampToValueAtTime(0.001, now + 0.82);
+            src.connect(bp); bp.connect(g); g.connect(ctx.destination);
+            src.start(now, 0, 0.85);
+            playTone(320, 0.65, 'sawtooth', 0.07 * vol, 110);
+        }
+
+        function playLanternSurge() {
+            playTone(520, 0.22, 'triangle', 0.11, 1280);
+            playTone(880, 0.35, 'sine', 0.08, 420);
+        }
+
+        function playHeartbeat(intensity = 0.6) {
+            const v = THREE.MathUtils.clamp(intensity, 0.12, 1.0);
+            playTone(58, 0.14, 'sine', 0.18 * v, 34);
+            setTimeout(() => playTone(52, 0.18, 'sine', 0.13 * v, 30), 190);
+        }
+
+        // ============================================================================
+        // PROCEDURAL TEXTURES (Weathered Lighthouse Stone, Red-White Stripes, Wood)
+        // ============================================================================
+        let texLighthouseExt, texStoneInt, texWoodPlank;
+
+        function createTextures() {
+            // 1. Classic Weathered White-and-Crimson Lighthouse Masonry Stripes
+            {
+                const c = document.createElement('canvas'); c.width = 256; c.height = 512;
+                const ctx = c.getContext('2d');
+                ctx.fillStyle = '#d4d6d8';
+                ctx.fillRect(0, 0, 256, 512);
+                ctx.fillStyle = '#7f1d1d';
+                ctx.fillRect(0, 96, 256, 92);
+                ctx.fillRect(0, 288, 256, 92);
+                // Salt spray & masonry block joints
+                ctx.strokeStyle = 'rgba(20, 24, 30, 0.26)';
+                ctx.lineWidth = 2;
+                for (let y = 0; y < 512; y += 32) {
+                    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(256, y); ctx.stroke();
+                    for (let x = ((y / 32) % 2) * 32; x < 256; x += 64) {
+                        ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y + 32); ctx.stroke();
+                    }
+                }
+                for (let i = 0; i < 240; i++) {
+                    ctx.fillStyle = 'rgba(15, 23, 28, 0.16)';
+                    ctx.fillRect(Math.random() * 256, Math.random() * 512, 6 + Math.random() * 14, 14 + Math.random() * 35);
+                }
+                texLighthouseExt = new THREE.CanvasTexture(c);
+                texLighthouseExt.wrapS = texLighthouseExt.wrapT = THREE.RepeatWrapping;
+                texLighthouseExt.repeat.set(3, 1);
+                texLighthouseExt.colorSpace = THREE.SRGBColorSpace;
+            }
+            // 2. Damp Interior Stone Tower Masonry
+            {
+                const c = document.createElement('canvas'); c.width = 256; c.height = 256;
+                const ctx = c.getContext('2d');
+                ctx.fillStyle = '#333a42';
+                ctx.fillRect(0, 0, 256, 256);
+                for (let r = 0; r < 8; r++) {
+                    for (let k = 0; k < 4; k++) {
+                        const sh = 42 + ((r * 13 + k * 7) % 26);
+                        ctx.fillStyle = `rgb(${sh},${sh + 4},${sh + 8})`;
+                        ctx.fillRect(((k * 64 + (r % 2) * 32) % 256) + 2, r * 32 + 2, 60, 28);
+                    }
+                }
+                texStoneInt = new THREE.CanvasTexture(c);
+                texStoneInt.wrapS = texStoneInt.wrapT = THREE.RepeatWrapping;
+                texStoneInt.repeat.set(5, 5);
+                texStoneInt.colorSpace = THREE.SRGBColorSpace;
+            }
+            // 3. Salt-Bleached Pier & Shed Timber Planks
+            {
+                const c = document.createElement('canvas'); c.width = 256; c.height = 256;
+                const ctx = c.getContext('2d');
+                ctx.fillStyle = '#3b2d22';
+                ctx.fillRect(0, 0, 256, 256);
+                for (let y = 0; y < 256; y += 32) {
+                    const sh = 46 + ((y * 7) % 22);
+                    ctx.fillStyle = `rgb(${sh + 12},${sh + 2},${sh - 6})`;
+                    ctx.fillRect(0, y + 2, 256, 28);
+                }
+                texWoodPlank = new THREE.CanvasTexture(c);
+                texWoodPlank.wrapS = texWoodPlank.wrapT = THREE.RepeatWrapping;
+                texWoodPlank.colorSpace = THREE.SRGBColorSpace;
+            }
+        }
+
+        // ============================================================================
+        // BUILD STORMY SEA, SKY, RAIN, ROCKY ISLAND, LIGHTHOUSE, PIER & OIL SHED
+        // ============================================================================
+        function buildAtmosphereAndSea() {
+            // Stormy Night Sky Dome (transitions subtly toward cold amber Dawn at 05:00!)
+            skyMat = new THREE.ShaderMaterial({
+                side: THREE.BackSide,
+                depthWrite: false,
+                uniforms: {
+                    uTop: { value: new THREE.Color(0x030812) },
+                    uHor: { value: new THREE.Color(0x0a1724) }
+                },
+                vertexShader: `
+                    varying vec3 vPos;
+                    void main() { vPos = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
+                `,
+                fragmentShader: `
+                    uniform vec3 uTop;
+                    uniform vec3 uHor;
+                    varying vec3 vPos;
+                    void main() {
+                        float h = max(normalize(vPos).y, 0.0);
+                        gl_FragColor = vec4(mix(uHor, uTop, pow(h, 0.62)), 1.0);
+                    }
+                `
+            });
+            scene.add(new THREE.Mesh(new THREE.SphereGeometry(260, 20, 14), skyMat));
+            scene.fog = new THREE.FogExp2(0x07121c, 0.0155);
+
+            hemiLight = new THREE.HemisphereLight(0x3a5b7c, 0x091015, 0.55);
+            scene.add(hemiLight);
+
+            moonLight = new THREE.DirectionalLight(0x93c5fd, 0.72);
+            moonLight.position.set(-48, 55, -36);
+            scene.add(moonLight);
+
+            // Heaving Dark Stormy North-Atlantic Ocean Shader!
+            const seaGeo = new THREE.PlaneGeometry(420, 420, 110, 110);
+            seaGeo.rotateX(-Math.PI / 2);
+            oceanMat = new THREE.ShaderMaterial({
+                uniforms: {
+                    uTime: { value: 0 },
+                    uFogColor: { value: scene.fog.color },
+                    uFogDensity: { value: scene.fog.density },
+                    uFlash: { value: 0 }
+                },
+                vertexShader: `
+                    uniform float uTime;
+                    varying vec3 vWp;
+                    varying float vWave;
+                    varying float vFd;
+                    void main() {
+                        vec3 p = position;
+                        float w1 = sin(p.x * 0.14 + uTime * 1.9) * cos(p.z * 0.12 - uTime * 1.5) * 0.65;
+                        float w2 = sin((p.x + p.z) * 0.28 - uTime * 2.6) * 0.28;
+                        p.y += w1 + w2;
+                        vWave = w1 + w2;
+                        vec4 wp = modelMatrix * vec4(p, 1.0);
+                        vWp = wp.xyz;
+                        vec4 mv = viewMatrix * wp;
+                        vFd = -mv.z;
+                        gl_Position = projectionMatrix * mv;
+                    }
+                `,
+                fragmentShader: `
+                    uniform vec3 uFogColor;
+                    uniform float uFogDensity;
+                    uniform float uFlash;
+                    varying vec3 vWp;
+                    varying float vWave;
+                    varying float vFd;
+                    void main() {
+                        float crest = smoothstep(0.42, 0.88, vWave);
+                        vec3 deep = vec3(0.015, 0.045, 0.075);
+                        vec3 mid  = vec3(0.04, 0.12, 0.17);
+                        vec3 foam = vec3(0.38, 0.50, 0.58);
+                        vec3 col = mix(deep, mid, smoothstep(-0.6, 0.4, vWave));
+                        col = mix(col, foam, crest * 0.62);
+                        col += vec3(0.18, 0.24, 0.32) * uFlash;
+                        float fogF = 1.0 - exp(-uFogDensity * uFogDensity * vFd * vFd);
+                        col = mix(col, uFogColor, clamp(fogF, 0.0, 1.0));
+                        gl_FragColor = vec4(col, 1.0);
+                    }
+                `
+            });
+            const sea = new THREE.Mesh(seaGeo, oceanMat);
+            sea.position.y = -0.25;
+            scene.add(sea);
+
+            // Slanting Storm Rain Streaks (centered dynamically around player when outdoors!)
+            const rainCount = 900;
+            const rPos = new Float32Array(rainCount * 3);
+            for (let i = 0; i < rainCount; i++) {
+                rPos[i * 3]     = (Math.random() - 0.5) * 34;
+                rPos[i * 3 + 1] = Math.random() * 22;
+                rPos[i * 3 + 2] = (Math.random() - 0.5) * 34;
+            }
+            const rGeo = new THREE.BufferGeometry();
+            rGeo.setAttribute('position', new THREE.BufferAttribute(rPos, 3));
+            rainPoints = new THREE.Points(rGeo, new THREE.PointsMaterial({ color: 0x94a3b8, size: 0.14, transparent: true, opacity: 0.52 }));
+            scene.add(rainPoints);
+        }
+
+        function buildIslandAndStructures() {
+            const rockMat   = new THREE.MeshStandardMaterial({ color: 0x262c33, roughness: 0.94, flatShading: true });
+            const woodMat   = new THREE.MeshStandardMaterial({ map: texWoodPlank, roughness: 0.88 });
+            const ironMat   = new THREE.MeshStandardMaterial({ color: 0x1e252e, roughness: 0.45, metalness: 0.78 });
+            const brassMat  = new THREE.MeshStandardMaterial({ color: 0xd99b26, roughness: 0.32, metalness: 0.82 });
+            const glassMat  = new THREE.MeshStandardMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.22, roughness: 0.08, metalness: 0.15, side: THREE.DoubleSide });
+
+            // 1. ROCKY OUTCROP ISLAND TERRAIN
+            const tGeo = new THREE.PlaneGeometry(60, 60, 72, 72);
+            tGeo.rotateX(-Math.PI / 2);
+            const pos = tGeo.attributes.position;
+            const cols = new Float32Array(pos.count * 3);
+            const cGrass = new THREE.Color(0x1f3324);
+            const cRock  = new THREE.Color(0x2d343b);
+            const cWet   = new THREE.Color(0x171e24);
+            const cPath  = new THREE.Color(0x454039);
+            const tmpC   = new THREE.Color();
+
+            for (let i = 0; i < pos.count; i++) {
+                const vx = pos.getX(i), vz = pos.getZ(i);
+                const vy = getIslandHeight(vx, vz);
+                pos.setXYZ(i, vx, vy, vz);
+                if (vy < 0.55) tmpC.copy(cWet);
+                else if (vy < 1.35) tmpC.copy(cRock);
+                else tmpC.copy(cGrass).lerp(cRock, 0.35 + 0.3 * Math.sin(vx * 0.4) * Math.cos(vz * 0.4));
+                if (Math.hypot(vx, vz) < 6.8 || (Math.abs(vx) < 2.2 && vz > 4 && vz < 16)) tmpC.lerp(cPath, 0.7);
+                cols[i * 3] = tmpC.r; cols[i * 3 + 1] = tmpC.g; cols[i * 3 + 2] = tmpC.b;
+            }
+            tGeo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+            tGeo.computeVertexNormals();
+            const island = new THREE.Mesh(tGeo, new THREE.MeshLambertMaterial({ vertexColors: true }));
+            scene.add(island);
+
+            // 2. OUTER JAGGED SEA-STACK REEFS (The Shipwreck Danger Ring around r = 48..66 m!)
+            reefs = [];
+            for (let i = 0; i < 16; i++) {
+                const ang = (i / 16) * Math.PI * 2 + 0.15;
+                // Keep southern pier view slightly clearer so ships & sea are dramatic
+                const rad = 46 + (i % 3) * 7 + Math.random() * 5;
+                const rx = Math.cos(ang) * rad;
+                const rz = Math.sin(ang) * rad;
+                const h = 4.5 + Math.random() * 6.5;
+                const spire = new THREE.Mesh(new THREE.ConeGeometry(2.8 + Math.random() * 2.2, h, 6), rockMat);
+                spire.position.set(rx, h * 0.38 - 0.8, rz);
+                spire.rotation.set((Math.random() - 0.5) * 0.25, Math.random() * 6.28, (Math.random() - 0.5) * 0.25);
+                scene.add(spire);
+                reefs.push({ x: rx, z: rz, r: 4.5 });
+            }
+
+            // 3. WEATHERED WOODEN PIER / DOCK (x = 0, z = 14.5..28.5) + BOBBING ROWBOAT
+            {
+                const pg = new THREE.Group();
+                const deck = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.22, 14.5), woodMat);
+                deck.position.set(0, 1.02, 21.6);
+                pg.add(deck);
+                // Timber pilings sunk deep into the waves + mooring bollards
+                for (let pz = 16.0; pz <= 28.0; pz += 3.0) {
+                    [-2.05, 2.05].forEach(px => {
+                        const pile = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.21, 4.4, 7), woodMat);
+                        pile.position.set(px, -0.45, pz);
+                        pg.add(pile);
+                    });
+                }
+                scene.add(pg);
+
+                // Bobbing weathered wooden rowboat moored beside pier
+                rowboat = new THREE.Group();
+                rowboat.position.set(4.1, 0.0, 24.8);
+                const hull = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.55, 3.4), woodMat);
+                const bench = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.10, 0.38), woodMat);
+                bench.position.y = 0.22;
+                rowboat.add(hull, bench);
+                scene.add(rowboat);
+            }
+
+            // 4. OLD WOODEN OIL SHED (x = -12.2, z = 6.0, open doorway facing East toward courtyard!)
+            {
+                const sg = new THREE.Group();
+                sg.position.set(-12.2, 1.65, 6.0);
+                const sFloor = new THREE.Mesh(new THREE.BoxGeometry(6.0, 0.18, 6.4), woodMat);
+                sFloor.position.y = 0.05;
+                const backW = new THREE.Mesh(new THREE.BoxGeometry(0.26, 3.2, 6.4), woodMat);
+                backW.position.set(-2.95, 1.6, 0);
+                const northW = new THREE.Mesh(new THREE.BoxGeometry(6.0, 3.2, 0.26), woodMat);
+                northW.position.set(0, 1.6, -3.1);
+                const southW = northW.clone(); southW.position.z = 3.1;
+                // Front wall (+X) with wide open doorway (z in [-1.2, 1.2])
+                const fL = new THREE.Mesh(new THREE.BoxGeometry(0.26, 3.2, 2.0), woodMat);
+                fL.position.set(2.95, 1.6, -2.2);
+                const fR = fL.clone(); fR.position.z = 2.2;
+                const fTop = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.9, 2.4), woodMat);
+                fTop.position.set(2.95, 2.75, 0);
+                // Slanted corrugated roof
+                const roof = new THREE.Mesh(new THREE.BoxGeometry(6.6, 0.20, 7.0), ironMat);
+                roof.position.set(0, 3.35, 0); roof.rotation.z = 0.12;
+                // Wooden oil rack shelf inside back wall
+                const shelf = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.14, 4.8), woodMat);
+                shelf.position.set(-2.2, 0.95, 0);
+                const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 1.15, 10), new THREE.MeshStandardMaterial({ color: 0x7c2d12, roughness: 0.7 }));
+                barrel.position.set(-2.1, 0.65, -2.1);
+                sg.add(sFloor, backW, northW, southW, fL, fR, fTop, roof, shelf, barrel);
+                scene.add(sg);
+
+                // 3 Refillable Brass-Capped Red Oil Canisters sitting on the shelf inside the Oil Shed!
+                oilCanisters = [];
+                const canMat = new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.45, metalness: 0.4 });
+                [-1.1, 0.0, 1.1].forEach((oz, idx) => {
+                    const cg = new THREE.Group();
+                    cg.position.set(-14.3, 2.68, 6.0 + oz);
+                    const body = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.46, 0.24), canMat);
+                    body.position.y = 0.23;
+                    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.09, 8), brassMat);
+                    cap.position.set(0.07, 0.50, 0);
+                    const handle = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.06, 0.06), ironMat);
+                    handle.position.set(-0.04, 0.49, 0);
+                    cg.add(body, cap, handle);
+                    scene.add(cg);
+                    oilCanisters.push({ id: idx, x: -14.3, y: 2.68, z: 6.0 + oz, group: cg });
+                });
+            }
+
+            // 5. THREE COASTAL SHORE LANTERNS (Pier End, Courtyard Path, Oil Shed Door!)
+            //    Phantoms target these to plunge the island into pitch darkness!
+            shoreLights = [];
+            const addShoreLantern = (id, name, x, z, yBase) => {
+                const lg = new THREE.Group();
+                lg.position.set(x, yBase, z);
+                const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.11, 2.45, 7), woodMat);
+                post.position.y = 1.22;
+                const arm = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.08, 0.08), ironMat);
+                arm.position.set(0.24, 2.38, 0);
+                const bulbMat = new THREE.MeshBasicMaterial({ color: 0xfde047 });
+                const bulb = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.10, 0.30, 6), bulbMat);
+                bulb.position.set(0.45, 2.15, 0);
+                const cap = new THREE.Mesh(new THREE.ConeGeometry(0.20, 0.16, 6), ironMat);
+                cap.position.set(0.45, 2.36, 0);
+                lg.add(post, arm, bulb, cap);
+                scene.add(lg);
+
+                const pl = new THREE.PointLight(0xffaa33, 14, 18, 1.45);
+                pl.position.set(x + 0.45, yBase + 2.1, z);
+                scene.add(pl);
+
+                const alertEl = document.createElement('div');
+                alertEl.className = 'world-beacon hidden sea-glass rounded-xl px-2.5 py-1 border border-amber-400/75 text-[10px] font-black text-amber-200';
+                $('alert-beacons-layer').appendChild(alertEl);
+
+                shoreLights.push({ id, name, x, y: yBase, z, lit: true, light: pl, bulbMat, alertEl });
+            };
+            addShoreLantern('pier',  'Pier Beacon Lamp',    -1.95, 26.8, 1.12);
+            addShoreLantern('path',  'Courtyard Lamp Post',  3.40,  9.5, getIslandHeight(3.4, 9.5));
+            addShoreLantern('shed',  'Oil Shed Door Lamp',  -8.75,  4.4, 1.65);
+
+            // 6. TALL STONE LIGHTHOUSE TOWER AT (0, 0) WITH REAL WALKABLE SPIRAL STAIRCASE!
+            buildLighthouseTower(woodMat, ironMat, brassMat, glassMat);
+
+            // 7. DISTANT ABYSSAL LEVIATHAN SILHOUETTE (Surfaces eerily in storm flashes!)
+            const lg = new THREE.Group();
+            const levMat = new THREE.MeshStandardMaterial({ color: 0x091217, roughness: 0.85 });
+            for (let k = 0; k < 5; k++) {
+                const seg = new THREE.Mesh(new THREE.ConeGeometry(2.4 - k * 0.35, 11.5 - k * 1.1, 8), levMat);
+                seg.position.set((k - 2) * 5.2, 4.5 + (k === 2 ? 2.5 : 0), Math.sin(k) * 3.0);
+                seg.rotation.z = (k - 2) * 0.14;
+                lg.add(seg);
+            }
+            lg.position.set(0, -18, -86);
+            scene.add(lg);
+            leviathan = { group: lg, y: -18, targetY: -18, timer: 24 };
+        }
+
+        function buildLighthouseTower(woodMat, ironMat, brassMat, glassMat) {
+            const tg = new THREE.Group();
+            scene.add(tg);
+
+            const extMat = new THREE.MeshStandardMaterial({ map: texLighthouseExt, roughness: 0.86 });
+            const intMat = new THREE.MeshStandardMaterial({ map: texStoneInt, roughness: 0.90, side: THREE.BackSide });
+
+            // Foundation Stone Plinth
+            const plinth = new THREE.Mesh(new THREE.CylinderGeometry(4.5, 4.9, 2.35, 20), new THREE.MeshStandardMaterial({ color: 0x333a42, roughness: 0.92 }));
+            plinth.position.y = 1.12;
+            tg.add(plinth);
+
+            // Ground Floor Interior Stone Floor at BASE_Y (2.20)
+            const gFloor = new THREE.Mesh(new THREE.CircleGeometry(TOWER_IN_R + 0.15, 24), new THREE.MeshStandardMaterial({ color: 0x2a2f36, roughness: 0.9 }));
+            gFloor.rotation.x = -Math.PI / 2;
+            gFloor.position.y = BASE_Y + 0.01;
+            tg.add(gFloor);
+
+            // Main Tower Cylinder from y = 2.2 to y = 14.2 (with open South Doorway cutout on lower 2.8m!)
+            // Upper solid section (y = 5.0 to 14.2):
+            const upperExt = new THREE.Mesh(new THREE.CylinderGeometry(3.45, 3.85, 9.2, 24, 1, true), extMat);
+            upperExt.position.y = 5.0 + 4.6;
+            const upperInt = new THREE.Mesh(new THREE.CylinderGeometry(TOWER_IN_R, TOWER_IN_R, 9.2, 24, 1, true), intMat);
+            upperInt.position.y = 5.0 + 4.6;
+            tg.add(upperExt, upperInt);
+
+            // Lower section (y = 2.2 to 5.0) built with open doorway arc facing South (+Z, theta in [-0.36, +0.36])!
+            // In Three.js CylinderGeometry, phi=0 is +Z, so thetaStart = 0.36, thetaLength = 2*PI - 0.72 leaves a clean open door!
+            const doorGap = 0.36;
+            const lowerExt = new THREE.Mesh(new THREE.CylinderGeometry(3.85, 4.02, 2.85, 24, 1, true, doorGap, Math.PI * 2 - doorGap * 2), extMat);
+            lowerExt.position.y = BASE_Y + 1.425;
+            const lowerInt = new THREE.Mesh(new THREE.CylinderGeometry(TOWER_IN_R, TOWER_IN_R, 2.85, 24, 1, true, doorGap, Math.PI * 2 - doorGap * 2), intMat);
+            lowerInt.position.y = BASE_Y + 1.425;
+            tg.add(lowerExt, lowerInt);
+
+            // Heavy Timber Doorframe around South Entrance (z ≈ +3.55)
+            [-1.18, 1.18].forEach(dx => {
+                const jamb = new THREE.Mesh(new THREE.BoxGeometry(0.26, 2.85, 1.05), woodMat);
+                jamb.position.set(dx, BASE_Y + 1.425, 3.48);
+                tg.add(jamb);
+            });
+            const lintel = new THREE.Mesh(new THREE.BoxGeometry(2.65, 0.32, 1.12), woodMat);
+            lintel.position.set(0, BASE_Y + 2.85, 3.48);
+            tg.add(lintel);
+
+            // Central Iron Core Column running up the entire Spiral Staircase!
+            const coreCol = new THREE.Mesh(new THREE.CylinderGeometry(TOWER_COL_R * 0.78, TOWER_COL_R * 0.85, TOP_Y - BASE_Y + 0.1, 14), ironMat);
+            coreCol.position.y = (BASE_Y + TOP_Y) * 0.5;
+            tg.add(coreCol);
+
+            // 60 Exact Architectural Wedge Spiral Staircase Treads + Continuous Helical Iron Handrail!
+            // Built directly in polar coordinates (sin(ang)*r, y, cos(ang)*r) so every tread fits flush
+            // between the central iron column and the curved stone tower wall with zero twisting!
+            const STEPS = 60;
+            const rInner = TOWER_COL_R * 0.78;
+            const rOuter = TOWER_IN_R + 0.06;
+            const dAng = STAIR_TOTAL_ANG / STEPS;
+            const stepRise = (TOP_Y - BASE_Y) / STEPS;
+            const treadThick = Math.max(0.14, stepRise + 0.03); // Slight vertical overlap forms solid closed risers!
+
+            const makeWedgeStep = (a0, a1, yTop, thick) => {
+                const yBot = yTop - thick;
+                const s0 = Math.sin(a0), c0 = Math.cos(a0);
+                const s1 = Math.sin(a1), c1 = Math.cos(a1);
+                // 8 corners of the radial wedge prism
+                const v = [
+                    // Bottom face (0..3)
+                    s0 * rInner, yBot, c0 * rInner, // 0: inner-start-bot
+                    s0 * rOuter, yBot, c0 * rOuter, // 1: outer-start-bot
+                    s1 * rOuter, yBot, c1 * rOuter, // 2: outer-end-bot
+                    s1 * rInner, yBot, c1 * rInner, // 3: inner-end-bot
+                    // Top face (4..7)
+                    s0 * rInner, yTop, c0 * rInner, // 4: inner-start-top
+                    s0 * rOuter, yTop, c0 * rOuter, // 5: outer-start-top
+                    s1 * rOuter, yTop, c1 * rOuter, // 6: outer-end-top
+                    s1 * rInner, yTop, c1 * rInner  // 7: inner-end-top
+                ];
+                const idx = [
+                    4, 5, 6,  4, 6, 7, // Top tread surface (+Y outward)
+                    0, 2, 1,  0, 3, 2, // Underside (-Y outward)
+                    0, 5, 4,  0, 1, 5, // Front riser face (-tangent outward)
+                    3, 6, 2,  3, 7, 6, // Back face (+tangent outward)
+                    1, 6, 5,  1, 2, 6, // Outer wall edge (+radial outward)
+                    0, 7, 3,  0, 4, 7  // Inner column edge (-radial outward)
+                ];
+                const g = new THREE.BufferGeometry();
+                g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
+                g.setIndex(idx);
+                g.computeVertexNormals();
+                return g;
+            };
+
+            const railPts = [];
+            const stairStepMat = new THREE.MeshStandardMaterial({ color: 0x5c4028, roughness: 0.86, flatShading: true });
+            const noseMat = new THREE.MeshStandardMaterial({ color: 0x262d36, roughness: 0.55, metalness: 0.65 });
+
+            for (let i = 0; i < STEPS; i++) {
+                const a0 = STAIR_THETA0 + i * dAng;
+                const a1 = a0 + dAng * 1.14; // Slight angular overlap so treads form a continuous spiral flight
+                const yTop = BASE_Y + (i + 1) * stepRise;
+                const stepMesh = new THREE.Mesh(makeWedgeStep(a0, a1, yTop, treadThick), stairStepMat);
+                tg.add(stepMesh);
+
+                // Iron anti-slip nosing strip along front edge of each tread
+                const noseLen = rOuter - rInner - 0.1;
+                const rMid = (rInner + rOuter) * 0.5;
+                const nose = new THREE.Mesh(new THREE.BoxGeometry(noseLen, 0.032, 0.065), noseMat);
+                nose.position.set(Math.sin(a0) * rMid, yTop - 0.010, Math.cos(a0) * rMid);
+                nose.rotation.y = a0 - Math.PI / 2;
+                tg.add(nose);
+
+                // Inner handrail curve point & vertical iron baluster every 2nd step
+                const aMid = a0 + dAng * 0.5;
+                railPts.push(new THREE.Vector3(Math.sin(aMid) * 1.06, yTop + 0.94, Math.cos(aMid) * 1.06));
+                if (i % 2 === 0) {
+                    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.032, 0.96, 6), ironMat);
+                    post.position.set(Math.sin(aMid) * 1.06, yTop + 0.46, Math.cos(aMid) * 1.06);
+                    tg.add(post);
+                }
+            }
+            // Smooth continuous helical wrought-iron handrail tube spiraling all the way to the top deck!
+            const handrailCurve = new THREE.CatmullRomCurve3(railPts);
+            const handrailTube = new THREE.Mesh(new THREE.TubeGeometry(handrailCurve, 90, 0.042, 7, false), ironMat);
+            tg.add(handrailTube);
+
+            // =========================================================================
+            // TOP LANTERN ROOM DECK (y = TOP_Y = 14.20) WITH 360° PANORAMIC GLASS!
+            // =========================================================================
+            // Floor deck with a clean wedge opening right above the final 5 stairs so you walk straight up onto the deck!
+            const topAng = (STAIR_THETA0 + STAIR_TOTAL_ANG) % (Math.PI * 2);
+            const hatchStart = topAng - 1.12;
+            const deckShape = new THREE.Shape();
+            const segs = 32;
+            // Ring with cutout notch over the outer stair arrival band (r in [1.15, 3.25], ang in [hatchStart, topAng])
+            // Build solid inner platform (r = 1.25) + outer floor sectors outside the hatch wedge!
+            const innerDeck = new THREE.Mesh(new THREE.CylinderGeometry(1.42, 1.42, 0.24, 18), ironMat);
+            innerDeck.position.y = TOP_Y - 0.12;
+            tg.add(innerDeck);
+
+            const outerDeck = new THREE.Mesh(
+                new THREE.CylinderGeometry(3.55, 3.55, 0.24, 28, 1, false, topAng, Math.PI * 2 - 1.05),
+                ironMat
+            );
+            outerDeck.position.y = TOP_Y - 0.12;
+            tg.add(outerDeck);
+
+            // Safety iron guard bar along the back edge of the stairwell hatch opening on the top deck
+            const backHatchAng = topAng - 1.05;
+            const guardPost = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 1.0, 6), ironMat);
+            guardPost.position.set(Math.sin(backHatchAng) * 2.1, TOP_Y + 0.5, Math.cos(backHatchAng) * 2.1);
+            const guardRail = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.055, 0.055), ironMat);
+            guardRail.position.set(Math.sin(backHatchAng) * 2.15, TOP_Y + 0.96, Math.cos(backHatchAng) * 2.15);
+            guardRail.rotation.y = backHatchAng - Math.PI / 2;
+            tg.add(guardPost, guardRail);
+
+            // Exterior Iron Gallery Balcony Ring outside the glass windows
+            const gallery = new THREE.Mesh(new THREE.TorusGeometry(3.75, 0.14, 8, 28), ironMat);
+            gallery.rotation.x = Math.PI / 2;
+            gallery.position.y = TOP_Y + 0.05;
+            tg.add(gallery);
+
+            // 360° Panoramic Glass Lantern Room Cylinder + 8 Wrought-Iron Window Mullions + Red Domed Roof!
+            const glassWall = new THREE.Mesh(new THREE.CylinderGeometry(3.25, 3.25, 3.1, 24, 1, true), glassMat);
+            glassWall.position.y = TOP_Y + 1.55;
+            tg.add(glassWall);
+
+            for (let k = 0; k < 8; k++) {
+                const a = (k / 8) * Math.PI * 2;
+                const mul = new THREE.Mesh(new THREE.BoxGeometry(0.14, 3.15, 0.14), ironMat);
+                mul.position.set(Math.sin(a) * 3.26, TOP_Y + 1.55, Math.cos(a) * 3.26);
+                tg.add(mul);
+            }
+
+            const cupolaRoof = new THREE.Mesh(new THREE.ConeGeometry(3.65, 2.25, 16), new THREE.MeshStandardMaterial({ color: 0x7f1d1d, roughness: 0.55, metalness: 0.35 }));
+            cupolaRoof.position.y = TOP_Y + 4.15;
+            const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.08, 1.8, 6), brassMat);
+            spire.position.y = TOP_Y + 5.8;
+            tg.add(cupolaRoof, spire);
+
+            // =========================================================================
+            // INTERACTIVE LANTERN ROOM MACHINERY (Fresnel Lens, Oil Tank, Rotation Crank!)
+            // =========================================================================
+            // 1. Central Pedestal + Rotating Brass Fresnel Lens Housing + Dual Volumetric Light Cones!
+            const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.92, 1.35, 12), ironMat);
+            ped.position.y = TOP_Y + 0.68;
+            tg.add(ped);
+
+            fresnelAssembly = new THREE.Group();
+            fresnelAssembly.position.set(0, TOP_Y + 1.95, 0);
+
+            const lensCore = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.56, 0.56, 1.15, 12),
+                new THREE.MeshBasicMaterial({ color: 0xfff8dc })
+            );
+            const brassRingTop = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.07, 8, 16), brassMat);
+            brassRingTop.rotation.x = Math.PI / 2; brassRingTop.position.y = 0.58;
+            const brassRingBot = brassRingTop.clone(); brassRingBot.position.y = -0.58;
+
+            // Soot / Salt Grime Shell covering the Fresnel lens (becomes visibly dark as cleanliness drops!)
+            sootMat = new THREE.MeshBasicMaterial({ color: 0x0a0d10, transparent: true, opacity: 0.05 });
+            const sootShell = new THREE.Mesh(new THREE.CylinderGeometry(0.60, 0.60, 1.12, 12), sootMat);
+
+            // Volumetric Sweeping Lighthouse Light Cones (Double-sided dramatic additive beams!)
+            const coneGeo = new THREE.ConeGeometry(16.5, 125, 20, 1, true);
+            coneGeo.translate(0, -62.5, 0);
+            coneGeo.rotateX(Math.PI / 2); // Points along +Z!
+            const beamMat = new THREE.MeshBasicMaterial({
+                color: 0xfef08a,
+                transparent: true,
+                opacity: 0.16,
+                side: THREE.DoubleSide,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false
+            });
+            beamConeA = new THREE.Mesh(coneGeo, beamMat);
+            beamConeB = new THREE.Mesh(coneGeo, beamMat);
+            beamConeB.rotation.y = Math.PI; // Twin opposing beams like a classic Fresnel optic!
+
+            // Real SpotLight illuminating waves, reefs, ships & shoreline!
+            beaconSpot = new THREE.SpotLight(0xfef08a, 120, 130, Math.PI / 5.2, 0.65, 1.1);
+            beaconSpot.position.set(0, 0, 0);
+            beaconSpot.target.position.set(0, -14, 60);
+            fresnelAssembly.add(lensCore, brassRingTop, brassRingBot, sootShell, beamConeA, beamConeB, beaconSpot, beaconSpot.target);
+            tg.add(fresnelAssembly);
+
+            // Warm interior Lantern Room ambient PointLight
+            lanternRoomLight = new THREE.PointLight(0xffcf70, 14, 15, 1.5);
+            lanternRoomLight.position.set(0, TOP_Y + 2.3, 0);
+            tg.add(lanternRoomLight);
+
+            // 2. Oil Fuel Reservoir Tank on East side of Pedestal (x = +1.02, z = 0)
+            const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.30, 0.85, 10), new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.5, metalness: 0.55 }));
+            tank.position.set(1.05, TOP_Y + 0.55, 0);
+            const funnel = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.22, 8), brassMat);
+            funnel.rotation.x = Math.PI;
+            funnel.position.set(1.05, TOP_Y + 1.08, 0);
+            tg.add(tank, funnel);
+
+            // 3. Clockwork Rotation Gear & Brass Hand Crank on South side of Pedestal (x = 0, z = +1.05)
+            gearWheelMesh = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.06, 6, 12), brassMat);
+            gearWheelMesh.position.set(0, TOP_Y + 0.92, 0.96);
+            crankHandlePivot = new THREE.Group();
+            crankHandlePivot.position.set(0, TOP_Y + 0.92, 1.08);
+            const cArm = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.34, 0.05), ironMat);
+            cArm.position.y = 0.14;
+            const cKnob = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.18, 6), woodMat);
+            cKnob.rotation.x = Math.PI / 2; cKnob.position.set(0, 0.28, 0.09);
+            crankHandlePivot.add(cArm, cKnob);
+            tg.add(gearWheelMesh, crankHandlePivot);
+        }
+
+        // ============================================================================
+        // FIRST-PERSON HANDHELD BRASS STORM LANTERN & CARRIED OIL CANISTER
+        // ============================================================================
+        function buildFirstPersonRig() {
+            fpRig = new THREE.Group();
+            camera.add(fpRig);
+            scene.add(camera);
+
+            const brassMat = new THREE.MeshStandardMaterial({ color: 0xc88a1e, roughness: 0.35, metalness: 0.82 });
+            const ironMat  = new THREE.MeshStandardMaterial({ color: 0x1e252e, roughness: 0.5, metalness: 0.75 });
+
+            // Right-Hand Brass Storm Lantern!
+            brassLanternRig = new THREE.Group();
+            brassLanternRig.position.set(0.34, -0.32, -0.52);
+            const lBase = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 0.08, 10), brassMat);
+            const lTop  = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.10, 10), brassMat);
+            lTop.position.y = 0.24;
+            const lGlass = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.18, 10), new THREE.MeshBasicMaterial({ color: 0xfef3c7, transparent: true, opacity: 0.28 }));
+            lGlass.position.y = 0.13;
+            handFlameMesh = new THREE.Mesh(new THREE.ConeGeometry(0.028, 0.09, 7), new THREE.MeshBasicMaterial({ color: 0xfbbf24 }));
+            handFlameMesh.position.y = 0.12;
+            const bail = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.012, 5, 12, Math.PI), ironMat);
+            bail.position.y = 0.24;
+
+            handLanternLight = new THREE.PointLight(0xffad42, 16, 22, 1.4);
+            handLanternLight.position.set(0, 0.16, -0.06);
+
+            brassLanternRig.add(lBase, lTop, lGlass, handFlameMesh, bail, handLanternLight);
+            fpRig.add(brassLanternRig);
+
+            // Left-Hand Heavy Red Oil Canister (Visible while hauling oil up the stairs!)
+            carriedCanRig = new THREE.Group();
+            carriedCanRig.position.set(-0.34, -0.34, -0.52);
+            const cBody = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.36, 0.18), new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.45, metalness: 0.4 }));
+            const cCap  = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.08, 8), brassMat);
+            cCap.position.set(0.06, 0.21, 0);
+            carriedCanRig.add(cBody, cCap);
+            carriedCanRig.visible = false;
+            fpRig.add(carriedCanRig);
+        }
+
+        // ============================================================================
+        // SHIPS APPROACHING THE REEFS & SEA PHANTOMS EMERGING FROM THE FOG
+        // ============================================================================
+        function spawnPassingShip() {
+            const ang = Math.random() * Math.PI * 2;
+            const startR = 132;
+            const x = Math.cos(ang) * startR;
+            const z = Math.sin(ang) * startR;
+
+            // Aim straight toward a dangerous reef rock around r = 46m!
+            const targetAng = ang + (Math.random() - 0.5) * 0.25;
+            const targetX = Math.cos(targetAng) * 44;
+            const targetZ = Math.sin(targetAng) * 44;
+
+            const sg = new THREE.Group();
+            const hullMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85 });
+            const cabinMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.8 });
+
+            const hull = new THREE.Mesh(new THREE.BoxGeometry(3.4, 2.2, 11.5), hullMat);
+            hull.position.y = 1.0;
+            const bow = new THREE.Mesh(new THREE.ConeGeometry(2.4, 4.2, 4), hullMat);
+            bow.rotation.x = Math.PI / 2; bow.rotation.y = Math.PI / 4; bow.scale.set(1, 1, 0.65);
+            bow.position.set(0, 1.1, 7.6);
+            const cabin = new THREE.Mesh(new THREE.BoxGeometry(2.6, 2.6, 3.6), cabinMat);
+            cabin.position.set(0, 3.2, -1.8);
+            const funnel = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.52, 2.2, 8), new THREE.MeshStandardMaterial({ color: 0x991b1b }));
+            funnel.position.set(0, 5.1, -2.2);
+
+            // Bright Navigation Lights (visible through storm fog!)
+            const mastLightMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+            const mastLight = new THREE.Mesh(new THREE.SphereGeometry(0.42, 8, 6), mastLightMat);
+            mastLight.position.set(0, 6.2, 1.2);
+            const portRed = new THREE.Mesh(new THREE.SphereGeometry(0.28, 6, 6), new THREE.MeshBasicMaterial({ color: 0xff2244 }));
+            portRed.position.set(-1.8, 2.2, 3.5);
+            const starGrn = new THREE.Mesh(new THREE.SphereGeometry(0.28, 6, 6), new THREE.MeshBasicMaterial({ color: 0x22ff66 }));
+            starGrn.position.set( 1.8, 2.2, 3.5);
+
+            sg.add(hull, bow, cabin, funnel, mastLight, portRed, starGrn);
+            sg.position.set(x, -0.2, z);
+            scene.add(sg);
+
+            const dirX = targetX - x, dirZ = targetZ - z;
+            const len = Math.hypot(dirX, dirZ) || 1;
+            const heading = Math.atan2(dirX, dirZ);
+
+            ships.push({
+                id: Math.random(),
+                x, z,
+                heading,
+                turnRate: 0,
+                speed: 3.1 + state.nightProgress * 1.1,
+                state: 'approaching', // 'approaching' | 'guided' | 'wrecked'
+                beamExposure: 0,      // Needs ~0.35s of strong lighthouse beam sweep to veer safely!
+                hornCD: 1.0,
+                wreckTimer: 0,
+                group: sg,
+                mastLightMat
+            });
+
+            playFoghorn(78 + Math.random() * 14, 1.7, 0.16);
+            showToast('🚢 SHIP IN THE FOG!', 'A vessel is heading toward the reefs — keep the Lighthouse sweeping!');
+        }
+
+        function spawnSeaPhantom() {
+            // Emerge from the misty surf near the Pier or Western Shore!
+            const ang = Math.random() * Math.PI * 2;
+            const r = 24.5;
+            const x = Math.cos(ang) * r;
+            const z = Math.sin(ang) * r;
+
+            const pg = new THREE.Group();
+
+            // Layered ghostly materials: dark drenched sea-shroud, spectral teal core, pale drowned bone!
+            const shroudMat = new THREE.MeshStandardMaterial({
+                color: 0x0b191e,
+                emissive: 0x064e49,
+                emissiveIntensity: 0.42,
+                transparent: true,
+                opacity: 0.90,
+                roughness: 0.88,
+                side: THREE.DoubleSide
+            });
+            const coreMat = new THREE.MeshBasicMaterial({
+                color: 0x14b8a6,
+                transparent: true,
+                opacity: 0.36,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false
+            });
+            const boneMat = new THREE.MeshStandardMaterial({
+                color: 0xa6bbb8,
+                emissive: 0x0f766e,
+                emissiveIntensity: 0.25,
+                roughness: 0.72
+            });
+            const eyeMat = new THREE.MeshBasicMaterial({ color: 0x99f6e4 });
+
+            // 1. Glowing Spectral Inner Core + Hunched Torso + Broad Tattered Mantle Shoulders
+            const innerCore = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.36, 1.85, 8), coreMat);
+            innerCore.position.y = 1.25;
+
+            const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.44, 0.26, 1.15, 9), shroudMat);
+            torso.position.set(0, 1.62, 0);
+            torso.rotation.x = 0.14; // Hunched forward menace
+
+            // Exposed pale drowned rib-cage arcs across the open chest!
+            for (let rb = 0; rb < 3; rb++) {
+                const rib = new THREE.Mesh(new THREE.TorusGeometry(0.28 - rb * 0.03, 0.024, 5, 12, Math.PI * 1.1), boneMat);
+                rib.rotation.x = Math.PI / 2 + 0.14;
+                rib.rotation.z = -Math.PI * 0.05;
+                rib.position.set(0, 1.82 - rb * 0.16, 0.08);
+                pg.add(rib);
+            }
+
+            // Draped drenched sailor's cowl mantle across the shoulders
+            const mantle = new THREE.Mesh(new THREE.ConeGeometry(0.68, 0.72, 10, 1, true), shroudMat);
+            mantle.position.set(0, 2.02, -0.02);
+
+            // 2. Six Tattered Lower Shroud Strips swaying dynamically like underwater kelp/cloth!
+            const strips = [];
+            const stripGeo = new THREE.PlaneGeometry(0.32, 1.28, 1, 3);
+            stripGeo.translate(0, -0.64, 0);
+            for (let s = 0; s < 7; s++) {
+                const sa = (s / 7) * Math.PI * 2;
+                const strip = new THREE.Mesh(stripGeo, shroudMat);
+                strip.position.set(Math.sin(sa) * 0.36, 1.28, Math.cos(sa) * 0.36);
+                strip.rotation.y = sa;
+                strip.rotation.x = 0.18;
+                pg.add(strip);
+                strips.push({ mesh: strip, baseAng: sa });
+            }
+
+            // 3. Sculpted Hooded Head + Hollow Drowned Skull + Open Jaw + Glowing Abyssal Eyes!
+            const headGroup = new THREE.Group();
+            headGroup.position.set(0, 2.42, 0.12);
+
+            // Deep pointed storm-hood overhanging the face
+            const hoodBack = new THREE.Mesh(new THREE.ConeGeometry(0.42, 0.85, 9), shroudMat);
+            hoodBack.rotation.x = -0.35;
+            hoodBack.position.set(0, 0.12, -0.10);
+
+            const skull = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8), boneMat);
+            skull.scale.set(0.86, 1.05, 0.92);
+            const jaw = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.14, 0.20), boneMat);
+            jaw.position.set(0, -0.22, 0.06);
+
+            // Dark sunken eye sockets + piercing pale-teal glowing pupils
+            const socketMat = new THREE.MeshBasicMaterial({ color: 0x03080a });
+            [-0.085, 0.085].forEach(ex => {
+                const sock = new THREE.Mesh(new THREE.SphereGeometry(0.062, 6, 6), socketMat);
+                sock.position.set(ex, 0.03, 0.17);
+                const eye = new THREE.Mesh(new THREE.SphereGeometry(0.036, 6, 6), eyeMat);
+                eye.position.set(ex, 0.03, 0.22);
+                headGroup.add(sock, eye);
+            });
+            headGroup.add(hoodBack, skull, jaw);
+
+            // 4. Articulated Reaching Arms with Drowned Claws!
+            const makePhantomArm = (side) => {
+                const shoulder = new THREE.Group();
+                shoulder.position.set(side * 0.50, 2.02, 0.04);
+                const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.18, 0.65, 7), shroudMat);
+                sleeve.position.set(0, -0.30, 0.12); sleeve.rotation.x = 0.45;
+                const forearm = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.045, 0.62, 6), boneMat);
+                forearm.position.set(0, -0.58, 0.42); forearm.rotation.x = 1.05;
+                // 3 Elongated Spectral Claws per hand!
+                for (let f = -1; f <= 1; f++) {
+                    const claw = new THREE.Mesh(new THREE.ConeGeometry(0.022, 0.26, 4), boneMat);
+                    claw.rotation.x = Math.PI * 0.58;
+                    claw.position.set(f * 0.05, -0.70, 0.78);
+                    shoulder.add(claw);
+                }
+                shoulder.add(sleeve, forearm);
+                return shoulder;
+            };
+            const armL = makePhantomArm(-1);
+            const armR = makePhantomArm( 1);
+
+            // 5. Swirling Ground Fog Ring hovering under the Phantom's hem!
+            const mistRing = new THREE.Mesh(
+                new THREE.RingGeometry(0.25, 1.05, 16),
+                new THREE.MeshBasicMaterial({ color: 0x14b8a6, transparent: true, opacity: 0.26, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false })
+            );
+            mistRing.rotation.x = -Math.PI / 2;
+            mistRing.position.y = 0.18;
+
+            pg.add(innerCore, torso, mantle, headGroup, armL, armR, mistRing);
+            pg.position.set(x, getExteriorGroundY(x, z), z);
+            scene.add(pg);
+
+            // Pick a lit shore lantern to snuff out first, otherwise stalk the courtyard!
+            const litLamps = shoreLights.filter(s => s.lit);
+            const targetLamp = litLamps.length > 0 ? litLamps[Math.floor(Math.random() * litLamps.length)] : null;
+
+            phantoms.push({
+                id: Math.random(),
+                x, z,
+                hp: 1.0,
+                targetLamp,
+                attackCD: 0,
+                banishProg: 0,
+                group: pg,
+                headGroup, armL, armR, strips, mistRing,
+                mistMat: shroudMat
+            });
+
+            playPhantomHiss(0.45);
+        }
+
+        // ============================================================================
+        // PARTICLES & LANTERN SURGE BANISH FLASH [LMB]
+        // ============================================================================
+        const pGeo = new THREE.SphereGeometry(0.085, 5, 5);
+        const pMats = new Map();
+        function spawnBurst(pos, hex, count = 10, spd = 3.5) {
+            if (!pMats.has(hex)) pMats.set(hex, new THREE.MeshBasicMaterial({ color: hex }));
+            const mat = pMats.get(hex);
+            for (let i = 0; i < count; i++) {
+                const m = new THREE.Mesh(pGeo, mat);
+                m.position.copy(pos);
+                scene.add(m);
+                const a = Math.random() * 6.28;
+                particles.push({
+                    mesh: m,
+                    vel: new THREE.Vector3(Math.cos(a) * spd * (0.4 + Math.random()), 1.0 + Math.random() * 2.5, Math.sin(a) * spd * (0.4 + Math.random())),
+                    life: 0.45 + Math.random() * 0.35, maxLife: 0.8
+                });
+            }
+        }
+
+        function triggerLanternSurge() {
+            if (player.surgeCD > 0) {
+                showToast('🔥 LANTERN RECHARGING', `Flash ready in ${player.surgeCD.toFixed(1)}s`);
+                return;
+            }
+            if (!player.lampOn) player.lampOn = true;
+            player.surgeCD = SURGE_COOLDOWN;
+            player.surgeFlash = 1.0;
+            playLanternSurge();
+            $('flare-ring').classList.remove('hidden');
+            setTimeout(() => $('flare-ring').classList.add('hidden'), 360);
+
+            const fwd = new THREE.Vector3();
+            camera.getWorldDirection(fwd);
+            const eye = camera.position.clone();
+
+            let banished = 0;
+            for (let i = phantoms.length - 1; i >= 0; i--) {
+                const ph = phantoms[i];
+                const toP = new THREE.Vector3(ph.x, getExteriorGroundY(ph.x, ph.z) + 1.4, ph.z).sub(eye);
+                const d = toP.length();
+                const inBeam = (d < 17.5 && toP.clone().normalize().dot(fwd) > 0.54);
+                const closeBurst = (d < 4.8);
+                if (inBeam || closeBurst) {
+                    spawnBurst(new THREE.Vector3(ph.x, getExteriorGroundY(ph.x, ph.z) + 1.4, ph.z), 0x5eead4, 22, 5.2);
+                    scene.remove(ph.group);
+                    phantoms.splice(i, 1);
+                    state.phantomsBanished++;
+                    banished++;
+                }
+            }
+            if (banished > 0) {
+                playPhantomHiss(0.9);
+                showToast('🔥 PHANTOM BANISHED!', `${banished > 1 ? banished + ' phantoms' : 'Phantom'} dissolved! (10s recharge)`);
+            }
+        }
+
+        // ============================================================================
+        // CONTEXTUAL 3D INTERACTIONS [E]
+        // ============================================================================
+        const _camFwd = new THREE.Vector3();
+        const _proj = new THREE.Vector3();
+        function kbdTag(key, cls = 'bg-amber-400 text-slate-950') {
+            return `<kbd class="inline-block px-1.5 py-0.5 rounded font-mono-num text-[9px] font-black ${cls} mr-1">${key}</kbd>`;
+        }
+
+        function findBestInteraction() {
+            camera.getWorldDirection(_camFwd);
+            let best = null, bestScore = Infinity;
+            const pick = (cand, sc) => { if (sc < bestScore) { bestScore = sc; best = cand; } };
+
+            const onTopDeck = (player.inTower && player.y > TOP_Y - 1.2);
+
+            // 1. LANTERN ROOM INTERACTIONS (Oil Tank, Fresnel Lens Cleaning, Rotation Crank!)
+            if (onTopDeck) {
+                // A) Oil Reservoir Tank at (1.05, TOP_Y, 0)
+                const dOil = Math.hypot(1.05 - player.x, 0 - player.z);
+                if (dOil < 2.6) {
+                    pick({
+                        kind: 'oil_tank',
+                        worldPos: new THREE.Vector3(1.05, TOP_Y + 1.55, 0),
+                        title: `⛽ Beacon Oil Reservoir`,
+                        subHtml: player.carryingOil
+                            ? `<span class="text-emerald-300">Ready to pour +55% Oil into tank!</span>`
+                            : `<span class="text-amber-200">Fetch an Oil Canister from the West Oil Shed</span>`,
+                        showBar: true,
+                        barColor: lh.oil < 25 ? 'from-rose-600 to-amber-500' : 'from-orange-500 to-amber-300',
+                        progressPct: Math.round(lh.oil),
+                        progressLabel: 'Oil Level',
+                        keysHtml: player.carryingOil
+                            ? `<span class="text-emerald-300">${kbdTag('E', 'bg-emerald-400 text-slate-950')}Pour Oil Canister</span>`
+                            : `<span class="text-slate-400">Need Oil Canister</span>`
+                    }, dOil - (player.carryingOil ? 0.6 : 0));
+                }
+
+                // B) Clockwork Rotation Crank at (0, TOP_Y, 1.05)
+                const dCrank = Math.hypot(0 - player.x, 1.05 - player.z);
+                if (dCrank < 2.6) {
+                    pick({
+                        kind: 'crank',
+                        worldPos: new THREE.Vector3(0, TOP_Y + 1.55, 1.05),
+                        title: `⚙️ Clockwork Rotation Crank`,
+                        subHtml: lh.rotationEnergy < 30
+                            ? `<span class="text-rose-300">⚠️ Gears stalling! Wind the crank!</span>`
+                            : `<span class="text-slate-200">Keeps the Fresnel Beacon sweeping 360°</span>`,
+                        showBar: true,
+                        barColor: lh.rotationEnergy < 30 ? 'from-rose-600 to-amber-400' : 'from-amber-400 to-emerald-400',
+                        progressPct: Math.round(lh.rotationEnergy),
+                        progressLabel: 'Rotation Momentum',
+                        keysHtml: `<span class="text-amber-300">${kbdTag('E')}Wind Gears (+28%)</span>`
+                    }, dCrank - (lh.rotationEnergy < 50 ? 0.35 : 0));
+                }
+
+                // C) Fresnel Lens Glass Housing at (0, TOP_Y + 1.95, 0)
+                const dLens = Math.hypot(player.x, player.z);
+                if (dLens < 2.9) {
+                    pick({
+                        kind: 'lens',
+                        worldPos: new THREE.Vector3(0, TOP_Y + 2.65, 0),
+                        title: `🧼 Fresnel Optic Lens`,
+                        subHtml: lh.cleanliness < 45
+                            ? `<span class="text-rose-300">⚠️ Coated in dark salt soot! Beam dimmed!</span>`
+                            : `<span class="text-sky-200">Scrub away salt spray &amp; oil soot</span>`,
+                        showBar: true,
+                        barColor: lh.cleanliness < 45 ? 'from-rose-600 to-sky-400' : 'from-sky-400 to-cyan-300',
+                        progressPct: Math.round(lh.cleanliness),
+                        progressLabel: 'Glass Clarity',
+                        keysHtml: lh.cleanliness < 98
+                            ? `<span class="text-sky-300">${kbdTag('E', 'bg-sky-400 text-slate-950')}Scrub Lens (+32%)</span>`
+                            : `<span class="text-emerald-300">Crystal Clear (100%)</span>`
+                    }, dLens + 0.25 - (lh.cleanliness < 55 ? 0.5 : 0));
+                }
+            }
+
+            // 2. OIL CANISTERS INSIDE THE WEST OIL SHED
+            if (!player.inTower) {
+                for (let i = 0; i < oilCanisters.length; i++) {
+                    const c = oilCanisters[i];
+                    const d = Math.hypot(c.x - player.x, c.z - player.z);
+                    if (d < 2.8) {
+                        pick({
+                            kind: 'oil_can', obj: c,
+                            worldPos: new THREE.Vector3(c.x, c.y + 0.85, c.z),
+                            title: `⛽ Heavy Lamp Oil Canister`,
+                            subHtml: player.carryingOil
+                                ? `<span class="text-amber-300">Already carrying a full canister!</span>`
+                                : `<span class="text-slate-200">Haul up the spiral stairs to refuel the Lighthouse</span>`,
+                            keysHtml: player.carryingOil
+                                ? `<span class="text-slate-400">Hands Full</span>`
+                                : `<span class="text-amber-300">${kbdTag('E')}Pick Up Oil Canister</span>`
+                        }, d - 0.2);
+                    }
+                }
+
+                // 3. COASTAL SHORE LANTERNS (Relight if snuffed by sea phantoms!)
+                for (let i = 0; i < shoreLights.length; i++) {
+                    const sl = shoreLights[i];
+                    const d = Math.hypot(sl.x - player.x, sl.z - player.z);
+                    if (d < 3.0) {
+                        pick({
+                            kind: 'shore_light', obj: sl,
+                            worldPos: new THREE.Vector3(sl.x + 0.3, sl.y + 2.6, sl.z),
+                            title: `🏮 ${sl.name}`,
+                            subHtml: sl.lit
+                                ? `<span class="text-emerald-300">Burning warmly — deters the creeping fog</span>`
+                                : `<span class="text-rose-300">💨 Snuffed out by a Sea Phantom!</span>`,
+                            keysHtml: sl.lit
+                                ? `<span class="text-slate-400">Lit</span>`
+                                : `<span class="text-amber-300">${kbdTag('E')}Relight Coastal Lantern</span>`
+                        }, d - (sl.lit ? 0 : 0.4));
+                    }
+                }
+            }
+
+            return best;
+        }
+
+        function triggerInteract() {
+            const inter = findBestInteraction();
+            if (!inter) return;
+
+            if (inter.kind === 'oil_can') {
+                if (player.carryingOil) {
+                    showToast('⛽ ALREADY CARRYING OIL', 'Climb the Lighthouse stairs to pour it into the tank!');
+                    return;
+                }
+                player.carryingOil = true;
+                carriedCanRig.visible = true;
+                playTone(280, 0.12, 'triangle', 0.09, 190);
+                showToast('⛽ PICKED UP OIL CANISTER', 'Climb the spiral stairs to the Lantern Room!');
+
+            } else if (inter.kind === 'oil_tank') {
+                if (!player.carryingOil) {
+                    showToast('⛽ NEED OIL CANISTER', 'Go down to the West Oil Shed to grab a full canister!');
+                    return;
+                }
+                player.carryingOil = false;
+                carriedCanRig.visible = false;
+                lh.oil = Math.min(100, lh.oil + 55);
+                playOilPour();
+                showToast('🔥 BEACON REFUELED!', `Oil Tank at ${Math.round(lh.oil)}%`);
+
+            } else if (inter.kind === 'crank') {
+                lh.rotationEnergy = Math.min(100, lh.rotationEnergy + 28);
+                crankHandlePivot.rotation.z -= 1.3;
+                playGearCrank();
+
+            } else if (inter.kind === 'lens') {
+                if (lh.cleanliness >= 99) return;
+                lh.cleanliness = Math.min(100, lh.cleanliness + 32);
+                playGlassWipe();
+                if (lh.cleanliness >= 99) showToast('✨ LENS POLISHED!', 'Fresnel optic shining at full clarity!');
+
+            } else if (inter.kind === 'shore_light') {
+                const sl = inter.obj;
+                if (sl.lit) return;
+                sl.lit = true;
+                sl.light.intensity = 14;
+                sl.bulbMat.color.setHex(0xfde047);
+                sl.alertEl.classList.add('hidden');
+                playLanternSurge();
+                showToast('🏮 SHORE LIGHT RELIT', `${sl.name} pushes back the dark.`);
+            }
+        }
+
+        // ============================================================================
+        // SPIRAL STAIRCASE & ISLAND MOVEMENT SOLVER (100% Smooth, Zero Snags!)
+        // ============================================================================
+        function solveTowerHeight(x, z, curY) {
+            const r = Math.hypot(x, z);
+            const theta = Math.atan2(x, z); // [-pi, pi]
+
+            let bestStair = null;
+            let bestSD = 999;
+            if (r >= 0.85) {
+                for (let k = -1; k <= 3; k++) {
+                    const s = (theta + 2 * Math.PI * k) - STAIR_THETA0;
+                    if (s >= -0.15 && s <= STAIR_TOTAL_ANG + 0.15) {
+                        const sy = THREE.MathUtils.clamp(BASE_Y + s * STAIR_RISE_PER_RAD, BASE_Y, TOP_Y);
+                        const d = Math.abs(sy - curY);
+                        if (d < bestSD && d < 1.35) {
+                            bestSD = d;
+                            bestStair = { sy, s };
+                        }
+                    }
+                }
+            }
+
+            // Mid-staircase: stay cleanly locked to the smooth helical ramp
+            if (curY > BASE_Y + 0.45 && curY < TOP_Y - 0.45) {
+                return bestStair ? bestStair.sy : curY;
+            }
+            // Ground floor: step seamlessly onto bottom stair ramp when entering s in [0, 1.4]
+            if (curY <= BASE_Y + 0.45) {
+                if (bestStair && bestStair.s >= 0.0 && bestStair.s <= 1.4) return bestStair.sy;
+                return BASE_Y;
+            }
+            // Top Lantern Room deck: step seamlessly into outer stairwell hatch (r > 1.45) to descend!
+            if (bestStair && r > 1.42 && bestStair.s >= STAIR_TOTAL_ANG - 1.15 && bestStair.s <= STAIR_TOTAL_ANG) {
+                return bestStair.sy;
+            }
+            return TOP_Y;
+        }
+
+        function movePlayer(dt) {
+            const moveF = (keys.w ? 1 : 0) - (keys.s ? 1 : 0);
+            const moveR = (keys.d ? 1 : 0) - (keys.a ? 1 : 0);
+            const isMoving = (moveF !== 0 || moveR !== 0);
+            const sprinting = keys.shift && moveF > 0;
+            const spd = player.carryingOil
+                ? (sprinting ? 4.45 : 3.55)
+                : (sprinting ? 6.80 : 4.55);
+
+            let nx = player.x, nz = player.z;
+            if (isMoving) {
+                const fwdX = -Math.sin(player.yaw), fwdZ = -Math.cos(player.yaw);
+                const rgtX =  Math.cos(player.yaw), rgtZ = -Math.sin(player.yaw);
+                let dx = fwdX * moveF + rgtX * moveR;
+                let dz = fwdZ * moveF + rgtZ * moveR;
+                const len = Math.hypot(dx, dz) || 1;
+                nx += (dx / len) * spd * dt;
+                nz += (dz / len) * spd * dt;
+                player.bobPhase += dt * (sprinting ? 13 : 9);
+
+                player.stepCD -= dt;
+                if (player.stepCD <= 0) {
+                    player.stepCD = sprinting ? 0.30 : 0.46;
+                    playTone(player.inTower ? 135 : 95, 0.05, 'triangle', 0.035, 55);
+                }
+            }
+
+            const R_COL = 0.42;
+            const nr = Math.hypot(nx, nz);
+
+            if (player.inTower) {
+                // Inside Lighthouse Tower: keep clear of central column & outer masonry wall
+                const atGroundDoor = (player.y < BASE_Y + 0.45 && nz > 2.4 && Math.abs(nx) < 0.92);
+                const minR = TOWER_COL_R + R_COL * 0.65;
+                if (nr < minR && nr > 0.001) {
+                    nx = (nx / nr) * minR;
+                    nz = (nz / nr) * minR;
+                }
+                const maxR = TOWER_IN_R - R_COL;
+                if (!atGroundDoor && nr > maxR) {
+                    nx = (nx / nr) * maxR;
+                    nz = (nz / nr) * maxR;
+                }
+                player.x = nx;
+                player.z = nz;
+                player.y = solveTowerHeight(player.x, player.z, player.y);
+
+                // Stepped cleanly outside South Doorway!
+                if (player.y < BASE_Y + 0.45 && Math.hypot(player.x, player.z) > 3.95) {
+                    player.inTower = false;
+                }
+            } else {
+                // Outdoors on Rocky Island / Wooden Pier / Oil Shed!
+                const enteringDoor = (nz > 2.0 && Math.abs(nx) < 0.95);
+                const extMinR = TOWER_OUT_R + R_COL;
+                if (!enteringDoor && nr < extMinR && nr > 0.001) {
+                    nx = (nx / nr) * extMinR;
+                    nz = (nz / nr) * extMinR;
+                }
+
+                // Oil Shed Walls Collision (Door open on East face x = -9.2, z in [4.9..7.1])
+                const sx0 = shedCollider.xMin, sx1 = shedCollider.xMax;
+                const sz0 = shedCollider.zMin, sz1 = shedCollider.zMax;
+                const inShedBefore = (player.x > sx0 && player.x < sx1 && player.z > sz0 && player.z < sz1);
+                const inShedDoor = (nz > 4.95 && nz < 7.05 && nx > sx1 - 1.2 && nx < sx1 + 1.2);
+                if (!inShedDoor) {
+                    if (inShedBefore) {
+                        nx = THREE.MathUtils.clamp(nx, sx0 + 0.65, sx1 - 0.45);
+                        nz = THREE.MathUtils.clamp(nz, sz0 + 0.55, sz1 - 0.55);
+                    } else if (nx > sx0 - R_COL && nx < sx1 + R_COL && nz > sz0 - R_COL && nz < sz1 + R_COL) {
+                        // Push out along nearest exterior wall of shed
+                        const dL = Math.abs(nx - (sx0 - R_COL)), dR = Math.abs(nx - (sx1 + R_COL));
+                        const dN = Math.abs(nz - (sz0 - R_COL)), dS = Math.abs(nz - (sz1 + R_COL));
+                        const m = Math.min(dL, dR, dN, dS);
+                        if (m === dL) nx = sx0 - R_COL;
+                        else if (m === dR) nx = sx1 + R_COL;
+                        else if (m === dN) nz = sz0 - R_COL;
+                        else nz = sz1 + R_COL;
+                    }
+                }
+
+                // Prevent walking off the rocky shore or wooden pier into deep ocean!
+                const gy = getExteriorGroundY(nx, nz);
+                if (gy > 0.25 || isOnPier(nx, nz)) {
+                    player.x = nx;
+                    player.z = nz;
+                    player.y = THREE.MathUtils.lerp(player.y, gy, Math.min(1, dt * 16));
+                }
+
+                player.inShed = (player.x > sx0 && player.x < sx1 && player.z > sz0 && player.z < sz1);
+
+                // Stepped inside Lighthouse Tower through South Doorway!
+                if (enteringDoor && Math.hypot(player.x, player.z) < 3.45) {
+                    player.inTower = true;
+                    player.y = BASE_Y;
+                }
+            }
+        }
+
+        // ============================================================================
+        // MAIN SIMULATION UPDATE LOOP
+        // ============================================================================
+        function updateSimulation(dt) {
+            // 1. Advance Night Watch Clock (22:00 -> 05:00 Dawn)
+            state.nightProgress += dt / NIGHT_DURATION_SEC;
+            if (state.nightProgress >= 1.0) {
+                state.nightProgress = 1.0;
+                triggerVictory();
+                return;
+            }
+            const totalMins = Math.floor(22 * 60 + state.nightProgress * 7 * 60);
+            const hh = Math.floor(totalMins / 60) % 24;
+            const mm = totalMins % 60;
+            $('hud-clock').textContent = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+
+            // Subtle cold pre-dawn sky lightening after 04:00 AM
+            const dawnTint = THREE.MathUtils.smoothstep(state.nightProgress, 0.82, 1.0);
+            skyMat.uniforms.uHor.value.setHex(0x0a1724).lerp(new THREE.Color(0x47384d), dawnTint);
+            skyMat.uniforms.uTop.value.setHex(0x030812).lerp(new THREE.Color(0x162442), dawnTint);
+
+            // 2. Player Movement, Camera & Storm Rain
+            movePlayer(dt);
+            const bobY = (keys.w || keys.s || keys.a || keys.d) ? Math.sin(player.bobPhase) * 0.048 : 0;
+            state.camShake = Math.max(0, state.camShake - dt * 1.6);
+            const sx = (Math.random() - 0.5) * state.camShake * 0.16;
+            const sy = (Math.random() - 0.5) * state.camShake * 0.16;
+            camera.position.set(player.x + sx, player.y + EYE_H + bobY + sy, player.z);
+            camera.rotation.set(player.pitch, player.yaw, 0, 'YXZ');
+            camera.updateMatrixWorld();
+
+            // Update Location Label
+            let locLbl = '🪨 Island Courtyard';
+            if (player.inTower) locLbl = player.y > TOP_Y - 1.5 ? '🗼 Lantern Room (Top)' : (player.y > BASE_Y + 0.8 ? '🌀 Spiral Staircase' : '🗼 Lighthouse Base');
+            else if (player.inShed) locLbl = '🏚️ Old Oil Shed';
+            else if (isOnPier(player.x, player.z)) locLbl = '⚓ Wooden Pier';
+            $('hud-location').textContent = locLbl;
+            $('hud-carry').textContent = player.carryingOil ? '⛽ Carrying Oil Canister' : '✋ Hands Free';
+            $('hud-carry').className = player.carryingOil ? 'text-amber-300' : 'text-slate-300';
+
+            // Muffle storm wind & hide rain streaks while sheltered indoors!
+            const indoors = (player.inTower || player.inShed);
+            if (stormGain) {
+                const targetVol = state.audioEnabled ? (indoors ? 0.024 : 0.072) : 0;
+                stormGain.gain.value = THREE.MathUtils.lerp(stormGain.gain.value, targetVol, Math.min(1, dt * 4));
+            }
+            if (rainPoints) {
+                rainPoints.visible = !indoors;
+                if (!indoors) {
+                    rainPoints.position.set(player.x, player.y, player.z);
+                    const rp = rainPoints.geometry.attributes.position;
+                    for (let i = 0; i < rp.count; i++) {
+                        let ry = rp.getY(i) - 24 * dt;
+                        let rx = rp.getX(i) + 3.5 * dt;
+                        if (ry < -2) { ry = 18 + Math.random() * 4; rx = (Math.random() - 0.5) * 34; }
+                        rp.setXY(i, rx, ry);
+                    }
+                    rp.needsUpdate = true;
+                }
+            }
+
+            // 3. Handheld Brass Storm Lantern & Surge Flash
+            if (player.surgeCD > 0) player.surgeCD = Math.max(0, player.surgeCD - dt);
+            if (player.surgeFlash > 0) player.surgeFlash = Math.max(0, player.surgeFlash - dt * 3.5);
+            handFlameMesh.visible = player.lampOn;
+            handLanternLight.intensity = player.lampOn
+                ? (16 + Math.sin(state.elapsed * 22) * 1.4 + player.surgeFlash * 46)
+                : 0;
+            brassLanternRig.position.y = -0.32 + Math.sin(state.elapsed * 2.2) * 0.008;
+            $('bar-surge').style.width = `${Math.round((1 - player.surgeCD / SURGE_COOLDOWN) * 100)}%`;
+            $('val-surge').textContent = player.surgeCD <= 0 ? 'READY' : `${player.surgeCD.toFixed(1)}s`;
+            $('val-surge').className = player.surgeCD <= 0 ? 'font-mono-num text-emerald-300' : 'font-mono-num text-slate-400';
+
+            // 4. LIGHTHOUSE BEACON DEGRADATION, FRESNEL ROTATION & UNIFIED OPERATIONAL RULE!
+            const darkLampsCount = shoreLights.filter(s => !s.lit).length;
+            // Snuffed coastal lanterns let thick sea mist encroach, dirtying the Fresnel lens faster!
+            lh.oil = Math.max(0, lh.oil - 0.96 * dt);
+            lh.cleanliness = Math.max(0, lh.cleanliness - (0.64 + darkLampsCount * 0.18) * dt);
+            lh.rotationEnergy = Math.max(0, lh.rotationEnergy - 1.02 * dt);
+
+            const oilOK   = (lh.oil >= LH_MIN_OIL);
+            const cleanOK = (lh.cleanliness >= LH_MIN_CLEAN);
+            const rotOK   = (lh.rotationEnergy >= LH_MIN_ROT);
+            const beaconOperational = (oilOK && cleanOK && rotOK);
+
+            // Visually match operational state 1-to-1: stalled gears stop rotating, low oil/soot visibly sputters out!
+            const spinRate = rotOK ? (0.45 + (lh.rotationEnergy / 100) * 1.05) : 0;
+            lh.angle = (lh.angle + spinRate * dt) % (Math.PI * 2);
+            fresnelAssembly.rotation.y = lh.angle;
+            gearWheelMesh.rotation.z -= spinRate * dt * 2.4;
+
+            const sputter = oilOK ? 1.0 : (lh.oil > 1 && Math.sin(state.elapsed * 26) > 0.3 ? 0.18 : 0.0);
+            const cleanFactor = cleanOK ? (0.45 + (lh.cleanliness / 100) * 0.55) : 0.08;
+            lh.beamPower = sputter * cleanFactor;
+
+            sootMat.opacity = (1 - lh.cleanliness / 100) * 0.92;
+            beaconSpot.intensity = beaconOperational ? (lh.beamPower * 145) : (lh.beamPower * 25);
+            lanternRoomLight.intensity = oilOK ? 16 : (3 + sputter * 8);
+            beamConeA.visible = (lh.beamPower > 0.04);
+            beamConeB.visible = (lh.beamPower > 0.04);
+            beamConeA.material.opacity = beaconOperational ? (0.11 + lh.beamPower * 0.11) : (lh.beamPower * 0.06);
+
+            // Update Lighthouse HUD Bars with exact unambiguous failure callouts!
+            $('val-oil').textContent = `${Math.round(lh.oil)}%`;
+            $('bar-oil').style.width = `${lh.oil}%`;
+            $('lbl-oil').className = !oilOK ? 'text-rose-400 animate-pulse' : (lh.oil < 30 ? 'text-amber-300' : 'text-orange-300');
+
+            $('val-clean').textContent = `${Math.round(lh.cleanliness)}%`;
+            $('bar-clean').style.width = `${lh.cleanliness}%`;
+            $('lbl-clean').className = !cleanOK ? 'text-rose-400 animate-pulse' : (lh.cleanliness < 38 ? 'text-amber-300' : 'text-sky-300');
+
+            $('val-rot').textContent = `${Math.round(lh.rotationEnergy)}%`;
+            $('bar-rot').style.width = `${lh.rotationEnergy}%`;
+            $('lbl-rot').className = !rotOK ? 'text-rose-400 animate-pulse' : (lh.rotationEnergy < 28 ? 'text-amber-300' : 'text-amber-200');
+
+            const beaconEffective = beaconOperational ? Math.round(lh.beamPower * 100) : 0;
+            $('beacon-power-lbl').textContent = beaconOperational ? `Beacon: ${beaconEffective}%` : 'Beacon: OFFLINE!';
+            $('beacon-power-lbl').className = beaconOperational ? 'text-emerald-300' : 'text-rose-400 animate-pulse';
+
+            if (!oilOK) {
+                $('lh-state-tag').textContent = 'NO OIL!';
+                $('lh-state-tag').className = 'font-mono-num text-rose-400 animate-pulse';
+            } else if (!rotOK) {
+                $('lh-state-tag').textContent = 'STALLED!';
+                $('lh-state-tag').className = 'font-mono-num text-rose-400 animate-pulse';
+            } else if (!cleanOK) {
+                $('lh-state-tag').textContent = 'SOOT BLOCKED!';
+                $('lh-state-tag').className = 'font-mono-num text-rose-400 animate-pulse';
+            } else {
+                $('lh-state-tag').textContent = 'GUIDING OK';
+                $('lh-state-tag').className = 'font-mono-num text-emerald-300';
+            }
+
+            // 5. PERIODIC STORM LIGHTNING & DISTANT ABYSSAL LEVIATHAN!
+            state.lightningTimer -= dt;
+            if (state.lightningTimer <= 0) {
+                state.lightningTimer = 14 + Math.random() * 18;
+                state.lightningAlpha = 1.0;
+                setTimeout(() => { if (state.phase === 'PLAYING') playThunder(); }, 450 + Math.random() * 650);
+                // Occasionally surface the giant Dredge leviathan silhouette on the horizon during lightning!
+                if (state.nightProgress > 0.25 && Math.random() < 0.55) {
+                    const ang = Math.random() * Math.PI * 2;
+                    leviathan.group.position.set(Math.cos(ang) * 92, -14, Math.sin(ang) * 92);
+                    leviathan.group.rotation.y = ang + Math.PI;
+                    leviathan.targetY = -1.5;
+                    leviathan.timer = 4.5;
+                }
+            }
+            if (state.lightningAlpha > 0) {
+                state.lightningAlpha = Math.max(0, state.lightningAlpha - dt * 3.8);
+            }
+            $('lightning-flash').style.opacity = String(state.lightningAlpha * 0.48);
+            oceanMat.uniforms.uFlash.value = state.lightningAlpha;
+            moonLight.intensity = 0.72 + state.lightningAlpha * 2.6;
+
+            if (leviathan) {
+                if (leviathan.timer > 0) {
+                    leviathan.timer -= dt;
+                    if (leviathan.timer <= 0) leviathan.targetY = -18;
+                }
+                leviathan.y = THREE.MathUtils.lerp(leviathan.y, leviathan.targetY, Math.min(1, dt * 1.4));
+                leviathan.group.position.y = leviathan.y;
+            }
+
+            // Rowboat wave bob
+            if (rowboat) {
+                rowboat.position.y = -0.05 + Math.sin(state.elapsed * 2.1) * 0.22;
+                rowboat.rotation.z = Math.sin(state.elapsed * 1.7) * 0.10;
+            }
+
+            // 6. UPDATE PASSING SHIPS & REEF GUIDANCE!
+            state.shipSpawnTimer -= dt;
+            if (state.shipSpawnTimer <= 0 && ships.filter(s => s.state === 'approaching').length < 2) {
+                state.shipSpawnTimer = Math.max(26, 40 - state.nightProgress * 14);
+                spawnPassingShip();
+            }
+
+            const beamDirX = Math.sin(lh.angle), beamDirZ = Math.cos(lh.angle);
+            let approachingCount = 0;
+
+            for (let i = ships.length - 1; i >= 0; i--) {
+                const sh = ships[i];
+                if (sh.state === 'approaching') {
+                    approachingCount++;
+                    sh.x += Math.sin(sh.heading) * sh.speed * dt;
+                    sh.z += Math.cos(sh.heading) * sh.speed * dt;
+                    const distCenter = Math.hypot(sh.x, sh.z);
+
+                    // Check if Operational Sweeping Lighthouse Beam illuminates this vessel!
+                    // If Oil >= 15%, Lens >= 20%, and Gears >= 10%, the sweeping beam GUARANTEES safe guidance!
+                    if (beaconOperational && distCenter < 130) {
+                        const sxN = sh.x / distCenter, szN = sh.z / distCenter;
+                        const dot = Math.abs(sxN * beamDirX + szN * beamDirZ);
+                        if (dot > 0.90) {
+                            sh.beamExposure += dt * (1.8 + lh.beamPower);
+                            if (sh.beamExposure >= 0.28) {
+                                sh.state = 'guided';
+                                // Sharp ~120 deg turn so the guided ship visibly steers wide & clear of all reefs!
+                                sh.turnRate = (sh.id > 0.5 ? 1 : -1) * 1.15;
+                                sh.mastLightMat.color.setHex(0x34d399);
+                                state.shipsSaved++;
+                                $('hud-saved').textContent = state.shipsSaved;
+                                playFoghorn(118, 0.9, 0.12);
+                                showToast('⛵ VESSEL GUIDED SAFELY!', 'Ship spotted your beacon and veered clear of the reefs!');
+                            }
+                        }
+                    }
+
+                    // Periodic warning foghorn if getting close to reefs while unguided
+                    if (sh.state === 'approaching') {
+                        sh.hornCD -= dt;
+                        if (sh.hornCD <= 0 && distCenter < 88) {
+                            sh.hornCD = 7.5;
+                            playFoghorn(72, 1.4, 0.18);
+                        }
+
+                        // Reef Collision -> Shipwreck ONLY if still unguided (beacon failed!)
+                        if (distCenter < 48) {
+                            sh.state = 'wrecked';
+                            sh.wreckTimer = 5.0;
+                            sh.mastLightMat.color.setHex(0xff2244);
+                            state.shipsWrecked++;
+                            $('hud-wrecked').textContent = `${state.shipsWrecked}/3`;
+                            spawnBurst(new THREE.Vector3(sh.x, 3.0, sh.z), 0xff6b1a, 28, 7.5);
+                            playThunder();
+                            state.camShake = 0.7;
+                            const why = !oilOK ? 'Beacon ran out of Oil!' : (!rotOK ? 'Beacon Gears stalled!' : (!cleanOK ? 'Lens was blocked by soot!' : 'Beacon failed in time!'));
+                            showToast('💥 SHIPWRECK ON THE REEFS!', `${why} (${state.shipsWrecked}/3 lost)`);
+                            if (state.shipsWrecked >= 3) {
+                                triggerDeath(`Three vessels smashed onto the reefs (${why})`);
+                                return;
+                            }
+                        }
+                    }
+
+
+
+                } else if (sh.state === 'guided') {
+                    // Veer smoothly out to open safe sea & despawn cleanly!
+                    sh.heading += sh.turnRate * dt;
+                    sh.turnRate *= Math.exp(-0.55 * dt);
+                    sh.x += Math.sin(sh.heading) * (sh.speed * 1.45) * dt;
+                    sh.z += Math.cos(sh.heading) * (sh.speed * 1.45) * dt;
+                    if (Math.hypot(sh.x, sh.z) > 165) {
+                        scene.remove(sh.group);
+                        ships.splice(i, 1);
+                        continue;
+                    }
+                } else if (sh.state === 'wrecked') {
+                    sh.wreckTimer -= dt;
+                    sh.group.position.y -= 1.2 * dt;
+                    sh.group.rotation.z += 0.25 * dt;
+                    if (sh.wreckTimer <= 0) {
+                        scene.remove(sh.group);
+                        ships.splice(i, 1);
+                        continue;
+                    }
+                }
+
+                if (sh.state !== 'wrecked') {
+                    sh.group.position.set(sh.x, -0.25 + Math.sin(state.elapsed * 1.8 + sh.id * 10) * 0.42, sh.z);
+                    sh.group.rotation.y = sh.heading;
+                    sh.group.rotation.z = Math.sin(state.elapsed * 1.5 + sh.id * 5) * 0.08;
+                }
+            }
+            $('ship-banner').classList.toggle('hidden', approachingCount === 0);
+
+            // Gentle warmth vitality recovery while sheltered inside the Lighthouse Tower!
+            if (player.inTower && player.hp < 100) {
+                player.hp = Math.min(100, player.hp + 2.8 * dt);
+            }
+
+            // 7. UPDATE CREEPING SEA PHANTOMS (Escalates from 2 -> 6 as Dawn approaches & dark lamps accelerate spawns!)
+            state.phantomSpawnTimer -= dt;
+            // Progressive night escalation: 2 (22:00) -> 3 (23:30) -> 4 (01:00) -> 5 (02:30) -> 6 (03:30+)!
+            const maxPhantoms = Math.min(6, 2 + Math.floor(state.nightProgress * 5.2));
+            if (state.phantomSpawnTimer <= 0 && phantoms.length < maxPhantoms) {
+                const baseInterval = Math.max(9.5, 24.0 - state.nightProgress * 15.0);
+                // Extinguished shore lamps let phantoms crawl ashore noticeably faster!
+                state.phantomSpawnTimer = Math.max(7.0, baseInterval - darkLampsCount * 2.2);
+                spawnSeaPhantom();
+            }
+
+            let nearestPhDist = 999;
+            for (let i = phantoms.length - 1; i >= 0; i--) {
+                const ph = phantoms[i];
+                if (ph.attackCD > 0) ph.attackCD -= dt;
+
+                // Overhead Lighthouse Beam weakens phantoms over several sweeps (doesn't auto-wipe them instantly!)
+                if (beaconOperational) {
+                    const pr = Math.hypot(ph.x, ph.z) || 1;
+                    if (Math.abs((ph.x / pr) * beamDirX + (ph.z / pr) * beamDirZ) > 0.96) {
+                        ph.banishProg += dt * 0.72;
+                        if (ph.banishProg >= 1.15) {
+                            spawnBurst(new THREE.Vector3(ph.x, getExteriorGroundY(ph.x, ph.z) + 1.5, ph.z), 0xfef08a, 16, 4.5);
+                            scene.remove(ph.group);
+                            phantoms.splice(i, 1);
+                            state.phantomsBanished++;
+                            continue;
+                        }
+                    }
+                }
+
+                const dPlayer = Math.hypot(player.x - ph.x, player.z - ph.z);
+                const playerExposed = (!player.inTower && !player.inShed);
+                if (playerExposed && dPlayer < nearestPhDist) nearestPhDist = dPlayer;
+
+                // Phantoms prioritize creeping toward lit shore lamps; only chase player if you come within 8.5m outdoors!
+                const chasingPlayer = (playerExposed && dPlayer < 8.5);
+                let tx = 0, tz = 13.5;
+                if (chasingPlayer) {
+                    tx = player.x; tz = player.z;
+                } else {
+                    if (!ph.targetLamp || !ph.targetLamp.lit) {
+                        const lit = shoreLights.filter(s => s.lit);
+                        ph.targetLamp = lit.length > 0 ? lit[Math.floor(Math.random() * lit.length)] : null;
+                    }
+                    if (ph.targetLamp) { tx = ph.targetLamp.x; tz = ph.targetLamp.z; }
+                    else { tx = Math.sin(state.elapsed * 0.22 + ph.id * 9) * 12; tz = 14 + Math.cos(state.elapsed * 0.18 + ph.id * 6) * 7; }
+                }
+
+                const dx = tx - ph.x, dz = tz - ph.z;
+                const distT = Math.hypot(dx, dz) || 1;
+                // Slower than oil-carrying player (3.55 m/s) so hauling oil is ALWAYS fair & playable!
+                // Handheld Storm Lamp beam also slightly slows nearby phantoms!
+                let spd = chasingPlayer ? 2.25 : 1.55;
+                if (chasingPlayer && player.lampOn && dPlayer < 7.0) spd *= 0.82;
+                if (distT > 0.9) {
+                    ph.x += (dx / distT) * spd * dt;
+                    ph.z += (dz / distT) * spd * dt;
+                }
+                // Keep phantoms outside the stone Lighthouse Tower AND outside the wooden Oil Shed!
+                const rTow = Math.hypot(ph.x, ph.z);
+                if (rTow < TOWER_OUT_R + 1.0 && rTow > 0.01) {
+                    ph.x = (ph.x / rTow) * (TOWER_OUT_R + 1.0);
+                    ph.z = (ph.z / rTow) * (TOWER_OUT_R + 1.0);
+                }
+                if (ph.x > shedCollider.xMin - 0.8 && ph.x < shedCollider.xMax + 0.8 &&
+                    ph.z > shedCollider.zMin - 0.8 && ph.z < shedCollider.zMax + 0.8) {
+                    ph.x = shedCollider.xMax + 0.95;
+                }
+
+                const py = getExteriorGroundY(ph.x, ph.z);
+                const tPh = state.elapsed * 2.6 + i * 2.1;
+                ph.group.position.set(ph.x, py + Math.sin(tPh) * 0.18, ph.z);
+                ph.group.rotation.y = Math.atan2(dx, dz);
+                if (ph.armL && ph.armR) {
+                    ph.armL.rotation.x = Math.sin(tPh * 1.1) * 0.22 - 0.15;
+                    ph.armR.rotation.x = Math.cos(tPh * 1.1) * 0.22 - 0.15;
+                }
+                if (ph.headGroup) {
+                    ph.headGroup.rotation.z = Math.sin(tPh * 0.7) * 0.14;
+                }
+                if (ph.strips) {
+                    ph.strips.forEach((st, idx) => {
+                        st.mesh.rotation.x = 0.18 + Math.sin(tPh * 1.4 + idx) * 0.16;
+                    });
+                }
+                if (ph.mistRing) {
+                    ph.mistRing.rotation.z += dt * 1.4;
+                }
+
+                // Snuff out reached Coastal Shore Lantern!
+                if (ph.targetLamp && ph.targetLamp.lit && Math.hypot(ph.x - ph.targetLamp.x, ph.z - ph.targetLamp.z) < 1.6) {
+                    ph.targetLamp.lit = false;
+                    ph.targetLamp.light.intensity = 0;
+                    ph.targetLamp.bulbMat.color.setHex(0x1e293b);
+                    playPhantomHiss(0.75);
+                    showToast('💨 SHORE LIGHT EXTINGUISHED!', `A sea phantom snuffed out the ${ph.targetLamp.name}!`);
+                    ph.targetLamp = null;
+                }
+
+                // Strike Keeper only if outdoors (not sheltered in Tower or Oil Shed) & touching!
+                if (playerExposed && dPlayer < 1.65 && ph.attackCD <= 0) {
+                    ph.attackCD = 2.1;
+                    player.hp -= 22;
+                    state.damageFlash = 0.90;
+                    state.camShake = 0.50;
+                    playPhantomHiss(1.0);
+                    showToast('👁️ ABYSSAL GRASP!', '-22 Vitality • Press [LMB] Lantern Surge to banish it!');
+                    if (player.hp <= 0) {
+                        triggerDeath('Dragged into the freezing fog by the sea phantoms.');
+                        return;
+                    }
+                }
+            }
+
+            // Update Shore Lights HUD + Floating Snuffed Alerts
+            let litCnt = 0;
+            shoreLights.forEach(sl => {
+                if (sl.lit) {
+                    litCnt++;
+                    sl.light.intensity = 13.5 + Math.sin(state.elapsed * 18 + sl.x) * 1.4;
+                    sl.alertEl.classList.add('hidden');
+                } else {
+                    const d = Math.hypot(sl.x - player.x, sl.z - player.z);
+                    if (!player.inTower && d > 3.5 && d < 32) {
+                        _proj.set(sl.x, sl.y + 2.8, sl.z).project(camera);
+                        if (_proj.z > -1 && _proj.z < 1) {
+                            const px = (_proj.x * 0.5 + 0.5) * window.innerWidth;
+                            const py = (-_proj.y * 0.5 + 0.5) * window.innerHeight;
+                            sl.alertEl.style.left = `${THREE.MathUtils.clamp(px, 95, window.innerWidth - 95)}px`;
+                            sl.alertEl.style.top  = `${THREE.MathUtils.clamp(py, 72, window.innerHeight - 72)}px`;
+                            sl.alertEl.textContent = `💨 ${sl.name} Out`;
+                            sl.alertEl.classList.remove('hidden');
+                        } else sl.alertEl.classList.add('hidden');
+                    } else sl.alertEl.classList.add('hidden');
+                }
+            });
+            $('hud-shore-lights').textContent = `🏮 Shore Lights: ${litCnt}/3`;
+            $('hud-shore-lights').className = litCnt === 3 ? 'text-emerald-300' : (litCnt === 0 ? 'text-rose-400 animate-pulse' : 'text-amber-300');
+
+            // Dread Vignette & Heartbeat when Phantoms are close
+            $('phantom-banner').classList.toggle('hidden', phantoms.length === 0 || player.inTower);
+            if (phantoms.length > 0) {
+                $('phantom-banner').textContent = `👁️ ${phantoms.length} SEA PHANTOM${phantoms.length > 1 ? 'S' : ''} ASHORE — Lantern Flash [LMB] (${player.surgeCD <= 0 ? 'READY' : player.surgeCD.toFixed(1) + 's'})`;
+            }
+            if (!player.inTower && nearestPhDist < 18) {
+                const dread = 1 - THREE.MathUtils.clamp((nearestPhDist - 3) / 15, 0, 1);
+                $('dread-vignette').style.opacity = String(dread * 0.85);
+                state.heartbeatCD -= dt;
+                if (state.heartbeatCD <= 0) {
+                    state.heartbeatCD = Math.max(0.42, 1.25 - dread * 0.78);
+                    playHeartbeat(dread);
+                }
+            } else {
+                $('dread-vignette').style.opacity = '0';
+            }
+
+            // 8. 3D-Projected Contextual Menu & Vitals Refresh
+            const inter = findBestInteraction();
+            const ip = $('interact-prompt');
+            if (inter) {
+                ip.classList.remove('hidden');
+                $('interact-title').textContent = inter.title;
+                $('interact-sub').innerHTML = inter.subHtml || '';
+
+                const bw = $('interact-bar-wrap');
+                if (inter.showBar) {
+                    bw.classList.remove('hidden');
+                    const b = $('interact-bar');
+                    b.style.width = `${inter.progressPct}%`;
+                    b.className = `h-full bg-gradient-to-r ${inter.barColor} rounded-full transition-all duration-100`;
+                    $('interact-pct').textContent = `${inter.progressPct}%`;
+                    $('interact-bar-lbl').textContent = inter.progressLabel;
+                } else bw.classList.add('hidden');
+
+                const ke = $('interact-keys');
+                if (inter.keysHtml) { ke.classList.remove('hidden'); ke.innerHTML = inter.keysHtml; }
+                else ke.classList.add('hidden');
+
+                let okP = false;
+                if (inter.worldPos) {
+                    _proj.copy(inter.worldPos).project(camera);
+                    if (_proj.z > -1 && _proj.z < 1) {
+                        const rx = (_proj.x * 0.5 + 0.5) * window.innerWidth;
+                        const ry = (-_proj.y * 0.5 + 0.5) * window.innerHeight;
+                        ip.style.left = `${THREE.MathUtils.clamp(rx, 145, window.innerWidth - 145)}px`;
+                        ip.style.top  = `${THREE.MathUtils.clamp(ry, 125, window.innerHeight - 125)}px`;
+                        $('interact-arrow').classList.remove('hidden');
+                        okP = true;
+                    }
+                }
+                if (!okP) { ip.style.left = '50%'; ip.style.top = '56%'; $('interact-arrow').classList.add('hidden'); }
+            } else {
+                ip.classList.add('hidden');
+            }
+
+            $('val-hp').textContent = Math.max(0, Math.round(player.hp));
+            $('bar-hp').style.width = `${Math.max(0, player.hp)}%`;
+            if (state.damageFlash > 0) state.damageFlash = Math.max(0, state.damageFlash - dt * 2.5);
+            $('damage-vignette').style.opacity = String(state.damageFlash);
+        }
+
+        // ============================================================================
+        // START / VICTORY / DEATH & INPUT EVENTS
+        // ============================================================================
+        function showToast(title, sub) {
+            const el = document.createElement('div');
+            el.className = 'sea-toast sea-glass rounded-2xl px-4 py-2 text-center border border-amber-400/55';
+            el.innerHTML = `<div class="text-xs font-black text-amber-300 uppercase tracking-tight">${title}</div><div class="text-[11px] text-white/90 font-semibold">${sub}</div>`;
+            $('toast-layer').appendChild(el);
+            setTimeout(() => el.remove(), 2450);
+        }
+
+        function startNightWatch() {
+            ensureAudio();
+            // Clear dynamic ships, phantoms & particles
+            ships.forEach(s => scene.remove(s.group));
+            phantoms.forEach(p => scene.remove(p.group));
+            particles.forEach(p => scene.remove(p.mesh));
+            ships = []; phantoms = []; particles = [];
+
+            // Restore all 3 coastal shore lights
+            shoreLights.forEach(sl => {
+                sl.lit = true;
+                sl.light.intensity = 14;
+                sl.bulbMat.color.setHex(0xfde047);
+                sl.alertEl.classList.add('hidden');
+            });
+
+            player.x = 0; player.y = BASE_Y; player.z = 9.2;
+            player.yaw = 0; player.pitch = 0.14; // Facing straight north at the tall Lighthouse!
+            player.inTower = false; player.inShed = false;
+            player.hp = 100; player.carryingOil = false; player.lampOn = true;
+            player.surgeCD = 0; player.surgeFlash = 0;
+            carriedCanRig.visible = false;
+            keys.w = keys.s = keys.a = keys.d = keys.shift = false;
+
+            lh.oil = 88; lh.cleanliness = 96; lh.rotationEnergy = 92; lh.angle = 0;
+
+            state.phase = 'PLAYING';
+            state.nightProgress = 0;
+            state.shipsSaved = 0;
+            state.shipsWrecked = 0;
+            state.phantomsBanished = 0;
+            state.shipSpawnTimer = 14;
+            state.phantomSpawnTimer = 20;
+            state.lightningTimer = 7;
+            state.damageFlash = 0;
+            state.camShake = 0;
+
+            $('hud-saved').textContent = '0';
+            $('hud-wrecked').textContent = '0/3';
+            $('lamp-toggle-lbl').textContent = '🏮 Storm Lamp [L]: ON';
+            $('damage-vignette').style.opacity = '0';
+            $('dread-vignette').style.opacity = '0';
+            $('lightning-flash').style.opacity = '0';
+            $('ship-banner').classList.add('hidden');
+            $('phantom-banner').classList.add('hidden');
+            $('interact-prompt').classList.add('hidden');
+            $('toast-layer').innerHTML = '';
+
+            $('start-modal').classList.add('hidden');
+            $('gameover-modal').classList.add('hidden');
+            $('victory-modal').classList.add('hidden');
+            $('game-hud').classList.remove('hidden');
+            $('reticle').classList.remove('hidden');
+
+            const c = $('canvas-container');
+            if (c.requestPointerLock) try { c.requestPointerLock(); } catch (_) {}
+            playFoghorn(84, 1.5, 0.14);
+            showToast('⛈️ NIGHT WATCH BEGUN', 'Climb the spiral stairs to tend the Beacon — oil is in the West Shed!');
+        }
+
+        function triggerDeath(cause) {
+            if (state.phase === 'DEAD') return;
+            state.phase = 'DEAD';
+            if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock();
+            $('go-cause').textContent = cause;
+            $('go-clock').textContent = $('hud-clock').textContent;
+            $('go-saved').textContent = state.shipsSaved;
+            $('go-banished').textContent = state.phantomsBanished;
+            $('interact-prompt').classList.add('hidden');
+            $('reticle').classList.add('hidden');
+            $('gameover-modal').classList.remove('hidden');
+        }
+
+        function triggerVictory() {
+            state.phase = 'VICTORY';
+            if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock();
+            $('vic-saved').textContent = state.shipsSaved;
+            $('vic-wrecked').textContent = state.shipsWrecked;
+            $('vic-banished').textContent = state.phantomsBanished;
+            $('interact-prompt').classList.add('hidden');
+            $('reticle').classList.add('hidden');
+            $('victory-modal').classList.remove('hidden');
+            [392, 494, 587, 784].forEach((f, i) => setTimeout(() => playTone(f, 0.85, 'triangle', 0.08), i * 120));
+        }
+
+        function setupEvents() {
+            const container = $('canvas-container');
+
+            document.addEventListener('pointerlockchange', () => {
+                pointerLocked = (document.pointerLockElement === container);
+                container.classList.toggle('locked', pointerLocked);
+                $('lock-banner').classList.toggle('hidden', pointerLocked || state.phase !== 'PLAYING');
+            });
+
+            container.addEventListener('pointerdown', (e) => {
+                if (state.phase !== 'PLAYING') return;
+                ensureAudio();
+                if (!pointerLocked) {
+                    if (container.requestPointerLock) try { container.requestPointerLock(); } catch (_) {}
+                    return;
+                }
+                if (e.button === 0) triggerLanternSurge();
+                else if (e.button === 2) {
+                    player.lampOn = !player.lampOn;
+                    playTone(player.lampOn ? 820 : 420, 0.06, 'sine', 0.05);
+                    $('lamp-toggle-lbl').textContent = player.lampOn ? '🏮 Storm Lamp [L]: ON' : '🏮 Storm Lamp [L]: OFF';
+                }
+            });
+            container.addEventListener('contextmenu', (e) => e.preventDefault());
+
+            window.addEventListener('pointermove', (e) => {
+                if (!pointerLocked || state.phase !== 'PLAYING') return;
+                player.yaw -= (e.movementX || 0) * 0.0022;
+                player.pitch = THREE.MathUtils.clamp(player.pitch - (e.movementY || 0) * 0.0022, -1.28, 1.28);
+            });
+
+            window.addEventListener('keydown', (e) => {
+                const c = e.code;
+                if (c === 'KeyW' || c === 'ArrowUp')    keys.w = true;
+                if (c === 'KeyS' || c === 'ArrowDown')  keys.s = true;
+                if (c === 'KeyA' || c === 'ArrowLeft')  keys.a = true;
+                if (c === 'KeyD' || c === 'ArrowRight') keys.d = true;
+                if (c === 'ShiftLeft' || c === 'ShiftRight') keys.shift = true;
+
+                if (e.repeat) return;
+                if (c === 'KeyM') {
+                    state.audioEnabled = !state.audioEnabled;
+                    $('audio-icon').textContent = state.audioEnabled ? '🔊' : '🔇';
+                    if (stormGain && !state.audioEnabled) stormGain.gain.value = 0;
+                }
+                if (state.phase !== 'PLAYING') return;
+
+                if (c === 'KeyE') triggerInteract();
+                else if (c === 'KeyL') {
+                    player.lampOn = !player.lampOn;
+                    playTone(player.lampOn ? 820 : 420, 0.06, 'sine', 0.05);
+                    $('lamp-toggle-lbl').textContent = player.lampOn ? '🏮 Storm Lamp [L]: ON' : '🏮 Storm Lamp [L]: OFF';
+                }
+            });
+
+            window.addEventListener('keyup', (e) => {
+                const c = e.code;
+                if (c === 'KeyW' || c === 'ArrowUp')    keys.w = false;
+                if (c === 'KeyS' || c === 'ArrowDown')  keys.s = false;
+                if (c === 'KeyA' || c === 'ArrowLeft')  keys.a = false;
+                if (c === 'KeyD' || c === 'ArrowRight') keys.d = false;
+                if (c === 'ShiftLeft' || c === 'ShiftRight') keys.shift = false;
+            });
+
+            $('btn-start').addEventListener('click', startNightWatch);
+            $('btn-retry').addEventListener('click', startNightWatch);
+            $('btn-restart').addEventListener('click', startNightWatch);
+            $('btn-victory-replay').addEventListener('click', startNightWatch);
+            $('btn-audio').addEventListener('click', () => {
+                state.audioEnabled = !state.audioEnabled;
+                $('audio-icon').textContent = state.audioEnabled ? '🔊' : '🔇';
+                if (stormGain && !state.audioEnabled) stormGain.gain.value = 0;
+            });
+        }
+
+        // ============================================================================
+        // INIT & 60 FPS RENDER LOOP
+        // ============================================================================
+        function init() {
+            const container = $('canvas-container');
+            scene = new THREE.Scene();
+
+            camera = new THREE.PerspectiveCamera(68, window.innerWidth / window.innerHeight, 0.08, 320);
+            camera.rotation.order = 'YXZ';
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer.toneMappingExposure = 1.08;
+            container.appendChild(renderer.domElement);
+
+            clock = new THREE.Clock();
+            createTextures();
+            buildAtmosphereAndSea();
+            buildFirstPersonRig();
+            buildIslandAndStructures();
+            setupEvents();
+
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            });
+
+            animate();
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const dt = Math.min(clock.getDelta(), 0.05);
+            state.elapsed += dt;
+
+            if (oceanMat) oceanMat.uniforms.uTime.value = state.elapsed;
+
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.life -= dt;
+                p.vel.y -= 7.5 * dt;
+                p.mesh.position.addScaledVector(p.vel, dt);
+                p.mesh.scale.setScalar(Math.max(0.05, p.life / p.maxLife));
+                if (p.life <= 0) { scene.remove(p.mesh); particles.splice(i, 1); }
+            }
+
+            if (state.phase === 'PLAYING') {
+                updateSimulation(dt);
+            } else if (state.phase === 'START') {
+                // Dramatic stormy sea orbit around the sweeping Lighthouse Island!
+                const ang = state.elapsed * 0.14;
+                camera.position.set(Math.cos(ang) * 28, 12.5 + Math.sin(ang * 0.7) * 2.5, Math.sin(ang) * 28);
+                camera.lookAt(0, 8.5, 0);
+                if (fresnelAssembly) fresnelAssembly.rotation.y += dt * 0.9;
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        window.addEventListener('load', init);
+    </script>
+</body>
+</html>
