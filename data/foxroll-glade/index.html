@@ -1,0 +1,2336 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Foxroll Glade — 3D Forest Marble Shooter</title>
+    <script src="../../lib/game_base.js"></script>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&family=Inter:wght@400;600;700;800&family=JetBrains+Mono:wght@700;800&display=swap" rel="stylesheet">
+
+    <!-- Three.js v0.160.0 ES Modules -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
+            }
+        }
+    </script>
+
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            font-family: 'Inter', sans-serif;
+            background-color: #132518;
+            color: #f8fafc;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: none;
+        }
+
+        .font-display { font-family: 'Fredoka', sans-serif; }
+        .font-mono-num {
+            font-family: 'JetBrains Mono', monospace;
+            font-variant-numeric: tabular-nums;
+        }
+
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+            cursor: crosshair;
+        }
+
+        .glade-glass {
+            background: rgba(14, 26, 18, 0.80);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(254, 243, 199, 0.20);
+            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.50);
+        }
+
+        .opt-btn {
+            transition: transform 0.12s ease, border-color 0.12s ease, background-color 0.12s ease;
+        }
+        .opt-btn.active {
+            background: rgba(245, 158, 11, 0.26);
+            border-color: #fbbf24;
+            color: #fef3c7;
+            transform: translateY(-1px);
+        }
+
+        #popup-layer {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 30;
+            overflow: hidden;
+        }
+
+        @keyframes popFloat {
+            0%   { opacity: 0; transform: translate(-50%, 10px) scale(0.72); }
+            18%  { opacity: 1; transform: translate(-50%, -6px) scale(1.12); }
+            75%  { opacity: 1; transform: translate(-50%, -28px) scale(1.0); }
+            100% { opacity: 0; transform: translate(-50%, -52px) scale(0.92); }
+        }
+        .score-pop {
+            position: fixed;
+            pointer-events: none;
+            animation: popFloat 0.95s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+            text-shadow: 0 3px 14px rgba(0, 0, 0, 0.78);
+            white-space: nowrap;
+        }
+
+        #danger-vignette {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 12;
+            background: radial-gradient(circle, transparent 52%, rgba(220, 38, 38, 0.52) 100%);
+            opacity: 0;
+            transition: opacity 0.2s ease;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- 3D Forest Glade Viewport -->
+    <div id="canvas-container"></div>
+
+    <!-- Birdhouse Danger Pulse Overlay -->
+    <div id="danger-vignette"></div>
+
+    <!-- Floating Combo & Score Popups -->
+    <div id="popup-layer"></div>
+
+    <!-- ========================================================================
+         IN-GAME HUD
+         ======================================================================== -->
+    <div id="game-hud" class="hidden fixed inset-0 pointer-events-none z-20 p-3 sm:p-4 flex flex-col justify-between">
+
+        <!-- TOP BAR -->
+        <div class="flex items-start justify-between gap-2.5">
+
+            <!-- TOP-LEFT: Score, Best & Config Tag -->
+            <div class="glade-glass rounded-2xl px-4 py-2 min-w-[144px]">
+                <div class="flex items-center justify-between gap-2">
+                    <span class="text-[10px] font-extrabold uppercase tracking-widest text-emerald-200/80">Score</span>
+                    <span id="hud-mode-tag" class="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-[9px] font-black uppercase text-amber-200">MED • MED</span>
+                </div>
+                <div id="hud-score" class="font-display font-mono-num text-3xl font-bold text-white leading-none mt-0.5">0</div>
+                <div class="text-[10px] font-mono-num font-bold text-amber-300 mt-1">
+                    👑 Best: <span id="hud-best">0</span>
+                </div>
+            </div>
+
+            <!-- TOP-CENTER: Wave Spawn Progress & Cardinal Alert -->
+            <div class="flex flex-col items-center gap-1.5 flex-1 max-w-sm">
+                <div class="glade-glass rounded-2xl px-3.5 py-2 w-full">
+                    <div class="flex justify-between items-center text-[10px] font-extrabold uppercase tracking-wider mb-1">
+                        <span id="hud-wave-lbl" class="text-emerald-200"><span id="hud-wave-prefix">🦊 Foxes in Burrow: </span><strong id="hud-remaining" class="font-mono-num text-white">48</strong></span>
+                        <span id="hud-track-cnt" class="font-mono-num text-amber-300">On Path: 0</span>
+                    </div>
+                    <div class="h-2.5 bg-black/55 rounded-full overflow-hidden border border-white/10">
+                        <div id="bar-wave" class="h-full bg-gradient-to-r from-amber-400 via-orange-400 to-emerald-400 rounded-full transition-all duration-150" style="width: 0%;"></div>
+                    </div>
+                </div>
+
+                <!-- Cardinal Panic Alert -->
+                <div id="panic-banner" class="hidden glade-glass rounded-full px-4 py-1 border-2 border-rose-400/80 bg-rose-950/75 text-[11px] font-black text-rose-200 animate-pulse">
+                    🐦 CARDINALS PANICKING! Foxes almost at the Birdhouse!
+                </div>
+            </div>
+
+            <!-- TOP-RIGHT: New Track, Menu & Sound -->
+            <div class="pointer-events-auto glade-glass rounded-2xl p-1.5 flex items-center gap-1.5 text-xs">
+                <button id="btn-audio" type="button" title="Toggle Sound (M)" class="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold flex items-center justify-center cursor-pointer transition">
+                    <span id="audio-icon">🔊</span>
+                </button>
+                <button id="btn-new-track" type="button" title="Generate Fresh Random Track (R)" class="px-2.5 h-9 rounded-xl bg-white/10 hover:bg-emerald-500/35 text-emerald-200 font-bold flex items-center justify-center gap-1 cursor-pointer transition">
+                    <span>🎲</span><span class="hidden sm:inline text-[11px]">New Path</span>
+                </button>
+                <button id="btn-menu" type="button" title="Settings / Mode Menu" class="px-2.5 h-9 rounded-xl bg-white/10 hover:bg-amber-500/35 text-amber-200 font-bold flex items-center justify-center cursor-pointer transition text-[11px]">
+                    ⚙️
+                </button>
+            </div>
+        </div>
+
+        <!-- BOTTOM BAR: Active / Next Fox Marble Swapper & Hints -->
+        <div class="flex items-end justify-between gap-3">
+            <div class="pointer-events-auto glade-glass rounded-2xl px-3.5 py-2 flex items-center gap-3">
+                <div class="flex items-center gap-2">
+                    <div id="swatch-cur" class="w-8 h-8 rounded-full border-2 border-white shadow-lg flex items-center justify-center text-sm" style="background:#ef4444;">🦊</div>
+                    <div>
+                        <div class="text-[9px] font-extrabold uppercase text-slate-400">Loaded</div>
+                        <div id="lbl-cur-col" class="text-[11px] font-bold text-white leading-tight">Ruby Fox</div>
+                    </div>
+                </div>
+                <button id="btn-swap" type="button" title="Swap Marble (Right-Click / Space)" class="px-2 py-1 rounded-xl bg-white/10 hover:bg-amber-400/25 border border-white/15 text-amber-200 text-xs font-black cursor-pointer transition">
+                    ⇄
+                </button>
+                <div class="flex items-center gap-1.5 opacity-90">
+                    <div id="swatch-next" class="w-6 h-6 rounded-full border border-white/60 shadow flex items-center justify-center text-[10px]" style="background:#3b82f6;">🦊</div>
+                    <div class="text-[9px] font-bold uppercase text-slate-400">Next</div>
+                </div>
+            </div>
+
+            <div class="glade-glass rounded-full px-4 py-1.5 text-[11px] text-emerald-100/90 font-semibold hidden md:block">
+                <strong class="text-amber-300">Aim &amp; Click</strong> Shoot Fox Ball •
+                <strong class="text-cyan-300">Right-Click / Space</strong> Swap Color •
+                Match <strong class="text-lime-300">3+ Same Foxes</strong> to Clear &amp; Protect the Cardinals!
+            </div>
+
+            <div class="glade-glass rounded-2xl px-3.5 py-2 text-right min-w-[110px] hidden sm:block">
+                <div class="text-[9px] font-extrabold uppercase text-slate-400">Cardinals</div>
+                <div id="hud-cardinal-mood" class="text-xs font-black text-emerald-300 mt-0.5">🐦 Pecking Calmly</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================================
+         START / SETTINGS MODAL (TRACK SIZE + DIFFICULTY SELECTOR)
+         ======================================================================== -->
+    <div id="start-modal" class="fixed inset-0 z-40 bg-emerald-950/72 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="glade-glass rounded-3xl p-6 max-w-lg w-full border border-amber-200/30 text-center shadow-2xl">
+            <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-rose-500/20 border border-rose-400/40 text-rose-200 text-[11px] font-extrabold uppercase tracking-wider mb-2">
+                <span>🦊🌲🐦</span><span>3D Forest Marble Shooter</span>
+            </div>
+            <h1 class="font-display text-4xl sm:text-5xl font-bold text-amber-50 tracking-tight">Foxroll Glade</h1>
+            <p class="text-xs sm:text-sm text-emerald-100/85 mt-2 leading-relaxed">
+                Mischievous rolling fox-balls are pouring out of the forest burrow toward the plump red cardinals' birdhouse! Fire matching fox-balls from your wooden cannon to connect <strong class="text-amber-300">3 or more of the same color</strong>, trigger chain combos, and clear every fox before they reach the nest.
+            </p>
+
+            <!-- TRACK SIZE SELECTOR -->
+            <div class="mt-4 text-left">
+                <div class="text-[10px] font-extrabold uppercase tracking-widest text-emerald-200/80 mb-1.5 px-1">🗺️ Track Size (Random Path Every Run)</div>
+                <div class="grid grid-cols-3 gap-2">
+                    <button data-size="small" type="button" class="opt-btn rounded-2xl p-2.5 bg-white/5 border-2 border-white/15 hover:border-amber-400/60 text-center cursor-pointer">
+                        <div class="font-display font-bold text-sm">Small</div>
+                        <div class="text-[10px] text-slate-300">~225 Foxes • Short Loop</div>
+                    </button>
+                    <button data-size="medium" type="button" class="opt-btn active rounded-2xl p-2.5 bg-white/5 border-2 border-white/15 hover:border-amber-400/60 text-center cursor-pointer">
+                        <div class="font-display font-bold text-sm">Medium</div>
+                        <div class="text-[10px] text-slate-300">~350 Foxes • Full Trail</div>
+                    </button>
+                    <button data-size="large" type="button" class="opt-btn rounded-2xl p-2.5 bg-white/5 border-2 border-white/15 hover:border-amber-400/60 text-center cursor-pointer">
+                        <div class="font-display font-bold text-sm">Large</div>
+                        <div class="text-[10px] text-slate-300">~490 Foxes • Grand Coil</div>
+                    </button>
+                </div>
+            </div>
+
+            <!-- DIFFICULTY SELECTOR -->
+            <div class="mt-3.5 text-left">
+                <div class="text-[10px] font-extrabold uppercase tracking-widest text-emerald-200/80 mb-1.5 px-1">⚡ Difficulty</div>
+                <div class="grid grid-cols-3 gap-2">
+                    <button data-diff="easy" type="button" class="opt-btn rounded-2xl p-2.5 bg-white/5 border-2 border-white/15 hover:border-emerald-400/60 text-center cursor-pointer">
+                        <div class="font-display font-bold text-sm text-emerald-300">Easy</div>
+                        <div class="text-[10px] text-slate-300">4 Colors • Relaxed</div>
+                    </button>
+                    <button data-diff="medium" type="button" class="opt-btn active rounded-2xl p-2.5 bg-white/5 border-2 border-white/15 hover:border-amber-400/60 text-center cursor-pointer">
+                        <div class="font-display font-bold text-sm text-amber-300">Medium</div>
+                        <div class="text-[10px] text-slate-300">5 Colors • Classic</div>
+                    </button>
+                    <button data-diff="hard" type="button" class="opt-btn rounded-2xl p-2.5 bg-white/5 border-2 border-white/15 hover:border-rose-400/60 text-center cursor-pointer">
+                        <div class="font-display font-bold text-sm text-rose-400">Hard</div>
+                        <div class="text-[10px] text-slate-300">6 Colors • Fast!</div>
+                    </button>
+                </div>
+            </div>
+
+            <button id="btn-start" type="button" class="mt-5 w-full py-3.5 rounded-2xl bg-gradient-to-r from-amber-400 via-orange-400 to-rose-400 hover:from-amber-300 hover:to-rose-300 text-slate-950 font-display font-bold text-base uppercase tracking-wider shadow-xl cursor-pointer transition">
+                Defend the Birdhouse!
+            </button>
+        </div>
+    </div>
+
+    <!-- ========================================================================
+         GAME OVER MODAL
+         ======================================================================== -->
+    <div id="gameover-modal" class="hidden fixed inset-0 z-50 bg-slate-950/78 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="glade-glass rounded-3xl p-6 max-w-sm w-full border-2 border-rose-500/60 text-center shadow-2xl">
+            <div class="text-5xl mb-2">🦊🏠💨</div>
+            <h2 class="font-display text-3xl font-bold text-rose-400 uppercase tracking-tight">Nest Invaded!</h2>
+            <p class="text-xs text-slate-200 font-semibold mt-1">The rolling foxes reached the birdhouse and startled the fat cardinals away!</p>
+
+            <div class="grid grid-cols-3 gap-2 my-5">
+                <div class="rounded-2xl bg-white/5 border border-white/10 p-3">
+                    <div class="text-[9px] uppercase text-slate-400 font-bold">Score</div>
+                    <div id="go-score" class="font-mono-num text-xl font-black text-white mt-0.5">0</div>
+                </div>
+                <div class="rounded-2xl bg-white/5 border border-white/10 p-3">
+                    <div class="text-[9px] uppercase text-slate-400 font-bold">Cleared</div>
+                    <div id="go-cleared" class="font-mono-num text-xl font-black text-lime-300 mt-0.5">24</div>
+                </div>
+                <div class="rounded-2xl bg-white/5 border border-white/10 p-3">
+                    <div class="text-[9px] uppercase text-slate-400 font-bold">Max Combo</div>
+                    <div id="go-combo" class="font-mono-num text-xl font-black text-amber-300 mt-0.5">×3</div>
+                </div>
+            </div>
+
+            <div class="flex gap-2">
+                <button id="btn-go-menu" type="button" class="px-4 py-3.5 rounded-2xl bg-white/10 hover:bg-white/20 text-white font-display font-bold text-sm cursor-pointer transition">
+                    ⚙️ Setup
+                </button>
+                <button id="btn-retry" type="button" class="flex-1 py-3.5 rounded-2xl bg-gradient-to-r from-amber-400 to-rose-500 hover:from-amber-300 hover:to-rose-400 text-slate-950 font-display font-bold text-sm uppercase tracking-wider shadow-xl cursor-pointer transition">
+                    🎲 New Random Path
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================================
+         VICTORY MODAL (ALL FOX BALLS CLEARED!)
+         ======================================================================== -->
+    <div id="victory-modal" class="hidden fixed inset-0 z-50 bg-emerald-950/72 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="glade-glass rounded-3xl p-6 max-w-sm w-full border-2 border-lime-400/70 text-center shadow-2xl">
+            <div class="text-5xl mb-2">🐦❤️🏆</div>
+            <h2 class="font-display text-3xl font-bold text-lime-300 uppercase tracking-tight">Birdhouse Saved!</h2>
+            <p class="text-xs text-emerald-100 font-semibold mt-1">Every fox-ball cleared! The plump red cardinals are happily pecking seeds in peace.</p>
+
+            <div class="grid grid-cols-3 gap-2 my-5">
+                <div class="rounded-2xl bg-white/5 border border-white/10 p-3">
+                    <div class="text-[9px] uppercase text-emerald-200/75 font-bold">Final Score</div>
+                    <div id="vic-score" class="font-mono-num text-xl font-black text-amber-300 mt-0.5">3200</div>
+                </div>
+                <div class="rounded-2xl bg-white/5 border border-white/10 p-3">
+                    <div class="text-[9px] uppercase text-emerald-200/75 font-bold">Max Combo</div>
+                    <div id="vic-combo" class="font-mono-num text-xl font-black text-orange-300 mt-0.5">×4</div>
+                </div>
+                <div class="rounded-2xl bg-white/5 border border-white/10 p-3">
+                    <div class="text-[9px] uppercase text-emerald-200/75 font-bold">Best Score</div>
+                    <div id="vic-best" class="font-mono-num text-xl font-black text-white mt-0.5">3200</div>
+                </div>
+            </div>
+
+            <div class="flex gap-2">
+                <button id="btn-vic-menu" type="button" class="px-4 py-3.5 rounded-2xl bg-white/10 hover:bg-white/20 text-white font-display font-bold text-sm cursor-pointer transition">
+                    ⚙️ Setup
+                </button>
+                <button id="btn-vic-next" type="button" class="flex-1 py-3.5 rounded-2xl bg-gradient-to-r from-lime-400 via-emerald-400 to-amber-400 hover:from-lime-300 hover:to-amber-300 text-slate-950 font-display font-bold text-sm uppercase tracking-wider shadow-xl cursor-pointer transition">
+                    🎲 Play New Trail →
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================================
+         MAIN 3D FOXROLL GLADE ENGINE
+         ======================================================================== -->
+    <script type="module">
+        import * as THREE from 'three';
+
+        const $ = (id) => document.getElementById(id);
+
+        // ============================================================================
+        // GAME CONFIGURATION PRESETS (TRACK SIZE × DIFFICULTY)
+        // ============================================================================
+        const BALL_R = 0.57;
+        const BALL_D = BALL_R * 2;        // 1.14 m exact spacing between touching fox-balls
+        const SHOT_SPEED = 36.0;
+        const PULLBACK_SPEED = 8.4;
+
+        const SIZE_PRESETS = {
+            small:  { label: 'SM',  turns: 1.45, rStart: 11.4, rEnd: 5.2, amp1: 1.25, amp2: 0.48, pts: 38, baseCount: 225, camY: 27.5, camZ: 17.5, introCount: 14 },
+            medium: { label: 'MED', turns: 2.15, rStart: 14.5, rEnd: 5.0, amp1: 1.35, amp2: 0.50, pts: 56, baseCount: 350, camY: 34.5, camZ: 22.0, introCount: 18 },
+            large:  { label: 'LG',  turns: 2.95, rStart: 17.6, rEnd: 4.8, amp1: 1.25, amp2: 0.46, pts: 76, baseCount: 490, camY: 41.5, camZ: 26.5, introCount: 24 }
+        };
+
+        const DIFF_PRESETS = {
+            easy:   { label: 'EASY', colors: 4, speed: 1.50, countMul: 0.90, clumpProb: 0.46 },
+            medium: { label: 'MED',  colors: 5, speed: 2.05, countMul: 1.08, clumpProb: 0.40 },
+            hard:   { label: 'HARD', colors: 6, speed: 2.65, countMul: 1.28, clumpProb: 0.34 }
+        };
+
+        // 6 High-Contrast Distinct Fox-Marble Color Personalities!
+        const FOX_PALETTE = [
+            { name: 'Crimson Fox',  hex: '#e11d48', furMain: '#e11d48', furDark: '#881337', earTip: '#4c0519', cheek: '#fff1f2', part: 0xf43f5e },
+            { name: 'Amber Fox',    hex: '#f59e0b', furMain: '#f59e0b', furDark: '#b45309', earTip: '#451a03', cheek: '#fffbeb', part: 0xfbbf24 },
+            { name: 'Emerald Fox',  hex: '#10b981', furMain: '#10b981', furDark: '#047857', earTip: '#022c22', cheek: '#ecfdf5', part: 0x34d399 },
+            { name: 'Azure Fox',    hex: '#2563eb', furMain: '#3b82f6', furDark: '#1d4ed8', earTip: '#172554', cheek: '#eff6ff', part: 0x60a5fa },
+            { name: 'Violet Fox',   hex: '#9333ea', furMain: '#a855f7', furDark: '#6b21a8', earTip: '#2e1065', cheek: '#faf5ff', part: 0xc084fc },
+            { name: 'Cyan Fox',     hex: '#06b6d4', furMain: '#06b6d4', furDark: '#0e7490', earTip: '#083344', cheek: '#ecfeff', part: 0x22d3ee }
+        ];
+
+        // ============================================================================
+        // GLOBAL THREE.JS & RUNTIME STATE
+        // ============================================================================
+        let scene, camera, renderer, clock;
+        let raycaster = new THREE.Raycaster();
+        let aimPlane  = new THREE.Plane(new THREE.Vector3(0, 1, 0), -BALL_R);
+        let aimHitPt  = new THREE.Vector3();
+
+        let levelGroup = null;
+        let grassMat = null;
+        let cannonGroup = null, cannonBarrelPivot = null;
+        let loadedPreviewMesh = null, nextPreviewMesh = null;
+        let aimDots = [];
+        let dangerRingMesh = null;
+
+        // Shared Fox Marble Geometry, World Textures & Muzzle Flash Light
+        let foxSphereGeo = null;
+        let foxMaterials = [];
+        let texTrailPath = null, texOakBark = null, texWoodSlat = null;
+        let muzzleFlashLight = null, muzzleFlashT = 0;
+
+        // Procedural Track Lookup Table (Arc-Length Parameterized!)
+        let trackCurve = null;
+        let trackSamples = [];   // [{ s, x, z, tx, tz }]
+        let trackLength = 100;
+
+        // Dynamic Gameplay Collections
+        let marbles = [];        // Ordered rear -> front along track: { id, colorIdx, s, mesh, rollAngle, insertScale, gapFlag }
+        let activeShots = [];    // Flying cannon shots: { colorIdx, x, z, vx, vz, mesh }
+        let cardinals = [];      // 3 Plump Fat Red Cardinals around the Birdhouse!
+        let particles = [];
+        let ambientBirds = [];
+
+        const state = {
+            phase: 'START',      // 'START' | 'PLAYING' | 'FAIL_RUSH' | 'VICTORY' | 'DEAD'
+            audioEnabled: true,
+            sizeKey: 'medium',
+            diffKey: 'medium',
+            score: 0,
+            bestScore: Number(localStorage.getItem('foxroll_glade_best') || 0),
+            totalToSpawn: 60,
+            spawnedCount: 0,
+            poppedCount: 0,
+            maxCombo: 1,
+            curCombo: 0,
+            lastSpawnColor: -1,
+            curColor: 0,
+            nextColor: 1,
+            aimYaw: 0,
+            cannonRecoil: 0,
+            dangerLevel: 0,      // 0..1 based on how close lead fox-ball is to the Birdhouse!
+            panicChirpCD: 2.0,
+            calmChirpCD: 4.5,
+            elapsed: 0
+        };
+
+        // ============================================================================
+        // PROCEDURAL WEB AUDIO (Wood Thump, Pop Scale, Clack, Cardinal Chirps!)
+        // ============================================================================
+        let audioCtx = null;
+        let noiseBuf = null;
+        const POP_SCALE = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.5];
+
+        function ensureAudio() {
+            if (!state.audioEnabled) return null;
+            try {
+                if (!audioCtx) {
+                    const AC = window.AudioContext || window.webkitAudioContext;
+                    if (AC) audioCtx = new AC();
+                }
+                if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+                if (audioCtx && !noiseBuf) {
+                    const len = audioCtx.sampleRate;
+                    noiseBuf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+                    const d = noiseBuf.getChannelData(0);
+                    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+                }
+                return audioCtx;
+            } catch (_) { return null; }
+        }
+
+        function playTone(freq, dur = 0.12, type = 'sine', vol = 0.09, endFreq = null) {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = type;
+            osc.frequency.setValueAtTime(freq, now);
+            if (endFreq) osc.frequency.exponentialRampToValueAtTime(endFreq, now + dur);
+            g.gain.setValueAtTime(vol, now);
+            g.gain.exponentialRampToValueAtTime(0.0008, now + dur);
+            osc.connect(g); g.connect(ctx.destination);
+            osc.start(now); osc.stop(now + dur + 0.02);
+        }
+
+        function playCannonFire() {
+            playTone(210, 0.11, 'triangle', 0.15, 72);
+            playTone(480, 0.07, 'sine', 0.08, 220);
+        }
+
+        function playSwapSound() {
+            playTone(540, 0.06, 'sine', 0.06, 760);
+        }
+
+        function playInsertClack() {
+            playTone(340, 0.06, 'triangle', 0.09, 180);
+        }
+
+        function playMatchPop(combo = 1) {
+            const f = POP_SCALE[Math.min(POP_SCALE.length - 1, Math.max(0, combo - 1))];
+            playTone(f, 0.16, 'triangle', 0.13, f * 1.32);
+            setTimeout(() => playTone(f * 1.25, 0.18, 'sine', 0.10, f * 1.6), 55);
+        }
+
+        function playCardinalChirp(panicked = false) {
+            if (panicked) {
+                const f = 2650 + Math.random() * 650;
+                playTone(f, 0.055, 'triangle', 0.055, f * 1.22);
+                setTimeout(() => playTone(f * 1.18, 0.065, 'triangle', 0.055, f * 0.82), 75);
+                setTimeout(() => playTone(f * 1.25, 0.055, 'triangle', 0.045, f * 1.4), 150);
+            } else {
+                const f = 1950 + Math.random() * 550;
+                playTone(f, 0.08, 'sine', 0.026, f * 1.18);
+                setTimeout(() => playTone(f * 1.1, 0.09, 'sine', 0.022, f * 0.92), 110);
+            }
+        }
+
+        function playVictoryChord() {
+            [523.25, 659.25, 783.99, 1046.5].forEach((f, idx) => {
+                setTimeout(() => playTone(f, 0.42, 'triangle', 0.10), idx * 95);
+            });
+        }
+
+        function playLoseDescend() {
+            [392, 330, 262, 185].forEach((f, idx) => {
+                setTimeout(() => playTone(f, 0.25, 'sawtooth', 0.08, f * 0.85), idx * 100);
+            });
+        }
+
+        // ============================================================================
+        // PROCEDURAL FOX-FACE MARBLE TEXTURES (CRISP CUTE FOX ON EVERY BALL!)
+        // ============================================================================
+        function createFoxFaceMaterials() {
+            foxSphereGeo = new THREE.SphereGeometry(BALL_R, 24, 18);
+            foxMaterials = FOX_PALETTE.map(p => {
+                const c = document.createElement('canvas');
+                c.width = 512; c.height = 256;
+                const ctx = c.getContext('2d');
+
+                // Rich colored fur base across equirectangular sphere map
+                const grad = ctx.createLinearGradient(0, 0, 0, 256);
+                grad.addColorStop(0.0, p.furDark);
+                grad.addColorStop(0.28, p.furMain);
+                grad.addColorStop(0.72, p.furMain);
+                grad.addColorStop(1.0, p.furDark);
+                ctx.fillStyle = grad;
+                ctx.fillRect(0, 0, 512, 256);
+
+                // Subtle plush fur grain strokes
+                ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+                ctx.lineWidth = 2;
+                for (let i = 0; i < 320; i++) {
+                    const fx = Math.random() * 512, fy = Math.random() * 256;
+                    ctx.beginPath(); ctx.moveTo(fx, fy); ctx.lineTo(fx, fy + 8 + Math.random() * 8); ctx.stroke();
+                }
+
+                // Draw TWO crisp cute Fox Faces (front u=0.25 & back u=0.75) so a fox face is ALWAYS visible as it rolls!
+                const drawFoxFace = (cx, cy) => {
+                    // 1. Pointed Fox Ears with Dark Tips & Cream Inner Triangles
+                    [-1, 1].forEach(side => {
+                        ctx.save();
+                        ctx.translate(cx + side * 46, cy - 58);
+                        ctx.rotate(side * 0.24);
+                        // Outer colored ear
+                        ctx.fillStyle = p.furDark;
+                        ctx.beginPath();
+                        ctx.moveTo(-22, 22); ctx.lineTo(0, -34); ctx.lineTo(22, 22);
+                        ctx.closePath(); ctx.fill();
+                        // Dark ear tip
+                        ctx.fillStyle = p.earTip;
+                        ctx.beginPath();
+                        ctx.moveTo(-11, -6); ctx.lineTo(0, -34); ctx.lineTo(11, -6);
+                        ctx.closePath(); ctx.fill();
+                        // Soft cream inner ear
+                        ctx.fillStyle = p.cheek;
+                        ctx.beginPath();
+                        ctx.moveTo(-11, 18); ctx.lineTo(0, -8); ctx.lineTo(11, 18);
+                        ctx.closePath(); ctx.fill();
+                        ctx.restore();
+                    });
+
+                    // 2. Classic Fox White Cheek Tufts & Lower Muzzle Mask
+                    ctx.fillStyle = p.cheek;
+                    ctx.beginPath();
+                    ctx.moveTo(cx - 72, cy + 4);
+                    ctx.quadraticCurveTo(cx - 46, cy - 10, cx, cy + 16);
+                    ctx.quadraticCurveTo(cx + 46, cy - 10, cx + 72, cy + 4);
+                    ctx.quadraticCurveTo(cx + 58, cy + 48, cx, cy + 56);
+                    ctx.quadraticCurveTo(cx - 58, cy + 48, cx - 72, cy + 4);
+                    ctx.closePath();
+                    ctx.fill();
+
+                    // Cheek outline for crisp contrast
+                    ctx.strokeStyle = 'rgba(0,0,0,0.22)';
+                    ctx.lineWidth = 3;
+                    ctx.stroke();
+
+                    // 3. Cute Sly Fox Eyes with Bright White Sparkles
+                    [-1, 1].forEach(side => {
+                        const ex = cx + side * 28, ey = cy - 6;
+                        ctx.fillStyle = '#0f172a';
+                        ctx.beginPath();
+                        ctx.ellipse(ex, ey, 11, 13, side * -0.14, 0, Math.PI * 2);
+                        ctx.fill();
+                        // Sparkle highlights
+                        ctx.fillStyle = '#ffffff';
+                        ctx.beginPath(); ctx.arc(ex - 3, ey - 4, 4.2, 0, Math.PI * 2); ctx.fill();
+                        ctx.beginPath(); ctx.arc(ex + 3, ey + 3, 2.0, 0, Math.PI * 2); ctx.fill();
+                        // Cute little eyebrow tufts
+                        ctx.fillStyle = p.cheek;
+                        ctx.beginPath(); ctx.ellipse(ex, ey - 18, 9, 4, side * 0.25, 0, Math.PI * 2); ctx.fill();
+                    });
+
+                    // 4. Glossy Black Button Fox Nose & Happy Whiskered Smile!
+                    ctx.fillStyle = '#09090b';
+                    ctx.beginPath();
+                    ctx.ellipse(cx, cy + 20, 12, 8.5, 0, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.fillStyle = 'rgba(255,255,255,0.45)';
+                    ctx.beginPath(); ctx.ellipse(cx - 3, cy + 17.5, 4, 2, 0, 0, Math.PI * 2); ctx.fill();
+
+                    // Sly cute W-smile
+                    ctx.strokeStyle = '#1e293b';
+                    ctx.lineWidth = 3.5;
+                    ctx.lineCap = 'round';
+                    ctx.beginPath();
+                    ctx.moveTo(cx, cy + 28);
+                    ctx.quadraticCurveTo(cx - 8, cy + 38, cx - 18, cy + 31);
+                    ctx.moveTo(cx, cy + 28);
+                    ctx.quadraticCurveTo(cx + 8, cy + 38, cx + 18, cy + 31);
+                    ctx.stroke();
+
+                    // Subtle side whiskers
+                    ctx.strokeStyle = 'rgba(30, 41, 59, 0.45)';
+                    ctx.lineWidth = 2.2;
+                    [-1, 1].forEach(side => {
+                        ctx.beginPath();
+                        ctx.moveTo(cx + side * 34, cy + 20); ctx.lineTo(cx + side * 56, cy + 16);
+                        ctx.moveTo(cx + side * 34, cy + 28); ctx.lineTo(cx + side * 55, cy + 32);
+                        ctx.stroke();
+                    });
+                };
+
+                drawFoxFace(128, 128);
+                drawFoxFace(384, 128);
+
+                const tex = new THREE.CanvasTexture(c);
+                tex.colorSpace = THREE.SRGBColorSpace;
+                return new THREE.MeshStandardMaterial({
+                    map: tex,
+                    roughness: 0.34,
+                    metalness: 0.06
+                });
+            });
+
+            // Procedural Forest Dirt & Cobble Trail Texture (High contrast against green meadow!)
+            {
+                const c = document.createElement('canvas'); c.width = 256; c.height = 256;
+                const ctx = c.getContext('2d');
+                // Outer mossy stone borders (left & right 18% of UV.x) + warm beaten sandy-earth track center!
+                ctx.fillStyle = '#5c594f';
+                ctx.fillRect(0, 0, 256, 256);
+                // Warm golden-ochre beaten forest footpath center
+                const g = ctx.createLinearGradient(0, 0, 256, 0);
+                g.addColorStop(0.00, '#5a6349');
+                g.addColorStop(0.14, '#7d7463');
+                g.addColorStop(0.22, '#9c7850');
+                g.addColorStop(0.50, '#b58d5e');
+                g.addColorStop(0.78, '#9c7850');
+                g.addColorStop(0.86, '#7d7463');
+                g.addColorStop(1.00, '#5a6349');
+                ctx.fillStyle = g;
+                ctx.fillRect(0, 0, 256, 256);
+
+                // Subtle wheel-rut / rolling groove darker centerline
+                ctx.fillStyle = 'rgba(72, 46, 24, 0.28)';
+                ctx.fillRect(92, 0, 72, 256);
+
+                // Scattered forest pebbles, dirt grit & border cobbles
+                for (let i = 0; i < 360; i++) {
+                    const px = 42 + Math.random() * 172;
+                    const py = Math.random() * 256;
+                    ctx.fillStyle = i % 2 === 0 ? 'rgba(245, 226, 190, 0.35)' : 'rgba(75, 48, 25, 0.32)';
+                    ctx.beginPath();
+                    ctx.ellipse(px, py, 2 + Math.random() * 5, 2 + Math.random() * 4, Math.random() * 3, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+                // Distinct border curbing stones on both edges of the footpath
+                for (let y = 0; y < 256; y += 32) {
+                    [20, 236].forEach(bx => {
+                        ctx.fillStyle = (y % 64 === 0) ? '#8a8275' : '#736c60';
+                        ctx.beginPath();
+                        ctx.ellipse(bx, y + 16, 15, 13, 0, 0, Math.PI * 2);
+                        ctx.fill();
+                        ctx.strokeStyle = 'rgba(30, 25, 18, 0.5)';
+                        ctx.lineWidth = 2; ctx.stroke();
+                    });
+                }
+                texTrailPath = new THREE.CanvasTexture(c);
+                texTrailPath.wrapS = texTrailPath.wrapT = THREE.RepeatWrapping;
+                texTrailPath.colorSpace = THREE.SRGBColorSpace;
+            }
+
+            // Procedural Oak Bark Texture
+            {
+                const c = document.createElement('canvas'); c.width = 128; c.height = 256;
+                const ctx = c.getContext('2d');
+                ctx.fillStyle = '#4a311e'; ctx.fillRect(0, 0, 128, 256);
+                for (let i = 0; i < 90; i++) {
+                    ctx.fillStyle = i % 2 === 0 ? '#2f1e11' : '#634329';
+                    ctx.fillRect(Math.random() * 128, 0, 2 + Math.random() * 6, 256);
+                }
+                for (let i = 0; i < 20; i++) {
+                    ctx.fillStyle = 'rgba(72, 128, 48, 0.42)';
+                    ctx.beginPath(); ctx.arc(Math.random() * 128, Math.random() * 256, 6 + Math.random() * 10, 0, Math.PI * 2); ctx.fill();
+                }
+                texOakBark = new THREE.CanvasTexture(c);
+                texOakBark.wrapS = texOakBark.wrapT = THREE.RepeatWrapping;
+                texOakBark.colorSpace = THREE.SRGBColorSpace;
+            }
+
+            // Procedural Handcrafted Wood Plank Texture (Birdhouse & Cannon Carriage)
+            {
+                const c = document.createElement('canvas'); c.width = 256; c.height = 256;
+                const ctx = c.getContext('2d');
+                ctx.fillStyle = '#b9834e'; ctx.fillRect(0, 0, 256, 256);
+                for (let y = 0; y < 256; y += 32) {
+                    ctx.fillStyle = (y % 64 === 0) ? '#c9935a' : '#ad7742';
+                    ctx.fillRect(0, y + 1, 256, 30);
+                    ctx.fillStyle = 'rgba(55, 32, 14, 0.45)';
+                    ctx.fillRect(0, y, 256, 2);
+                }
+                texWoodSlat = new THREE.CanvasTexture(c);
+                texWoodSlat.wrapS = texWoodSlat.wrapT = THREE.RepeatWrapping;
+                texWoodSlat.colorSpace = THREE.SRGBColorSpace;
+            }
+        }
+
+        // ============================================================================
+        // PROCEDURAL NON-SELF-INTERSECTING RANDOM TRACK GENERATOR + ARC-LENGTH LUT
+        // ============================================================================
+        function generateRandomTrack(sizeKey) {
+            const cfg = SIZE_PRESETS[sizeKey];
+            const chirality = Math.random() < 0.5 ? 1 : -1;
+            const ang0 = Math.random() * Math.PI * 2;
+            const f1 = [2, 3, 4][Math.floor(Math.random() * 3)];
+            const f2 = [5, 6, 7][Math.floor(Math.random() * 3)];
+            const p1 = Math.random() * Math.PI * 2;
+            const p2 = Math.random() * Math.PI * 2;
+            const aspectX = 1.18 + Math.random() * 0.14;
+            const aspectZ = 0.87 + Math.random() * 0.08;
+
+            const ctrlPts = [];
+            const n = cfg.pts;
+            const totalAng = cfg.turns * Math.PI * 2;
+
+            for (let i = 0; i <= n; i++) {
+                const u = i / n;
+                const ang = ang0 + chirality * u * totalAng;
+                const env = Math.pow(Math.sin(u * Math.PI), 0.75);
+                const baseR = cfg.rStart + (cfg.rEnd - cfg.rStart) * Math.pow(u, 0.95);
+                let wobble = env * (cfg.amp1 * Math.sin(ang * f1 + p1) + cfg.amp2 * Math.cos(ang * f2 + p2));
+                wobble = THREE.MathUtils.clamp(wobble, -1.12, 1.12);
+                const r = Math.max(4.35, baseR + wobble);
+                const x = Math.cos(ang) * r * aspectX;
+                const z = Math.sin(ang) * r * aspectZ;
+                ctrlPts.push(new THREE.Vector3(x, BALL_R, z));
+            }
+
+            trackCurve = new THREE.CatmullRomCurve3(ctrlPts, false, 'centripetal', 0.5);
+
+            // Build dense uniform arc-length lookup table (600 samples -> O(1) binary-search evaluation!)
+            const SAMPLES = 600;
+            const rawPts = trackCurve.getPoints(SAMPLES);
+            trackSamples = [];
+            let accS = 0;
+            for (let i = 0; i <= SAMPLES; i++) {
+                if (i > 0) accS += rawPts[i].distanceTo(rawPts[i - 1]);
+                const prev = rawPts[Math.max(0, i - 1)];
+                const next = rawPts[Math.min(SAMPLES, i + 1)];
+                const tx = next.x - prev.x, tz = next.z - prev.z;
+                const tl = Math.hypot(tx, tz) || 1;
+                trackSamples.push({ s: accS, x: rawPts[i].x, z: rawPts[i].z, tx: tx / tl, tz: tz / tl });
+            }
+            trackLength = accS;
+        }
+
+        function sampleTrackAtS(s) {
+            const clamped = THREE.MathUtils.clamp(s, 0, trackLength);
+            let lo = 0, hi = trackSamples.length - 1;
+            while (lo < hi - 1) {
+                const mid = (lo + hi) >> 1;
+                if (trackSamples[mid].s <= clamped) lo = mid;
+                else hi = mid;
+            }
+            const a = trackSamples[lo], b = trackSamples[hi];
+            const span = (b.s - a.s) || 1;
+            const t = (clamped - a.s) / span;
+            return {
+                x: a.x + (b.x - a.x) * t,
+                z: a.z + (b.z - a.z) * t,
+                tx: a.tx + (b.tx - a.tx) * t,
+                tz: a.tz + (b.tz - a.tz) * t
+            };
+        }
+
+        // ============================================================================
+        // BUILD 3D FOREST SCENE: GLADE, TRACK GROOVE, BURROW, BIRDHOUSE, FAT CARDINALS!
+        // ============================================================================
+        function buildForestStaticLighting() {
+            const skyMat = new THREE.ShaderMaterial({
+                side: THREE.BackSide,
+                depthWrite: false,
+                uniforms: {
+                    uTop: { value: new THREE.Color(0x2b6cb0) },
+                    uHor: { value: new THREE.Color(0xcce8c4) }
+                },
+                vertexShader: `
+                    varying vec3 vPos;
+                    void main() { vPos = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
+                `,
+                fragmentShader: `
+                    uniform vec3 uTop;
+                    uniform vec3 uHor;
+                    varying vec3 vPos;
+                    void main() {
+                        float h = max(normalize(vPos).y, 0.0);
+                        gl_FragColor = vec4(mix(uHor, uTop, pow(h, 0.55)), 1.0);
+                    }
+                `
+            });
+            scene.add(new THREE.Mesh(new THREE.SphereGeometry(240, 20, 12), skyMat));
+            scene.fog = new THREE.FogExp2(0x9bc49e, 0.0042);
+
+            scene.add(new THREE.HemisphereLight(0xfef9c3, 0x204026, 0.96));
+
+            const sun = new THREE.DirectionalLight(0xfff6d8, 1.48);
+            sun.position.set(22, 42, 20);
+            sun.castShadow = true;
+            sun.shadow.mapSize.width = 2048;
+            sun.shadow.mapSize.height = 2048;
+            sun.shadow.camera.near = 6;
+            sun.shadow.camera.far = 115;
+            const sd = 29;
+            sun.shadow.camera.left = -sd; sun.shadow.camera.right = sd;
+            sun.shadow.camera.top = sd; sun.shadow.camera.bottom = -sd;
+            sun.shadow.bias = -0.0006;
+            scene.add(sun);
+        }
+
+        function buildWoodenCannon() {
+            cannonGroup = new THREE.Group();
+            cannonGroup.position.set(0, 0, 0);
+
+            const stoneMat = new THREE.MeshStandardMaterial({ color: 0x737a82, roughness: 0.90, flatShading: true });
+            const stoneDk  = new THREE.MeshStandardMaterial({ color: 0x525861, roughness: 0.92, flatShading: true });
+            const woodMat  = new THREE.MeshStandardMaterial({ map: texWoodSlat, color: 0x9c683d, roughness: 0.78 });
+            const darkWood = new THREE.MeshStandardMaterial({ map: texOakBark, color: 0x8a6448, roughness: 0.85 });
+            const brassMat = new THREE.MeshStandardMaterial({ color: 0xe2a82e, roughness: 0.28, metalness: 0.84 });
+            const ironMat  = new THREE.MeshStandardMaterial({ color: 0x262c34, roughness: 0.45, metalness: 0.78 });
+            const mossMat  = new THREE.MeshStandardMaterial({ color: 0x4d822a, roughness: 0.92, flatShading: true });
+
+            // 1. Stepped Carved Stone Bastion Pedestal with Battlement Stones & Moss Tufts
+            const lowerPlinth = new THREE.Mesh(new THREE.CylinderGeometry(2.38, 2.68, 0.36, 16), stoneDk);
+            lowerPlinth.position.y = 0.18; lowerPlinth.receiveShadow = true; lowerPlinth.castShadow = true;
+            const upperPlinth = new THREE.Mesh(new THREE.CylinderGeometry(2.02, 2.18, 0.28, 16), stoneMat);
+            upperPlinth.position.y = 0.46; upperPlinth.receiveShadow = true; upperPlinth.castShadow = true;
+            const bronzeTrack = new THREE.Mesh(new THREE.TorusGeometry(1.75, 0.065, 7, 28), brassMat);
+            bronzeTrack.rotation.x = Math.PI / 2; bronzeTrack.position.y = 0.61;
+            cannonGroup.add(lowerPlinth, upperPlinth, bronzeTrack);
+
+            // Carved stone blocks & moss cushions ringing the pedestal base
+            for (let k = 0; k < 10; k++) {
+                const a = (k / 10) * Math.PI * 2;
+                const blk = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.34, 0.42), k % 2 === 0 ? stoneMat : stoneDk);
+                blk.position.set(Math.cos(a) * 2.34, 0.19, Math.sin(a) * 2.34);
+                blk.rotation.y = -a + Math.PI / 2;
+                blk.castShadow = true;
+                cannonGroup.add(blk);
+                if (k % 3 === 0) {
+                    const ms = new THREE.Mesh(new THREE.DodecahedronGeometry(0.30, 0), mossMat);
+                    ms.scale.set(1.2, 0.55, 1.0);
+                    ms.position.set(Math.cos(a + 0.3) * 2.35, 0.32, Math.sin(a + 0.3) * 2.35);
+                    cannonGroup.add(ms);
+                }
+            }
+
+            // Little Wooden Fox-Ball Ammo Crate tucked beside the Stone Pedestal!
+            const crate = new THREE.Group();
+            crate.position.set(-2.35, 0.36, 1.45);
+            crate.rotation.y = 0.42;
+            const cBox = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.66, 0.88), woodMat);
+            cBox.castShadow = true;
+            const cRim = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.10, 0.94), darkWood);
+            cRim.position.y = 0.30;
+            crate.add(cBox, cRim);
+            [[-0.24, 0.12], [0.24, 0.12], [0, -0.18]].forEach(([ox, oz], idx) => {
+                const sp = new THREE.Mesh(foxSphereGeo, foxMaterials[idx % foxMaterials.length]);
+                sp.scale.setScalar(0.45);
+                sp.position.set(ox, 0.44, oz);
+                crate.add(sp);
+            });
+            cannonGroup.add(crate);
+
+            // 2. Rotating Ornate Gun Carriage & Brass-Banded Oak Barrel (points along +Z!)
+            cannonBarrelPivot = new THREE.Group();
+            cannonBarrelPivot.position.set(0, 0.62, 0);
+
+            // Heavy stepped timber side-cheeks with iron rivets
+            [-0.64, 0.64].forEach(cx => {
+                const cheek = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.62, 1.95), darkWood);
+                cheek.position.set(cx, 0.44, -0.12); cheek.castShadow = true;
+                const stepRear = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.24, 0.95), woodMat);
+                stepRear.position.set(cx, 0.18, -0.58);
+                cannonBarrelPivot.add(cheek, stepRear);
+
+                // Brass rivets along the timber carriage cheek
+                [-0.75, -0.20, 0.35].forEach(rz => {
+                    const riv = new THREE.Mesh(new THREE.SphereGeometry(0.055, 6, 5), brassMat);
+                    riv.position.set(cx + Math.sign(cx) * 0.13, 0.56, rz);
+                    cannonBarrelPivot.add(riv);
+                });
+
+                // Detailed Spoked Wooden Artillery Wheel (Rim + Iron Tire + 6 Spokes + Brass Hub!)
+                const wGrp = new THREE.Group();
+                wGrp.position.set(cx + Math.sign(cx) * 0.24, 0.48, 0.22);
+                const tire = new THREE.Mesh(new THREE.TorusGeometry(0.50, 0.075, 8, 18), ironMat);
+                tire.rotation.y = Math.PI / 2;
+                const woodRim = new THREE.Mesh(new THREE.TorusGeometry(0.45, 0.055, 7, 16), woodMat);
+                woodRim.rotation.y = Math.PI / 2;
+                const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 0.24, 10), brassMat);
+                hub.rotation.z = Math.PI / 2;
+                wGrp.add(tire, woodRim, hub);
+                for (let sp = 0; sp < 6; sp++) {
+                    const spoke = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.88, 5), woodMat);
+                    spoke.rotation.x = (sp / 6) * Math.PI;
+                    wGrp.add(spoke);
+                }
+                cannonBarrelPivot.add(wGrp);
+            });
+
+            // Iron Axle & Cross Transom + Brass Recoil Cylinders
+            const axle = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 1.92, 8), ironMat);
+            axle.rotation.z = Math.PI / 2; axle.position.set(0, 0.48, 0.22);
+            const transom = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.26, 1.65), darkWood);
+            transom.position.set(0, 0.28, -0.18);
+            cannonBarrelPivot.add(axle, transom);
+
+            // Sculpted Tapered Oak & Iron Cannon Barrel with Breech Cascabel Knob & Flared Muzzle!
+            const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.50, 0.68, 2.38, 20), ironMat);
+            barrel.rotation.x = Math.PI / 2;
+            barrel.position.set(0, 0.96, 0.26); barrel.castShadow = true;
+
+            // Wooden stave jacket around mid-barrel for warm woodland look
+            const jacket = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.65, 1.48, 16), woodMat);
+            jacket.rotation.x = Math.PI / 2;
+            jacket.position.set(0, 0.96, 0.08); jacket.castShadow = true;
+
+            // Breech cap & ornate brass cascabel ball at the rear
+            const breechCap = new THREE.Mesh(new THREE.SphereGeometry(0.64, 14, 10), ironMat);
+            breechCap.scale.set(1, 1, 0.45); breechCap.position.set(0, 0.96, -0.92);
+            const cascabel = new THREE.Mesh(new THREE.SphereGeometry(0.20, 10, 8), brassMat);
+            cascabel.position.set(0, 0.96, -1.26);
+
+            // Flared Brass Muzzle Lip + 3 Brass Reinforcement Hoops + Iron Aiming Sights!
+            const muzzleFlare = new THREE.Mesh(new THREE.TorusGeometry(0.53, 0.10, 9, 20), brassMat);
+            muzzleFlare.position.set(0, 0.96, 1.42);
+            const muzzleDark = new THREE.Mesh(new THREE.CircleGeometry(0.46, 16), new THREE.MeshBasicMaterial({ color: 0x090a0d }));
+            muzzleDark.position.set(0, 0.96, 1.44);
+
+            [-0.58, 0.08, 0.78].forEach((bz, idx) => {
+                const rad = idx === 2 ? 0.56 : (idx === 1 ? 0.61 : 0.66);
+                const hoop = new THREE.Mesh(new THREE.TorusGeometry(rad, 0.055, 7, 18), brassMat);
+                hoop.position.set(0, 0.96, bz);
+                cannonBarrelPivot.add(hoop);
+            });
+
+            // Front blade sight + rear brass notch sight on top of barrel!
+            const frontSight = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.24, 4), brassMat);
+            frontSight.position.set(0, 1.56, 1.24);
+            const rearSight = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.18, 0.08), brassMat);
+            rearSight.position.set(0, 1.62, -0.68);
+
+            // Currently Loaded Fox-Ball nestled visibly right at the cannon muzzle!
+            loadedPreviewMesh = new THREE.Mesh(foxSphereGeo, foxMaterials[0]);
+            loadedPreviewMesh.scale.setScalar(0.84);
+            loadedPreviewMesh.position.set(0, 0.96, 1.72);
+            loadedPreviewMesh.castShadow = true;
+
+            // Next Queued Fox-Ball sitting in an elevated brass cradle behind the breech!
+            const trayPost = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.14, 0.55, 8), ironMat);
+            trayPost.position.set(0, 0.56, -1.55);
+            const trayCup = new THREE.Mesh(new THREE.CylinderGeometry(0.44, 0.30, 0.18, 12), brassMat);
+            trayCup.position.set(0, 0.86, -1.55);
+            nextPreviewMesh = new THREE.Mesh(foxSphereGeo, foxMaterials[1]);
+            nextPreviewMesh.scale.setScalar(0.64);
+            nextPreviewMesh.position.set(0, 1.26, -1.55);
+            nextPreviewMesh.castShadow = true;
+
+            // Pooled Muzzle Flash Light
+            muzzleFlashLight = new THREE.PointLight(0xffb347, 0, 10, 1.5);
+            muzzleFlashLight.position.set(0, 1.05, 1.9);
+
+            cannonBarrelPivot.add(
+                barrel, jacket, breechCap, cascabel, muzzleFlare, muzzleDark,
+                frontSight, rearSight, loadedPreviewMesh, trayPost, trayCup, nextPreviewMesh, muzzleFlashLight
+            );
+            cannonGroup.add(cannonBarrelPivot);
+            scene.add(cannonGroup);
+
+            // Clean Aiming Trajectory Dots (16 glowing spheres)
+            aimDots = [];
+            const dotGeo = new THREE.SphereGeometry(0.14, 8, 6);
+            for (let i = 0; i < 16; i++) {
+                const dm = new THREE.Mesh(dotGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: (1 - i / 16) * 0.88 }));
+                dm.visible = false;
+                scene.add(dm);
+                aimDots.push(dm);
+            }
+        }
+
+        function buildFatRedCardinal(x, y, z, scale = 1.0, role = 'perch') {
+            const cg = new THREE.Group();
+            cg.position.set(x, y, z);
+            cg.scale.setScalar(scale);
+
+            const redMat   = new THREE.MeshStandardMaterial({ color: 0xdc1e2e, roughness: 0.68 });
+            const bellyMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.72 });
+            const maskMat  = new THREE.MeshStandardMaterial({ color: 0x0d0e12, roughness: 0.55 });
+            const beakMat  = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.38 });
+            const eyeMat   = new THREE.MeshBasicMaterial({ color: 0xffffff });
+            const pupilMat = new THREE.MeshBasicMaterial({ color: 0x050507 });
+
+            // Super Plump Round Fat Cardinal Body!
+            const bodyPivot = new THREE.Group();
+            const body = new THREE.Mesh(new THREE.SphereGeometry(0.46, 16, 12), redMat);
+            body.scale.set(1.12, 0.96, 1.18); // Extra chubby!
+            body.position.y = 0.44;
+            body.castShadow = true;
+
+            const plumpBelly = new THREE.Mesh(new THREE.SphereGeometry(0.36, 12, 10), bellyMat);
+            plumpBelly.position.set(0, 0.34, 0.22);
+            bodyPivot.add(body, plumpBelly);
+
+            // Iconic Pointed Cardinal Head Crest + Black Mask + Orange-Yellow Beak!
+            const headGrp = new THREE.Group();
+            headGrp.position.set(0, 0.82, 0.20);
+            const head = new THREE.Mesh(new THREE.SphereGeometry(0.28, 14, 12), redMat);
+            const crest = new THREE.Mesh(new THREE.ConeGeometry(0.15, 0.34, 7), redMat);
+            crest.position.set(0, 0.28, -0.05);
+            crest.rotation.x = -0.35;
+            // Black Cardinal facial mask & throat bib
+            const mask = new THREE.Mesh(new THREE.SphereGeometry(0.21, 10, 8), maskMat);
+            mask.scale.set(1.05, 0.85, 0.72);
+            mask.position.set(0, -0.02, 0.16);
+            // Bright orange conical seed-cracking beak
+            const beak = new THREE.Mesh(new THREE.ConeGeometry(0.10, 0.26, 6), beakMat);
+            beak.rotation.x = Math.PI / 2;
+            beak.position.set(0, -0.02, 0.34);
+
+            // Expressive eyes (scale slightly wider when nervous!)
+            const eyeWhites = [];
+            [-1, 1].forEach(side => {
+                const ew = new THREE.Mesh(new THREE.SphereGeometry(0.052, 8, 6), eyeMat);
+                ew.position.set(side * 0.145, 0.06, 0.20);
+                const ep = new THREE.Mesh(new THREE.SphereGeometry(0.032, 6, 6), pupilMat);
+                ep.position.set(side * 0.152, 0.06, 0.242);
+                headGrp.add(ew, ep);
+                eyeWhites.push(ew);
+            });
+            headGrp.add(head, crest, mask, beak);
+            bodyPivot.add(headGrp);
+
+            // Articulated Little Plump Wings (Folded calmly -> Flapping frantically when nervous!)
+            const wingL = new THREE.Group();
+            wingL.position.set(-0.46, 0.50, 0.0);
+            const wMeshL = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8), redMat);
+            wMeshL.scale.set(0.35, 0.82, 1.35);
+            wMeshL.position.set(-0.08, -0.04, -0.06);
+            wingL.add(wMeshL);
+
+            const wingR = new THREE.Group();
+            wingR.position.set(0.46, 0.50, 0.0);
+            const wMeshR = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8), redMat);
+            wMeshR.scale.set(0.35, 0.82, 1.35);
+            wMeshR.position.set(0.08, -0.04, -0.06);
+            wingR.add(wMeshR);
+
+            // Neat Cardinal Tail Feathers
+            const tail = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.06, 0.55), redMat);
+            tail.position.set(0, 0.34, -0.62);
+            tail.rotation.x = 0.22;
+
+            // Little Orange Feet
+            [-0.14, 0.14].forEach(fx => {
+                const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.035, 0.16, 5), beakMat);
+                foot.position.set(fx, 0.06, 0.04);
+                cg.add(foot);
+            });
+
+            bodyPivot.add(wingL, wingR, tail);
+            cg.add(bodyPivot);
+            levelGroup.add(cg);
+
+            cardinals.push({
+                group: cg,
+                bodyPivot, headGrp, wingL, wingR, eyeWhites,
+                baseY: y,
+                baseRotY: Math.random() * Math.PI * 2,
+                peckPhase: Math.random() * Math.PI * 2,
+                role
+            });
+        }
+
+        function buildLevelEnvironment() {
+            if (levelGroup) scene.remove(levelGroup);
+            levelGroup = new THREE.Group();
+            scene.add(levelGroup);
+
+            cardinals = [];
+            ambientBirds = [];
+
+            const sizeCfg = SIZE_PRESETS[state.sizeKey];
+
+            // Compute exact track bounding extent so forest trees hug the visible edges of the glade!
+            let maxTrackX = 0, maxTrackZ = 0, maxTrackR = 0;
+            for (let i = 0; i < trackSamples.length; i++) {
+                maxTrackX = Math.max(maxTrackX, Math.abs(trackSamples[i].x));
+                maxTrackZ = Math.max(maxTrackZ, Math.abs(trackSamples[i].z));
+                maxTrackR = Math.max(maxTrackR, Math.hypot(trackSamples[i].x, trackSamples[i].z));
+            }
+
+            // Distance helper to nearest point along track (fast sparse sampling!)
+            const distToTrack = (px, pz) => {
+                let best = 999;
+                for (let k = 0; k < trackSamples.length; k += 4) {
+                    const d = Math.hypot(px - trackSamples[k].x, pz - trackSamples[k].z);
+                    if (d < best) best = d;
+                }
+                return best;
+            };
+
+            const hillStartR = maxTrackR + 2.8;
+
+            // 1. SUNLIT FOREST GLADE TERRAIN (Flat Meadow Under Track -> Lush Rolling Hills Right Around Frame!)
+            const getGladeH = (x, z) => {
+                const r = Math.hypot(x, z);
+                if (r < hillStartR) return 0.0;
+                // Keep bottom foreground gently sloped so camera sightline stays wide open
+                const fgDamp = (z > maxTrackZ && Math.abs(x) < maxTrackX * 0.75) ? 0.35 : 1.0;
+                const blend = THREE.MathUtils.smoothstep(r, hillStartR, hillStartR + 14);
+                const hills =
+                    Math.sin(x * 0.07 + 0.4) * Math.cos(z * 0.065 - 0.3) * 3.2 +
+                    Math.sin(x * 0.035 - z * 0.04) * 2.8;
+                const rise = THREE.MathUtils.smoothstep(r, hillStartR + 1, hillStartR + 38) * 8.5;
+                return blend * fgDamp * (Math.max(0.2, 2.2 + hills) + rise);
+            };
+
+            const tGeo = new THREE.PlaneGeometry(170, 170, 76, 76);
+            tGeo.rotateX(-Math.PI / 2);
+            const pos = tGeo.attributes.position;
+            const cols = new Float32Array(pos.count * 3);
+            const cMeadow = new THREE.Color(0x4f8e3b);
+            const cMoss   = new THREE.Color(0x366d2d);
+            const cSun    = new THREE.Color(0x6ba644);
+            const cHill   = new THREE.Color(0x285626);
+            const tmpC    = new THREE.Color();
+
+            for (let i = 0; i < pos.count; i++) {
+                const vx = pos.getX(i), vz = pos.getZ(i);
+                const vy = getGladeH(vx, vz);
+                pos.setXYZ(i, vx, vy, vz);
+                const n = 0.5 + 0.5 * Math.sin(vx * 0.14) * Math.cos(vz * 0.14);
+                const n2 = 0.5 + 0.5 * Math.sin(vx * 0.06 + vz * 0.08);
+                tmpC.copy(cMeadow).lerp(cMoss, n).lerp(cSun, n2 * 0.25);
+                if (vy > 1.8) tmpC.lerp(cHill, THREE.MathUtils.smoothstep(vy, 1.8, 7.5));
+                cols[i * 3] = tmpC.r; cols[i * 3 + 1] = tmpC.g; cols[i * 3 + 2] = tmpC.b;
+            }
+            tGeo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+            tGeo.computeVertexNormals();
+            const terrain = new THREE.Mesh(tGeo, new THREE.MeshLambertMaterial({ vertexColors: true }));
+            terrain.receiveShadow = true;
+            levelGroup.add(terrain);
+
+            // 2. CLEARLY VISIBLE TEXTURED FOREST FOOTPATH / COBBLED TRAIL ALONG THE ENTIRE SPLINE!
+            //    Verified +Y upward normals + UV-mapped beaten dirt, wheel-groove & stone border curbs!
+            const ribbonSegs = Math.floor(trackLength * 2.5);
+            const rVerts = [], rUvs = [], rCols = [], rIndices = [];
+            const innerW = BALL_R * 1.15;
+            const rimW   = BALL_R * 1.62;
+            const outerW = BALL_R * 1.88;
+            const cNorm  = new THREE.Color(0xffffff);
+            const cWarn  = new THREE.Color(0xff9b8a); // Warm danger glow on final approach to birdhouse!
+
+            for (let i = 0; i <= ribbonSegs; i++) {
+                const s = (i / ribbonSegs) * trackLength;
+                const pt = sampleTrackAtS(s);
+                // Right perpendicular in XZ: (-tz, tx)
+                const nx = -pt.tz, nz = pt.tx;
+                const endDanger = THREE.MathUtils.smoothstep(s / trackLength, 0.82, 1.0);
+                const tint = cNorm.clone().lerp(cWarn, endDanger * 0.65);
+
+                // 6 cross-section vertices creating a sculpted, slightly raised 3D forest trail with stone kerbs!
+                const offsets = [-outerW, -rimW, -innerW, innerW, rimW, outerW];
+                const heights = [0.01,    0.15,   0.08,   0.08,   0.15,  0.01];
+                const uvXs    = [0.0,     0.14,   0.26,   0.74,   0.86,  1.0];
+                const uvY     = s * 0.28;
+
+                for (let k = 0; k < 6; k++) {
+                    rVerts.push(pt.x + nx * offsets[k], heights[k], pt.z + nz * offsets[k]);
+                    rUvs.push(uvXs[k], uvY);
+                    rCols.push(tint.r, tint.g, tint.b);
+                }
+            }
+            for (let i = 0; i < ribbonSegs; i++) {
+                const r0 = i * 6, r1 = (i + 1) * 6;
+                for (let k = 0; k < 5; k++) {
+                    // EXACT counter-clockwise winding viewed from +Y -> Normals strictly point UP (0, +1, 0)!
+                    rIndices.push(r0 + k, r0 + k + 1, r1 + k,   r1 + k, r0 + k + 1, r1 + k + 1);
+                }
+            }
+            const trackGeo = new THREE.BufferGeometry();
+            trackGeo.setAttribute('position', new THREE.Float32BufferAttribute(rVerts, 3));
+            trackGeo.setAttribute('uv',       new THREE.Float32BufferAttribute(rUvs, 2));
+            trackGeo.setAttribute('color',    new THREE.Float32BufferAttribute(rCols, 3));
+            trackGeo.setIndex(rIndices);
+            trackGeo.computeVertexNormals();
+            const trackMat = new THREE.MeshStandardMaterial({
+                map: texTrailPath,
+                vertexColors: true,
+                roughness: 0.88,
+                metalness: 0.04
+            });
+            const trackMesh = new THREE.Mesh(trackGeo, trackMat);
+            trackMesh.receiveShadow = true;
+            levelGroup.add(trackMesh);
+
+            // Decorative Mossy Border Stones & Trail Marker Pegs spacing along the entire path!
+            const edgeStoneGeo = new THREE.DodecahedronGeometry(0.24, 0);
+            const edgeStoneMat = new THREE.MeshStandardMaterial({ color: 0x8a8477, roughness: 0.92, flatShading: true });
+            const pegSpots = [];
+            for (let s = 2.5; s < trackLength - 2.5; s += 3.2) {
+                const pt = sampleTrackAtS(s);
+                const nx = -pt.tz, nz = pt.tx;
+                const side = (Math.floor(s) % 2 === 0) ? 1 : -1;
+                pegSpots.push({ x: pt.x + nx * (outerW + 0.16) * side, z: pt.z + nz * (outerW + 0.16) * side, sc: 0.75 + (s % 1.3) * 0.45 });
+            }
+            const edgeInst = new THREE.InstancedMesh(edgeStoneGeo, edgeStoneMat, pegSpots.length);
+            const dummy = new THREE.Object3D();
+            pegSpots.forEach((ps, i) => {
+                dummy.position.set(ps.x, 0.11, ps.z);
+                dummy.rotation.set(i * 0.7, i * 1.4, i * 0.3);
+                dummy.scale.set(ps.sc * 1.2, ps.sc * 0.65, ps.sc);
+                dummy.updateMatrix();
+                edgeInst.setMatrixAt(i, dummy.matrix);
+            });
+            edgeInst.instanceMatrix.needsUpdate = true;
+            levelGroup.add(edgeInst);
+
+            // 3. DETAILED WOODLAND FOX BURROW HILLSIDE DEN AT s = 0!
+            {
+                const startPt = sampleTrackAtS(0);
+                const bg = new THREE.Group();
+                bg.position.set(startPt.x, 0, startPt.z);
+                bg.rotation.y = Math.atan2(startPt.tx, startPt.tz);
+
+                const dirtMat   = new THREE.MeshStandardMaterial({ color: 0x5c3e26, roughness: 0.95, flatShading: true });
+                const mossMat   = new THREE.MeshStandardMaterial({ color: 0x3f782b, roughness: 0.90, flatShading: true });
+                const rockMat   = new THREE.MeshStandardMaterial({ color: 0x6f747a, roughness: 0.92, flatShading: true });
+                const barkMat   = new THREE.MeshStandardMaterial({ map: texOakBark, roughness: 0.92 });
+                const darkMat   = new THREE.MeshBasicMaterial({ color: 0x060504 });
+                const leafMat   = new THREE.MeshStandardMaterial({ color: 0x2f6d2e, roughness: 0.86, flatShading: true });
+
+                // Layered multi-mound rocky & grassy hillside den behind the burrow mouth!
+                const hillMain = new THREE.Mesh(new THREE.DodecahedronGeometry(2.65, 1), dirtMat);
+                hillMain.scale.set(1.28, 0.92, 1.38); hillMain.position.set(0, 0.85, -1.75); hillMain.castShadow = true;
+                const hillMoss = new THREE.Mesh(new THREE.DodecahedronGeometry(2.45, 1), mossMat);
+                hillMoss.scale.set(1.25, 0.70, 1.25); hillMoss.position.set(0, 1.65, -1.85); hillMoss.castShadow = true;
+                const sideHillL = new THREE.Mesh(new THREE.DodecahedronGeometry(1.45, 0), mossMat);
+                sideHillL.scale.set(1.1, 0.75, 1.2); sideHillL.position.set(-2.1, 0.45, -1.2);
+                const sideHillR = sideHillL.clone(); sideHillR.position.x = 2.1;
+                bg.add(hillMain, hillMoss, sideHillL, sideHillR);
+
+                // Carved Cobblestone Archway & Deep Dark Cave Tunnel Opening (+Z)
+                const tunnelRim = new THREE.Mesh(new THREE.TorusGeometry(1.18, 0.34, 8, 16, Math.PI), rockMat);
+                tunnelRim.position.set(0, 0.32, 0.32); tunnelRim.castShadow = true;
+                // Individual keystone arch boulders around portal
+                for (let k = 0; k < 7; k++) {
+                    const aa = (k / 6) * Math.PI;
+                    const ks = new THREE.Mesh(new THREE.DodecahedronGeometry(0.38, 0), rockMat);
+                    ks.position.set(Math.cos(aa) * 1.22, 0.34 + Math.sin(aa) * 1.22, 0.44);
+                    ks.scale.set(1.1, 0.85, 0.9); ks.castShadow = true;
+                    bg.add(ks);
+                }
+                const caveMouth = new THREE.Mesh(new THREE.CircleGeometry(1.06, 16), darkMat);
+                caveMouth.position.set(0, 0.48, 0.25);
+                // Mischievous glowing golden fox eyes peeking out from the dark burrow!
+                const eyeGlow = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+                [-0.22, 0.22].forEach(ex => {
+                    const e = new THREE.Mesh(new THREE.SphereGeometry(0.08, 6, 5), eyeGlow);
+                    e.position.set(ex, 0.72, 0.28);
+                    bg.add(e);
+                });
+
+                // Gnarled Crooked Oak Tree growing right out of the top of the Fox Burrow Hill!
+                const bTrunk = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.56, 3.6, 8), barkMat);
+                bTrunk.position.set(-0.55, 3.55, -2.0); bTrunk.rotation.z = 0.16; bTrunk.castShadow = true;
+                const bBranch = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.24, 1.9, 6), barkMat);
+                bBranch.position.set(0.25, 4.35, -1.7); bBranch.rotation.z = -0.68;
+                const bCrown1 = new THREE.Mesh(new THREE.DodecahedronGeometry(1.75, 1), leafMat);
+                bCrown1.position.set(-0.85, 5.45, -2.05); bCrown1.castShadow = true;
+                const bCrown2 = new THREE.Mesh(new THREE.DodecahedronGeometry(1.35, 1), new THREE.MeshStandardMaterial({ color: 0x4b8c32, roughness: 0.85, flatShading: true }));
+                bCrown2.position.set(0.75, 5.10, -1.65); bCrown2.castShadow = true;
+                bg.add(tunnelRim, caveMouth, bTrunk, bBranch, bCrown1, bCrown2);
+
+                // Red Spotted Fly-Agaric Mushrooms & Ferns flanking the Burrow Entrance!
+                const capMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.5 });
+                const stemMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.8 });
+                [[-1.65, 0.65, 1.0], [1.75, 0.52, 0.85], [1.45, 0.95, 0.6]].forEach(([mx, mz, sc]) => {
+                    const st = new THREE.Mesh(new THREE.CylinderGeometry(0.08 * sc, 0.11 * sc, 0.36 * sc, 6), stemMat);
+                    st.position.set(mx, 0.18 * sc, mz);
+                    const cp = new THREE.Mesh(new THREE.SphereGeometry(0.26 * sc, 10, 7, 0, Math.PI * 2, 0, Math.PI * 0.55), capMat);
+                    cp.position.set(mx, 0.34 * sc, mz);
+                    bg.add(st, cp);
+                });
+
+                levelGroup.add(bg);
+            }
+
+            // 4. DETAILED HANDCRAFTED WOODLAND BIRDHOUSE COTTAGE + 3 PLUMP RED CARDINALS AT s = trackLength!
+            {
+                const endPt = sampleTrackAtS(trackLength);
+                const bh = new THREE.Group();
+                bh.position.set(endPt.x, 0, endPt.z);
+                bh.rotation.y = Math.atan2(-endPt.tx, -endPt.tz);
+
+                const barkMat  = new THREE.MeshStandardMaterial({ map: texOakBark, roughness: 0.92 });
+                const wallMat  = new THREE.MeshStandardMaterial({ map: texWoodSlat, color: 0xf3d4a0, roughness: 0.78 });
+                const trimMat  = new THREE.MeshStandardMaterial({ color: 0x5c361c, roughness: 0.86 });
+                const roofMat  = new THREE.MeshStandardMaterial({ color: 0x265c34, roughness: 0.80 });
+                const roofDk   = new THREE.MeshStandardMaterial({ color: 0x1a4225, roughness: 0.84 });
+                const brassMat = new THREE.MeshStandardMaterial({ color: 0xe2a82e, roughness: 0.3, metalness: 0.8 });
+                const holeMat  = new THREE.MeshBasicMaterial({ color: 0x070504 });
+
+                // Thick Gnarled Mossy Oak Stump Pedestal + Flaring Roots + Bracket Shelf Fungi (Choroše!)
+                const stump = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.98, 1.55, 12), barkMat);
+                stump.position.set(0, 0.78, -0.75); stump.castShadow = true; stump.receiveShadow = true;
+                for (let r = 0; r < 5; r++) {
+                    const ra = (r / 5) * Math.PI * 2;
+                    const rt = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.28, 1.15, 6), barkMat);
+                    rt.position.set(Math.cos(ra) * 0.88, 0.24, -0.75 + Math.sin(ra) * 0.88);
+                    rt.rotation.z = -Math.cos(ra) * 0.75; rt.rotation.x = Math.sin(ra) * 0.75;
+                    bh.add(rt);
+                }
+                // Shelf fungi growing on the stump bark
+                const fungiMat = new THREE.MeshStandardMaterial({ color: 0xd9a05b, roughness: 0.85 });
+                [[0.72, 0.85, -0.5], [-0.68, 1.05, -0.45], [0.58, 0.52, -0.2]].forEach(([fx, fy, fz]) => {
+                    const fn = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.16, 0.08, 8), fungiMat);
+                    fn.position.set(fx, fy, fz);
+                    bh.add(fn);
+                });
+
+                // Cozy Timber-Framed Wooden Cottage Birdhouse Body + Corner Posts
+                const baseDeck = new THREE.Mesh(new THREE.BoxGeometry(2.55, 0.22, 2.65), trimMat);
+                baseDeck.position.set(0, 1.56, -0.42); baseDeck.castShadow = true;
+                const houseBody = new THREE.Mesh(new THREE.BoxGeometry(2.05, 1.85, 1.85), wallMat);
+                houseBody.position.set(0, 2.55, -0.72); houseBody.castShadow = true;
+                // 4 dark timber corner beams
+                [[-1.0, -1.62], [1.0, -1.62], [-1.0, 0.18], [1.0, 0.18]].forEach(([px, pz]) => {
+                    const cp = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.92, 0.18), trimMat);
+                    cp.position.set(px, 2.55, pz);
+                    bh.add(cp);
+                });
+
+                // Layered Shingled Pitched Gable Roof (2 Angled Slopes + Ridge Beam + Tiny Chimney!)
+                const roofL = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.18, 2.75), roofMat);
+                roofL.position.set(-0.68, 3.88, -0.62); roofL.rotation.z = 0.62; roofL.castShadow = true;
+                const roofR = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.18, 2.75), roofMat);
+                roofR.position.set( 0.68, 3.88, -0.62); roofR.rotation.z = -0.62; roofR.castShadow = true;
+                const gableF = new THREE.Mesh(new THREE.ConeGeometry(1.42, 0.92, 3), wallMat);
+                gableF.rotation.y = Math.PI / 6; gableF.scale.set(1.0, 1.0, 0.14);
+                gableF.position.set(0, 3.75, 0.14);
+                const ridge = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.24, 2.86), roofDk);
+                ridge.position.set(0, 4.38, -0.62);
+                const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.85, 0.38), new THREE.MeshStandardMaterial({ color: 0x9a3412, roughness: 0.9 }));
+                chimney.position.set(0.55, 4.25, -1.25);
+
+                // Framed Nest Entrance Hole + Carved Perch Peg + Cute Front Seed Veranda with Mini Railings!
+                const holeRing = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.08, 8, 16), trimMat);
+                holeRing.position.set(0, 2.68, 0.22);
+                const hole = new THREE.Mesh(new THREE.CircleGeometry(0.40, 16), holeMat);
+                hole.position.set(0, 2.68, 0.22);
+                const perch = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, 0.72, 7), trimMat);
+                perch.rotation.x = Math.PI / 2; perch.position.set(0, 2.12, 0.56);
+
+                // Porch corner posts + miniature wooden railing
+                [-1.12, 1.12].forEach(px => {
+                    const pp = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 1.75, 6), trimMat);
+                    pp.position.set(px, 2.45, 0.74);
+                    bh.add(pp);
+                });
+                const railF = new THREE.Mesh(new THREE.BoxGeometry(2.35, 0.08, 0.08), trimMat);
+                railF.position.set(0, 2.02, 0.74);
+
+                // Warm Glowing Brass Porch Lantern hanging from the front eave!
+                const lanWire = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.36, 5), trimMat);
+                lanWire.position.set(-0.78, 3.35, 0.58);
+                const lanGlow = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.09, 0.26, 6), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
+                lanGlow.position.set(-0.78, 3.08, 0.58);
+                const lanCap = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.14, 6), brassMat);
+                lanCap.position.set(-0.78, 3.24, 0.58);
+
+                // Overflowing Wooden Seed Bowl + Scattered Golden Seeds on Veranda
+                const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.24, 0.16, 10), trimMat);
+                bowl.position.set(0.45, 1.74, 0.45);
+                const seedPile = new THREE.Mesh(new THREE.SphereGeometry(0.32, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.5), new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.7 }));
+                seedPile.position.set(0.45, 1.78, 0.45);
+                const seedMat = new THREE.MeshBasicMaterial({ color: 0xfde047 });
+                for (let k = 0; k < 12; k++) {
+                    const sd = new THREE.Mesh(new THREE.SphereGeometry(0.055, 5, 4), seedMat);
+                    sd.position.set((Math.random() - 0.5) * 1.65, 1.70, 0.36 + (Math.random() - 0.5) * 0.45);
+                    bh.add(sd);
+                }
+
+                // Pulsing Danger Ring right at the birdhouse threshold
+                dangerRingMesh = new THREE.Mesh(
+                    new THREE.RingGeometry(1.25, 1.72, 28),
+                    new THREE.MeshBasicMaterial({ color: 0xef4444, transparent: true, opacity: 0.0, side: THREE.DoubleSide })
+                );
+                dangerRingMesh.rotation.x = -Math.PI / 2;
+                dangerRingMesh.position.set(0, 0.14, 0.45);
+
+                bh.add(
+                    stump, baseDeck, houseBody, roofL, roofR, gableF, ridge, chimney,
+                    holeRing, hole, perch, railF, lanWire, lanGlow, lanCap, bowl, seedPile, dangerRingMesh
+                );
+                levelGroup.add(bh);
+
+                // Spawn 3 Chubby Red Cardinals right on & beside the Handcrafted Birdhouse!
+                const worldDirX = -endPt.tx, worldDirZ = -endPt.tz;
+                const rPerpX = -worldDirZ, rPerpZ = worldDirX;
+                buildFatRedCardinal(endPt.x + worldDirX * 0.35 + rPerpX * 0.55, 1.68, endPt.z + worldDirZ * 0.35 + rPerpZ * 0.55, 0.85, 'tray');
+                buildFatRedCardinal(endPt.x - worldDirX * 0.65, 4.46, endPt.z - worldDirZ * 0.65, 0.90, 'roof');
+                buildFatRedCardinal(endPt.x - worldDirX * 0.15 - rPerpX * 1.65, 0.06, endPt.z - worldDirZ * 0.15 - rPerpZ * 1.65, 1.02, 'ground');
+            }
+
+            // 5. LUSH VISIBLE FOREST TREES (Pines, Broad Oaks & Silver Birches framing the ENTIRE visible glade!)
+            const pineSpots = [], oakSpots = [], birchSpots = [];
+            const treeMinX = maxTrackX + 2.2;
+            const treeMaxR = maxTrackR + 36;
+
+            for (let tries = 0; tries < 2200 && (pineSpots.length + oakSpots.length + birchSpots.length) < 230; tries++) {
+                const tx = (Math.random() - 0.5) * (maxTrackX * 3.8 + 18);
+                const tz = -maxTrackZ * 1.95 + Math.random() * (maxTrackZ * 3.15 + 12);
+                const r = Math.hypot(tx, tz);
+                if (r < 4.5 || r > treeMaxR) continue;
+                // Must stay cleanly off the carved track path (with cozy hugging right around outer loop!)
+                if (distToTrack(tx, tz) < 2.75) continue;
+                // Keep foreground camera cone (bottom-center below track) clear of tall trees so view is unobstructed!
+                if (tz > maxTrackZ - 0.5 && Math.abs(tx) < maxTrackX * 0.68) continue;
+                // Keep trees inside interior pockets smaller/rarer so aiming never gets obstructed
+                const isInnerPocket = (r < maxTrackR - 1.2);
+                if (isInnerPocket && Math.random() < 0.85) continue;
+
+                const ty = getGladeH(tx, tz);
+                const s = isInnerPocket ? (0.58 + Math.random() * 0.25) : (0.95 + Math.random() * 0.95);
+                const roll = Math.random();
+                if (roll < 0.48) pineSpots.push({ x: tx, y: ty, z: tz, s });
+                else if (roll < 0.80) oakSpots.push({ x: tx, y: ty, z: tz, s });
+                else birchSpots.push({ x: tx, y: ty, z: tz, s });
+            }
+
+            const trunkMat  = new THREE.MeshStandardMaterial({ color: 0x4f3521, roughness: 0.92 });
+            const birchTrk  = new THREE.MeshStandardMaterial({ color: 0xe2e0d8, roughness: 0.85 });
+            const pineM1    = new THREE.MeshStandardMaterial({ color: 0x1e4e27, roughness: 0.88, flatShading: true });
+            const pineM2    = new THREE.MeshStandardMaterial({ color: 0x2f6d34, roughness: 0.88, flatShading: true });
+            const oakM      = new THREE.MeshStandardMaterial({ color: 0x478233, roughness: 0.86, flatShading: true });
+            const birchLeaf = new THREE.MeshStandardMaterial({ color: 0x7cb342, roughness: 0.84, flatShading: true });
+
+            if (pineSpots.length > 0) {
+                const tI = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.24, 0.42, 4.6, 6), trunkMat, pineSpots.length);
+                const c1 = new THREE.InstancedMesh(new THREE.ConeGeometry(2.35, 6.2, 7), pineM1, pineSpots.length);
+                const c2 = new THREE.InstancedMesh(new THREE.ConeGeometry(1.75, 5.2, 7), pineM2, pineSpots.length);
+                const c3 = new THREE.InstancedMesh(new THREE.ConeGeometry(1.10, 3.6, 7), pineM2, pineSpots.length);
+                c1.castShadow = true; c2.castShadow = true;
+                pineSpots.forEach((t, i) => {
+                    dummy.position.set(t.x, t.y + 2.1 * t.s, t.z); dummy.rotation.set(0, i, 0); dummy.scale.setScalar(t.s); dummy.updateMatrix(); tI.setMatrixAt(i, dummy.matrix);
+                    dummy.position.set(t.x, t.y + 4.8 * t.s, t.z); dummy.updateMatrix(); c1.setMatrixAt(i, dummy.matrix);
+                    dummy.position.set(t.x, t.y + 7.4 * t.s, t.z); dummy.updateMatrix(); c2.setMatrixAt(i, dummy.matrix);
+                    dummy.position.set(t.x, t.y + 9.6 * t.s, t.z); dummy.updateMatrix(); c3.setMatrixAt(i, dummy.matrix);
+                });
+                tI.instanceMatrix.needsUpdate = c1.instanceMatrix.needsUpdate = c2.instanceMatrix.needsUpdate = c3.instanceMatrix.needsUpdate = true;
+                levelGroup.add(tI, c1, c2, c3);
+            }
+            if (oakSpots.length > 0) {
+                const tI = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.30, 0.50, 4.4, 7), trunkMat, oakSpots.length);
+                const c1 = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(2.65, 1), oakM, oakSpots.length);
+                const c2 = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1.85, 1), pineM2, oakSpots.length);
+                c1.castShadow = true;
+                oakSpots.forEach((t, i) => {
+                    dummy.position.set(t.x, t.y + 2.0 * t.s, t.z); dummy.rotation.set(0, i * 0.7, 0); dummy.scale.setScalar(t.s); dummy.updateMatrix(); tI.setMatrixAt(i, dummy.matrix);
+                    dummy.position.set(t.x, t.y + 5.3 * t.s, t.z); dummy.scale.set(t.s * 1.15, t.s * 0.85, t.s * 1.15); dummy.updateMatrix(); c1.setMatrixAt(i, dummy.matrix);
+                    dummy.position.set(t.x + 0.9 * t.s, t.y + 6.4 * t.s, t.z - 0.6 * t.s); dummy.scale.setScalar(t.s); dummy.updateMatrix(); c2.setMatrixAt(i, dummy.matrix);
+                });
+                tI.instanceMatrix.needsUpdate = c1.instanceMatrix.needsUpdate = c2.instanceMatrix.needsUpdate = true;
+                levelGroup.add(tI, c1, c2);
+            }
+            if (birchSpots.length > 0) {
+                const tI = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.16, 0.28, 5.2, 6), birchTrk, birchSpots.length);
+                const cI = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1.95, 1), birchLeaf, birchSpots.length);
+                cI.castShadow = true;
+                birchSpots.forEach((t, i) => {
+                    dummy.position.set(t.x, t.y + 2.5 * t.s, t.z); dummy.rotation.set(0, i * 1.2, 0); dummy.scale.setScalar(t.s); dummy.updateMatrix(); tI.setMatrixAt(i, dummy.matrix);
+                    dummy.position.set(t.x, t.y + 5.6 * t.s, t.z); dummy.scale.set(t.s * 0.95, t.s * 1.15, t.s * 0.95); dummy.updateMatrix(); cI.setMatrixAt(i, dummy.matrix);
+                });
+                tI.instanceMatrix.needsUpdate = cI.instanceMatrix.needsUpdate = true;
+                levelGroup.add(tI, cI);
+            }
+
+            // 5B. MEADOW BUSHES, MOSSY BOULDERS, WILDFLOWERS & TOADSTOOLS INSIDE OPEN GLADE POCKETS!
+            const bushSpots = [], rockSpots = [], flSpots = [];
+            for (let tries = 0; tries < 900 && bushSpots.length < 70; tries++) {
+                const px = (Math.random() - 0.5) * (maxTrackX * 2.8);
+                const pz = (Math.random() - 0.5) * (maxTrackZ * 2.8);
+                if (Math.hypot(px, pz) < 3.4 || distToTrack(px, pz) < 1.95) continue;
+                const py = getGladeH(px, pz);
+                if (bushSpots.length < 40) bushSpots.push({ x: px, y: py, z: pz, s: 0.65 + Math.random() * 0.65 });
+                else if (rockSpots.length < 28) rockSpots.push({ x: px, y: py, z: pz, s: 0.55 + Math.random() * 0.7 });
+                else flSpots.push({ x: px, y: py, z: pz, s: 0.7 + Math.random() * 0.6 });
+            }
+            if (bushSpots.length > 0) {
+                const bI = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(0.75, 1), oakM, bushSpots.length);
+                bushSpots.forEach((b, i) => {
+                    dummy.position.set(b.x, b.y + 0.35 * b.s, b.z); dummy.rotation.set(0, i, 0);
+                    dummy.scale.set(b.s * 1.25, b.s * 0.78, b.s * 1.15); dummy.updateMatrix(); bI.setMatrixAt(i, dummy.matrix);
+                });
+                bI.instanceMatrix.needsUpdate = true;
+                levelGroup.add(bI);
+            }
+            if (rockSpots.length > 0) {
+                const rI = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(0.65, 0), new THREE.MeshStandardMaterial({ color: 0x71777f, roughness: 0.92, flatShading: true }), rockSpots.length);
+                rockSpots.forEach((r, i) => {
+                    dummy.position.set(r.x, r.y + 0.25 * r.s, r.z); dummy.rotation.set(i * 0.5, i * 1.1, 0);
+                    dummy.scale.set(r.s * 1.3, r.s * 0.7, r.s); dummy.updateMatrix(); rI.setMatrixAt(i, dummy.matrix);
+                });
+                rI.instanceMatrix.needsUpdate = true;
+                levelGroup.add(rI);
+            }
+            // Bright Meadow Wildflowers!
+            const flCols = [0xfef08a, 0xfb7185, 0x93c5fd, 0xffffff];
+            flCols.forEach((hex, ci) => {
+                const pts = [];
+                for (let k = 0; k < 45; k++) {
+                    const fx = (Math.random() - 0.5) * (maxTrackX * 2.7);
+                    const fz = (Math.random() - 0.5) * (maxTrackZ * 2.7);
+                    if (Math.hypot(fx, fz) < 3.0 || distToTrack(fx, fz) < 1.65) continue;
+                    pts.push({ x: fx, y: getGladeH(fx, fz) + 0.22, z: fz });
+                }
+                if (pts.length > 0) {
+                    const fI = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(0.16, 0), new THREE.MeshBasicMaterial({ color: hex }), pts.length);
+                    pts.forEach((p, i) => {
+                        dummy.position.set(p.x, p.y, p.z); dummy.rotation.set(0, i, 0); dummy.scale.setScalar(0.8 + (i % 3) * 0.25); dummy.updateMatrix(); fI.setMatrixAt(i, dummy.matrix);
+                    });
+                    fI.instanceMatrix.needsUpdate = true;
+                    levelGroup.add(fI);
+                }
+            });
+
+            // 6. 2,000 WIND-SWAYING MEADOW GRASS TUFTS (Avoiding the carved dirt path!)
+            const bladeGeo = new THREE.PlaneGeometry(0.22, 0.88, 1, 3);
+            bladeGeo.translate(0, 0.44, 0);
+            const bp = bladeGeo.attributes.position;
+            for (let i = 0; i < bp.count; i++) {
+                bp.setX(i, bp.getX(i) * (1 - (bp.getY(i) / 0.88) * 0.88));
+            }
+            bladeGeo.computeVertexNormals();
+
+            grassMat = new THREE.ShaderMaterial({
+                side: THREE.DoubleSide,
+                uniforms: { uTime: { value: 0 } },
+                vertexShader: `
+                    uniform float uTime;
+                    varying float vH;
+                    void main() {
+                        vH = clamp(position.y / 0.88, 0.0, 1.0);
+                        vec3 lp = position;
+                        vec3 orig = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
+                        float gust = sin(uTime * 2.3 + orig.x * 0.25 + orig.z * 0.2) * 0.28;
+                        lp.x += gust * vH * vH;
+                        lp.z += gust * 0.4 * vH * vH;
+                        gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(lp, 1.0);
+                    }
+                `,
+                fragmentShader: `
+                    varying float vH;
+                    void main() {
+                        vec3 col = mix(vec3(0.18, 0.42, 0.16), vec3(0.48, 0.76, 0.26), vH);
+                        gl_FragColor = vec4(col, 1.0);
+                    }
+                `
+            });
+
+            const grassSpots = [];
+            for (let tries = 0; tries < 4800 && grassSpots.length < 2000; tries++) {
+                const gx = (Math.random() - 0.5) * (maxTrackX * 3.2);
+                const gz = (Math.random() - 0.5) * (maxTrackZ * 3.2);
+                if (Math.hypot(gx, gz) < 2.9) continue;
+                if (distToTrack(gx, gz) < 1.55) continue;
+                grassSpots.push({ x: gx, y: getGladeH(gx, gz), z: gz, s: 0.72 + Math.random() * 0.88 });
+            }
+            const gInst = new THREE.InstancedMesh(bladeGeo, grassMat, grassSpots.length);
+            grassSpots.forEach((g, i) => {
+                dummy.position.set(g.x, g.y - 0.03, g.z);
+                dummy.rotation.set(0, Math.random() * Math.PI, 0);
+                dummy.scale.setScalar(g.s);
+                dummy.updateMatrix();
+                gInst.setMatrixAt(i, dummy.matrix);
+            });
+            gInst.instanceMatrix.needsUpdate = true;
+            levelGroup.add(gInst);
+        }
+
+        // ============================================================================
+        // MARBLE CREATION, SMART COLOR PICKING, POPPING & ZUMA CHAIN PHYSICS
+        // ============================================================================
+        function createFoxMarbleMesh(colorIdx) {
+            const m = new THREE.Mesh(foxSphereGeo, foxMaterials[colorIdx]);
+            m.castShadow = true;
+            m.receiveShadow = true;
+            scene.add(m);
+            return m;
+        }
+
+        function pickNextSpawnColor() {
+            const numCols = DIFF_PRESETS[state.diffKey].colors;
+            const clump = DIFF_PRESETS[state.diffKey].clumpProb;
+            if (state.lastSpawnColor >= 0 && Math.random() < clump) {
+                return state.lastSpawnColor;
+            }
+            const c = Math.floor(Math.random() * numCols);
+            state.lastSpawnColor = c;
+            return c;
+        }
+
+        function pickSmartCannonColor() {
+            const numCols = DIFF_PRESETS[state.diffKey].colors;
+            // Once 65%+ spawned (or few marbles left), ONLY give colors currently present on the track!
+            if (marbles.length > 0 && (state.spawnedCount >= state.totalToSpawn * 0.85 || marbles.length <= 12)) {
+                const activeSet = [...new Set(marbles.map(m => m.colorIdx))];
+                return activeSet[Math.floor(Math.random() * activeSet.length)];
+            }
+            return Math.floor(Math.random() * numCols);
+        }
+
+        function ensureValidCannonColors() {
+            if (marbles.length === 0) return;
+            const activeSet = new Set(marbles.map(m => m.colorIdx));
+            if (state.spawnedCount >= state.totalToSpawn) {
+                if (!activeSet.has(state.curColor)) state.curColor = [...activeSet][0];
+                if (!activeSet.has(state.nextColor)) state.nextColor = [...activeSet][Math.floor(Math.random() * activeSet.size)];
+            }
+            syncCannonPreviewUI();
+        }
+
+        function syncCannonPreviewUI() {
+            const pCur  = FOX_PALETTE[state.curColor];
+            const pNext = FOX_PALETTE[state.nextColor];
+            if (loadedPreviewMesh) loadedPreviewMesh.material = foxMaterials[state.curColor];
+            if (nextPreviewMesh)   nextPreviewMesh.material   = foxMaterials[state.nextColor];
+            $('swatch-cur').style.background  = pCur.hex;
+            $('lbl-cur-col').textContent      = pCur.name;
+            $('swatch-next').style.background = pNext.hex;
+            aimDots.forEach(d => d.material.color.set(pCur.hex));
+        }
+
+        function swapCannonMarbles() {
+            if (state.phase !== 'PLAYING') return;
+            const tmp = state.curColor;
+            state.curColor = state.nextColor;
+            state.nextColor = tmp;
+            syncCannonPreviewUI();
+            playSwapSound();
+        }
+
+        function spawnTrackMarbleAtStart() {
+            const colorIdx = pickNextSpawnColor();
+            const mesh = createFoxMarbleMesh(colorIdx);
+            const pt = sampleTrackAtS(0);
+            mesh.position.set(pt.x, BALL_R, pt.z);
+            marbles.unshift({
+                id: Math.random(),
+                colorIdx,
+                s: 0,
+                mesh,
+                rollAngle: 0,
+                popScale: 1.0
+            });
+            state.spawnedCount++;
+        }
+
+        // Particles & Floating Popups
+        const pGeo = new THREE.DodecahedronGeometry(0.14, 0);
+        const pMats = new Map();
+        function spawnBurst(worldPos, hex, count = 10, spd = 5.5) {
+            if (!pMats.has(hex)) pMats.set(hex, new THREE.MeshBasicMaterial({ color: hex }));
+            const mat = pMats.get(hex);
+            for (let i = 0; i < count; i++) {
+                const m = new THREE.Mesh(pGeo, mat);
+                m.position.copy(worldPos);
+                scene.add(m);
+                const a = Math.random() * Math.PI * 2;
+                const sp = spd * (0.35 + Math.random() * 0.85);
+                particles.push({
+                    mesh: m,
+                    vel: new THREE.Vector3(Math.cos(a) * sp, 2.2 + Math.random() * 4.8, Math.sin(a) * sp),
+                    life: 0.48 + Math.random() * 0.34,
+                    maxLife: 0.82
+                });
+            }
+        }
+
+        const _proj = new THREE.Vector3();
+        function showWorldPopup(worldPos, text, colorCls = 'text-amber-300', big = false) {
+            _proj.copy(worldPos).project(camera);
+            const px = THREE.MathUtils.clamp((_proj.x * 0.5 + 0.5) * window.innerWidth, 110, window.innerWidth - 110);
+            const py = THREE.MathUtils.clamp((-_proj.y * 0.5 + 0.5) * window.innerHeight, 95, window.innerHeight - 95);
+            const el = document.createElement('div');
+            el.className = `score-pop font-display font-bold uppercase ${big ? 'text-2xl sm:text-3xl' : 'text-lg sm:text-xl'} ${colorCls}`;
+            el.style.left = `${px}px`;
+            el.style.top  = `${py}px`;
+            el.textContent = text;
+            $('popup-layer').appendChild(el);
+            setTimeout(() => el.remove(), 980);
+        }
+
+        // Check & Pop >= 3 Matching Contiguous Fox-Marbles around index `centerIdx`!
+        function checkAndPopMatch(centerIdx, isChainCombo = false) {
+            if (centerIdx < 0 || centerIdx >= marbles.length) return false;
+            const col = marbles[centerIdx].colorIdx;
+            let left = centerIdx, right = centerIdx;
+
+            // Expand left & right ONLY across touching marbles (not across open gaps!)
+            while (left > 0 && marbles[left - 1].colorIdx === col && (marbles[left].s - marbles[left - 1].s) <= BALL_D + 0.25) {
+                left--;
+            }
+            while (right < marbles.length - 1 && marbles[right + 1].colorIdx === col && (marbles[right + 1].s - marbles[right].s) <= BALL_D + 0.25) {
+                right++;
+            }
+
+            const count = right - left + 1;
+            if (count >= 3) {
+                state.curCombo = isChainCombo ? (state.curCombo + 1) : 1;
+                state.maxCombo = Math.max(state.maxCombo, state.curCombo);
+
+                const centerPos = new THREE.Vector3();
+                const pHex = FOX_PALETTE[col].part;
+                for (let k = left; k <= right; k++) {
+                    centerPos.add(marbles[k].mesh.position);
+                    spawnBurst(marbles[k].mesh.position, pHex, 9, 5.8);
+                    scene.remove(marbles[k].mesh);
+                }
+                centerPos.divideScalar(count);
+
+                marbles.splice(left, count);
+                state.poppedCount += count;
+
+                const pts = count * 100 * state.curCombo;
+                addScore(pts);
+                playMatchPop(state.curCombo);
+
+                if (state.curCombo >= 2) {
+                    showWorldPopup(centerPos, `🔥 COMBO ×${state.curCombo}! +${pts}`, 'text-orange-300', true);
+                } else {
+                    showWorldPopup(centerPos, `+${pts}`, 'text-amber-200', count >= 4);
+                }
+
+                ensureValidCannonColors();
+                return true;
+            }
+            return false;
+        }
+
+        function fireCannon() {
+            if (state.phase !== 'PLAYING' || activeShots.length >= 2) return;
+            ensureAudio();
+
+            const dirX = Math.sin(state.aimYaw);
+            const dirZ = Math.cos(state.aimYaw);
+            const startX = dirX * 1.65;
+            const startZ = dirZ * 1.65;
+
+            const mesh = createFoxMarbleMesh(state.curColor);
+            mesh.position.set(startX, BALL_R, startZ);
+
+            activeShots.push({
+                colorIdx: state.curColor,
+                x: startX,
+                z: startZ,
+                vx: dirX * SHOT_SPEED,
+                vz: dirZ * SHOT_SPEED,
+                mesh
+            });
+
+            state.cannonRecoil = 1.0;
+            muzzleFlashT = 1.0;
+            spawnBurst(new THREE.Vector3(startX, 1.55, startZ), 0xf8fafc, 6, 3.2);
+            state.curColor = state.nextColor;
+            state.nextColor = pickSmartCannonColor();
+            syncCannonPreviewUI();
+            playCannonFire();
+        }
+
+        function insertShotIntoChain(shot, hitIdx) {
+            const target = marbles[hitIdx];
+            const pt = sampleTrackAtS(target.s);
+            // Decide whether shot hit the front (+tangent) or rear (-tangent) side of target marble!
+            const dx = shot.x - pt.x, dz = shot.z - pt.z;
+            const dot = dx * pt.tx + dz * pt.tz;
+            const insertIdx = dot >= 0 ? (hitIdx + 1) : hitIdx;
+            const insertS = THREE.MathUtils.clamp(target.s + (dot >= 0 ? BALL_D : -BALL_D), 0, trackLength);
+
+            const newM = {
+                id: Math.random(),
+                colorIdx: shot.colorIdx,
+                s: insertS,
+                mesh: shot.mesh,
+                rollAngle: 0,
+                popScale: 1.38
+            };
+            marbles.splice(insertIdx, 0, newM);
+
+            // Cleanly push marbles ahead forward so zero overlap occurs!
+            for (let k = insertIdx; k < marbles.length - 1; k++) {
+                if (marbles[k + 1].s < marbles[k].s + BALL_D) {
+                    marbles[k + 1].s = marbles[k].s + BALL_D;
+                }
+            }
+            // Also nudge behind if inserted at s=0
+            for (let k = insertIdx; k > 0; k--) {
+                if (marbles[k].s < marbles[k - 1].s + BALL_D) {
+                    marbles[k].s = marbles[k - 1].s + BALL_D;
+                }
+            }
+
+            playInsertClack();
+            checkAndPopMatch(insertIdx, false);
+        }
+
+        function addScore(pts) {
+            state.score += pts;
+            if (state.score > state.bestScore) {
+                state.bestScore = state.score;
+                localStorage.setItem('foxroll_glade_best', String(state.bestScore));
+            }
+            updateHUD();
+        }
+
+        function updateHUD() {
+            const remBurrow = Math.max(0, state.totalToSpawn - state.spawnedCount);
+            $('hud-score').textContent = state.score.toLocaleString();
+            $('hud-best').textContent = state.bestScore.toLocaleString();
+            $('hud-track-cnt').textContent = `On Path: ${marbles.length}`;
+            $('hud-mode-tag').textContent = `${SIZE_PRESETS[state.sizeKey].label} • ${DIFF_PRESETS[state.diffKey].label}`;
+
+            let wavePct = 0;
+            if (remBurrow > 0) {
+                wavePct = Math.round((state.spawnedCount / Math.max(1, state.totalToSpawn)) * 92);
+            } else if (marbles.length === 0) {
+                wavePct = 100;
+            } else {
+                wavePct = 92 + Math.round((1 - Math.min(1, marbles.length / 24)) * 8);
+            }
+            $('bar-wave').style.width = `${Math.min(100, wavePct)}%`;
+
+            // NEVER overwrite #hud-remaining with innerHTML — update textContent safely!
+            const prefixEl = $('hud-wave-prefix');
+            const remEl = $('hud-remaining');
+            if (remBurrow === 0 && marbles.length > 0) {
+                prefixEl.textContent = '🏁 Burrow Empty — Clear Remaining: ';
+                prefixEl.className = 'text-lime-300';
+                remEl.textContent = String(marbles.length);
+                remEl.className = 'font-mono-num text-lime-200';
+            } else {
+                prefixEl.textContent = '🦊 Foxes in Burrow: ';
+                prefixEl.className = 'text-emerald-200';
+                remEl.textContent = String(remBurrow);
+                remEl.className = 'font-mono-num text-white';
+            }
+        }
+
+        // ============================================================================
+        // MAIN SIMULATION LOOP (CHAIN ROLL, PULLBACK COMBOS, SHOTS & NERVOUS CARDINALS!)
+        // ============================================================================
+        function updateAimTrajectory() {
+            if (state.phase !== 'PLAYING') {
+                aimDots.forEach(d => { d.visible = false; });
+                return;
+            }
+            const dirX = Math.sin(state.aimYaw), dirZ = Math.cos(state.aimYaw);
+            let maxDist = 20.0;
+
+            // Ray-circle intersection against track marbles so aim dots stop cleanly on impact!
+            for (let i = 0; i < marbles.length; i++) {
+                const mp = marbles[i].mesh.position;
+                const proj = mp.x * dirX + mp.z * dirZ;
+                if (proj < 1.6 || proj > maxDist) continue;
+                const perpSq = (mp.x - proj * dirX) ** 2 + (mp.z - proj * dirZ) ** 2;
+                if (perpSq < (BALL_D * 0.85) ** 2) {
+                    maxDist = Math.min(maxDist, proj - BALL_R);
+                }
+            }
+
+            const spacing = 1.15;
+            for (let i = 0; i < aimDots.length; i++) {
+                const dist = 2.0 + i * spacing;
+                if (dist < maxDist) {
+                    aimDots[i].visible = true;
+                    aimDots[i].position.set(dirX * dist, BALL_R + 0.05, dirZ * dist);
+                } else {
+                    aimDots[i].visible = false;
+                }
+            }
+        }
+
+        function updateCardinals(dt) {
+            const leadS = marbles.length > 0 ? marbles[marbles.length - 1].s : 0;
+            const prog = leadS / Math.max(1, trackLength);
+            state.dangerLevel = THREE.MathUtils.smoothstep(prog, 0.56, 0.92);
+
+            $('danger-vignette').style.opacity = String(state.dangerLevel * 0.85);
+            $('panic-banner').classList.toggle('hidden', state.dangerLevel < 0.45 || state.phase !== 'PLAYING');
+            if (dangerRingMesh) {
+                dangerRingMesh.material.opacity = state.dangerLevel > 0.15
+                    ? (state.dangerLevel * (0.45 + Math.sin(state.elapsed * 12) * 0.35))
+                    : 0;
+            }
+
+            // Update Cardinal Mood HUD
+            if (state.dangerLevel > 0.55) {
+                $('hud-cardinal-mood').textContent = '😱 PANICKING!';
+                $('hud-cardinal-mood').className = 'text-xs font-black text-rose-400 animate-pulse mt-0.5';
+            } else if (state.dangerLevel > 0.15) {
+                $('hud-cardinal-mood').textContent = '😟 Getting Nervous!';
+                $('hud-cardinal-mood').className = 'text-xs font-black text-amber-300 mt-0.5';
+            } else {
+                $('hud-cardinal-mood').textContent = '🐦 Pecking Calmly';
+                $('hud-cardinal-mood').className = 'text-xs font-black text-emerald-300 mt-0.5';
+            }
+
+            // Periodic Cardinal Chirping (Calm vs Worried Alarm!)
+            if (state.phase === 'PLAYING') {
+                if (state.dangerLevel > 0.35) {
+                    state.panicChirpCD -= dt;
+                    if (state.panicChirpCD <= 0) {
+                        state.panicChirpCD = Math.max(1.1, 3.2 - state.dangerLevel * 2.0);
+                        playCardinalChirp(true);
+                    }
+                } else {
+                    state.calmChirpCD -= dt;
+                    if (state.calmChirpCD <= 0) {
+                        state.calmChirpCD = 4.5 + Math.random() * 6.0;
+                        playCardinalChirp(false);
+                    }
+                }
+            }
+
+            const leadPos = marbles.length > 0 ? marbles[marbles.length - 1].mesh.position : null;
+            const d = state.dangerLevel;
+
+            cardinals.forEach((c, idx) => {
+                c.peckPhase += dt * (2.6 + d * 14.0);
+
+                if (d < 0.15) {
+                    // CALM STATE: Fat Red Cardinals peacefully pecking seeds (`zobání`)!
+                    const peckCycle = Math.sin(c.peckPhase + idx * 1.9);
+                    const peckDip = peckCycle > 0.45 ? (peckCycle - 0.45) * 1.65 : 0;
+                    c.bodyPivot.rotation.x = peckDip * 0.58;
+                    c.headGrp.rotation.x   = peckDip * 0.45;
+                    c.group.position.y     = c.baseY;
+                    c.group.rotation.y     = c.baseRotY + Math.sin(state.elapsed * 0.7 + idx * 2) * 0.35;
+                    c.wingL.rotation.z     = 0.08;
+                    c.wingR.rotation.z     = -0.08;
+                    c.eyeWhites.forEach(ew => ew.scale.setScalar(1.0));
+                } else {
+                    // NERVOUS / PANICKED STATE: Turn straight toward approaching foxes, hop, shiver & flap wings!
+                    if (leadPos) {
+                        const lookAng = Math.atan2(leadPos.x - c.group.position.x, leadPos.z - c.group.position.z);
+                        c.group.rotation.y = lookAng + Math.sin(state.elapsed * 22 + idx) * 0.16 * d;
+                    }
+                    const hop = Math.abs(Math.sin(state.elapsed * (6.5 + d * 8.0) + idx * 1.4)) * (0.14 + d * 0.42);
+                    c.group.position.y = c.baseY + hop;
+                    c.bodyPivot.rotation.x = -0.10 * d;
+                    c.headGrp.rotation.x   = Math.sin(state.elapsed * 18 + idx) * 0.18 * d;
+                    const flap = Math.sin(state.elapsed * (16 + d * 18) + idx) * (0.35 + d * 0.78);
+                    c.wingL.rotation.z =  0.25 + flap;
+                    c.wingR.rotation.z = -0.25 - flap;
+                    c.eyeWhites.forEach(ew => ew.scale.setScalar(1.0 + d * 0.52));
+                }
+            });
+        }
+
+        function updatePlaying(dt) {
+            const sizeCfg = SIZE_PRESETS[state.sizeKey];
+            const diffCfg = DIFF_PRESETS[state.diffKey];
+
+            // 1. Spawn New Fox-Marbles From Burrow Until Finite Limit Reached!
+            const introRush = (state.spawnedCount < sizeCfg.introCount);
+            if (state.spawnedCount < state.totalToSpawn) {
+                if (marbles.length === 0 || marbles[0].s >= BALL_D) {
+                    spawnTrackMarbleAtStart();
+                }
+            }
+
+            // 2. Roll Chain Forward + Push Propagation + Same-Color Gap Pullback Combos!
+            const leadProg = marbles.length > 0 ? (marbles[marbles.length - 1].s / trackLength) : 0;
+            const waveProg = state.spawnedCount / Math.max(1, state.totalToSpawn);
+            // Gentle speed ramp (+18%) over the long wave, with clutch slow-down near the Birdhouse!
+            const waveRamp = 1.0 + waveProg * 0.18;
+            const tensionSlow = leadProg > 0.86 ? 0.72 : 1.0;
+            const emptyCatchup = (state.spawnedCount < state.totalToSpawn && marbles.length < 7);
+            const rollSpd = introRush ? 11.5 : (emptyCatchup ? 7.8 : (diffCfg.speed * waveRamp * tensionSlow));
+
+            if (marbles.length > 0) {
+                marbles[0].s += rollSpd * dt;
+
+                // Forward push propagation across touching marbles
+                for (let i = 0; i < marbles.length - 1; i++) {
+                    if (marbles[i + 1].s < marbles[i].s + BALL_D) {
+                        marbles[i + 1].s = marbles[i].s + BALL_D;
+                    }
+                }
+
+                // Classic Zuma Same-Color Gap Pullback!
+                for (let i = 0; i < marbles.length - 1; i++) {
+                    const gap = marbles[i + 1].s - marbles[i].s;
+                    if (gap > BALL_D + 0.04 && marbles[i].colorIdx === marbles[i + 1].colorIdx) {
+                        // Find contiguous front segment starting at i + 1
+                        let segEnd = i + 1;
+                        while (segEnd < marbles.length - 1 && (marbles[segEnd + 1].s - marbles[segEnd].s) <= BALL_D + 0.08) {
+                            segEnd++;
+                        }
+                        const pull = Math.min(gap - BALL_D, PULLBACK_SPEED * dt);
+                        for (let k = i + 1; k <= segEnd; k++) {
+                            marbles[k].s -= pull;
+                        }
+                        // Did the gap snap shut right now? Trigger CHAIN COMBO check!
+                        if (marbles[i + 1].s <= marbles[i].s + BALL_D + 0.02) {
+                            marbles[i + 1].s = marbles[i].s + BALL_D;
+                            playInsertClack();
+                            checkAndPopMatch(i, true);
+                            break;
+                        }
+                    }
+                }
+            }
+
+            // 3. Position & Physically Roll Every Fox-Marble Along Track!
+            for (let i = 0; i < marbles.length; i++) {
+                const m = marbles[i];
+                const pt = sampleTrackAtS(m.s);
+                m.mesh.position.set(pt.x, BALL_R, pt.z);
+                // Orient along track direction & roll cleanly forward!
+                const yaw = Math.atan2(pt.tx, pt.tz);
+                m.mesh.rotation.order = 'YXZ';
+                m.mesh.rotation.y = yaw;
+                m.mesh.rotation.x = m.s / BALL_R;
+                if (m.popScale > 1.0) {
+                    m.popScale = Math.max(1.0, m.popScale - dt * 3.5);
+                    m.mesh.scale.setScalar(m.popScale);
+                }
+            }
+
+            // 4. Update Flying Cannon Shots & Check Impact Against Track Chain!
+            for (let i = activeShots.length - 1; i >= 0; i--) {
+                const sh = activeShots[i];
+                sh.x += sh.vx * dt;
+                sh.z += sh.vz * dt;
+                sh.mesh.position.set(sh.x, BALL_R, sh.z);
+                sh.mesh.rotation.x += dt * 14;
+
+                let hitIdx = -1, bestD = BALL_D * 0.94;
+                for (let j = 0; j < marbles.length; j++) {
+                    const mp = marbles[j].mesh.position;
+                    const d = Math.hypot(sh.x - mp.x, sh.z - mp.z);
+                    if (d < bestD) { bestD = d; hitIdx = j; }
+                }
+
+                if (hitIdx !== -1) {
+                    activeShots.splice(i, 1);
+                    insertShotIntoChain(sh, hitIdx);
+                    continue;
+                }
+
+                // Despawn if shot flies outside glade
+                if (Math.hypot(sh.x, sh.z) > 46) {
+                    scene.remove(sh.mesh);
+                    activeShots.splice(i, 1);
+                }
+            }
+
+            // 5. Cannon Rotation, Recoil & Aim Dots
+            if (state.cannonRecoil > 0) state.cannonRecoil = Math.max(0, state.cannonRecoil - dt * 7.0);
+            if (muzzleFlashT > 0) muzzleFlashT = Math.max(0, muzzleFlashT - dt * 9.0);
+            if (muzzleFlashLight) muzzleFlashLight.intensity = muzzleFlashT * 20;
+            cannonBarrelPivot.rotation.y = state.aimYaw;
+            cannonBarrelPivot.position.z = -Math.sin(state.cannonRecoil * Math.PI) * 0.28 * Math.cos(state.aimYaw);
+            cannonBarrelPivot.position.x = -Math.sin(state.cannonRecoil * Math.PI) * 0.28 * Math.sin(state.aimYaw);
+            updateAimTrajectory();
+
+            // 6. Check Lose Condition (Leading Fox Reached Birdhouse!)
+            if (marbles.length > 0 && marbles[marbles.length - 1].s >= trackLength - 0.15) {
+                state.phase = 'FAIL_RUSH';
+                aimDots.forEach(d => { d.visible = false; });
+                playLoseDescend();
+                return;
+            }
+
+            // 7. Check Victory Condition (Spawn Limit Finished & Track 100% Cleared!)
+            if (state.spawnedCount >= state.totalToSpawn && marbles.length === 0 && activeShots.length === 0) {
+                triggerVictory();
+                return;
+            }
+
+            updateHUD();
+        }
+
+        // ============================================================================
+        // START / VICTORY / GAME OVER & CONTROLS
+        // ============================================================================
+        function clearDynamicObjects() {
+            marbles.forEach(m => scene.remove(m.mesh)); marbles = [];
+            activeShots.forEach(s => scene.remove(s.mesh)); activeShots = [];
+            particles.forEach(p => scene.remove(p.mesh)); particles = [];
+        }
+
+        function startNewGame() {
+            ensureAudio();
+            clearDynamicObjects();
+
+            const sizeCfg = SIZE_PRESETS[state.sizeKey];
+            const diffCfg = DIFF_PRESETS[state.diffKey];
+
+            // Generate a brand-new random track & forest glade!
+            generateRandomTrack(state.sizeKey);
+            buildLevelEnvironment();
+
+            // Frame the overhead angled camera cleanly to the chosen track size!
+            camera.position.set(0, sizeCfg.camY, sizeCfg.camZ);
+            camera.lookAt(0, 0, 1.0);
+
+            state.phase = 'PLAYING';
+            state.score = 0;
+            state.totalToSpawn = Math.round(sizeCfg.baseCount * diffCfg.countMul);
+            state.spawnedCount = 0;
+            state.poppedCount = 0;
+            state.maxCombo = 1;
+            state.curCombo = 0;
+            state.lastSpawnColor = -1;
+            state.dangerLevel = 0;
+
+            state.curColor  = Math.floor(Math.random() * diffCfg.colors);
+            state.nextColor = Math.floor(Math.random() * diffCfg.colors);
+            syncCannonPreviewUI();
+            updateHUD();
+
+            $('start-modal').classList.add('hidden');
+            $('gameover-modal').classList.add('hidden');
+            $('victory-modal').classList.add('hidden');
+            $('game-hud').classList.remove('hidden');
+            $('danger-vignette').style.opacity = '0';
+            $('panic-banner').classList.add('hidden');
+            $('popup-layer').innerHTML = '';
+        }
+
+        function openSettingsMenu() {
+            state.phase = 'START';
+            aimDots.forEach(d => { d.visible = false; });
+            $('gameover-modal').classList.add('hidden');
+            $('victory-modal').classList.add('hidden');
+            $('game-hud').classList.add('hidden');
+            $('start-modal').classList.remove('hidden');
+        }
+
+        function triggerGameOver() {
+            state.phase = 'DEAD';
+            $('go-score').textContent   = state.score.toLocaleString();
+            $('go-cleared').textContent = state.poppedCount;
+            $('go-combo').textContent   = `×${state.maxCombo}`;
+            $('gameover-modal').classList.remove('hidden');
+        }
+
+        function triggerVictory() {
+            state.phase = 'VICTORY';
+            aimDots.forEach(d => { d.visible = false; });
+            addScore(500); // Level Clear Bonus!
+            playVictoryChord();
+            const endPt = sampleTrackAtS(trackLength);
+            [0xfbbf24, 0x34d399, 0x38bdf8, 0xf43f5e].forEach(c =>
+                spawnBurst(new THREE.Vector3(endPt.x, 2.2, endPt.z), c, 14, 7.5)
+            );
+            $('vic-score').textContent = state.score.toLocaleString();
+            $('vic-combo').textContent = `×${state.maxCombo}`;
+            $('vic-best').textContent  = state.bestScore.toLocaleString();
+            $('victory-modal').classList.remove('hidden');
+        }
+
+        function updateAimFromPointer(clientX, clientY) {
+            const ndc = new THREE.Vector2(
+                (clientX / window.innerWidth) * 2 - 1,
+                -(clientY / window.innerHeight) * 2 + 1
+            );
+            raycaster.setFromCamera(ndc, camera);
+            if (raycaster.ray.intersectPlane(aimPlane, aimHitPt)) {
+                state.aimYaw = Math.atan2(aimHitPt.x, aimHitPt.z);
+            }
+        }
+
+        function setupEvents() {
+            const container = $('canvas-container');
+
+            container.addEventListener('pointermove', (e) => {
+                if (state.phase !== 'PLAYING') return;
+                updateAimFromPointer(e.clientX, e.clientY);
+            });
+
+            container.addEventListener('pointerdown', (e) => {
+                if (state.phase !== 'PLAYING') return;
+                ensureAudio();
+                updateAimFromPointer(e.clientX, e.clientY);
+                if (e.button === 0) fireCannon();
+                else if (e.button === 2) swapCannonMarbles();
+            });
+            container.addEventListener('contextmenu', (e) => e.preventDefault());
+
+            window.addEventListener('keydown', (e) => {
+                if (e.repeat) return;
+                const c = e.code;
+                if (c === 'Space') {
+                    if (state.phase === 'PLAYING') { e.preventDefault(); swapCannonMarbles(); }
+                } else if (c === 'KeyM') {
+                    state.audioEnabled = !state.audioEnabled;
+                    $('audio-icon').textContent = state.audioEnabled ? '🔊' : '🔇';
+                } else if (c === 'KeyR' && state.phase === 'PLAYING') {
+                    startNewGame();
+                }
+            });
+
+            // Size & Difficulty option selectors
+            document.querySelectorAll('[data-size]').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    state.sizeKey = btn.dataset.size;
+                    document.querySelectorAll('[data-size]').forEach(b => b.classList.toggle('active', b === btn));
+                });
+            });
+            document.querySelectorAll('[data-diff]').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    state.diffKey = btn.dataset.diff;
+                    document.querySelectorAll('[data-diff]').forEach(b => b.classList.toggle('active', b === btn));
+                });
+            });
+
+            $('btn-start').addEventListener('click', startNewGame);
+            $('btn-retry').addEventListener('click', startNewGame);
+            $('btn-new-track').addEventListener('click', startNewGame);
+            $('btn-vic-next').addEventListener('click', startNewGame);
+            $('btn-menu').addEventListener('click', openSettingsMenu);
+            $('btn-go-menu').addEventListener('click', openSettingsMenu);
+            $('btn-vic-menu').addEventListener('click', openSettingsMenu);
+            $('btn-swap').addEventListener('click', swapCannonMarbles);
+            $('btn-audio').addEventListener('click', () => {
+                state.audioEnabled = !state.audioEnabled;
+                $('audio-icon').textContent = state.audioEnabled ? '🔊' : '🔇';
+            });
+        }
+
+        // ============================================================================
+        // INIT & 60 FPS RENDER LOOP
+        // ============================================================================
+        function init() {
+            const container = $('canvas-container');
+            scene = new THREE.Scene();
+
+            camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.2, 300);
+            camera.position.set(0, 32.0, 19.5);
+            camera.lookAt(0, 0, 1.0);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer.toneMappingExposure = 1.08;
+            container.appendChild(renderer.domElement);
+
+            clock = new THREE.Clock();
+            buildForestStaticLighting();
+            createFoxFaceMaterials();
+            buildWoodenCannon();
+
+            // Generate a scenic preview glade for the start screen!
+            generateRandomTrack('medium');
+            buildLevelEnvironment();
+            setupEvents();
+
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            });
+
+            animate();
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const dt = Math.min(clock.getDelta(), 0.05);
+            state.elapsed += dt;
+
+            if (grassMat) grassMat.uniforms.uTime.value = state.elapsed;
+
+            // Animate pop particles
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.life -= dt;
+                p.vel.y -= 16 * dt;
+                p.mesh.position.addScaledVector(p.vel, dt);
+                p.mesh.scale.setScalar(Math.max(0.02, p.life / p.maxLife));
+                if (p.life <= 0) { scene.remove(p.mesh); particles.splice(i, 1); }
+            }
+
+            if (state.phase === 'PLAYING') {
+                updatePlaying(dt);
+            } else if (state.phase === 'FAIL_RUSH') {
+                // Classic Zuma rapid rush into the Birdhouse before Game Over modal!
+                for (let i = marbles.length - 1; i >= 0; i--) {
+                    marbles[i].s += 28.0 * dt;
+                    if (marbles[i].s >= trackLength) {
+                        spawnBurst(marbles[i].mesh.position, FOX_PALETTE[marbles[i].colorIdx].part, 6, 4.5);
+                        scene.remove(marbles[i].mesh);
+                        marbles.splice(i, 1);
+                    } else {
+                        const pt = sampleTrackAtS(marbles[i].s);
+                        marbles[i].mesh.position.set(pt.x, BALL_R, pt.z);
+                        marbles[i].mesh.rotation.x = marbles[i].s / BALL_R;
+                    }
+                }
+                if (marbles.length === 0) triggerGameOver();
+            } else if (state.phase === 'START') {
+                // Gentle orbital preview above the sunlit forest glade!
+                const a = state.elapsed * 0.14;
+                camera.position.set(Math.sin(a) * 18, 28, Math.cos(a) * 18 + 6);
+                camera.lookAt(0, 0, 0);
+                if (cannonBarrelPivot) cannonBarrelPivot.rotation.y = Math.sin(state.elapsed * 0.6) * 1.4;
+            }
+
+            updateCardinals(dt);
+            renderer.render(scene, camera);
+        }
+
+        window.addEventListener('load', init);
+    </script>
+</body>
+</html>
